@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysExchangeRateMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysExchangeRate">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="currencyId" column="currency_id" jdbcType="BIGINT"/>
+        <result property="currencyNameCn" column="currency_name_cn" jdbcType="VARCHAR"/>
+        <result property="currencyNameEn" column="currency_name_en" jdbcType="VARCHAR"/>
+        <result property="orderNum" column="order_num" jdbcType="TINYINT"/>
+        <result property="closeRate" column="close_rate" jdbcType="DECIMAL"/>
+        <result property="preCloseRate" column="pre_close_rate" jdbcType="DECIMAL"/>
+        <result property="rtUpdateDate" column="rt_update_date" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <resultMap id="DisplayResultMap" type="com.huake.erp.model.system.vo.resp.SysExchangeRateRespVo">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="currencyId" column="currency_id" jdbcType="BIGINT"/>
+        <result property="currencyNameCn" column="currency_name_cn" jdbcType="VARCHAR"/>
+        <result property="currencyNameEn" column="currency_name_en" jdbcType="VARCHAR"/>
+        <result property="orderNum" column="order_num" jdbcType="TINYINT"/>
+        <result property="closeRate" column="close_rate" jdbcType="VARCHAR"/>
+        <result property="preCloseRate" column="pre_close_rate" jdbcType="VARCHAR"/>
+        <result property="rtUpdateDate" column="rt_update_date" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <!-- 展示查询单独换算，内部 getList 及汇率 Map 始终保留对 CNY 的原始牌价。 -->
+    <sql id="displayRateQuery">
+        WITH daily_rates AS (
+            SELECT id,
+                   currency_id,
+                   currency_name_cn,
+                   currency_name_en,
+                   order_num,
+                   close_rate,
+                   pre_close_rate,
+                   rt_update_date,
+                   update_time,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY currency_name_en ORDER BY update_time DESC, id DESC
+                   ) AS row_num
+            FROM sys_exchange_rate
+            WHERE update_time &gt;= CONCAT(#{condition.date}, ' 00:00:00')
+              AND update_time &lt; DATE_ADD(#{condition.date}, INTERVAL 1 DAY)
+        ), source_rates AS (
+            SELECT id,
+                   currency_id,
+                   currency_name_cn,
+                   currency_name_en,
+                   order_num,
+                   close_rate,
+                   pre_close_rate,
+                   rt_update_date,
+                   update_time
+            FROM daily_rates
+            WHERE row_num = 1 AND currency_name_en != 'CNY'
+            UNION ALL
+            SELECT NULL, 0, '人民币', 'CNY', 0,
+                   CAST(1 AS DECIMAL(20, 6)), CAST(1 AS DECIMAL(20, 6)), NULL, NULL
+            WHERE #{baseCurrency} != 'CNY' AND EXISTS (SELECT 1 FROM daily_rates)
+        )
+        SELECT rate.id,
+               rate.currency_id,
+               rate.currency_name_cn,
+               rate.currency_name_en,
+               rate.order_num,
+               <!-- 扩充分子小数精度，避免 MySQL 除法中间舍入后再取七位造成二次舍入。 -->
+               CASE
+                   WHEN rate.close_rate &gt; 0
+                       AND (#{baseCurrency} = 'CNY' OR base.close_rate &gt; 0)
+                   THEN CAST(ROUND(CAST(rate.close_rate AS DECIMAL(65, 30)) /
+                       CASE WHEN #{baseCurrency} = 'CNY' THEN 1 ELSE base.close_rate END, 7) AS CHAR)
+                   ELSE NULL
+               END AS close_rate,
+               CASE
+                   WHEN rate.pre_close_rate &gt; 0
+                       AND (#{baseCurrency} = 'CNY' OR base.pre_close_rate &gt; 0)
+                   THEN CAST(ROUND(CAST(rate.pre_close_rate AS DECIMAL(65, 30)) /
+                       CASE WHEN #{baseCurrency} = 'CNY' THEN 1 ELSE base.pre_close_rate END, 7) AS CHAR)
+                   ELSE NULL
+               END AS pre_close_rate,
+               CASE
+                   WHEN #{baseCurrency} = 'CNY' THEN rate.rt_update_date
+                   WHEN rate.currency_name_en = 'CNY' THEN base.rt_update_date
+                   ELSE LEAST(rate.rt_update_date, base.rt_update_date)
+               END AS rt_update_date,
+               CASE WHEN rate.currency_name_en = 'CNY' THEN base.update_time ELSE rate.update_time END AS update_time
+        FROM source_rates rate
+        LEFT JOIN daily_rates base ON base.currency_name_en = #{baseCurrency} AND base.row_num = 1
+        WHERE rate.currency_name_en != #{baseCurrency}
+        <if test="condition.keyword != null and condition.keyword != ''">
+            AND (rate.currency_name_cn LIKE CONCAT('%', #{condition.keyword}, '%')
+                OR rate.currency_name_en LIKE CONCAT('%', #{condition.keyword}, '%'))
+        </if>
+        ORDER BY rate.order_num, rate.currency_name_en
+    </sql>
+
+    <select id="getDisplayRateList" resultMap="DisplayResultMap">
+        <include refid="displayRateQuery"/>
+    </select>
+
+    <select id="getDisplayRatePage" resultMap="DisplayResultMap">
+        <include refid="displayRateQuery"/>
+    </select>
+
+    <select id="getList" resultMap="BaseResultMap">
+        select id,
+               currency_id,
+               currency_name_cn,
+               currency_name_en,
+               order_num,
+               close_rate,
+               pre_close_rate,
+               rt_update_date
+        from sys_exchange_rate
+        where
+        update_time BETWEEN CONCAT(#{condition.date},' 00:00:00') AND CONCAT(#{condition.date},' 23:59:59')
+        <if test="condition.keyword != null and condition.keyword != '' ">
+            and
+            (currency_name_cn like concat('%', #{condition.keyword}, '%')
+            or currency_name_en like concat('%',#{condition.keyword}, '%'))
+        </if>
+        order by order_num
+    </select>
+
+    <select id="listBySubmitDateAndCurrency" resultType="com.huake.erp.model.system.entity.SysExchangeRate">
+        select id,
+        currency_id,
+        currency_name_cn,
+        currency_name_en,
+        order_num,
+        COALESCE(
+        close_rate,
+            (
+            SELECT er2.close_rate
+            FROM sys_exchange_rate er2
+            WHERE er2.currency_id = er1.currency_id
+            AND er2.rt_update_date &lt; er1.rt_update_date
+             AND er2.close_rate IS NOT NULL
+             ORDER BY er2.rt_update_date DESC
+             LIMIT 1
+            )
+        ) AS close_rate,
+        pre_close_rate,
+        rt_update_date,
+        update_time
+        from sys_exchange_rate er1
+        where
+        DATE (update_time) IN
+        <foreach collection="submitDates" item="submitDate" open=" (" close=")" separator=",">
+            #{submitDate}
+        </foreach>
+        AND currency_name_en IN
+        <foreach collection="currencyNames" item="currency" open=" (" close=")" separator=",">
+            #{currency}
+        </foreach>
+    </select>
+
+    <select id="selectRatesByCurrencyAndUpdateTime" resultMap="BaseResultMap">
+        select id,
+        currency_id,
+        currency_name_cn,
+        currency_name_en,
+        order_num,
+        close_rate,
+        pre_close_rate,
+        rt_update_date,
+        update_time
+        from sys_exchange_rate
+        where
+        DATE (update_time) IN
+        <foreach collection="submitDates" item="submitDate" open=" (" close=")" separator=",">
+            #{submitDate}
+        </foreach>
+        AND currency_name_en IN
+        <foreach collection="currencies" item="currency" open=" (" close=")" separator=",">
+            #{currency}
+        </foreach>
+    </select>
+
+    <select id="getRateMapByCurrencyAndDate" resultMap="BaseResultMap">
+        select
+            currency_name_en, close_rate, update_time
+        from sys_exchange_rate
+        <where>
+            <if test="currencyNameList != null and currencyNameList.size() > 0">
+                and currency_name_en in
+                <foreach collection="currencyNameList" item="currencyName" open="(" separator="," close=")">
+                    #{currencyName}
+                </foreach>
+            </if>
+            <if test="submitDateList != null and submitDateList.size() > 0">
+                and DATE(update_time) in
+                <foreach collection="submitDateList" item="submitDate" open="(" separator="," close=")">
+                    #{submitDate}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="getCurrentRateWithCurrencyEnName" resultMap="BaseResultMap">
+        SELECT
+        t.currency_name_en,
+        t.close_rate
+        FROM (
+        SELECT
+        currency_name_en,
+        close_rate,
+        ROW_NUMBER() OVER (PARTITION BY currency_name_en ORDER BY update_time DESC) as rn
+        FROM
+        sys_exchange_rate
+        <where>
+            <if test="currencyNameList != null and currencyNameList.size() > 0">
+                currency_name_en in
+                <foreach collection="currencyNameList" item="currencyName" open="(" separator="," close=")">
+                    #{currencyName}
+                </foreach>
+            </if>
+        </where>
+        ) t
+        WHERE t.rn = 1;
+    </select>
+
+</mapper>
+

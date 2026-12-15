@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysUserOrgMapper">
+
+
+    <!--批量查询人员组织结构信息-->
+    <resultMap id="orgResultMap" type="com.huake.erp.user.vo.resp.SysUserOrgDetailVo">
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="orgName" column="org_name" jdbcType="VARCHAR"/>
+        <result property="branchLeader" column="branch_leader" jdbcType="BIGINT"/>
+        <result property="branchLeaderName" column="branch_leader_name" jdbcType="VARCHAR"/>
+        <result property="immediateLeader" column="immediate_leader" jdbcType="BIGINT"/>
+        <result property="immediateLeaderName" column="immediate_leader_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <select id="getUserOrgByUserIds" resultMap="orgResultMap">
+        SELECT
+        su.user_id,
+        su.org_id,
+        so.org_name,
+        su.branch_leader,
+        su2.real_name as branch_leader_name,
+        su.immediate_leader,
+        su3.real_name as immediate_leader_name
+        FROM
+        sys_user su
+        LEFT JOIN sys_organization so ON so.org_id = su.org_id
+        LEFT JOIN sys_user su2 ON su2.user_id = su.branch_leader
+        LEFT JOIN sys_user su3 ON su3.user_id = su.immediate_leader
+        <where>
+            <if test="orgId != null">
+                and su.org_id = #{orgId}
+            </if>
+            <if test="userIds != null and userIds.size() > 0">
+                and su.user_id in
+                <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <!--批量查询人员角色结构信息-->
+    <resultMap id="roleResultMap" type="com.huake.erp.user.vo.resp.SysUserRoleVo">
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <collection property="role" ofType="com.huake.erp.user.entity.SysRole">
+            <id property="roleId" column="role_id" jdbcType="BIGINT"/>
+            <result property="roleName" column="role_name" jdbcType="VARCHAR"/>
+            <result property="orgId" column="role_id" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <select id="getUserRoleByUserIds" resultMap="roleResultMap">
+        SELECT
+        u.user_id, r.org_id, r.role_id, r.role_name
+        FROM
+        sys_user u
+        LEFT JOIN sys_user_role sur ON u.user_id = sur.user_id
+        LEFT JOIN sys_role r ON r.role_id = sur.role_id and r.org_id = u.org_id
+        <where>
+            <if test="orgId != null">
+                r.org_id = #{orgId} and
+            </if>
+            u.user_id in
+            <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 查询当前组织下所有用户的直属主管 -->
+    <select id="listImmediateLeader" resultType="java.util.Map">
+        SELECT distinct su2.user_id as immediate_leader,
+        su2.real_name
+        FROM sys_user su
+        left join sys_user su2 on su2.user_id = su.immediate_leader
+        left join sys_user_dept ud on ud.user_id = su.user_id
+        WHERE su.immediate_leader IS NOT NULL
+        <if test="user.orgId != null">
+            AND su.org_id = #{user.orgId}
+        </if>
+        <if test="user.deptId != null">
+            AND ud.dept_id = #{user.deptId}
+        </if>
+        AND su2.delete_flag = 0
+        AND su.user_status = 0
+    </select>
+
+
+    <!--获取指定用户在指定组织的直属上级-->
+    <select id="getUserImmediateLeader" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT su2.*
+        FROM sys_user su
+                 LEFT JOIN sys_user su2 ON su2.user_id = su.immediate_leader
+        WHERE su.org_id = #{orgId}
+          AND su.user_id = #{userId}
+          AND su.immediate_leader IS NOT NULL
+    </select>
+
+
+    <!--获取指定用户在指定组织的分管领导-->
+    <select id="getUserBranchLeader" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT su2.*
+        FROM sys_user su
+                 LEFT JOIN sys_user su2 ON su2.user_id = su.branch_leader
+        WHERE su.org_id = #{orgId}
+          AND su.user_id = #{userId}
+          AND su.branch_leader IS NOT NULL
+    </select>
+    <select id="getUserImmediateLeaders" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT su2.*
+        FROM sys_user su
+        LEFT JOIN sys_user su2 ON su2.user_id = su.immediate_leader
+        WHERE su.org_id = #{orgId}
+        AND su.immediate_leader IS NOT NULL
+        AND su.user_id IN
+        <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="getUserBranchLeaders" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT su2.*
+        FROM sys_user su
+        LEFT JOIN sys_user su2 ON su2.user_id = su.branch_leader
+        WHERE su.org_id = #{orgId}
+        AND su.branch_leader IS NOT NULL
+        AND su.user_id IN
+        <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="selectUserBranchLeaderResp" resultType="com.huake.erp.user.vo.resp.SysUserLeaderRespVo">
+        WITH recursive region_temp AS (SELECT user_id,branch_leader leader_id,delete_flag
+        FROM sys_user
+        <where>
+            user_id in
+            <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+        UNION ALL
+        SELECT su.user_id,su2.user_id leader_id, su.delete_flag
+        FROM sys_user su
+        INNER JOIN sys_user su2 on su.org_id = su2.org_id and su.delete_flag = 0 and su2.delete_flag = 0
+        and (su2.branch_leader = su.user_id) and su2.org_id = #{orgId}
+        INNER JOIN region_temp on region_temp.user_id = su2.user_id)
+        SELECT region_temp.user_id, region_temp.user_id leader_id
+        FROM region_temp
+        WHERE region_temp.delete_flag = 0
+    </select>
+    <select id="getUserImmediateLeaderResp" resultType="com.huake.erp.user.vo.resp.SysUserLeaderRespVo">
+        WITH recursive region_temp AS (SELECT user_id,immediate_leader leader_id,delete_flag
+        FROM sys_user
+        <where>
+            user_id in
+            <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+        UNION ALL
+        SELECT su.user_id,su2.user_id leader_id, su.delete_flag
+        FROM sys_user su
+        INNER JOIN sys_user su2 on su.org_id = su2.org_id and su.delete_flag = 0 and su2.delete_flag = 0
+        and (su2.immediate_leader = su.user_id) and su2.org_id = #{orgId}
+        INNER JOIN region_temp on region_temp.user_id = su2.user_id)
+        SELECT region_temp.user_id, region_temp.user_id leader_id
+        FROM region_temp
+        WHERE region_temp.delete_flag = 0
+    </select>
+
+    <!-- 查询当前组织下所有用户的分属主管 -->
+    <select id="listBranchLeader" resultType="com.huake.erp.model.base.vo.UserIdName">
+        select distinct
+        su2.user_id as userId,
+        su2.real_name as realName
+        from sys_user u
+        LEFT JOIN sys_user_role sur ON u.user_id = sur.user_id
+        LEFT JOIN sys_role r ON r.role_id = sur.role_id and r.org_id = u.org_id
+        left join sys_user_dept ud on ud.user_id = u.user_id
+        left join sys_dept d on d.dept_id = ud.dept_id and d.org_id = u.org_id
+        left join sys_user su2 on su2.user_id = u.branch_leader
+        where u.delete_flag = 0
+        <if test="user.orgId != null">
+            AND u.org_id = #{user.orgId}
+            AND d.org_id = #{user.orgId}
+            AND r.org_id = #{user.orgId}
+        </if>
+        <if test="user.deptId != null">
+            AND (ud.dept_id = #{user.deptId} or d.parent_id = #{user.deptId})
+        </if>
+        <if test="user.userId != null">
+            AND u.user_id = #{user.userId}
+        </if>
+        <if test="user.userStatus != null">
+            AND u.user_status = #{user.userStatus}
+        </if>
+        <if test="user.userIdList != null and user.userIdList.size() > 0">
+            AND u.user_id IN
+            <foreach collection="user.userIdList" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        <if test="user.deptIds != null and user.deptIds.size() > 0">
+            AND ud.dept_id IN
+            <foreach collection="user.deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="user.roleIds != null and user.roleIds.size() > 0">
+            AND sur.role_id IN
+            <foreach collection="user.roleIds" item="roleId" open="(" close=")" separator=",">
+                #{roleId}
+            </foreach>
+        </if>
+        <if test="user.keyword != null and user.keyword != ''">
+            AND (u.user_code like concat('%', #{user.keyword}, '%')
+            or u.user_no like concat('%', #{user.keyword}, '%')
+            or u.real_name like concat('%', #{user.keyword}, '%')
+            or u.user_en_name like concat('%', #{user.keyword}, '%'))
+        </if>
+        <!-- 数据范围过滤 -->
+        ${user.params.dataScope}
+    </select>
+</mapper>
+

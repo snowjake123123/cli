@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysOrgSchemeFieldMapper">
+
+    <resultMap id="sysOrgFieldSimpleVo" type="com.huake.erp.model.system.vo.resp.SysOrgFieldSimpleVo">
+        <id column="s_id" property="id"/>
+        <id column="field_id" property="fieldId"/>
+        <result column="field_code" property="fieldCode"/>
+        <result column="field_name" property="fieldName"/>
+        <result column="field_type" property="fieldType"/>
+        <result column="is_show" property="isShow"/>
+        <result column="is_hidden" property="isHidden"/>
+        <result column="sort" property="sort"/>
+    </resultMap>
+
+    <resultMap id="listFieldMap" type="com.huake.erp.model.system.vo.resp.SysOrgFieldSchemeVo">
+        <id column="id" property="id"/>
+        <result column="scheme_name" property="schemeName"/>
+        <result column="scheme_code" property="schemeCode"/>
+        <result column="menu_id" property="menuId"/>
+        <collection property="fieldList" resultMap="sysOrgFieldSimpleVo"/>
+    </resultMap>
+
+    <select id="listField" resultMap="listFieldMap">
+        SELECT
+        scheme.id,
+        scheme.scheme_name,
+        scheme.scheme_code,
+        scheme.menu_id,
+        s_f.id AS s_id,
+        b_f.id AS field_id,
+        b_f.field_code,
+        b_f.field_name,
+        IF(o_f.field_id is null, 1, o_f.field_type) AS field_type,
+        IF(s_f.id is null, 1, s_f.is_show) AS is_show,
+        CASE
+            WHEN s_f.is_hidden IS NOT NULL THEN s_f.is_hidden
+            ELSE f.is_hidden_config
+        END                                     AS is_hidden,
+        f.sort
+        FROM
+        sys_rule_field_scheme scheme
+        LEFT JOIN sys_rule_bill_module bm ON bm.bill_id = scheme.bill_id
+        LEFT JOIN sys_rule_bill_field b_f ON b_f.mdl_id = bm.id
+        LEFT JOIN sys_rule_field f ON f.scheme_id = scheme.id AND f.field_id = b_f.id
+        LEFT JOIN sys_org_field o_f ON o_f.field_id = b_f.id AND o_f.org_id = #{orgId}
+        LEFT JOIN sys_org_scheme_field s_f ON s_f.scheme_id = scheme.id
+        AND s_f.field_id = b_f.id
+        AND s_f.org_id = #{orgId}
+        WHERE
+        scheme.menu_id = #{menuId}
+        AND scheme.scheme_type = 1
+        AND f.is_enable_config = 1 AND f.tenant_enable = 1
+        <!--          AND (o_f.is_enable is null OR o_f.is_enable = 1)-->
+        ORDER BY
+        scheme.scheme_type,
+        scheme.create_time,
+        bm.sort,
+        s_f.sort,
+        f.sort
+    </select>
+
+
+    <select id="list" resultType="com.huake.erp.model.system.entity.SysOrgSchemeField">
+        SELECT s_f.*
+        FROM sys_org_scheme_field s_f
+                 INNER JOIN sys_rule_field_scheme scheme ON scheme.id = s_f.scheme_id
+        WHERE scheme.menu_id = #{menuId}
+          AND s_f.org_id = #{orgId}
+        ORDER BY scheme.id,
+                 s_f.sort
+    </select>
+</mapper>

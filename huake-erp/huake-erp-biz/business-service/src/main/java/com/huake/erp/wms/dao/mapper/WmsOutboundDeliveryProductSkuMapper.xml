@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutboundDeliveryProductSkuMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsOutboundDeliveryProductSku">
+        <id column="outbound_delivery_product_sku_id" property="outboundDeliveryProductSkuId" />
+        <result column="outbound_delivery_product_id" property="outboundDeliveryProductId" />
+        <result column="pd_id" property="pdId" />
+        <result column="sku_pd_id" property="skuPdId" />
+        <result column="sku_pd_code" property="skuPdCode" />
+        <result column="replenish_specs" property="replenishSpecs" />
+        <result column="send_num" property="sendNum" />
+        <result column="outbound_unit_price" property="outboundUnitPrice" />
+        <result column="outbound_cost" property="outboundCost" />
+        <result column="unit_price_FIFO" property="unitPriceFIFO" />
+        <result column="unit_price_MWAM" property="unitPriceMWAM" />
+        <result column="cost_FIFO" property="costFIFO" />
+        <result column="cost_MWAM" property="costMWAM" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        outbound_delivery_product_sku_id, outbound_delivery_product_id, pd_id, sku_pd_id, sku_pd_code, replenish_specs,
+        send_num, outbound_unit_price, outbound_cost, unit_price_FIFO, unit_price_MWAM, cost_FIFO, cost_MWAM
+    </sql>
+
+    <select id="getProductSkusByOrderId" resultType="com.huake.erp.wms.vo.resp.WmsOutboundProductMoveVo">
+        select wodp.sale_order_id as order_id,
+               wodp.sale_order_type as order_type,
+               wodps.giveaway_quantity as giveaway_outbound_count,
+               wodps.*,
+               <!-- 赠品出库数量列名与 VO 字段 giveawayOutboundCount 不一致，必须显式别名，否则字段恒空导致剩余赠品累加 NPE -->
+               wodps.giveaway_quantity as giveawayOutboundCount,
+               bpss.*,
+               bsss.*
+        From wms_outbound_delivery_product_sku wodps
+        left join wms_outbound_delivery_product wodp on wodp.outbound_delivery_product_id = wodps.outbound_delivery_product_id
+        LEFT JOIN wms_outbound_delivery_base wodb on wodb.bill_id = wodp.bill_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = wodps.sku_snapshot_id
+        <where>
+            wodb.delete_flag = 0
+            <if test="orderIds != null and orderIds.size() > 0">
+                and wodp.sale_order_id in
+                <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+                    #{orderId}
+                </foreach>
+            </if>
+            <if test="orderTypes != null and orderTypes.size() > 0">
+                and wodp.sale_order_type in
+                <foreach collection="orderTypes" item="orderType" open="(" separator="," close=")">
+                    #{orderType}
+                </foreach>
+            </if>
+            <if test="pdIds != null and pdIds.size() > 0">
+                and bpss.pd_id in
+                <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+            <if test="skuPdIds != null and skuPdIds.size() > 0">
+                and bsss.sku_pd_id in
+                <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+                    #{skuPdId}
+                </foreach>
+            </if>
+            <if test="excludeProductSkuIds != null and excludeProductSkuIds.size() > 0">
+                and wodps.outbound_delivery_product_sku_id not in
+                <foreach collection="excludeProductSkuIds" item="excludeProductSkuId" open="(" separator="," close=")">
+                    #{excludeProductSkuId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getHistorySkuByPdSkuId" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryProductSku">
+        SELECT *
+        FROM (
+            select
+            wodps.outbound_delivery_product_sku_id,
+            wodps.outbound_delivery_product_id,
+            wodps.send_num,
+            wodps.outbound_unit_price,
+            wodps.outbound_cost,
+            wodps.unit_price_FIFO,
+            wodps.unit_price_MWAM,
+            wodps.cost_FIFO,
+            wodps.cost_MWAM,
+            wodps.giveaway_unit_price,
+            wodps.giveaway_quantity,
+            wodps.giveaway_outbound_cost,
+            wodps.sku_snapshot_id,
+            bsss.sku_pd_id,
+            bsss.sku_pd_code,
+            bsss.supplier_id,
+            bsss.supplier_code,
+            bsss.supplier_name,
+            bsss.supplier_type,
+            bsss.supply_grade,
+            bsss.replenish_specs,
+            bsss.manufacturer_no,
+            bsss.production_cycle,
+            bsss.sku_pd_remark,
+            ROW_NUMBER() OVER (PARTITION BY bsss.sku_pd_code ORDER BY wodb.submit_date DESC) AS rn
+            From wms_outbound_delivery_product_sku wodps
+            left join wms_outbound_delivery_product wodp on wodp.outbound_delivery_product_id =
+            wodps.outbound_delivery_product_id
+            LEFT JOIN wms_outbound_delivery_base wodb on wodb.bill_id = wodp.bill_id
+            LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+            LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = wodps.sku_snapshot_id
+            <where>
+                wodb.delete_flag = 0
+                and wodb.submit_date is not null
+                and bsss.sku_pd_code in
+                <foreach collection="skuPdCodes" item="skuPdCode" open="(" separator="," close=")">
+                    #{skuPdCode}
+                </foreach>
+                and wodps.outbound_delivery_product_sku_id not in
+                <foreach collection="excludeIds" item="excludeId" open="(" separator="," close=")">
+                    #{excludeId}
+                </foreach>
+                and wodps.outbound_unit_price is not null
+                and wodps.outbound_unit_price != 0
+            </where>
+        ) ranked WHERE rn = 1;
+    </select>
+    <select id="selectSkuByProductIds" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryProductSku">
+        SELECT wodps.*, bsss.*
+        FROM wms_outbound_delivery_product_sku wodps LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = wodps.sku_snapshot_id
+        WHERE wodps.outbound_delivery_product_id IN
+        <foreach collection="productIdList" item="productId" open="(" separator="," close=")">
+            #{productId}
+        </foreach>
+    </select>
+    <select id="selectByProductSkuId" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryProductSku">
+        SELECT wodps.*, bsss.*
+        FROM wms_outbound_delivery_product_sku wodps LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = wodps.sku_snapshot_id
+        WHERE wodps.outbound_delivery_product_sku_id = #{id}
+    </select>
+
+    <!-- 通过【销售订单ID集】查询产品的出库总成本 -->
+    <select id="sumPdTotalCostByPackingIdList" resultType="java.util.Map">
+        SELECT
+        bpss.`pd_id`,
+        SUM(IFNULL(t1.`outbound_cost`, 0) + IFNULL(t1.`giveaway_outbound_cost`, 0)) AS `outbound_cost`
+        FROM
+        `wms_outbound_delivery_product_sku` t1
+        JOIN `wms_outbound_delivery_product` t2 ON t1.`outbound_delivery_product_id` = t2.`outbound_delivery_product_id`
+        join `wms_outbound_delivery_base` t3 on t3.`bill_id` = t2.`bill_id`
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = t2.spu_snapshot_id
+        WHERE
+        t3.`delete_flag` = 0
+        and t2.`sale_order_type` in (12, 13)
+        AND t3.`bill_status` = 3 AND t2.`sale_order_id` IN
+        <foreach collection="saleOrderIds" item="saleOrderId" separator="," open="(" close=")">
+            #{saleOrderId}
+        </foreach>
+        GROUP BY bpss.`pd_id`
+    </select>
+</mapper>

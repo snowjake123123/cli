@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttOvertimeScopeMapper">
+
+    <!-- 含对象名称的范围声明行映射（联查 sys_dept / hr_employee_file_base 实时带出 object_name，不落快照；
+         取名统一用员工档案 employee_name，与 deptFindUser 选人弹窗的数据源保持一致） -->
+    <resultMap id="ScopeVoResultMap" type="com.huake.erp.hr.vo.resp.attendance.HrAttOvertimeScopeVo">
+        <id column="id" property="id"/>
+        <result column="rule_id" property="ruleId"/>
+        <result column="object_type" property="objectType"/>
+        <result column="object_id" property="objectId"/>
+        <result column="object_name" property="objectName"/>
+    </resultMap>
+
+    <!-- 按加班规则ID集合批量查询范围声明行（联查带出对象名称） -->
+    <select id="selectVoByRuleIds" resultMap="ScopeVoResultMap">
+        SELECT s.id, s.rule_id, s.object_type, s.object_id,
+               CASE s.object_type
+                   WHEN 1 THEN d.dept_name
+                   WHEN 2 THEN e.employee_name
+                   ELSE NULL
+               END AS object_name
+        FROM hr_att_overtime_scope s
+        LEFT JOIN sys_dept d ON s.object_type = 1 AND s.object_id = d.dept_id AND d.delete_flag = 0
+        LEFT JOIN hr_employee_file_base e ON s.object_type = 2 AND s.object_id = e.id
+        WHERE s.org_id = #{orgId}
+          AND s.rule_id IN
+        <foreach collection="ruleIds" item="ruleId" open="(" separator="," close=")">
+            #{ruleId}
+        </foreach>
+        ORDER BY s.rule_id, s.id
+    </select>
+
+    <!-- 部门组织归属校验：命中的部门必须属于当前组织且未删除 -->
+    <select id="countDeptInOrg" resultType="int">
+        SELECT COUNT(1) FROM sys_dept
+        WHERE org_id = #{orgId}
+          AND delete_flag = 0
+          AND dept_id IN
+        <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+            #{deptId}
+        </foreach>
+    </select>
+
+    <!-- 员工档案组织归属校验：命中的档案必须属于当前组织 -->
+    <select id="countEmployeeInOrg" resultType="int">
+        SELECT COUNT(1) FROM hr_employee_file_base
+        WHERE org_id = #{orgId}
+          AND id IN
+        <foreach collection="employeeIds" item="employeeId" open="(" separator="," close=")">
+            #{employeeId}
+        </foreach>
+    </select>
+
+    <!-- 按待保存范围实时联查对象名称（部门名/人员名），供保存前预检展示待保存范围名称 -->
+    <select id="selectVoByObjects" resultMap="ScopeVoResultMap">
+        SELECT t.object_type, t.object_id,
+               CASE t.object_type
+                   WHEN 1 THEN d.dept_name
+                   WHEN 2 THEN e.employee_name
+                   ELSE NULL
+               END AS object_name
+        FROM (
+            <foreach collection="scopes" item="scope" separator=" UNION ALL ">
+                SELECT #{scope.objectType} AS object_type, #{scope.objectId} AS object_id
+            </foreach>
+        ) t
+        LEFT JOIN sys_dept d ON t.object_type = 1 AND d.dept_id = t.object_id
+            AND d.org_id = #{orgId} AND d.delete_flag = 0
+        LEFT JOIN hr_employee_file_base e ON t.object_type = 2 AND e.id = t.object_id AND e.org_id = #{orgId}
+    </select>
+
+    <!--
+      批量新增适用范围行（替代 MP 逐条 save）：
+      1. 主键 id 必须由调用方显式生成（自定义 XML 插入不走 MP 的 IdType.ASSIGN_ID 填充链路）；
+      2. 本表不在租户忽略名单内，租户拦截器对本语句生效，故显式写出 tenant_id 列与值，不使用 @InterceptorIgnore；
+      3. object_name 已移除，名称一律查询时实时联查，此处不落快照。
+    -->
+    <insert id="insertBatch">
+        INSERT INTO hr_att_overtime_scope
+            (id, rule_id, object_type, object_id, create_by, create_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="scopeList" item="item" separator=",">
+            (#{item.id}, #{item.ruleId}, #{item.objectType}, #{item.objectId},
+             #{item.createBy, jdbcType=BIGINT}, #{item.createTime},
+             #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+</mapper>

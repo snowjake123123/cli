@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.app.MailAccountAppMapper">
+
+    <resultMap id="DistributeAppRespVoResultMap" type="com.huake.erp.mail.vo.app.resp.AccountDistributeAppRespVo">
+        <id column="account_id" property="id" jdbcType="BIGINT"/>
+        <id column="account_no" property="mail" jdbcType="VARCHAR"/>
+        <id column="real_name" property="name" jdbcType="VARCHAR"/>
+        <id column="user_code" property="code" jdbcType="VARCHAR"/>
+        <id column="account_nickname" property="nickname" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <select id="distribute" resultMap="DistributeAppRespVoResultMap">
+        SELECT
+            account.account_id,
+            us.real_name,
+            account.account_no,
+            account.account_nickname,
+            us.user_code
+        FROM mail_account account
+                 INNER JOIN ${erp_db}.sys_user us ON account.user_id = us.user_id
+                 LEFT JOIN (
+            SELECT
+                mc.contact_address,
+                MAX(mc.mail_id) AS max_mail_id
+            FROM mail_contacts mc
+                     INNER JOIN mail_info mi ON mc.mail_id = mi.mail_id
+            WHERE mi.delete_flag = 0
+              AND mi.org_id = #{orgId}
+              AND mc.contact_type = 4
+            GROUP BY mc.contact_address
+        ) latest ON account.account_no = latest.contact_address
+        WHERE account.org_id = #{orgId}
+          AND account.delete_flag = 0
+        ORDER BY COALESCE(latest.max_mail_id, 0) DESC, account.account_id DESC
+        LIMIT 10
+    </select>
+</mapper>
+

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsReturnOutboundDeliveryProductMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsReturnOutboundDeliveryProduct">
+        <id column="id" property="id"/>
+        <result column="spu_snapshot_id" property="spuSnapshotId"/>
+        <result column="sku_snapshot_id" property="skuSnapshotId"/>
+        <result column="bill_id" property="billId"/>
+        <result column="order_num" property="orderNum"/>
+        <result column="return_num" property="returnNum"/>
+        <result column="entry_count" property="entryCount"/>
+        <result column="production_count" property="productionCount"/>
+        <result column="outbound_unit_price" property="outboundUnitPrice"/>
+        <result column="outbound_cost" property="outboundCost"/>
+        <result column="unit_price_FIFO" property="unitPriceFIFO" />
+        <result column="unit_price_MWAM" property="unitPriceMWAM" />
+        <result column="cost_FIFO" property="costFIFO" />
+        <result column="cost_MWAM" property="costMWAM" />
+        <result column="return_reason_id" property="returnReasonId"/>
+        <result column="return_reason" property="returnReason"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="remark" property="remark"/>
+    </resultMap>
+
+    <update id="updateProductsRemark">
+        <foreach collection="products" item="item" separator=";">
+            update wms_return_outbound_delivery_product
+            set remark = #{item.remark} ,
+            outbound_unit_price = #{item.outboundUnitPrice},
+            outbound_cost = #{item.outboundCost} where id = #{item.id}
+        </foreach>
+    </update>
+    <!-- 单语句 JOIN 派生表批量更新：分号拼接多语句时 JDBC executeUpdate 只返回第一条语句的影响行数，
+         调用方按 == products.size() 校验会误判失败；条件必须放 WHERE，保留 WHERE 才不会被
+         BlockAttackInnerInterceptor 当作全表更新拦截 -->
+    <update id="updateCost">
+        update wms_return_outbound_delivery_product wrodp
+        INNER JOIN (
+            <foreach collection="products" item="item" separator="UNION ALL">
+                SELECT #{item.id} AS product_id,
+                       #{item.outboundUnitPrice} AS outbound_unit_price,
+                       #{item.outboundCost} AS outbound_cost,
+                       #{item.unitPriceFIFO} AS unit_price_fifo,
+                       #{item.unitPriceMWAM} AS unit_price_mwam,
+                       #{item.costFIFO} AS cost_fifo,
+                       #{item.costMWAM} AS cost_mwam
+            </foreach>
+        ) request_update
+        set wrodp.outbound_unit_price = request_update.outbound_unit_price,
+            wrodp.outbound_cost = request_update.outbound_cost,
+            wrodp.unit_price_FIFO = request_update.unit_price_fifo,
+            wrodp.unit_price_MWAM = request_update.unit_price_mwam,
+            wrodp.cost_FIFO = request_update.cost_fifo,
+            wrodp.cost_MWAM = request_update.cost_mwam
+        where wrodp.id = request_update.product_id
+    </update>
+    <sql id="outbound_prd_sql">
+        wrodp.id,
+        wrodp.bill_id,
+        wrodp.spu_snapshot_id,
+        wrodp.sku_snapshot_id,
+        wrodp.order_num,
+        wrodp.return_num,
+        wrodp.entry_count,
+        wrodp.outbound_unit_price,
+        wrodp.outbound_cost,
+        wrodp.unit_price_FIFO,
+        wrodp.unit_price_MWAM,
+        wrodp.cost_FIFO,
+        wrodp.cost_MWAM,
+        wrodp.production_count,
+        wrodp.return_reason_id,
+        wrodp.return_reason,
+        wrodp.remark,
+        wrodp.tenant_id
+    </sql>
+
+    <sql id="snapshot_prd_sql">
+        bpss.spu_snapshot_id,
+        bpss.snapshot_order_id,
+        bpss.snapshot_order_type,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.meter_unit_name,
+        bpss.meter_unit_en_name,
+        bpss.meter_unit_symbol,
+        bpss.brand_id,
+        bpss.brand_name_cn,
+        bpss.brand_name_en,
+        bpss.country_id,
+        bpss.place_origin,
+        bpss.sell_by_date,
+        bpss.sell_date_unit,
+        bpss.pd_remark,
+        bpss.create_time,
+        bpsk.sku_pd_id,
+        bpsk.sku_pd_code
+    </sql>
+    <sql id="pd_all_col">
+        select
+        <include refid="outbound_prd_sql"/>,
+        <include refid="snapshot_prd_sql"/>,
+        asp.returns_norm_count,
+        asp.returns_gift_count,
+        asp.returns_inferior_count
+        from wms_return_outbound_delivery_product wrodp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wrodp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bpsk ON bpsk.sku_snapshot_id = wrodp.sku_snapshot_id
+        LEFT JOIN wms_return_outbound_delivery wrod ON wrod.bill_id = wrodp.bill_id
+        LEFT JOIN (
+        -- 采购退货/生产退货 (bill_type 42/43) 从批次事实聚合
+        select batch.sku_snapshot_id,
+        batch.bill_id,
+        SUM(IF(batch.warehouse_type = 1, batch.return_qty, 0)) AS returns_norm_count,
+        SUM(IF(batch.warehouse_type = 2, batch.return_qty, 0)) AS returns_gift_count,
+        SUM(IF(batch.warehouse_type = 3, batch.return_qty, 0)) AS returns_inferior_count
+        from biz_supply_return_batch batch
+        GROUP BY batch.bill_id, batch.sku_snapshot_id
+        UNION ALL
+        -- 销售退货 (bill_type 41) 从 biz_sale_return_product_sku 获取
+        select sku.sku_snapshot_id,
+        sku.bill_id,
+        sku.returns_count AS returns_norm_count,
+        0 AS returns_gift_count,
+        0 AS returns_inferior_count
+        from biz_sale_return_product_sku sku
+        ) asp ON asp.bill_id = wrod.source_order_id AND asp.sku_snapshot_id = bpsk.sku_snapshot_id
+    </sql>
+    <select id="listByBillIds" resultType="com.huake.erp.wms.entity.WmsReturnOutboundDeliveryProduct">
+        <include refid="pd_all_col"/>
+        where wrodp.bill_id in
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+    </select>
+    <select id="selectPdInfoById" resultType="com.huake.erp.wms.entity.WmsReturnOutboundDeliveryProduct">
+        <include refid="pd_all_col"/>
+        where wrodp.id = #{id}
+    </select>
+</mapper>

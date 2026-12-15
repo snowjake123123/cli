@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysBrandMapper">
+
+    <!--Long brandId, String brandCode, String deptId, String brandNameCn, String brandNameEn, Date registerDate, String reviewCycle, String createName, Date createTime-->
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.model.system.vo.resp.SysBrandPageVo">
+        <!--@Table sys_brand-->
+        <id property="brandId" column="brand_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="orgName" column="org_name" jdbcType="VARCHAR"/>
+        <result property="brandNameCn" column="brand_name_cn" jdbcType="VARCHAR"/>
+        <result property="isEnabled" column="is_enabled" jdbcType="INTEGER"/>
+        <result property="brandNameEn" column="brand_name_en" jdbcType="VARCHAR"/>
+        <result property="registerDate" column="register_date" jdbcType="TIMESTAMP"/>
+        <result property="registerAddress" column="register_address" jdbcType="TIMESTAMP"/>
+        <result property="reviewCycle" column="review_cycle" jdbcType="VARCHAR"/>
+        <result property="createName" column="createName" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+
+        <result property="companyNameCn" column="company_name_cn" jdbcType="VARCHAR"/>
+        <result property="telephone" column="telephone" jdbcType="VARCHAR"/>
+        <result property="email" column="email" jdbcType="VARCHAR"/>
+        <result property="brandSite" column="brand_site" jdbcType="VARCHAR"/>
+    </resultMap>
+    <sql id="selectBrandVo">
+        select b.brand_id,
+               b.brand_code,
+               b.org_id,
+               b.brand_name_cn,
+               b.brand_name_en,
+               b.is_enabled,
+               b.register_date,
+               b.register_address,
+               b.review_cycle,
+               b.delete_flag,
+               b.create_by,
+               b.create_time,
+               b.update_by,
+               b.register_code,
+               b.update_time,
+               b.tenant_id,
+               b.logo_id,
+               IFNULL((select sf.file_path from sys_file sf where sf.file_id = b.logo_id),
+                      null) as logoPath,
+               b.company_name_cn,
+               b.company_name_en,
+               b.telephone,
+               b.email,
+               b.brand_site,
+               b.business_address,
+               b.business_address_en,
+               b.post_code,
+               u.real_name     createName
+        from sys_brand b
+                 left join sys_user u on u.user_id = b.create_by
+                 left join sys_organization o on o.org_id = b.org_id
+        where b.delete_flag = 0
+    </sql>
+    <!--品牌列表-->
+    <select id="selectBrandList" resultMap="BaseResultMapVo">
+        <include refid="selectBrandVo"/>
+        and b.org_id=#{brand.orgId}
+        <if test="brand.keyword != null and brand.keyword != ''">
+            AND (b.brand_name_cn like concat('%', #{brand.keyword}, '%')
+            or b.brand_name_en like concat('%', #{brand.keyword}, '%'))
+        </if>
+        <if test="brand.isEnabled != null">
+            and b.is_enabled = #{brand.isEnabled}
+        </if>
+        order by b.update_time desc
+    </select>
+    <select id="selectBrandListByName" resultType="com.huake.erp.model.system.entity.SysBrand">
+        select brand_id,
+        org_id,
+        brand_name_cn,
+        from sys_brand
+        <where>brand_name_cn = #{brandNameCn}
+            and delete_flag = #{deleteFlag}
+            and org_id=#{orgId}
+        </where>
+    </select>
+    <select id="getBrandById" resultType="com.huake.erp.model.system.vo.resp.SysBrandDetailVo">
+        <include refid="selectBrandVo"/>
+        and b.brand_id = #{brandId}
+        and b.org_id = #{orgId}
+    </select>
+    <!--逻辑删除品牌-->
+    <update id="delete">
+        update sys_brand set delete_flag = 1
+        <where>
+            <choose>
+                <when test="brandIds != null and brandIds.size > 0">
+                    brand_id in
+                    <foreach collection="brandIds" item="brandId" open="(" separator="," close=")">
+                        #{brandId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+</mapper>
+

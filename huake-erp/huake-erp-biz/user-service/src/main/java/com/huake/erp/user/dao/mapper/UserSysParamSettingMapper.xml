@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.UserSysParamSettingMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysParamSetting">
+        <!--@Table sys_param_setting-->
+        <id property="settingId" column="setting_id" jdbcType="BIGINT"/>
+        <result property="paramKey" column="param_key" jdbcType="INTEGER"/>
+        <result property="paramValue" column="param_value" jdbcType="VARCHAR"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="menuName" column="menu_name" jdbcType="VARCHAR"/>
+        <result property="paramLabel" column="param_label" jdbcType="VARCHAR"/>
+        <result property="paramSubLabel" column="param_sub_label" jdbcType="VARCHAR"/>
+        <result property="paramValueType" column="param_value_type" jdbcType="INTEGER"/>
+        <result property="paramOrder" column="param_order" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <!--查询组织对应的自定义设置项-->
+    <select id="getByParamKeyList" resultType="com.huake.erp.model.system.entity.SysParamSetting">
+        select spa.setting_id,
+        spi.menu_name,
+        spi.param_key,
+        spi.param_label,
+        spi.param_sub_label,
+        spi.param_value_type,
+        spi.param_id,
+        IFNULL(spa.param_value, spi.param_default_value) as param_value,
+        spi.param_order,
+        spa.tenant_id,
+        spa.org_id
+        from sys_param_item spi
+        left join (select setting_id, param_key, param_value, org_id, tenant_id
+        from sys_param_setting
+        where param_key IN
+        <foreach collection="paramKeyList" item="paramKey" open="(" close=")" separator=",">
+            #{paramKey}
+        </foreach>
+        and org_id = #{orgId}
+        and tenant_id = #{tenantId}) spa on spa.param_key = spi.param_key
+        where spi.param_key IN
+        <foreach collection="paramKeyList" item="paramKey" open="(" close=")" separator=",">
+            #{paramKey}
+        </foreach>
+    </select>
+
+    <!--按英文简称查币别资料id+中文名(本位币展示标签用,GGXM-2285;m_base_data 为全局表)-->
+    <select id="selectCurrencyData" resultType="com.huake.erp.model.system.entity.buildin.MBaseData">
+        select mb.base_data_id,
+        mb.cn_name
+        from m_base_data mb
+        where mb.base_data_type = 'CURRENCY'
+          and mb.en_name = #{enName}
+          and mb.delete_flag = 0
+        limit 1
+    </select>
+</mapper>
+

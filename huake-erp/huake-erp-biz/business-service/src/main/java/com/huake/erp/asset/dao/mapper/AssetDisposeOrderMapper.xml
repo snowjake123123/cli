@@ -1,0 +1,338 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  本文件别名映射：ado = asset_dispose_order（处置单头），ad = asset_dispose_detail（处置明细）。
+  注意 AssetReturnOrderMapper.xml 里 aro/ard 是归还头/归还明细，本文件的 ado/ad 与领用侧的 aro/ard 都不同表，
+  跨文件引用片段时务必看清 namespace。
+-->
+<mapper namespace="com.huake.erp.asset.dao.AssetDisposeOrderMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.asset.entity.AssetDisposeOrder">
+        <id column="dispose_order_id" property="disposeOrderId" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="bill_code" property="billCode" />
+        <result column="bill_date" property="billDate" />
+        <result column="prepared_by" property="preparedBy" />
+        <result column="prepared_name" property="preparedName" />
+        <result column="prepared_dept_id" property="preparedDeptId" />
+        <result column="prepared_dept_name" property="preparedDeptName" />
+        <result column="dispose_date" property="disposeDate" />
+        <result column="exec_user_id" property="execUserId" />
+        <result column="exec_user_name" property="execUserName" />
+        <result column="total_amount" property="totalAmount" />
+        <result column="received_amount" property="receivedAmount" />
+        <result column="settle_status" property="settleStatus" />
+        <result column="remark" property="remark" />
+        <result column="instance_id" property="instanceId" />
+        <result column="flow_status" property="flowStatus" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        tenant_id,
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        dispose_order_id, bill_code, bill_date, prepared_by, prepared_name, prepared_dept_id, prepared_dept_name, dispose_date, exec_user_id, exec_user_name, total_amount, received_amount, settle_status, remark, instance_id, flow_status, org_id
+    </sql>
+
+    <!--
+      角色数据范围（Mapper 方法上的 @AccessControl 注入 userIdsPermission）：制单人或创建人命中即可见，
+      与领用/归还侧片段同一口径；总经理、未配数据权限、范围为「全部」时不拼条件。
+    -->
+    <sql id="disposePermission">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            ado.create_by in
+            <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            or ado.prepared_by in
+            <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <!--
+      明细列（处置方式/原因/分类）一律用 exists 下钻，不 join：join 会按明细行数放大头表，
+      让 MP 自动生成的 count 虚高、分页错位。明细表无 delete_flag。
+    -->
+    <sql id="disposeWhere">
+        ado.delete_flag = 0
+        and ado.org_id = #{reqVo.orgId}
+        <include refid="disposePermission"/>
+        <choose>
+            <when test="reqVo.dateType != null and reqVo.dateType == 2">
+                <if test="reqVo.startDate != null">
+                    and ado.dispose_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </if>
+                <if test="reqVo.endDate != null">
+                    and ado.dispose_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </if>
+            </when>
+            <otherwise>
+                <if test="reqVo.startDate != null">
+                    and ado.bill_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </if>
+                <if test="reqVo.endDate != null">
+                    and ado.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </if>
+            </otherwise>
+        </choose>
+        <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+            and ado.flow_status in
+            <foreach item="item" collection="reqVo.flowStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.settleStatusList != null and reqVo.settleStatusList.size() > 0">
+            and ado.settle_status in
+            <foreach item="item" collection="reqVo.settleStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.disposeMethodList != null and reqVo.disposeMethodList.size() > 0">
+            and exists (
+            select 1 from asset_dispose_detail dm
+            where dm.dispose_order_id = ado.dispose_order_id
+            and dm.dispose_method in
+            <foreach item="item" collection="reqVo.disposeMethodList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.disposeReasonList != null and reqVo.disposeReasonList.size() > 0">
+            and exists (
+            select 1 from asset_dispose_detail dr
+            where dr.dispose_order_id = ado.dispose_order_id
+            and dr.dispose_reason in
+            <foreach item="item" collection="reqVo.disposeReasonList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and (ado.prepared_by in
+            <foreach item="item" collection="reqVo.preparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedByList.contains(0L)">or ado.prepared_by is null</if>
+            )
+        </if>
+        <if test="reqVo.preparedDeptList != null and reqVo.preparedDeptList.size() > 0">
+            and (ado.prepared_dept_id in
+            <foreach item="item" collection="reqVo.preparedDeptList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedDeptList.contains(0L)">or ado.prepared_dept_id is null</if>
+            )
+        </if>
+        <if test="reqVo.execUserList != null and reqVo.execUserList.size() > 0">
+            and (ado.exec_user_id in
+            <foreach item="item" collection="reqVo.execUserList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.execUserList.contains(0L)">or ado.exec_user_id is null</if>
+            )
+        </if>
+        <if test="reqVo.treeCategoryIds != null and reqVo.treeCategoryIds.size() > 0">
+            and exists (
+            select 1 from asset_dispose_detail cd
+            inner join asset_category_rel rel on rel.host_id = cd.dispose_detail_id and rel.host_type = 7
+            where cd.dispose_order_id = ado.dispose_order_id
+            and rel.category_id in
+            <foreach item="item" collection="reqVo.treeCategoryIds" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+            and exists (
+            select 1 from asset_dispose_detail cf
+            inner join asset_category_rel rel on rel.host_id = cf.dispose_detail_id and rel.host_type = 7
+            where cf.dispose_order_id = ado.dispose_order_id
+            and rel.category_id in
+            <foreach item="item" collection="reqVo.categoryIdList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+            ado.bill_code like concat('%', #{reqVo.keyword}, '%')
+            or ado.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or ado.exec_user_name like concat('%', #{reqVo.keyword}, '%')
+            or exists (
+            select 1 from asset_dispose_detail pk
+            where pk.dispose_order_id = ado.dispose_order_id
+            and pk.asset_name like concat('%', #{reqVo.keyword}, '%')
+            )
+            )
+        </if>
+    </sql>
+
+    <!-- 排序白名单：单据日期/处置日期/处置金额；未命中走 otherwise 常量 NULL。详见领用侧同款注释 -->
+    <sql id="disposeOrderBy">
+        order by
+        <if test="reqVo.sorts != null and reqVo.sorts.size > 0">
+            <foreach collection="reqVo.sorts" item="sort" separator="," close=",">
+                <choose>
+                    <when test="sort.sortKey == 'billDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">ado.bill_date desc</when>
+                    <when test="sort.sortKey == 'billDate'">ado.bill_date asc</when>
+                    <when test="sort.sortKey == 'disposeDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">ado.dispose_date is null, ado.dispose_date desc</when>
+                    <when test="sort.sortKey == 'disposeDate'">ado.dispose_date is null, ado.dispose_date asc</when>
+                    <when test="sort.sortKey == 'totalAmount' and 'desc'.equalsIgnoreCase(sort.sortValue)">ado.total_amount desc</when>
+                    <when test="sort.sortKey == 'totalAmount'">ado.total_amount asc</when>
+                    <otherwise>NULL</otherwise>
+                </choose>
+            </foreach>
+        </if>
+        case ado.flow_status when 4 then 1 when 2 then 2 when 7 then 2 when 0 then 3 when 1 then 4 when 6 then 4 else 5 end asc,
+        ado.update_time desc, ado.dispose_order_id desc
+    </sql>
+
+    <!-- disposeMethod/disposeReason/assetNames（明细聚合列）与 createName 由 Service 批量装配，列表 SQL 只出头表列 -->
+    <select id="findOrderPage" resultType="com.huake.erp.asset.vo.resp.AssetDisposeOrderListResp">
+        select
+        ado.dispose_order_id as disposeOrderId,
+        ado.bill_code as billCode,
+        ado.bill_date as billDate,
+        ado.prepared_by as preparedBy,
+        ado.prepared_name as preparedName,
+        ado.prepared_dept_name as preparedDeptName,
+        ado.dispose_date as disposeDate,
+        ado.exec_user_id as execUserId,
+        ado.exec_user_name as execUserName,
+        ado.total_amount as totalAmount,
+        ado.flow_status as flowStatus,
+        ado.settle_status as settleStatus,
+        ado.received_amount as receivedAmount,
+        ado.create_by as createBy,
+        ado.create_time as createTime,
+        ado.update_time as updateTime
+        from asset_dispose_order ado
+        <where>
+            <include refid="disposeWhere"/>
+        </where>
+        <include refid="disposeOrderBy"/>
+    </select>
+
+    <!-- 漏斗公共排序：派生表 + 外层 order by，绕开 MySQL「select distinct 的 order by 表达式必须出现在 select 列里」 -->
+    <sql id="funnelPinSort">
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                order by case when ${pinColumn} in
+                <foreach item="item" collection="reqVo.funnelSorts" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+                then 0 else 1 end, ${tieBreaker} asc
+            </when>
+            <otherwise>
+                order by ${tieBreaker} asc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(ado.prepared_by, 0) as userId, ifnull(su.real_name, '空') as realName
+        from asset_dispose_order ado
+        left join sys_user su on su.user_id = ado.prepared_by and su.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="disposeWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and su.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelPreparedDept" resultType="com.huake.erp.user.entity.SysDept">
+        select funnel.deptId, funnel.deptName
+        from (
+        select distinct ifnull(ado.prepared_dept_id, 0) as deptId, ifnull(sd.dept_name, '空') as deptName
+        from asset_dispose_order ado
+        left join sys_dept sd on sd.dept_id = ado.prepared_dept_id and sd.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="disposeWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.deptId as char)"/>
+            <property name="tieBreaker" value="funnel.deptId"/>
+        </include>
+    </select>
+
+    <!-- 处置执行人取自「选人（员工档案）」组件，id 是 hr_employee_file_base.id，不是 sys_user.user_id -->
+    <select id="funnelExecUser" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(ado.exec_user_id, 0) as userId, ifnull(eu.employee_name, '空') as realName
+        from asset_dispose_order ado
+        left join hr_employee_file_base eu on eu.id = ado.exec_user_id and eu.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="disposeWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and eu.employee_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelCategory" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select funnel.id, funnel.value
+        from (
+        select distinct cat.category_id as id, cat.category_cn_name as value
+        from asset_dispose_order ado
+        inner join asset_dispose_detail dd on dd.dispose_order_id = ado.dispose_order_id and dd.org_id = #{reqVo.orgId}
+        inner join asset_category_rel rel on rel.host_id = dd.dispose_detail_id and rel.host_type = 7 and rel.org_id = #{reqVo.orgId}
+        inner join asset_category cat on cat.category_id = rel.category_id and cat.delete_flag = 0 and cat.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="disposeWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and cat.category_cn_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.id as char)"/>
+            <property name="tieBreaker" value="funnel.id"/>
+        </include>
+    </select>
+
+    <!-- 全景图/跨模块跳转的查看权限：disposePermission 与列表同源，保证「列表看得到 ↔ 点得进」 -->
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from asset_dispose_order ado
+        <where>
+            ado.delete_flag = 0
+            and ado.org_id = #{reqVo.orgId}
+            and ado.dispose_order_id = #{reqVo.orderId}
+            <include refid="disposePermission"/>
+        </where>
+    </select>
+
+</mapper>

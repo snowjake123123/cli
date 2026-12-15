@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SrvServiceOrderItemMapper">
+
+    <!-- 我的订单分页：明细行驱动，联单头取整单单据日期/金额/付款方式/提交时间/备注；
+         仅本租户已完成订单（未完成订单对客户不可见），租户隔离显式条件+拦截器双保险 -->
+    <select id="getMyOrderPage" resultType="com.huake.erp.model.system.vo.resp.SrvMyOrderPageVo">
+        SELECT i.item_id,
+               i.order_id,
+               o.order_no,
+               i.service_type,
+               i.product_name,
+               i.quantity,
+               o.bill_date,
+               o.original_amount AS originalAmount,
+               o.actual_amount AS actualAmount,
+               i.unit_price,
+               i.original_amount AS lineAmount,
+               o.pay_method,
+               o.submit_time,
+               o.remark
+        FROM sys_service_order_item i
+                 INNER JOIN sys_service_order o ON o.order_id = i.order_id
+        <where>
+            AND o.tenant_id = #{tenantId}
+            AND o.order_status = 1
+            <!-- 服务类型多选（2026-09-07 由单选改多选，口径同管理端 /page）：命中任一所选类型的明细行即返回 -->
+            <if test="reqVo.serviceType != null and reqVo.serviceType.size() > 0">
+                AND i.service_type IN
+                <foreach collection="reqVo.serviceType" item="serviceTypeItem" open="(" separator="," close=")">
+                    #{serviceTypeItem}
+                </foreach>
+            </if>
+            <!-- 付款方式多选（2026-09-07 由单选改多选，口径同管理端 /page） -->
+            <if test="reqVo.payMethod != null and reqVo.payMethod.size() > 0">
+                AND o.pay_method IN
+                <foreach collection="reqVo.payMethod" item="payMethodItem" open="(" separator="," close=")">
+                    #{payMethodItem}
+                </foreach>
+            </if>
+            <!-- 时间范围为纯日期（yyyy-MM-dd）：起日 >= 当日 0 点；止日整天包含，小于次日 0 点 -->
+            <if test="reqVo.startTime != null">
+                AND o.submit_time &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND o.submit_time &lt; DATE_ADD(#{reqVo.endTime}, INTERVAL 1 DAY)
+            </if>
+        </where>
+        ORDER BY o.submit_time DESC, i.item_id ASC
+    </select>
+</mapper>

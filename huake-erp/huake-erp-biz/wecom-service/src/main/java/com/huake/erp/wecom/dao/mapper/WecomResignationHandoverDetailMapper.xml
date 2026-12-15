@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomResignationHandoverDetailMapper">
+
+    <sql id="handoverDetailColumns">
+        handover_detail_id
+        , handover_task_id, external_customer_id, external_user_id,
+        external_customer_name, customer_relation_id, archive_id, archive_contact_id,
+        takeover_internal_user_id, takeover_wecom_user_id, takeover_sys_user_id,
+        transfer_status, erp_owner_status, retry_count, next_retry_time, transfer_time,
+        error_code, error_message, delete_flag, tenant_id, create_by, create_time,
+        update_by, update_time
+    </sql>
+
+    <insert id="insertDetail">
+        INSERT INTO wecom_resignation_handover_detail
+        (handover_detail_id, handover_task_id, external_customer_id, external_user_id,
+         external_customer_name, customer_relation_id, archive_id, archive_contact_id,
+         takeover_internal_user_id, takeover_wecom_user_id, takeover_sys_user_id,
+         transfer_status, erp_owner_status, retry_count, next_retry_time, transfer_time,
+         error_code, error_message, delete_flag, tenant_id, create_by, create_time, update_by,
+         update_time)
+        VALUES (#{detail.handoverDetailId}, #{detail.handoverTaskId},
+                #{detail.externalCustomerId}, #{detail.externalUserId},
+                #{detail.externalCustomerName}, #{detail.customerRelationId}, #{detail.archiveId},
+                #{detail.archiveContactId}, #{detail.takeoverInternalUserId},
+                #{detail.takeoverWecomUserId}, #{detail.takeoverSysUserId},
+                #{detail.transferStatus}, #{detail.erpOwnerStatus}, #{detail.retryCount},
+                #{detail.nextRetryTime}, #{detail.transferTime}, #{detail.errorCode},
+                #{detail.errorMessage}, #{detail.deleteFlag}, #{detail.tenantId}, #{detail.createBy},
+                #{detail.createTime}, #{detail.updateBy}, #{detail.updateTime})
+    </insert>
+
+    <insert id="insertDetailBatch">
+        INSERT INTO wecom_resignation_handover_detail
+        (handover_detail_id, handover_task_id, external_customer_id, external_user_id,
+         external_customer_name, customer_relation_id, archive_id, archive_contact_id,
+         takeover_internal_user_id, takeover_wecom_user_id, takeover_sys_user_id,
+         transfer_status, erp_owner_status, retry_count, next_retry_time, transfer_time,
+         error_code, error_message, delete_flag, tenant_id, create_by, create_time, update_by,
+         update_time)
+        VALUES
+        <foreach collection="details" item="detail" separator=",">
+            (#{detail.handoverDetailId}, #{detail.handoverTaskId},
+             #{detail.externalCustomerId}, #{detail.externalUserId},
+             #{detail.externalCustomerName}, #{detail.customerRelationId}, #{detail.archiveId},
+             #{detail.archiveContactId}, #{detail.takeoverInternalUserId},
+             #{detail.takeoverWecomUserId}, #{detail.takeoverSysUserId},
+             #{detail.transferStatus}, #{detail.erpOwnerStatus}, #{detail.retryCount},
+             #{detail.nextRetryTime}, #{detail.transferTime}, #{detail.errorCode},
+             #{detail.errorMessage}, #{detail.deleteFlag}, #{detail.tenantId},
+             #{detail.createBy}, #{detail.createTime}, #{detail.updateBy}, #{detail.updateTime})
+        </foreach>
+    </insert>
+
+    <select id="selectByTask"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverDetail">
+        SELECT
+        <include refid="handoverDetailColumns"/>
+        FROM wecom_resignation_handover_detail
+        WHERE handover_task_id = #{handoverTaskId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY handover_detail_id
+    </select>
+
+    <select id="selectPendingByTask"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverDetail">
+        SELECT
+        <include refid="handoverDetailColumns"/>
+        FROM wecom_resignation_handover_detail
+        WHERE handover_task_id = #{handoverTaskId}
+          AND tenant_id = #{tenantId}
+          AND transfer_status = #{pendingStatus}
+          AND delete_flag = 0
+        ORDER BY takeover_internal_user_id, handover_detail_id
+    </select>
+
+    <select id="selectPollingByTask"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverDetail">
+        SELECT
+        <include refid="handoverDetailColumns"/>
+        FROM wecom_resignation_handover_detail
+        WHERE handover_task_id = #{handoverTaskId}
+          AND tenant_id = #{tenantId}
+          AND transfer_status IN (#{submittedStatus}, #{waitingStatus})
+          AND delete_flag = 0
+        ORDER BY takeover_internal_user_id, handover_detail_id
+    </select>
+
+    <select id="selectRetryableByTask"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverDetail">
+        SELECT
+        <include refid="handoverDetailColumns"/>
+        FROM wecom_resignation_handover_detail
+        WHERE handover_task_id = #{handoverTaskId}
+          AND tenant_id = #{tenantId}
+          AND (transfer_status IN (4, 5, 6)
+               OR (transfer_status = 3 AND erp_owner_status IN (0, 1, 3)
+                   AND EXISTS (SELECT 1
+                               FROM wecom_resignation_handover_archive archive
+                               WHERE archive.handover_detail_id = wecom_resignation_handover_detail.handover_detail_id
+                                 AND archive.tenant_id = #{tenantId}
+                                 AND archive.delete_flag = 0)))
+          AND delete_flag = 0
+        ORDER BY handover_detail_id
+    </select>
+
+    <select id="selectByIdAndTask"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverDetail">
+        SELECT
+        <include refid="handoverDetailColumns"/>
+        FROM wecom_resignation_handover_detail
+        WHERE handover_detail_id = #{handoverDetailId}
+          AND handover_task_id = #{handoverTaskId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByExternalUserId"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverDetail">
+        SELECT
+        <include refid="handoverDetailColumns"/>
+        FROM wecom_resignation_handover_detail
+        WHERE handover_task_id = #{handoverTaskId}
+          AND external_user_id = #{externalUserId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <update id="updateDetail">
+        UPDATE wecom_resignation_handover_detail
+        SET customer_relation_id      = #{detail.customerRelationId},
+            archive_id                = #{detail.archiveId},
+            archive_contact_id        = #{detail.archiveContactId},
+            takeover_internal_user_id = #{detail.takeoverInternalUserId},
+            takeover_wecom_user_id    = #{detail.takeoverWecomUserId},
+            takeover_sys_user_id      = #{detail.takeoverSysUserId},
+            transfer_status           = #{detail.transferStatus},
+            erp_owner_status          = #{detail.erpOwnerStatus},
+            retry_count               = #{detail.retryCount},
+            next_retry_time           = #{detail.nextRetryTime},
+            transfer_time             = #{detail.transferTime},
+            error_code                = #{detail.errorCode},
+            error_message             = #{detail.errorMessage},
+            update_by                 = #{detail.updateBy},
+            update_time               = #{detail.updateTime}
+        WHERE handover_detail_id = #{detail.handoverDetailId}
+          AND handover_task_id = #{detail.handoverTaskId}
+          AND tenant_id = #{detail.tenantId}
+          AND delete_flag = 0
+    </update>
+
+</mapper>

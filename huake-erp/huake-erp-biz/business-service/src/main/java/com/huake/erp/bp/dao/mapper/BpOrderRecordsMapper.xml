@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpOrderRecordsMapper">
+
+    <select id="getDealRecordListWithOrder" resultType="com.huake.erp.bp.vo.resp.PdSupplierDealOrderRecords">
+        SELECT
+        bpob.order_id, bpob.order_code, bpob.order_date,
+        bpob.purchase_type, bpob.order_status,
+        bpob.contact_name, bpob.total_order_amount, bpob.currency_name,
+        bpob.base_currency_amount,
+        bpob.source_order_id, bpob.create_name purchasing_manager, bpob.sale_order_type,
+        NULL as customer_id, NULL as customer_code, NULL as country_name, NULL as sales_manager, bpob.update_time
+        FROM biz_purchase_order_base bpob
+        <where>
+            bpob.supplier_id = #{recordVo.supplierId} AND bpob.order_status in (2, -1, 5, -2, 4, 3, 8) AND bpob.sale_order_type in(0,-1)
+            <if test="recordVo.keyword != null and recordVo.keyword != ''">
+                AND (bpob.order_code LIKE concat('%', #{recordVo.keyword}, '%')
+                OR bpob.create_name LIKE concat('%', #{recordVo.keyword}, '%')
+                )
+            </if>
+            <if test="recordVo.orderTimeStart != null">
+                AND bpob.order_date >= #{recordVo.orderTimeStart}
+            </if>
+            <if test="recordVo.orderTimeEnd != null">
+                AND bpob.order_date <![CDATA[ <= ]]> #{recordVo.orderTimeEnd}
+            </if>
+        </where>
+        UNION ALL
+        SELECT
+        bpob.order_id, bpob.order_code, bpob.order_date,
+        bpob.purchase_type, bpob.order_status,
+        bpob.contact_name, bpob.total_order_amount, bpob.currency_name,
+        bpob.base_currency_amount,
+        bpob.source_order_id, bpob.create_name purchasing_manager, bpob.sale_order_type,
+        bdob.customer_id, bdob.customer_code, ccd.country_name, bdob.prepared_name sales_manager, bpob.update_time
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_domestic_order_base bdob on bdob.order_id = bpob.sale_order_id
+        LEFT JOIN crm_customer_detail ccd on bdob.customer_id = ccd.customer_id
+        <where>
+            bpob.supplier_id = #{recordVo.supplierId} AND bpob.order_status in (2, -1, 5, -2, 4, 3, 8) AND bpob.sale_order_type = 12
+            <if test="recordVo.keyword != null and recordVo.keyword != ''">
+                AND (bpob.order_code LIKE concat('%', #{recordVo.keyword}, '%')
+                OR bpob.create_name LIKE concat('%', #{recordVo.keyword}, '%')
+                )
+            </if>
+            <if test="recordVo.orderTimeStart != null">
+                AND bpob.order_date >= #{recordVo.orderTimeStart}
+            </if>
+            <if test="recordVo.orderTimeEnd != null">
+                AND bpob.order_date <![CDATA[ <= ]]> #{recordVo.orderTimeEnd}
+            </if>
+        </where>
+        UNION ALL
+        SELECT
+        bpob.order_id, bpob.order_code, bpob.order_date,
+        bpob.purchase_type, bpob.order_status,
+        bpob.contact_name, bpob.total_order_amount, bpob.currency_name,
+        bpob.base_currency_amount,
+        bpob.source_order_id, bpob.create_name purchasing_manager, bpob.sale_order_type,
+        beob.customer_id, beob.customer_code, beob.customer_country_name country_name, beob.create_name sales_manager
+        , bpob.update_time
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_export_order_base beob on beob.id = bpob.sale_order_id
+        <where>
+            bpob.supplier_id = #{recordVo.supplierId} AND bpob.order_status in (2, -1, 5, -2, 4, 3, 8) AND bpob.sale_order_type = 13
+            <if test="recordVo.keyword != null and recordVo.keyword != ''">
+                AND (bpob.order_code LIKE concat('%', #{recordVo.keyword}, '%')
+                OR bpob.create_name LIKE concat('%', #{recordVo.keyword}, '%')
+                )
+            </if>
+            <if test="recordVo.orderTimeStart != null">
+                AND bpob.order_date >= #{recordVo.orderTimeStart}
+            </if>
+            <if test="recordVo.orderTimeEnd != null">
+                AND bpob.order_date <![CDATA[ <= ]]> #{recordVo.orderTimeEnd}
+            </if>
+        </where>
+        ORDER BY update_time DESC
+    </select>
+
+    <select id="getDealRecordListWithOrderTotalAmount" resultType="java.math.BigDecimal">
+        SELECT SUM(IFNULL(bpob.base_currency_amount, 0))
+        FROM biz_purchase_order_base bpob
+        <where>
+            bpob.supplier_id = #{recordVo.supplierId}
+            AND bpob.order_status in (2, -1, 5, -2, 4, 3, 8)
+            AND bpob.sale_order_type in (0, -1, 12, 13)
+            <if test="recordVo.keyword != null and recordVo.keyword != ''">
+                AND (bpob.order_code LIKE concat('%', #{recordVo.keyword}, '%')
+                OR bpob.create_name LIKE concat('%', #{recordVo.keyword}, '%')
+                )
+            </if>
+            <if test="recordVo.orderTimeStart != null">
+                AND bpob.order_date >= #{recordVo.orderTimeStart}
+            </if>
+            <if test="recordVo.orderTimeEnd != null">
+                AND bpob.order_date <![CDATA[ <= ]]> #{recordVo.orderTimeEnd}
+            </if>
+        </where>
+    </select>
+
+    <select id="getDealRecordListWithProduct" resultType="com.huake.erp.business.vo.resp.BizPurchaseOrderProductRespVo">
+        select bpss.pd_id as pdId,
+        bpob.order_id as sourceOrderId,
+        bpob.order_code as sourceOrderCode,
+        bpob.purchase_type as purchaseType,
+        bpss.pd_code as pdCode,
+        bpss.pd_cn_name as pdCnName,
+        bpss.pd_cn_model as pdCnModel,
+        bpss.specs_cn_name as specsCnName,
+        bpop.purchase_num as pdNum,
+        bpss.meter_unit_name as meterUnitName,
+        bpss.meter_unit_symbol,
+        bpop.unit_price as unitPrice,
+        bpop.base_currency_unit_price as base_currency_unit_price,
+        bpop.base_currency_product_amount as base_currency_product_amount,
+        bpob.currency_name as currencyName,
+        bpop.order_price as orderPrice,
+        bpsk.manufacturer_no,
+        bpop.delivery_cycle as deliveryCycle
+        from biz_purchase_order_base bpob
+        join biz_purchase_order_product bpop on bpob.order_id = bpop.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id
+        <where>
+            <if test="orderIds != null and orderIds.size() > 0">
+                bpob.order_id in
+                <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                    #{orderId}
+                </foreach>
+            </if>
+            <if test="recordVo.keyword != null and recordVo.keyword != ''">
+                AND (bpss.pd_code LIKE concat('%', #{recordVo.keyword}, '%')
+                OR bpss.pd_cn_name LIKE concat('%', #{recordVo.keyword}, '%'))
+            </if>
+            <if test="recordVo.orderTimeStart != null">
+                AND bpob.order_date >= #{recordVo.orderTimeStart}
+            </if>
+            <if test="recordVo.orderTimeEnd != null">
+                AND bpob.order_date <![CDATA[ <= ]]> #{recordVo.orderTimeEnd}
+            </if>
+        </where>
+        ORDER BY bpob.update_time DESC
+    </select>
+
+</mapper>

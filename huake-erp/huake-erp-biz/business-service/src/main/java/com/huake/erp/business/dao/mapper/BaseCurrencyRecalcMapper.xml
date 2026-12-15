@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BaseCurrencyRecalcMapper">
+
+    <!-- 按一页原出库主键批量读取历史还原，JSON 在服务中解析，兼容租户 SQL 解析器。 -->
+    <select id="selectCostRestorationsByOriginalIds" resultType="java.util.Map">
+        SELECT t.id AS row_id, t.original_settlement_id, t.settlement_type, t.cost_method, t.cost_scope_type,
+               t.quantity, t.inventory_cost_amount, t.result_payload
+        FROM wms_inventory_cost_settlement t
+        WHERE t.org_id = #{orgId} AND t.delete_flag = 0
+          AND t.current_flag = 1 AND t.cost_result_version = 0 AND t.settlement_type IN (3,5)
+          AND t.original_settlement_id IN
+          <foreach collection="rowIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+
+    <!-- 明确业务日期类型，避免 JDBC 自动映射为 LocalDateTime；其余列（含金额）保持自动映射 -->
+    <resultMap id="recalcPageResultMap" type="java.util.Map" autoMapping="true">
+        <result property="biz_date" column="biz_date" javaType="java.util.Date" jdbcType="TIMESTAMP"/>
+        <result property="biz_date_real_income_amount" column="biz_date_real_income_amount" javaType="java.util.Date" jdbcType="TIMESTAMP"/>
+        <result property="biz_date_rel_submit_date_rate" column="biz_date_rel_submit_date_rate" javaType="java.util.Date" jdbcType="TIMESTAMP"/>
+        <result property="biz_date_source_submit_date_rate" column="biz_date_source_submit_date_rate" javaType="java.util.Date" jdbcType="TIMESTAMP"/>
+        <result property="biz_date_sale_submit_date_rate" column="biz_date_sale_submit_date_rate" javaType="java.util.Date" jdbcType="TIMESTAMP"/>
+        <!-- 显式读取整数，避免 MySQL 将 tinyint(1) 当前版本标记自动映射为 Boolean。 -->
+        <result property="current_flag" column="current_flag" javaType="java.lang.Integer" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <!-- 还原与冲销可能分属不同页；已换算原单从当前批审计恢复旧币计算视图，不改业务数据。 -->
+    <select id="selectCostSettlementOriginalLogs" resultType="java.util.Map">
+        SELECT row_id, column_name, old_amount, old_payload
+        FROM biz_base_currency_switch_amount_log
+        WHERE batch_id = #{batch.id} AND org_id = #{batch.orgId}
+          AND table_name = 'wms_inventory_cost_settlement'
+          AND column_name IN ('inventory_cost_amount', 'result_payload')
+          AND row_id IN
+          <foreach collection="rowIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+
+    <!-- 公共过滤条件：组织/租户 + 逻辑删除（表名列均为服务端常量，${} 注入安全） -->
+    <sql id="scopeFilter">
+        <choose>
+            <when test="cfg.ownerOrgExpression != null">
+                t.tenant_id = #{tenantId}
+                AND (${cfg.ownerOrgExpression}) = #{orgId}
+            </when>
+            <otherwise>
+                ${cfg.scopeColumn} = #{orgId}
+            </otherwise>
+        </choose>
+        <if test="cfg.deletedFiltered">
+            AND t.delete_flag = 0
+        </if>
+    </sql>
+
+    <!-- 无法归属时全租户阻断，避免 JOIN 静默丢行；只统计有待重算金额的行。 -->
+    <select id="selectUnresolvedOwners" resultType="java.util.Map">
+        <foreach collection="configs" item="cfg" separator=" UNION ALL ">
+            SELECT #{cfg.tableName} AS table_name, COUNT(*) AS row_count, MIN(t.${cfg.idColumn}) AS row_id
+            FROM ${cfg.tableName} t
+            WHERE t.tenant_id = #{tenantId}
+              AND COALESCE((${cfg.ownerOrgExpression}), 0) = 0
+              AND (
+                <foreach collection="cfg.amountColumns" item="column" separator=" OR ">
+                    t.${column} IS NOT NULL
+                </foreach>
+              )
+            HAVING COUNT(*) &gt; 0
+        </foreach>
+    </select>
+
+    <!-- 不信任历史日志的 org_id：真实父记录组织也必须与批次一致；缺失行同样拒绝恢复。 -->
+    <select id="selectInvalidRecoveryOwners" resultType="java.util.Map">
+        <foreach collection="configs" item="cfg" separator=" UNION ALL ">
+            SELECT #{cfg.tableName} AS table_name, COUNT(*) AS row_count, MIN(l.row_id) AS row_id
+            FROM biz_base_currency_switch_amount_log l
+            LEFT JOIN ${cfg.tableName} t ON t.${cfg.idColumn} = l.row_id AND t.tenant_id = l.tenant_id
+            WHERE l.batch_id = #{batch.id} AND l.table_name = #{cfg.tableName}
+              AND (COALESCE(l.org_id, 0) != #{batch.orgId}
+                OR COALESCE(l.tenant_id, 0) != #{batch.tenantId}
+                OR COALESCE((${cfg.ownerOrgExpression}), 0) != #{batch.orgId})
+            HAVING COUNT(*) &gt; 0
+        </foreach>
+    </select>
+
+    <!-- 行级过滤条件（同表混合面额列拆段限定重算行范围，服务端常量注入），可空。
+         仅用于行选取/统计；updateAmountColumn 按主键定向回写、updateCurrencyColumns
+         整域写币别标识，均不适用行级过滤 -->
+    <sql id="rowFilter">
+        <if test="cfg.rowFilter != null and cfg.rowFilter != ''">
+            AND ${cfg.rowFilter}
+        </if>
+    </sql>
+
+    <!-- 公共 FROM 子句 -->
+    <sql id="fromClause">
+        FROM ${cfg.tableName} t
+        <if test="cfg.joinClause != null and cfg.joinClause != ''">
+            ${cfg.joinClause}
+        </if>
+    </sql>
+
+    <!-- keyset 分页读取一页重算行 -->
+    <select id="selectRecalcPage" resultMap="recalcPageResultMap">
+        <bind name="orgId" value="batch.orgId"/>
+        <bind name="tenantId" value="batch.tenantId"/>
+        SELECT t.${cfg.idColumn} AS row_id
+        <if test="cfg.secondIdColumn != null">
+            , t.${cfg.secondIdColumn} AS row_second_id
+        </if>
+        , COALESCE(${cfg.dateExpression}, ${cfg.fallbackDateExpression}) AS biz_date
+        <choose>
+            <when test="cfg.dateExpression == 't.create_time'">
+                , 0 AS date_fallback
+            </when>
+            <otherwise>
+                , IF(${cfg.dateExpression} IS NULL, 1, 0) AS date_fallback
+            </otherwise>
+        </choose>
+        <if test="cfg.billCodeColumn != null">
+            , ${cfg.billCodeColumn} AS bill_code
+        </if>
+        <if test="cfg.rateCurrencyExpression != null">
+            , ${cfg.rateCurrencyExpression} AS rate_source_currency
+        </if>
+        <if test="cfg.tableName == 'wms_sale_return_entry_product'">
+            , m.wms_inbound_operation_id AS inbound_operation_id
+            , t.warehouse_entry_count AS return_quantity
+        </if>
+        <if test="cfg.tableName == 'pm_production_return_entry_product'">
+            , m.wms_inbound_operation_id AS inbound_operation_id
+            , t.entry_count AS return_quantity
+        </if>
+        <foreach collection="cfg.amountColumns" item="col" separator="">
+            , t.${col} AS ${col}
+            <if test="cfg.hasAmountSpecificDate(col)">
+                <bind name="amountDateExpression" value="cfg.getDateExpressionForAmount(col)"/>
+                <bind name="amountFallbackDateExpression" value="cfg.getFallbackDateExpressionForAmount(col)"/>
+                , COALESCE(${amountDateExpression}, ${amountFallbackDateExpression}) AS biz_date_${col}
+                , IF(${amountDateExpression} IS NULL, 1, 0) AS date_fallback_${col}
+            </if>
+        </foreach>
+        <if test="cfg.tableName == 'wms_inventory_cost_settlement'">
+            , t.result_payload, t.cost_method, t.cost_scope_type, t.settlement_type, t.original_settlement_id, t.quantity
+            , t.pd_id, t.sku_pd_id, t.warehouse_type, t.related_order_type, t.related_order_id,
+              t.related_order_line_id, t.status, t.current_flag
+        </if>
+        <include refid="fromClause"/>
+        <where>
+            <include refid="scopeFilter"/>
+            <include refid="rowFilter"/>
+            <choose>
+                <when test="cfg.secondIdColumn != null and lastId != null">
+                    AND (t.${cfg.idColumn} &gt; #{lastId}
+                    OR (t.${cfg.idColumn} = #{lastId} AND t.${cfg.secondIdColumn} &gt; #{lastSecondId}))
+                </when>
+                <otherwise>
+                    <if test="lastId != null">
+                        AND t.${cfg.idColumn} &gt; #{lastId}
+                    </if>
+                </otherwise>
+            </choose>
+        </where>
+        ORDER BY t.${cfg.idColumn}
+        <if test="cfg.secondIdColumn != null">
+            , t.${cfg.secondIdColumn}
+        </if>
+        LIMIT #{batchSize}
+    </select>
+
+    <!-- 预检统计 -->
+    <select id="countRecalcRows" resultType="java.util.Map">
+        <bind name="orgId" value="batch.orgId"/>
+        <bind name="tenantId" value="batch.tenantId"/>
+        <choose>
+            <when test="cfg.hasAnyAmountSpecificDate()">
+                <!-- 每个非空金额分别按自身日期统计；行数仍按表配置范围统计。 -->
+                SELECT (SELECT COUNT(*)
+                        <include refid="fromClause"/>
+                        <where>
+                            <include refid="scopeFilter"/>
+                            <include refid="rowFilter"/>
+                        </where>) AS row_count
+                , COUNT(DISTINCT IF(d.source_date IS NULL, d.row_id, NULL)) AS fallback_count
+                , MIN(COALESCE(d.source_date, d.fallback_date)) AS min_date
+                , MAX(COALESCE(d.source_date, d.fallback_date)) AS max_date
+                FROM (
+                    <foreach collection="cfg.amountColumns" item="column" separator=" UNION ALL ">
+                        <if test="cfg.tableName != 'fms_collection_claim_relate' or column != 'exchange_gain_or_loss'">
+                            <bind name="amountDateExpression" value="cfg.getDateExpressionForAmount(column)"/>
+                            <bind name="amountFallbackDateExpression" value="cfg.getFallbackDateExpressionForAmount(column)"/>
+                            SELECT t.${cfg.idColumn} AS row_id,
+                                   ${amountDateExpression} AS source_date,
+                                   ${amountFallbackDateExpression} AS fallback_date
+                            <include refid="fromClause"/>
+                            <where>
+                                <include refid="scopeFilter"/>
+                                <include refid="rowFilter"/>
+                                AND t.${column} IS NOT NULL
+                            </where>
+                        </if>
+                    </foreach>
+                    <if test="cfg.tableName == 'wms_inventory_cost_settlement'">
+                        UNION ALL
+                        SELECT t.${cfg.idColumn} AS row_id,
+                               ${cfg.dateExpression} AS source_date,
+                               ${cfg.fallbackDateExpression} AS fallback_date
+                        <include refid="fromClause"/>
+                        <where>
+                            <include refid="scopeFilter"/>
+                            <include refid="rowFilter"/>
+                            AND t.result_payload IS NOT NULL
+                        </where>
+                    </if>
+                ) d
+            </when>
+            <otherwise>
+                <!-- 既有表保持单次展开，避免扩大复杂源日期的 SQL 解析开销。 -->
+                SELECT COUNT(*) AS row_count
+                , SUM(IF(d.source_date IS NULL, 1, 0)) AS fallback_count
+                , MIN(COALESCE(d.source_date, d.fallback_date)) AS min_date
+                , MAX(COALESCE(d.source_date, d.fallback_date)) AS max_date
+                FROM (
+                    SELECT ${cfg.dateExpression} AS source_date, ${cfg.fallbackDateExpression} AS fallback_date
+                    <include refid="fromClause"/>
+                    <where>
+                        <include refid="scopeFilter"/>
+                        <include refid="rowFilter"/>
+                    </where>
+                ) d
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 业务日期分布（预检汇率覆盖验证） -->
+    <select id="selectDistinctBizDates" resultType="java.util.Date">
+        <bind name="orgId" value="batch.orgId"/>
+        <bind name="tenantId" value="batch.tenantId"/>
+        <choose>
+            <when test="cfg.hasAnyAmountSpecificDate()">
+                SELECT DISTINCT COALESCE(d.source_date, d.fallback_date)
+                FROM (
+                    <foreach collection="cfg.amountColumns" item="column" separator=" UNION ALL ">
+                        <if test="cfg.tableName != 'fms_collection_claim_relate' or column != 'exchange_gain_or_loss'">
+                            <bind name="amountDateExpression" value="cfg.getDateExpressionForAmount(column)"/>
+                            <bind name="amountFallbackDateExpression" value="cfg.getFallbackDateExpressionForAmount(column)"/>
+                            SELECT ${amountDateExpression} AS source_date,
+                                   ${amountFallbackDateExpression} AS fallback_date
+                            <include refid="fromClause"/>
+                            <where>
+                                <include refid="scopeFilter"/>
+                                <include refid="rowFilter"/>
+                                AND t.${column} IS NOT NULL
+                            </where>
+                        </if>
+                    </foreach>
+                    <if test="cfg.tableName == 'wms_inventory_cost_settlement'">
+                        UNION ALL
+                        SELECT ${cfg.dateExpression} AS source_date,
+                               ${cfg.fallbackDateExpression} AS fallback_date
+                        <include refid="fromClause"/>
+                        <where>
+                            <include refid="scopeFilter"/>
+                            <include refid="rowFilter"/>
+                            AND t.result_payload IS NOT NULL
+                        </where>
+                    </if>
+                ) d
+            </when>
+            <otherwise>
+                SELECT DISTINCT COALESCE(${cfg.dateExpression}, ${cfg.fallbackDateExpression})
+                <include refid="fromClause"/>
+                <where>
+                    <include refid="scopeFilter"/>
+                    <include refid="rowFilter"/>
+                    <!-- 空金额行无需汇率；JSON 快照仍需按其业务日期换算。 -->
+                    AND (
+                        <foreach collection="cfg.amountColumns" item="column" separator=" OR ">
+                            t.${column} IS NOT NULL
+                        </foreach>
+                        <if test="cfg.tableName == 'wms_inventory_cost_settlement'">
+                            OR t.result_payload IS NOT NULL
+                        </if>
+                    )
+                </where>
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 按主键集合读取金额行（R-05 抽样校验） -->
+    <select id="selectRowsByIds" resultMap="recalcPageResultMap">
+        SELECT t.${cfg.idColumn} AS row_id
+        <if test="cfg.tableName == 'wms_inventory_cost_layer' or cfg.tableName == 'wms_inventory_cost_settlement'">
+            , COALESCE(${cfg.dateExpression}, ${cfg.fallbackDateExpression}) AS biz_date
+        </if>
+        <if test="cfg.tableName == 'wms_inventory_cost_settlement'">
+            , t.result_payload, t.cost_method, t.cost_scope_type, t.settlement_type, t.original_settlement_id, t.quantity
+        </if>
+        <if test="cfg.secondIdColumn != null">
+            , t.${cfg.secondIdColumn} AS row_second_id
+        </if>
+        <foreach collection="cfg.amountColumns" item="col" separator="">
+            , t.${col} AS ${col}
+        </foreach>
+        <include refid="fromClause"/>
+        <where>
+            <include refid="scopeFilter"/>
+            <include refid="rowFilter"/>
+            AND t.${cfg.idColumn} IN
+            <foreach collection="rowIds" item="rid" open="(" close=")" separator=",">
+                #{rid}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 汇总金额列 -->
+    <select id="sumAmountColumn" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(t.${amountColumn}), 0)
+        <include refid="fromClause"/>
+        <where>
+            <include refid="scopeFilter"/>
+            <include refid="rowFilter"/>
+        </where>
+    </select>
+
+    <!-- 按列 CASE 批量回写（普通单列主键） -->
+    <update id="updateAmountColumn">
+        <choose>
+            <when test="cfg.secondIdColumn != null">
+                UPDATE ${cfg.tableName} t
+                JOIN (
+                <foreach collection="rows" item="row" separator=" UNION ALL ">
+                    SELECT #{row.rowId} AS rid, #{row.rowSecondId} AS sid, #{row.value} AS val
+                </foreach>
+                ) s ON t.${cfg.idColumn} = s.rid AND t.${cfg.secondIdColumn} = s.sid
+                SET t.${amountColumn} = s.val
+                WHERE t.${cfg.idColumn} = s.rid
+                  AND t.${cfg.secondIdColumn} = s.sid
+            </when>
+            <otherwise>
+                UPDATE ${cfg.tableName} t
+                SET t.${amountColumn} = CASE t.${cfg.idColumn}
+                <foreach collection="rows" item="row">
+                    WHEN #{row.rowId} THEN #{row.value}
+                </foreach>
+                ELSE t.${amountColumn} END
+                WHERE t.${cfg.idColumn} IN
+                <foreach collection="rows" item="row" open="(" close=")" separator=",">
+                    #{row.rowId}
+                </foreach>
+            </otherwise>
+        </choose>
+        <if test="amountColumn == 'result_payload'">
+            AND t.org_id = #{batch.orgId} AND t.delete_flag = 0
+        </if>
+        <!-- 主键来自查询或历史审计仍须复核真实归属，阻止跨组织回写。 -->
+        <if test="cfg.ownerOrgExpression != null">
+            AND t.tenant_id = #{batch.tenantId}
+            AND (${cfg.ownerOrgExpression}) = #{batch.orgId}
+        </if>
+    </update>
+
+    <!-- 切换与恢复批量同步币别，保留父表关联及相同的组织范围。 -->
+    <update id="updateCurrencyColumns">
+        <foreach collection="configs" item="cfg" separator=";">
+            UPDATE ${cfg.tableName} t
+            <if test="cfg.joinClause != null and cfg.joinClause != ''">
+                ${cfg.joinClause}
+            </if>
+            SET t.${cfg.currencySetColumn} = #{literalValue}
+            <where>
+                <include refid="scopeFilter"/>
+            </where>
+        </foreach>
+    </update>
+
+    <!-- 标签核验不依赖金额审计，零余额和空标签同样参与。 -->
+    <select id="selectCurrencyColumnMismatches" resultType="java.util.Map">
+        <foreach collection="configs" item="cfg" separator=" UNION ALL ">
+            SELECT #{cfg.tableName} AS table_name, COUNT(*) AS row_count
+            <include refid="fromClause"/>
+            <where>
+                <include refid="scopeFilter"/>
+                AND (t.${cfg.currencySetColumn} IS NULL OR t.${cfg.currencySetColumn} != #{literalValue})
+            </where>
+            HAVING COUNT(*) &gt; 0
+        </foreach>
+    </select>
+
+    <!-- FIFO 取剩余层；MWAM 无独立成本层，取有效结转收支及归属转移双边余额。 -->
+    <select id="sumCostBalancesByDimension" resultType="java.util.Map">
+        SELECT b.pd_id, b.sku_pd_id, b.warehouse_type, b.cost_scope_type, b.related_order_type,
+               b.related_order_id, b.related_order_line_id, b.cost_method, SUM(b.balance_amount) AS layer_amount
+        FROM (
+            SELECT t.pd_id, t.sku_pd_id, t.warehouse_type, t.cost_scope_type, t.related_order_type,
+                   t.related_order_id, t.related_order_line_id, t.cost_method, t.remaining_amount AS balance_amount
+            FROM wms_inventory_cost_layer t
+            WHERE t.org_id = #{orgId} AND t.delete_flag = 0 AND t.status = 0 AND t.cost_method = 1
+            UNION ALL
+            SELECT t.pd_id, t.sku_pd_id, t.warehouse_type, t.cost_scope_type, t.related_order_type,
+                   t.related_order_id, t.related_order_line_id, t.cost_method,
+                   CASE WHEN t.settlement_type IN (0,3,5) THEN t.inventory_cost_amount
+                        ELSE -t.inventory_cost_amount END AS balance_amount
+            FROM wms_inventory_cost_settlement t
+            WHERE t.org_id = #{orgId} AND t.delete_flag = 0 AND t.status = 2
+              AND t.current_flag = 1 AND t.cost_method = 0 AND t.settlement_type IN (0,1,2,3,4,5,6)
+            UNION ALL
+            SELECT t.pd_id, t.sku_pd_id, t.warehouse_type,
+                   CAST(JSON_UNQUOTE(JSON_EXTRACT(t.result_payload, '$.targetCostScopeType')) AS UNSIGNED),
+                   0, 0, 0, t.cost_method, t.inventory_cost_amount AS balance_amount
+            FROM wms_inventory_cost_settlement t
+            WHERE t.org_id = #{orgId} AND t.delete_flag = 0 AND t.status = 2
+              AND t.current_flag = 1 AND t.cost_method = 0 AND t.settlement_type = 6
+        ) b
+        GROUP BY b.pd_id, b.sku_pd_id, b.warehouse_type, b.cost_scope_type, b.related_order_type,
+                 b.related_order_id, b.related_order_line_id, b.cost_method
+    </select>
+
+    <!-- 受影响采购订单已付申请汇总（与 calculatePaymentStatus 同口径：已付款申请单申请额之和，
+         仅 is_pur_expense=1 的行为本位币面额，手工关联行原币面额不参与求和） -->
+    <select id="selectPurchasePaymentAgg" resultType="java.util.Map">
+        SELECT b.order_id AS order_id, b.base_currency_amount AS order_amount,
+               IFNULL(SUM(r.apply_amount), 0) AS paid_amount
+        FROM biz_purchase_order_base b
+        JOIN fms_apply_bill_relation_order r
+            ON r.relation_id = b.order_id AND r.relation_bill_type = 3 AND r.delete_flag = 0
+            AND r.is_pur_expense = 1
+        JOIN fms_payment_apply_bill_base p
+            ON p.bill_id = r.bill_id AND p.delete_flag = 0 AND p.payment_status = 1
+        WHERE b.order_id IN
+        <foreach collection="orderIds" item="oid" open="(" close=")" separator=",">
+            #{oid}
+        </foreach>
+        GROUP BY b.order_id, b.base_currency_amount
+    </select>
+
+    <!-- 批量回写采购订单付款状态 -->
+    <update id="updatePurchaseOrderPaymentStatus">
+        UPDATE biz_purchase_order_base
+        SET payment_status = CASE order_id
+        <foreach collection="rows" item="row">
+            WHEN #{row.orderId} THEN #{row.status}
+        </foreach>
+        ELSE payment_status END
+        WHERE order_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">
+            #{row.orderId}
+        </foreach>
+    </update>
+</mapper>

@@ -1,0 +1,455 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmDuplicateGroupMapper">
+
+    <!-- ==================== 扫描专用（无租户拦截） ==================== -->
+
+    <!-- 按组织ID查询所有未删除的冲突组 -->
+    <select id="selectGroupsByOrgId" resultType="com.huake.erp.crm.entity.CrmDuplicateGroup">
+        SELECT group_id, duplicate_field_zn, duplicate_field_en, duplicate_code, duplicate_value, customer_count,
+               risk_level, process_status, found_time, org_id, tenant_id, delete_flag
+        FROM crm_duplicate_group
+        WHERE org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </select>
+
+    <!-- 插入冲突组 -->
+    <insert id="insertGroup">
+        INSERT INTO crm_duplicate_group
+            (group_id, duplicate_field_zn, duplicate_field_en, duplicate_code, duplicate_value, customer_count,
+             risk_level, process_status, found_time, org_id, tenant_id, delete_flag,
+             create_by, create_time, update_by, update_time)
+        VALUES
+            (#{group.groupId}, #{group.duplicateFieldZn}, #{group.duplicateFieldEn}, #{group.duplicateCode}, #{group.duplicateValue}, #{group.customerCount},
+             #{group.riskLevel}, #{group.processStatus}, #{group.foundTime}, #{group.orgId}, #{group.tenantId}, 0,
+             -1, NOW(), -1, NOW())
+    </insert>
+
+    <!-- 批量插入冲突组（扫描用，忽略租户） -->
+    <insert id="batchInsertGroups">
+        INSERT INTO crm_duplicate_group (
+            group_id, duplicate_field_zn, duplicate_field_en, duplicate_code, duplicate_value,
+            customer_count, risk_level, process_status, found_time, org_id, tenant_id, create_by, create_time, update_by, update_time, delete_flag
+        ) VALUES
+        <foreach collection="groups" item="group" separator=",">
+            (
+                #{group.groupId}, #{group.duplicateFieldZn}, #{group.duplicateFieldEn}, #{group.duplicateCode}, #{group.duplicateValue},
+                #{group.customerCount}, #{group.riskLevel}, #{group.processStatus}, #{group.foundTime},
+                #{group.orgId}, #{group.tenantId}, -1, NOW(), -1, NOW(), 0
+            )
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            duplicate_field_zn = VALUES(duplicate_field_zn),
+            duplicate_field_en = VALUES(duplicate_field_en),
+            duplicate_code    = VALUES(duplicate_code),
+            duplicate_value   = VALUES(duplicate_value),
+            customer_count    = VALUES(customer_count),
+            risk_level        = VALUES(risk_level),
+            process_status    = VALUES(process_status),
+            found_time        = VALUES(found_time),
+            delete_flag       = 0,
+            update_by         = -1,
+            update_time       = NOW()
+    </insert>
+
+    <!-- 更新冲突组 -->
+    <update id="updateGroup">
+        UPDATE crm_duplicate_group
+        SET customer_count = #{group.customerCount},
+            risk_level     = #{group.riskLevel},
+            process_status = #{group.processStatus},
+            found_time     = #{group.foundTime},
+            update_by      = -1,
+            update_time    = NOW()
+        WHERE group_id = #{group.groupId}
+    </update>
+
+    <!-- 批量更新冲突组 -->
+    <update id="batchUpdateGroups">
+        UPDATE crm_duplicate_group
+        SET customer_count = CASE group_id
+        <foreach collection="groups" item="group">
+            WHEN #{group.groupId} THEN #{group.customerCount}
+        </foreach>
+        END,
+            risk_level = CASE group_id
+        <foreach collection="groups" item="group">
+            WHEN #{group.groupId} THEN #{group.riskLevel}
+        </foreach>
+        END,
+            process_status = CASE group_id
+        <foreach collection="groups" item="group">
+            WHEN #{group.groupId} THEN #{group.processStatus}
+        </foreach>
+        END,
+            found_time = CASE group_id
+        <foreach collection="groups" item="group">
+            WHEN #{group.groupId} THEN #{group.foundTime}
+        </foreach>
+        END,
+            update_by = -1,
+            update_time = NOW()
+        WHERE group_id IN
+        <foreach collection="groups" item="group" open="(" separator="," close=")">
+            #{group.groupId}
+        </foreach>
+    </update>
+
+    <!-- 按组ID批量物理删除未匹配旧组 -->
+    <delete id="deleteGroupsByIds">
+        DELETE FROM crm_duplicate_group
+        WHERE org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+        <choose>
+            <when test="groupIds != null and groupIds.size() > 0">
+                AND group_id IN
+                <foreach collection="groupIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </when>
+            <otherwise>
+                AND 1 = 0
+            </otherwise>
+        </choose>
+    </delete>
+
+    <!-- ==================== API（带租户） ==================== -->
+
+    <!-- 概览统计 -->
+    <select id="selectOverview" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateOverviewRespVo">
+        SELECT
+            COUNT(*) AS totalGroups,
+            SUM(CASE WHEN risk_level = 2 THEN 1 ELSE 0 END) AS highRiskCount,
+            SUM(CASE WHEN risk_level = 1 THEN 1 ELSE 0 END) AS mediumRiskCount,
+            IFNULL(SUM(customer_count), 0) AS totalCustomers,
+            (SELECT COUNT(DISTINCT gi.customer_id)
+             FROM crm_duplicate_group_item gi
+             INNER JOIN crm_duplicate_group g2 ON g2.group_id = gi.group_id AND g2.delete_flag = 0 AND g2.process_status = 0
+                 AND g2.org_id = #{orgId} AND g2.tenant_id = #{tenantId}
+             INNER JOIN crm_customer_base cb ON cb.customer_id = gi.customer_id AND cb.delete_flag = 0
+             WHERE cb.customer_status = 0
+            ) AS privateSeaCount,
+            (SELECT COUNT(DISTINCT gi.customer_id)
+             FROM crm_duplicate_group_item gi
+             INNER JOIN crm_duplicate_group g2 ON g2.group_id = gi.group_id AND g2.delete_flag = 0 AND g2.process_status = 0
+                 AND g2.org_id = #{orgId} AND g2.tenant_id = #{tenantId}
+             INNER JOIN crm_customer_base cb ON cb.customer_id = gi.customer_id AND cb.delete_flag = 0
+             WHERE cb.customer_status = 1
+            ) AS publicSeaCount
+        FROM crm_duplicate_group
+        WHERE org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND process_status = 0
+    </select>
+
+    <!-- 高频重复项Top3：按重复字段类型统计客户数量累加数 -->
+    <select id="selectTopItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateOverviewRespVo$TopDuplicateItem">
+        SELECT
+            duplicate_code AS fieldName,
+            SUM(customer_count) AS groupCount
+        FROM crm_duplicate_group
+        WHERE org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND process_status = 0
+        GROUP BY duplicate_code
+        ORDER BY groupCount DESC, found_time DESC, duplicate_code ASC
+        LIMIT 3
+    </select>
+
+    <sql id="page_keyword">
+        <if test="record.keyword != null and record.keyword != ''">
+            AND (cdg.duplicate_value LIKE CONCAT('%', #{record.keyword}, '%')
+                or ccb.customer_name LIKE CONCAT('%', #{record.keyword}, '%')
+                or exists(SELECT 1
+                    FROM crm_charge_user ccu
+                    LEFT JOIN sys_user su ON ccu.user_id = su.user_id
+                    <where> ccu.customer_id = ccb.customer_id
+                    AND ccu.delete_flag = 0
+                    AND su.real_name like concat('%', #{record.keyword}, '%')
+                    </where>)
+                or exists (
+                select 1
+                from sys_contact contact
+                <where>
+                    and contact.module_id = ccb.customer_id
+                    and contact.delete_flag = 0
+                    AND contact.contact_status = 0
+                    and contact.module_name = 'Customer'
+                    and (contact.contact_name like concat( '%', #{record.keyword}, '%' ))
+                </where>))
+        </if>
+    </sql>
+
+    <sql id="page_sort">
+        <choose>
+            <when test="record.sorts != null and record.sorts.size() > 0">
+                ORDER BY
+                <foreach collection="record.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'customerCount'">cdg.customer_count</when>
+                        <when test="sort.sortKey == 'foundTime'">cdg.found_time</when>
+                        <otherwise>cdg.found_time</otherwise>
+                    </choose>
+                    <choose>
+                        <when test="sort.sortValue == 'asc' or sort.sortValue == 'ASC'">ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY cdg.found_time DESC,cdg.duplicate_code ASC
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 分页查询待处理冲突组列表 -->
+    <select id="selectGroupPage" resultType="com.huake.erp.crm.entity.CrmDuplicateGroup">
+        SELECT
+            cdg.group_id,
+            cdg.duplicate_field_zn,
+            cdg.duplicate_field_en,
+            cdg.duplicate_code,
+            cdg.duplicate_value,
+            cdg.customer_count,
+            cdg.risk_level,
+            cdg.process_status,
+            cdg.found_time
+        FROM crm_duplicate_group cdg
+        left join crm_duplicate_group_item cdgi on cdg.group_id = cdgi.group_id
+        inner join crm_customer_base ccb on cdgi.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        <where> cdg.org_id = #{record.orgId}
+          AND cdg.delete_flag = 0
+          AND cdg.process_status = 0
+          <if test="record.duplicateFields != null and record.duplicateFields.size() > 0">
+              AND cdg.duplicate_code IN
+              <foreach collection="record.duplicateFields" item="field" open="(" separator="," close=")">
+                  #{field}
+              </foreach>
+          </if>
+          <include refid="page_keyword"/>
+        </where>
+        GROUP BY cdg.group_id
+        <include refid="page_sort"/>
+    </select>
+
+    <!-- 根据冲突字段和冲突值反查客户ID列表 -->
+    <select id="selectCustomerIdsByFieldValue" resultType="java.lang.Long">
+        <choose>
+            <!-- 客户简称 -->
+            <when test="fieldCode == 'CUSTOMER_SHORT_NAME'">
+                SELECT DISTINCT ccb.customer_id
+                FROM crm_customer_base ccb
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND ccb.customer_short_name = #{conflictValue}
+            </when>
+            <!-- 公司网址（需拆分归一化） -->
+            <when test="fieldCode == 'WEBSITE'">
+                SELECT DISTINCT cwn.customer_id
+                FROM crm_customer_website_clean cwn
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = cwn.customer_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND cwn.org_id = #{orgId}
+                  AND cwn.tenant_id = #{tenantId}
+                  AND cwn.website_norm = #{conflictValue}
+            </when>
+            <!-- 公司总机 -->
+            <when test="fieldCode == 'TELEPHONE'">
+                SELECT DISTINCT ccd.customer_id
+                FROM crm_customer_detail ccd
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND ccd.delete_flag = 0
+                  AND ccd.telephone = #{conflictValue}
+            </when>
+            <!-- 证件号码 -->
+            <when test="fieldCode == 'CERTIFICATES_NO'">
+                SELECT DISTINCT ccd.customer_id
+                FROM crm_customer_detail ccd
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND ccd.delete_flag = 0
+                  AND ccd.certificates_no = #{conflictValue}
+            </when>
+            <!-- 联系邮箱 -->
+            <when test="fieldCode == 'COMMON_MAIL'">
+                SELECT DISTINCT ccb.customer_id
+                FROM sys_contact sc
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND sc.common_mail = #{conflictValue}
+            </when>
+            <!-- 备用邮箱 -->
+            <when test="fieldCode == 'ALTERNATIVE_MAIL'">
+                SELECT DISTINCT ccb.customer_id
+                FROM sys_contact sc
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND sc.alternative_mail = #{conflictValue}
+            </when>
+            <!-- 联系电话 -->
+            <when test="fieldCode == 'PHONE'">
+                SELECT DISTINCT ccb.customer_id
+                FROM contact_type_filed_value ctfv
+                INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND ctfv.contact_type_code = 'PHONE'
+                  AND ctfv.clean_value = #{conflictValue}
+            </when>
+            <!-- 固定座机 -->
+            <when test="fieldCode == 'LANDLINE_PHONE'">
+                SELECT DISTINCT ccb.customer_id
+                FROM contact_type_filed_value ctfv
+                INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND ctfv.contact_type_code = 'LANDLINE_PHONE'
+                  AND ctfv.clean_value = #{conflictValue}
+            </when>
+            <!-- 工作电话 -->
+            <when test="fieldCode == 'WORK_PHONE'">
+                SELECT DISTINCT ccb.customer_id
+                FROM contact_type_filed_value ctfv
+                INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND ctfv.contact_type_code = 'WORK_PHONE'
+                  AND ctfv.clean_value = #{conflictValue}
+            </when>
+            <!-- WhatsApp -->
+            <when test="fieldCode == 'WHATSAPP'">
+                SELECT DISTINCT ccb.customer_id
+                FROM contact_type_filed_value ctfv
+                INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND ctfv.contact_type_code = 'WHATSAPP'
+                  AND ctfv.value = #{conflictValue}
+            </when>
+            <!-- 微信 -->
+            <when test="fieldCode == 'WECHAT'">
+                SELECT DISTINCT ccb.customer_id
+                FROM contact_type_filed_value ctfv
+                INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND ctfv.contact_type_code = 'WECHAT'
+                  AND ctfv.value = #{conflictValue}
+            </when>
+            <!-- Trademanager -->
+            <when test="fieldCode == 'TRADE_MANAGER'">
+                SELECT DISTINCT ccb.customer_id
+                FROM contact_type_filed_value ctfv
+                INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+                INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND ctfv.contact_type_code = 'TRADE_MANAGER'
+                  AND ctfv.value = #{conflictValue}
+            </when>
+        </choose>
+    </select>
+    <select id="funnelDuplicateField" resultType="com.huake.erp.model.base.vo.DownInfoListVo">
+        SELECT distinct cdg.duplicate_code as `code`,
+        case when #{record.lang} = 'zh' then cdg.duplicate_field_zn else cdg.duplicate_field_en end as `value`
+        FROM crm_duplicate_group cdg
+        left join crm_duplicate_group_item cdgi on cdg.group_id = cdgi.group_id
+        inner join crm_customer_base ccb on cdgi.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        <where> cdg.org_id = #{record.orgId}
+            AND cdg.delete_flag = 0
+            AND cdg.process_status = 0
+            <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+                <choose>
+                    <when test="record.lang == 'zh'">
+                        and cdg.duplicate_field_zn like concat('%', #{record.funnelKeyword}, '%')
+                    </when>
+                    <otherwise>
+                        and cdg.duplicate_field_en like concat('%', #{record.funnelKeyword}, '%')
+                    </otherwise>
+                </choose>
+            </if>
+            <include refid="page_keyword"/>
+        </where>
+        order by
+        <if test="record.funnelSorts != null and record.funnelSorts.size() > 0">
+            case
+            <foreach collection="record.funnelSorts" item="id" index="index">
+            WHEN cdg.duplicate_code = #{id} THEN 1
+            </foreach>
+            else 10000 end,
+        </if>
+        cdg.found_time DESC,
+        cdg.duplicate_code
+    </select>
+
+</mapper>

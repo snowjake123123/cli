@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInventoryCostLayerMapper">
+
+    <!-- 仅成功执行审计授权跨物理实收取成本；真实层来源不改写成物理需求来源。 -->
+    <select id="historicalScopeLayerIds" resultType="java.lang.Long">
+        SELECT DISTINCT l.id
+        FROM wms_inventory_repair_task t
+        JOIN wms_inventory_repair_item i ON i.task_id=t.id AND i.tenant_id=t.tenant_id AND i.org_id=t.org_id
+          AND i.delete_flag=0 AND i.status=1 AND i.step=1 AND i.target_id&gt;0 AND i.updated_rows&gt;0
+          AND CAST(JSON_UNQUOTE(JSON_EXTRACT(i.before_payload,'$.skuPdId')) AS UNSIGNED)=#{dimension.skuPdId}
+          AND CAST(JSON_UNQUOTE(JSON_EXTRACT(i.before_payload,'$.warehouseType')) AS UNSIGNED)=#{dimension.warehouseType}
+        JOIN JSON_TABLE(i.after_payload,'$.scopeTransferPlan.layerInserts[*]' COLUMNS(
+          newId BIGINT PATH '$.newId',sourceId BIGINT PATH '$.sourceId',sourceKey VARCHAR(200) PATH '$.sourceKey',
+          orderType INT PATH '$.orderType',orderId BIGINT PATH '$.orderId',orderLineId BIGINT PATH '$.orderLineId',
+          quantity DECIMAL(30,6) PATH '$.quantity',amount DECIMAL(30,6) PATH '$.amount')) p
+        JOIN wms_inventory_cost_layer l ON l.id=p.newId AND l.tenant_id=t.tenant_id AND l.org_id=t.org_id
+          AND l.delete_flag=0 AND l.cost_scope_type=1 AND l.cost_method=1 AND l.status=0 AND l.remaining_qty&gt;0
+        <!-- JSON_TABLE 的 VARCHAR 列可能使用 utf8；先转换为成本层字段相同的 utf8mb4 再比较，兼容 MySQL 8.0.13。 -->
+        AND l.source_key=CONVERT(p.sourceKey USING utf8mb4) COLLATE utf8mb4_0900_ai_ci
+        AND l.original_qty=p.quantity AND l.original_amount=p.amount
+          AND l.related_order_type=p.orderType AND l.related_order_id=p.orderId AND l.related_order_line_id=p.orderLineId
+        JOIN wms_inventory_cost_layer s ON s.id=p.sourceId AND s.tenant_id=l.tenant_id AND s.org_id=l.org_id
+          AND s.delete_flag=0 AND s.cost_scope_type=0 AND s.related_order_type=0 AND s.related_order_id=0
+          AND s.related_order_line_id=0 AND s.cost_method=1 AND s.layer_no LIKE 'MIG-LAYER-%'
+          AND s.source_wms_inventory_movement_id=l.source_wms_inventory_movement_id
+          AND s.source_wms_inventory_movement_detail_id=l.source_wms_inventory_movement_detail_id
+          AND s.pd_id=l.pd_id AND s.sku_pd_id=l.sku_pd_id AND s.warehouse_type=l.warehouse_type
+        WHERE t.delete_flag=0 AND t.repair_type=6 AND t.mode=1
+          AND t.tenant_id=#{tenantId} AND t.org_id=#{orgId}
+          AND l.pd_id=#{dimension.pdId} AND l.sku_pd_id=#{dimension.skuPdId}
+          AND l.warehouse_type=#{dimension.warehouseType} AND l.cost_scope_type=#{dimension.costScopeType}
+          AND l.related_order_type=#{dimension.relatedOrderType} AND l.related_order_id=#{dimension.relatedOrderId}
+          AND l.related_order_line_id=#{dimension.relatedOrderLineId}
+          AND p.sourceKey=CONCAT('RPR-SCOPE:',p.sourceId,':',p.newId,':1:',p.orderType,':',p.orderId,':',p.orderLineId)
+          AND EXISTS (SELECT 1 FROM JSON_TABLE(i.after_payload,'$.scopeTransferPlan.needs.*' COLUMNS(
+            proven INT PATH '$.historicalPublicCostPoolProven',
+            orderType INT PATH '$.orderType',orderId BIGINT PATH '$.orderId',orderLineId BIGINT PATH '$.orderLineId',
+            NESTED PATH '$.physicalReceiptNeeds[*]' COLUMNS(receiptId BIGINT PATH '$.receiptMovementDetailId',
+              quantity DECIMAL(30,6) PATH '$.quantity'))) n
+            WHERE n.proven=1 AND n.receiptId=#{movementDetailId} AND n.quantity&gt;0
+              AND n.orderType=p.orderType AND n.orderId=p.orderId AND n.orderLineId=p.orderLineId)
+          AND EXISTS (SELECT 1 FROM JSON_TABLE(i.before_payload,'$.origins[*]' COLUMNS(
+            movementId BIGINT PATH '$.receiptMovementId',detailId BIGINT PATH '$.receiptMovementDetailId',
+            originStatus INT PATH '$.originStatus')) o
+            WHERE o.movementId=#{movementId} AND o.detailId=#{movementDetailId} AND o.originStatus=0)
+    </select>
+
+    <update id="updateBalanceByVersion">
+        UPDATE wms_inventory_cost_layer
+        SET remaining_qty = #{layer.remainingQty},
+            remaining_amount = #{layer.remainingAmount},
+            status = #{layer.status},
+            version = version + 1,
+            update_by = #{layer.updateBy},
+            update_time = #{layer.updateTime}
+        WHERE id = #{layer.id}
+          AND version = #{oldVersion}
+          AND remaining_qty = #{oldRemainingQty}
+          AND remaining_amount = #{oldRemainingAmount}
+          AND status = #{oldStatus}
+          AND delete_flag = 0
+    </update>
+
+    <update id="updateBalanceBatchByVersion">
+        UPDATE wms_inventory_cost_layer
+        SET remaining_qty = CASE id
+            <foreach collection="changes" item="item">
+                WHEN #{item.layerId} THEN #{item.newQuantity}
+            </foreach>
+            END,
+            remaining_amount = CASE id
+            <foreach collection="changes" item="item">
+                WHEN #{item.layerId} THEN #{item.newAmount}
+            </foreach>
+            END,
+            status = CASE id
+            <foreach collection="changes" item="item">
+                WHEN #{item.layerId} THEN #{item.newStatus}
+            </foreach>
+            END,
+            version = version + 1,
+            update_by = #{updateBy},
+            update_time = NOW(3)
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+          AND id IN
+          <foreach collection="changes" item="item" open="(" separator="," close=")">
+              #{item.layerId}
+          </foreach>
+          AND (id, version, remaining_qty, remaining_amount, status) IN
+          <foreach collection="changes" item="item" open="(" separator="," close=")">
+              (#{item.layerId}, #{item.oldVersion}, #{item.oldQuantity}, #{item.oldAmount}, #{item.oldStatus})
+          </foreach>
+    </update>
+
+</mapper>

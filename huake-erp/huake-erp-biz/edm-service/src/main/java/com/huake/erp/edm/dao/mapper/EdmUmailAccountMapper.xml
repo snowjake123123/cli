@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.umail.EdmUmailAccountMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.umail.EdmUmailAccount">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="domainId" column="domain_id" jdbcType="BIGINT"/>
+        <result property="account" column="account" jdbcType="VARCHAR"/>
+        <result property="fullAccount" column="full_account" jdbcType="VARCHAR"/>
+        <result property="pwd" column="pwd" jdbcType="VARCHAR"/>
+        <result property="status" column="status" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, domain_id, account, full_account, pwd, status,
+        delete_flag, tenant_id, create_by, create_time, update_by, update_time
+    </sql>
+
+    <!-- 分页查询账号列表（排除pwd敏感字段） -->
+    <select id="getPage" resultType="com.huake.erp.model.edm.entity.umail.EdmUmailAccount">
+        SELECT eua.id, eua.domain_id, eua.account, eua.full_account,
+               eua.status, eua.create_by, eua.create_time
+        FROM edm_umail_account eua
+        <where>
+            eua.org_id = #{req.orgId}
+            <if test="req.domainIdList != null and req.domainIdList.size > 0">
+                AND eua.domain_id IN
+                <foreach collection="req.domainIdList" item="domainId" open="(" separator="," close=")">
+                    #{domainId}
+                </foreach>
+            </if>
+            <if test="req.status != null">
+                AND eua.status = #{req.status}
+            </if>
+        </where>
+        <choose>
+            <when test="req.sorts != null and req.sorts.size > 0">
+                ORDER BY
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        eua.${sort.sortKey} ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY eua.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+</mapper>

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmUserCustomerExceptionSettingMapper">
+
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.crm.vo.resp.CrmUserCustomerExceptionSettingVo">
+        <!--@Table crm_user_customer_threshold-->
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="realName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="userEnName" column="user_en_name" jdbcType="VARCHAR"/>
+        <result property="deptNames" column="deptNames" jdbcType="VARCHAR"/>
+        <result property="roleIds" column="roleIds" jdbcType="VARCHAR"/>
+        <result property="isOpen" column="is_open" jdbcType="BOOLEAN"/>
+    </resultMap>
+    <sql id="selectVo">
+        select su.user_id,
+               su.real_name,
+               su.user_en_name,
+               group_concat(DISTINCT sd.dept_name SEPARATOR ',') as deptNames,
+               group_concat(DISTINCT sur.role_id SEPARATOR ',')  as roleIds,
+               if(cuct.id is null, 0, 1)                         as is_open,
+               cuct.id,
+               cuct.org_id,
+               cuct.tenant_id
+        from sys_user su
+                 inner JOIN sys_user_dept sud ON su.user_id = sud.user_id
+                 inner JOIN sys_dept sd ON sud.dept_id = sd.dept_id and sd.org_id = #{selVo.orgId}
+                 inner join sys_user_role sur on su.user_id = sur.user_id
+                 inner join sys_role sr on sr.role_id = sur.role_id and sr.org_id = #{selVo.orgId}
+                 left join crm_user_customer_exception_setting cuct on cuct.user_id = su.user_id
+            and cuct.org_id = #{selVo.orgId} and su.org_id = #{selVo.orgId}
+    </sql>
+    <select id="selectExceptionSettingList" resultMap="BaseResultMapVo">
+        <include refid="selectVo"/>
+        <where>
+            su.delete_flag = 0 and su.tenant_id=#{selVo.tenantId}
+            <if test="selVo.roleId!=null and selVo.roleId!=0">
+                and sur.role_id = #{selVo.roleId}
+            </if>
+            <if test="selVo.userIds!=null and selVo.userIds.size()>0">
+                and su.user_id in
+                <foreach collection="selVo.userIds" close=")" open="(" item="userId" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="selVo.keyword!=null and selVo.keyword!=''">
+                and (su.real_name like concat('%', #{selVo.keyword}, '%')
+                or sd.dept_name like concat('%', #{selVo.keyword}, '%')
+                or su.user_en_name like concat('%', #{selVo.keyword}, '%'))
+            </if>
+        </where>
+        group by su.user_id
+    </select>
+    <insert id="insertAll">
+        <if test="thresholds !=null and thresholds.size()>0">
+            insert into crm_user_customer_threshold (
+            id,
+            user_id,
+            customer_filing_threshold,
+            uncompleted_customer_threshold,
+            transaction_customer_threshold,
+            org_id,
+            tenant_id
+            ) values
+            <foreach collection="thresholds" item="item" separator=",">
+                (
+                #{item.id},
+                #{item.userId},
+                #{item.customerFilingThreshold},
+                #{item.uncompletedCustomerThreshold},
+                #{item.transactionCustomerThreshold},
+                #{item.orgId},
+                #{item.tenantId}
+                )
+            </foreach>
+        </if>
+    </insert>
+
+    <select id="getOrgList" resultMap="BaseResultMapVo">
+        SELECT * FROM crm_user_customer_exception_setting where org_id = #{orgId} and tenant_id = #{tenantId};
+    </select>
+</mapper>
+

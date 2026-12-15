@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrTalkOperateRecordMapper">
+
+    <!-- 操作记录可见性（TD-12）：任务存在且按任务可见 OR 操作人=本人 OR（任务已物理删除 且 数据权限范围含全部标识 allDataPermission）；
+         已删行 deleted=true 由 t.id IS NULL 计算列输出（前端编号置灰） -->
+    <select id="page" resultType="com.huake.erp.hr.vo.resp.HrTalkOperateRecordPageRespVo">
+        SELECT
+            r.id,
+            r.talk_id AS talkId,
+            r.code,
+            (t.id IS NULL) AS deleted,
+            CASE WHEN r.operator_id = -1 THEN #{reqVo.systemOperatorName} ELSE r.operator_name END AS operatorName,
+            r.operate_type AS operateType,
+            r.operate_detail AS operateDetail,
+            r.operate_reason AS operateReason,
+            r.operate_time AS operateTime
+        FROM hr_talk_operate_record r
+        LEFT JOIN hr_talk_task t ON r.talk_id = t.id AND t.delete_flag = 0
+        <where>
+            r.delete_flag = 0
+            AND r.org_id = #{reqVo.orgId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (r.code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR (CASE WHEN r.operator_id = -1 THEN #{reqVo.systemOperatorName} ELSE r.operator_name END)
+                    LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.operateTypes != null and reqVo.operateTypes.size() > 0">
+                AND r.operate_type IN
+                <foreach collection="reqVo.operateTypes" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <!-- 列表勾选面谈：只查勾选任务的记录（与可见性条件 AND 叠加，不放大权限） -->
+            <if test="reqVo.talkIds != null and reqVo.talkIds.size() > 0">
+                AND r.talk_id IN
+                <foreach collection="reqVo.talkIds" item="tid" open="(" separator="," close=")">#{tid}</foreach>
+            </if>
+            AND (
+                r.operator_id = #{reqVo.userId}
+                <if test="reqVo.allDataPermission == null or !reqVo.allDataPermission">
+                    OR (
+                        t.id IS NOT NULL
+                        AND (
+                            t.interviewee_user_id = #{reqVo.userId}
+                            OR EXISTS (SELECT 1 FROM hr_talk_attendee a
+                                       WHERE a.talk_id = t.id AND a.user_id = #{reqVo.userId} AND a.delete_flag = 0)
+                            <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                                OR t.create_by IN
+                                <foreach collection="reqVo.userIdsPermission" item="pid" open="(" separator="," close=")">#{pid}</foreach>
+                                OR t.interviewer_id IN
+                                <foreach collection="reqVo.userIdsPermission" item="pid" open="(" separator="," close=")">#{pid}</foreach>
+                            </if>
+                        )
+                    )
+                </if>
+                <if test="reqVo.allDataPermission != null and reqVo.allDataPermission">
+                    OR 1 = 1
+                </if>
+            )
+        </where>
+        ORDER BY r.operate_time DESC
+    </select>
+
+    <delete id="physicalDeleteByTalkIds">
+        DELETE FROM hr_talk_operate_record WHERE talk_id IN
+        <foreach collection="talkIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+</mapper>

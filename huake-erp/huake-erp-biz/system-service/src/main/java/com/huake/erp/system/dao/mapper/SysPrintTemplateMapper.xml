@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysPrintTemplateMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysPrintTemplate">
+        <!--@Table sys_print_template-->
+        <id property="templateId" column="template_id" jdbcType="BIGINT"/>
+        <result property="templateCode" column="template_code" jdbcType="VARCHAR"/>
+        <result property="templateName" column="template_name" jdbcType="VARCHAR"/>
+        <result property="templateStatus" column="template_status" jdbcType="INTEGER"/>
+        <result property="billId" column="bill_id" jdbcType="BIGINT"/>
+        <result property="billCode" column="bill_code" jdbcType="VARCHAR"/>
+        <result property="templateContent" column="template_content" jdbcType="VARCHAR"/>
+        <result property="templateType" column="template_type" jdbcType="TINYINT"/>
+        <result property="relatedId" column="related_id" jdbcType="BIGINT"/>
+        <result property="fileId" column="file_id" jdbcType="BIGINT"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="templateLanguage" column="template_language" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="templateDocumentType" column="template_document_type" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.model.system.vo.resp.SysPrintTemplatePageRespVo"
+               extends="BaseResultMap">
+        <result property="isDefault" column="is_default" jdbcType="BIT"/>
+        <result property="isSystem" column="is_system" jdbcType="BIT"/>
+    </resultMap>
+
+    <!-- 自定义打印模板 -->
+    <sql id="sysAllColumn">
+        select
+        <include refid="columns"/>,
+        sfr.file_id
+        from sys_print_template spt
+        left join sys_rule_bill srb on srb.id = spt.bill_id
+        left join sys_print_template_default td on spt.template_id = td.template_id
+        left join sys_file_related sfr on spt.related_id = sfr.related_id
+    </sql>
+
+    <!-- 内置打印模板 -->
+    <sql id="mAllColumn">
+        select
+        <include refid="mColumns"/>
+        ,
+        sfr.file_id
+        from m_print_template spt
+        left join sys_rule_bill srb on srb.id = spt.bill_id
+        left join sys_print_template_default td on spt.template_id = td.template_id
+        left join sys_file_related sfr on spt.related_id = sfr.related_id
+        left join sys_build_in_data_relate sbidr on spt.template_id = sbidr.data_id and sbidr.data_type = 3
+        <if test="orgId != null">
+            and sbidr.org_id = #{orgId}
+        </if>
+    </sql>
+
+    <sql id="columns">
+        spt
+        .
+        template_id
+        ,
+       spt.template_code,
+       spt.template_name,
+       spt.template_status,
+       spt.bill_id,
+       srb.bill_name,
+       srb.bill_code,
+       spt.template_content,
+       spt.remarks,
+       spt.delete_flag,
+       spt.create_by,
+       spt.create_time,
+       spt.update_by,
+       spt.update_time,
+       spt.template_type,
+       spt.related_id,
+       spt.template_language,
+       spt.template_document_type,
+       0 as is_system,
+       if (td.template_id is not null, 1, 0) as is_default
+    </sql>
+
+    <sql id="mColumns">
+        spt
+        .
+        template_id
+        ,
+       spt.template_code,
+       spt.template_name,
+       /*spt.template_status,*/
+       IFNULL(sbidr.is_enabled, 0) as template_status,
+       spt.bill_id,
+       srb.bill_name,
+       srb.bill_code,
+       spt.template_content,
+       spt.remarks,
+       spt.delete_flag,
+       spt.create_by,
+       spt.create_time,
+       spt.update_by,
+       spt.update_time,
+       spt.template_type,
+       spt.related_id,
+       spt.template_language,
+       spt.template_document_type,
+       1 as is_system,
+       if (td.template_id is not null, 1, 0) as is_default
+    </sql>
+    <update id="updateMPrintTemplateStatus">
+        UPDATE m_print_template
+        SET template_status = #{templateStatus}
+        WHERE template_id = #{templateId}
+    </update>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="sysAllColumn"/>
+        <where>
+            spt.template_id = #{templateId}
+            and spt.delete_flag = 0
+        </where>
+        union all
+        <include refid="mAllColumn"/>
+        <where>
+            spt.template_id = #{templateId}
+            and spt.delete_flag = 0
+        </where>
+    </select>
+
+    <!--查询分页数据-->
+    <select id="getPage" resultMap="PageResultMap">
+        select * from (
+        <include refid="sysAllColumn"/>
+        <where>
+            spt.org_id = #{orgId}
+            <if test="billId != null">
+                and spt.bill_id = #{billId}
+            </if>
+            AND spt.delete_flag = 0
+        </where>
+        union
+        <include refid="mAllColumn"/>
+        <where>
+            <if test="billId != null">
+                and spt.bill_id = #{billId}
+            </if>
+            and spt.delete_flag = 0
+            and spt.template_status = 0
+        </where>
+        ) as a
+        <where>
+            <if test="condition.templateLanguages != null and condition.templateLanguages.size() > 0">
+                and a.template_language in
+                <foreach collection="condition.templateLanguages" item="language" separator="," close=")" open="(">
+                    #{language}
+                </foreach>
+            </if>
+            <if test="condition.templateStatus != null">
+                and a.template_status = #{condition.templateStatus}
+            </if>
+            <if test="condition.isDefault != null">
+                and a.is_default = #{condition.isDefault}
+            </if>
+        </where>
+        <choose>
+            <when test="condition.sorts != null and condition.sorts.size > 0">
+                order by
+                <foreach collection="condition.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        ${sort.sortKey} ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by a.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="listForMenu" resultType="com.huake.erp.model.system.vo.resp.SysPrintTemplateResp">
+        SELECT
+        spt.template_id,
+        spt.template_name,
+        spt.template_type,
+        spt.template_language,
+        spt.template_status,
+        spt.related_id,
+        IF
+        ( td.template_id IS NOT NULL, 1, 0 ) AS is_default,
+        0 AS is_system,
+        spt.template_document_type
+        FROM
+        sys_print_template spt
+        LEFT JOIN sys_print_template_default td ON spt.template_id = td.template_id
+        <where>
+            spt.bill_id = #{billId}
+            <if test="language != null">
+                AND spt.template_language = #{language}
+            </if>
+            AND spt.org_id = #{orgId}
+            AND spt.template_status = 0
+            AND spt.delete_flag = 0
+        </where>
+        union all
+        SELECT
+        mpt.template_id,
+        mpt.template_name,
+        mpt.template_type,
+        mpt.template_language,
+        /*mpt.template_status,*/
+        IFNULL(sbidr.is_enabled, 0) as template_status,
+        mpt.related_id,
+        IF
+        ( td.template_id IS NOT NULL, 1, 0 ) AS is_default,
+        1 AS is_system,
+        mpt.template_document_type
+        FROM
+        m_print_template mpt
+        LEFT JOIN sys_print_template_default td ON mpt.template_id = td.template_id
+        left join sys_build_in_data_relate sbidr on mpt.template_id = sbidr.data_id and sbidr.data_type = 3
+        <if test="orgId != null">
+            and sbidr.org_id = #{orgId}
+        </if>
+        <where>
+            mpt.bill_id = #{billId}
+            <if test="language != null">
+                AND mpt.template_language = #{language}
+            </if>
+            AND mpt.template_status = 0
+            AND mpt.delete_flag = 0
+            AND (sbidr.is_enabled = 0 OR sbidr.is_enabled IS NULL)
+        </where>
+    </select>
+
+    <select id="selectByIds" resultMap="PageResultMap">
+        SELECT template_id,
+        template_name,
+        template_language,
+        template_document_type,
+        0 as is_system
+        FROM sys_print_template
+        <where>
+            org_id = #{orgId}
+            and template_id in
+            <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">
+                #{templateId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+        union all
+        SELECT
+        template_id,
+        template_name,
+        template_language,
+        template_document_type,
+        1 as is_system
+        FROM m_print_template
+        <where>
+            template_id in
+            <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">
+                #{templateId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="queryBuiltInTemplate" resultMap="PageResultMap">
+        <include refid="mAllColumn"/>
+        <where>
+            <if test="billId != null">
+                and spt.bill_id = #{billId}
+            </if>
+            <if test="templateLanguage != null">
+                and spt.template_language = #{templateLanguage}
+            </if>
+            and spt.template_status = 0
+            AND (sbidr.is_enabled = 0 OR sbidr.is_enabled IS NULL)
+        </where>
+        order by spt.is_default desc, spt.template_id desc
+    </select>
+
+    <select id="getSaleQuotationSheetById" resultType="java.lang.Integer">
+        select quotation_type
+        from biz_sale_quotation_sheet
+        where quotation_id = #{orderId}
+          and delete_flag = 0
+    </select>
+
+
+</mapper>
+

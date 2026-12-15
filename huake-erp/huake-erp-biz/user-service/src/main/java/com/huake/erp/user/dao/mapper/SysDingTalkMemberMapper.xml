@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysDingTalkMemberMapper">
+    <insert id="batchUpsert">
+        INSERT INTO sys_dingtalk_member
+        (id, ding_org_id, ding_user_id, union_id, member_name, title, mobile, avatar_url, create_by, create_time,
+         update_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{item.id}, #{item.dingOrgId}, #{item.dingUserId}, #{item.unionId}, #{item.memberName},
+             #{item.title}, #{item.mobile}, #{item.avatarUrl}, #{item.createBy}, #{item.createTime},
+             #{item.updateBy}, #{item.updateTime}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            ding_org_id = VALUES(ding_org_id),
+            union_id = VALUES(union_id),
+            member_name = VALUES(member_name),
+            title = VALUES(title),
+            mobile = VALUES(mobile),
+            avatar_url = VALUES(avatar_url),
+            update_by = VALUES(update_by),
+            update_time = VALUES(update_time)
+    </insert>
+
+    <select id="selectByScope" resultType="com.huake.erp.user.entity.SysDingTalkMember">
+        SELECT * FROM sys_dingtalk_member
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+    </select>
+
+    <select id="selectByIdInScope" resultType="com.huake.erp.user.entity.SysDingTalkMember">
+        SELECT * FROM sys_dingtalk_member
+        WHERE id = #{id} AND tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+        LIMIT 1
+    </select>
+
+    <update id="updateTimeByIdsInScope">
+        UPDATE sys_dingtalk_member
+        SET update_time = #{updateTime}, update_by = #{operatorId}
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+          AND id IN
+          <foreach collection="memberIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="selectMissingIds" resultType="java.lang.Long">
+        SELECT id FROM sys_dingtalk_member
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+        <if test="dingUserIds != null and dingUserIds.size() > 0">
+            AND ding_user_id NOT IN
+            <foreach collection="dingUserIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+    </select>
+
+    <delete id="deleteByIdsInScope">
+        DELETE FROM sys_dingtalk_member
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+          AND id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <delete id="deleteAllByOrg">
+        DELETE FROM sys_dingtalk_member
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+    </delete>
+
+    <select id="selectAutoMatchCandidates" resultType="com.huake.erp.user.vo.resp.SysDingTalkAutoMatchDto">
+        SELECT m.id AS member_id, m.ding_user_id, m.union_id, a.account_id, u.user_id
+        FROM sys_dingtalk_member m
+        JOIN sys_account a
+          ON a.account_phone = m.mobile
+         AND a.delete_flag = 0
+         AND a.account_status = 0
+        JOIN sys_user u
+          ON u.account_id = a.account_id
+         AND u.tenant_id = #{tenantId}
+         AND u.org_id = #{orgId}
+         AND u.real_name = m.member_name
+         AND u.user_status = 0
+         AND u.delete_flag = 0
+        LEFT JOIN sys_dingtalk_user_binding member_binding
+          ON member_binding.tenant_id = #{tenantId}
+         AND member_binding.org_id = #{orgId}
+         AND member_binding.member_id = m.id
+        LEFT JOIN sys_dingtalk_user_binding user_binding
+          ON user_binding.tenant_id = #{tenantId}
+         AND user_binding.org_id = #{orgId}
+         AND user_binding.user_id = u.user_id
+        WHERE m.tenant_id = #{tenantId}
+          AND m.org_id = #{orgId}
+          AND m.ding_org_id = #{dingOrgId}
+          AND m.member_name IS NOT NULL
+          AND m.member_name != ''
+          AND m.mobile IS NOT NULL
+          AND m.mobile != ''
+          AND member_binding.id IS NULL
+          AND user_binding.id IS NULL
+    </select>
+
+    <sql id="page_key_word">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (m.member_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR u.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR u.user_no LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+    <!-- 成员分页查询：关联绑定状态和久火用户信息，手机号在SQL层脱敏 -->
+    <select id="selectMemberPage" resultType="com.huake.erp.user.vo.resp.SysDingTalkMemberPageRespVo">
+        SELECT
+        m.id,
+        m.ding_user_id,
+        m.member_name,
+        b.user_id,
+        b.id AS bindId,
+        IF(b.id IS NULL, 1,2) AS bindingStatus,
+        u.user_code,
+        u.user_no,
+        u.real_name AS userName,
+        m.update_time
+        FROM sys_dingtalk_member m
+        LEFT JOIN sys_dingtalk_user_binding b
+        ON b.member_id = m.id
+        LEFT JOIN sys_user u
+        ON u.user_id = b.user_id
+        <where>
+            m.org_id = #{reqVo.orgId}
+            <if test="reqVo.bindingStatus != null and reqVo.bindingStatus.size() > 0">
+                AND
+                <foreach collection="reqVo.bindingStatus" item="bindingStatus" open="(" separator="," close=")">
+                    <choose>
+                        <when test="bindingStatus == 1">
+                            b.id IS NULL
+                        </when>
+                        <otherwise>
+                            b.id IS NOT NULL
+                        </otherwise>
+                    </choose>
+                </foreach>
+            </if>
+            <if test="reqVo.funnelDingTalkName != null and reqVo.funnelDingTalkName.size() > 0">
+                AND m.id IN
+                <foreach collection="reqVo.funnelDingTalkName" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="u.user_id"/>
+                <property name="collection" value="reqVo.funnelErpUserName"/>
+            </include>
+            <include refid="page_key_word"/>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                        m.update_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY m.update_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 动态漏斗-钉钉用户姓名 -->
+    <select id="funnelDingTalkName" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            m.id AS id,
+            m.member_name AS `value`
+        FROM sys_dingtalk_member m
+        LEFT JOIN sys_dingtalk_user_binding b
+        ON b.member_id = m.id
+        LEFT JOIN sys_user u
+        ON u.user_id = b.user_id
+        WHERE m.org_id = #{reqVo.orgId}
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            AND m.member_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        <include refid="page_key_word"/>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                WHEN m.id = #{id} THEN 1
+            </foreach>
+        </if>
+        WHEN m.member_name IS NULL THEN 9999 ELSE 10000 END,
+        m.member_name
+    </select>
+
+    <!-- 动态漏斗-久火用户姓名 -->
+    <select id="funnelErpUserName" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            IFNULL(b.user_id, -99) AS id,
+            u.real_name AS `value`
+        FROM sys_dingtalk_member m
+        LEFT JOIN sys_dingtalk_user_binding b
+            ON b.member_id = m.id
+        LEFT JOIN sys_user u
+            ON u.user_id = b.user_id
+        WHERE m.org_id = #{reqVo.orgId}
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            AND u.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        <include refid="page_key_word"/>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                WHEN u.user_id = #{id} THEN 1
+            </foreach>
+        </if>
+        WHEN u.real_name IS NULL THEN 9999 ELSE 10000 END,
+        u.real_name
+    </select>
+</mapper>

@@ -1,0 +1,667 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsCollectionClaimRelateMapper">
+
+    <sql id="table_name">`fms_collection_claim_relate`</sql>
+
+
+    <!-- 根据订单ID集统计结汇手续费人民币总金额 -->
+    <select id="totalForeignExchangeSettlementFeeRmb" resultType="java.math.BigDecimal">
+        SELECT SUM(`foreign_exchange_settlement_fee` * `current_rate`) FROM
+        <include refid="table_name"/>
+        <where>
+            is_cancel != 1 AND `order_id` IN
+            <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                #{orderId}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 根据订单ID集获取数据 -->
+    <select id="listByOrderIds" resultType="com.huake.erp.fms.entity.FmsCollectionClaimRelate">
+        SELECT * FROM
+        <include refid="table_name"/>
+        <where>
+            is_cancel !=1 and `order_id` IN
+            <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                #{orderId}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 根据订单ID集统计收汇手续费人民币总金额 -->
+    <select id="totalForeignExchangeCollectionFeeAmountRmb" resultType="java.math.BigDecimal">
+        SELECT SUM(`foreign_exchange_collection_fee` * `current_rate`) FROM
+        <include refid="table_name"/>
+        <where>
+            is_cancel !=1 AND `order_id` IN
+            <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                #{orderId}
+            </foreach>
+        </where>
+    </select>
+
+    <insert id="insertBatch">
+        insert into fms_collection_claim_relate
+        (id, related_order_id, source_order_type,source_order_date, source_order_code, source_order_create_by,
+        source_order_create_name,
+        customer_name,customer_id, original_customer_id, country_name, receipt_status, order_amount, unreceived_amount, remittance_amount,
+        foreign_exchange_collection_fee, foreign_exchange_settlement_fee, currency_id, currency_name, current_rate,
+        exchange_settlement_amount, exchange_gain_or_loss, trouble_charge, exchange_settlement_rate, real_income_amount,
+        standard_currency_id, standard_currency_name, remarks, tenant_id, claimant_id, claimant_name,
+        order_id,order_freeze_status,is_cancel) values
+        <if test="relates !=null and relates.size() >0">
+            <foreach collection="relates" item="relate" separator=",">
+                (
+                #{relate.id},
+                #{relate.relatedOrderId},
+                #{relate.sourceOrderType},
+                #{relate.sourceOrderDate},
+                #{relate.sourceOrderCode},
+                #{relate.sourceOrderCreateBy},
+                #{relate.sourceOrderCreateName},
+                #{relate.customerName},
+                #{relate.customerId},
+                #{relate.originalCustomerId},
+                #{relate.countryName},
+                #{relate.receiptStatus},
+                #{relate.orderAmount},
+                #{relate.unreceivedAmount},
+                #{relate.remittanceAmount},
+                #{relate.foreignExchangeCollectionFee},
+                #{relate.foreignExchangeSettlementFee},
+                #{relate.currencyId},
+                #{relate.currencyName},
+                #{relate.currentRate},
+                #{relate.exchangeSettlementAmount},
+                #{relate.exchangeGainOrLoss},
+                #{relate.troubleCharge},
+                #{relate.exchangeSettlementRate},
+                #{relate.realIncomeAmount},
+                #{relate.standardCurrencyId},
+                #{relate.standardCurrencyName},
+                #{relate.remarks},
+                #{relate.tenantId},
+                #{relate.claimantId},
+                #{relate.claimantName},
+                #{relate.orderId},
+                #{relate.orderFreezeStatus},
+                #{relate.isCancel}
+                )
+            </foreach>
+        </if>
+    </insert>
+    <delete id="deleteByOrderIds">
+        delete from fms_collection_claim_relate
+        <where>
+            <choose>
+                <when test="orderIds != null and orderIds.size() > 0">
+                    order_id in
+                    <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+                        #{orderId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+    <select id="getHistoricalClaimRecord" resultType="com.huake.erp.fms.entity.FmsCollectionClaimRelate">
+        select fccr.related_order_id,
+        IFNULL(fccr.remittance_amount,0) remittanceAmount,
+        IFNULL(fccr.foreign_exchange_collection_fee,0) foreignExchangeCollectionFee
+        from fms_collection_claim fcc
+        left join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+        where
+        fcc.delete_flag=0 and fcc.order_status=3 and fcc.order_type = 34 and fccr.is_cancel != 1
+        <choose>
+            <when test="sourceOrderIds !=null and sourceOrderIds.size()>0">
+                and fccr.related_order_id in
+                <foreach collection="sourceOrderIds" item="sourceOrderId" open="(" close=")" separator=",">
+                    #{sourceOrderId}
+                </foreach>
+            </when>
+            <otherwise>
+                1!=1
+            </otherwise>
+        </choose>
+    </select>
+    <sql id="sale_source_join">
+        left join biz_domestic_order_base bdob
+               on bdob.order_id = fccr.related_order_id and fccr.source_order_type = 12
+        left join biz_export_order_base beob
+               on beob.id = fccr.related_order_id and fccr.source_order_type = 13
+        left join biz_ecommerce_order_base beobEc
+               on beobEc.order_id = fccr.related_order_id and fccr.source_order_type in (135, 136)
+        left join biz_after_sales_order baso
+                   on baso.id = fccr.related_order_id and fccr.source_order_type = 40
+    </sql>
+    <select id="selectByOrderIds" resultType="com.huake.erp.fms.entity.FmsCollectionClaimRelate">
+        select * from
+        (
+        select fccr.*,
+        fcc.create_by,
+        case fccr.source_order_type
+        when 40
+        then baso.source_bill_id
+        end source_true_sale_order_id,
+        case fccr.source_order_type
+        when 40
+        then baso.source_bill_type
+        end source_true_sale_order_type,
+        case fccr.source_order_type
+        when 12
+        then bdob.cooperation_by
+        when 13
+        then beob.cooperation_by
+        when 40
+        then baso.create_by
+        when 135
+        then beobEc.cooperation_by
+        when 136
+        then beobEc.cooperation_by
+        end source_order_cooperation_by,
+        case fccr.source_order_type
+        when 12
+        then bdob.create_by
+        when 13
+        then beob.create_by
+        when 40
+        then baso.create_by
+        when 135
+        then beobEc.create_by
+        when 136
+        then beobEc.create_by
+        end source_create_by,
+        case fccr.source_order_type
+        when 12
+        then bdob.order_status
+        when 13
+        then beob.document_status
+        when 40
+        then baso.bill_status
+        when 135
+        then beobEc.order_status
+        when 136
+        then beobEc.order_status
+        else -1
+        end source_order_status
+        from fms_collection_claim_relate fccr
+        left join fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        <include refid="sale_source_join"/>
+        ) as t
+        <where>
+            order_id in
+            <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <include refid="relate_permission_sql"/>
+        </where>
+    </select>
+    <sql id="relate_permission_sql">
+        <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+            and (
+            (t.source_create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            and t.source_create_by != -1
+            )
+            or
+            t.source_order_create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or
+            t.claimant_id in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or
+            t.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            <if test="reqVo.userId != null">
+                or t.source_order_cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+    </sql>
+    <!-- 收款认领单关联订单分页查询 -->
+    <select id="pageRelate" resultType="com.huake.erp.fms.entity.FmsCollectionClaimRelate">
+        select
+        related_order_id, source_order_code, source_order_create_name, order_amount, currency_name, claimant_name,
+        source_order_type
+        from fms_collection_claim_relate
+        <where>
+            is_cancel !=1 and order_id = #{reqVo.orderId}
+            <if test="reqVo.sourceOrderCreateBy != null">
+                and source_order_create_by = #{reqVo.sourceOrderCreateBy}
+            </if>
+        </where>
+    </select>
+    <update id="updateFreezeStatusBySaleId">
+        update fms_collection_claim_relate fccr
+            left join fms_collection_claim fcc on fccr.order_id = fcc.order_id
+        set fccr.order_freeze_status = #{flag}
+        where fccr.related_order_id = #{saleId}
+          and fcc.order_type = 34
+    </update>
+    <update id="updateCancelFlagBySaleId">
+        update fms_collection_claim_relate fccr
+            left join fms_collection_claim fcc on fccr.order_id = fcc.order_id
+        set fccr.is_cancel = 1
+        where fccr.related_order_id = #{saleId}
+          and fcc.order_type = 34
+    </update>
+    <select id="getRelateOrderBySaleId" resultType="com.huake.erp.fms.entity.FmsCollectionClaimRelate">
+        select fccr.*
+        from fms_collection_claim_relate fccr
+                 left join fms_collection_claim fcc on fccr.order_id = fcc.order_id
+        where fccr.related_order_id = #{saleId}
+          and fcc.order_type = 34
+          and fcc.order_status != 5
+    </select>
+    <select id="selectAllByOrderIds" resultType="com.huake.erp.fms.entity.FmsCollectionClaimRelate">
+        select fccr.*,
+        case fccr.source_order_type
+        when 40
+        then baso.source_bill_id
+        end source_true_sale_order_id,
+        case fccr.source_order_type
+        when 40
+        then baso.source_bill_type
+        end source_true_sale_order_type,
+        case fccr.source_order_type
+        when 12
+        then bdob.cooperation_by
+        when 13
+        then beob.cooperation_by
+        when 40
+        then baso.create_by
+        when 135
+        then beobEc.cooperation_by
+        when 136
+        then beobEc.cooperation_by
+        end source_order_cooperation_by,
+        case fccr.source_order_type
+        when 12
+        then bdob.create_by
+        when 13
+        then beob.create_by
+        when 40
+        then baso.create_by
+        when 135
+        then beobEc.create_by
+        when 136
+        then beobEc.create_by
+        end source_create_by,
+        case fccr.source_order_type
+        when 12
+        then bdob.order_status
+        when 13
+        then beob.document_status
+        when 40
+        then baso.bill_status
+        when 135
+        then beobEc.order_status
+        when 136
+        then beobEc.order_status
+        end source_order_status
+        from fms_collection_claim_relate fccr
+        left join fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        <include refid="sale_source_join"/>
+        <where>
+            fcc.order_id in
+            <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </where>
+    </select>
+    <select id="queryReceivedAmountGroupByDept"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptReceivedAmount">
+        select t.dept_id,
+               sum(fccr.exchange_settlement_amount) received_amount
+        from fms_collection_claim_relate fccr
+                 left join fms_collection_claim fcc on fcc.order_id = fccr.order_id
+                 left join
+             (select bdob.order_id,
+                     12                      as order_type,
+                     bdob.sale_department_id as dept_id
+              from biz_domestic_order_base bdob
+              union
+              select bdob.id      as order_id,
+                     13           as order_type,
+                     bdob.dept_id as dept_id
+              from biz_export_order_base bdob
+              union
+              select bdob.order_id           as order_id,
+                     bdob.order_type         as order_type,
+                     bdob.sale_department_id as dept_id
+              from biz_ecommerce_order_base bdob
+              where bdob.order_type in (135, 136)
+              union
+              SELECT baso.id                 AS order_id,
+                     40                      AS order_type,
+                     CASE
+                         WHEN baso.source_bill_type = 12 THEN bdob.sale_department_id
+                         WHEN baso.source_bill_type = 13 THEN beob.dept_id
+                         ELSE null
+                         END                 AS dept_id
+              FROM biz_after_sales_order baso
+                       LEFT JOIN biz_domestic_order_base bdob on bdob.order_id = baso.source_bill_id
+                       LEFT JOIN biz_export_order_base beob on beob.id = baso.source_bill_id
+             ) as t
+             on t.order_id = fccr.related_order_id and t.order_type = fccr.source_order_type
+        where fcc.order_type = 34
+          and fcc.order_status = 3
+          and fccr.is_cancel != 1
+          and fcc.org_id = #{orgId}
+          and YEAR(fcc.submit_time) = #{year}
+        group by t.dept_id
+    </select>
+    <select id="queryReceivedAmountGroupByDeptAndUser" resultType="com.huake.erp.business.vo.resp.SaleUserAmountRespVo">
+        select
+            t.user_id,
+            t.dept_id,
+            sum(fccr.exchange_settlement_amount) as amount
+        from fms_collection_claim_relate fccr
+        INNER JOIN fms_collection_claim fcc on fcc.order_id = fccr.order_id
+                and fcc.order_type = 34
+                and fcc.order_status = 3
+                and fcc.org_id = #{orgId}
+                and fcc.submit_time between #{beginOfYear} and #{endOfYear}
+                and fcc.delete_flag = 0
+        INNER JOIN (
+            select
+                bdob.order_id,
+                12 as order_type,
+                bdob.sale_department_id as dept_id,
+                bdob.prepared_by as user_id
+            from biz_domestic_order_base bdob
+            <where>
+                <if test="userIds != null">
+                    and bdob.prepared_by in
+                    <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+                <if test="deptIds != null">
+                    and bdob.sale_department_id in
+                    <foreach collection="deptIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+            </where>
+            union all
+            select
+                bdob.id as order_id,
+                13 as order_type,
+                bdob.dept_id as dept_id,
+                bdob.prepared_by as user_id
+            from biz_export_order_base bdob
+            <where>
+                <if test="userIds != null">
+                    and bdob.prepared_by in
+                    <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+                <if test="deptIds != null">
+                    and bdob.dept_id in
+                    <foreach collection="deptIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+            </where>
+            union all
+            select
+                bdob.order_id as order_id,
+                bdob.order_type as order_type,
+                bdob.sale_department_id as dept_id,
+                bdob.prepared_by as user_id
+            from biz_ecommerce_order_base bdob
+            <where>
+                and bdob.order_type in (135, 136)
+                <if test="userIds != null">
+                    and bdob.prepared_by in
+                    <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+                <if test="deptIds != null">
+                    and bdob.sale_department_id in
+                    <foreach collection="deptIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+            </where>
+        union
+        SELECT baso.id                 AS order_id,
+            40                      AS order_type,
+            CASE
+            WHEN baso.source_bill_type = 12 THEN bdob.sale_department_id
+            WHEN baso.source_bill_type = 13 THEN beob.dept_id
+            ELSE null
+            END                 AS dept_id,
+            baso.create_by          AS user_id
+        FROM biz_after_sales_order baso
+        LEFT JOIN biz_domestic_order_base bdob on bdob.order_id = baso.source_bill_id
+        LEFT JOIN biz_export_order_base beob on beob.id = baso.source_bill_id
+        <where>
+            <if test="userIds != null">
+                and baso.create_by in
+                <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="deptIds != null">
+                AND CASE
+                WHEN baso.source_bill_type = 12 THEN bdob.sale_department_id
+                WHEN baso.source_bill_type = 13 THEN beob.dept_id
+                ELSE NULL
+                END IN
+                <foreach collection="deptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        ) as t on t.order_id = fccr.related_order_id and t.order_type = fccr.source_order_type
+        <where>
+            fccr.is_cancel != 1
+        </where>
+        group by t.user_id, t.dept_id;
+    </select>
+    <select id="queryReceivedAmountYears"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$YearMonthReceivedAmount">
+        SELECT
+        YEAR(fcc.submit_time) AS `year`,
+        MONTH(fcc.submit_time) AS `month`,
+        SUM(fccr.exchange_settlement_amount) AS received_amount
+        FROM fms_collection_claim_relate fccr
+        LEFT JOIN fms_collection_claim fcc ON fcc.order_id = fccr.order_id
+        WHERE fcc.order_type = 34
+        AND fcc.order_status = 3
+        and fccr.is_cancel != 1
+        AND fcc.org_id = #{orgId}
+        AND YEAR(fcc.submit_time) IN
+        <foreach collection="years" item="year" open="(" close=")" separator=",">
+            #{year}
+        </foreach>
+        GROUP BY YEAR(fcc.submit_time), MONTH(fcc.submit_time)
+        ORDER BY `year` DESC, `month` ASC;
+    </select>
+    <select id="queryReceivedAmountDepts"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptReceivedAmount">
+        select t.dept_id,
+        YEAR(fcc.submit_time) AS `year`,
+        MONTH(fcc.submit_time) AS `month`,
+        sum(fccr.exchange_settlement_amount) received_amount
+        from fms_collection_claim_relate fccr
+        left join fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        left join
+        (select bdob.order_id,
+        12 as order_type,
+        bdob.sale_department_id as dept_id
+        from biz_domestic_order_base bdob
+        union
+        select bdob.id as order_id,
+        13 as order_type,
+        bdob.dept_id as dept_id
+        from biz_export_order_base bdob
+        union
+        select bdob.order_id as order_id,
+        bdob.order_type as order_type,
+        bdob.sale_department_id as dept_id
+        from biz_ecommerce_order_base bdob
+        where bdob.order_type in (135, 136)
+        union
+        SELECT baso.id                 AS order_id,
+        40                      AS order_type,
+        CASE
+        WHEN baso.source_bill_type = 12 THEN bdob.sale_department_id
+        WHEN baso.source_bill_type = 13 THEN beob.dept_id
+        ELSE null
+        END                 AS dept_id
+        FROM biz_after_sales_order baso
+        LEFT JOIN biz_domestic_order_base bdob on bdob.order_id = baso.source_bill_id
+        LEFT JOIN biz_export_order_base beob on beob.id = baso.source_bill_id
+        ) as t
+        on t.order_id = fccr.related_order_id and t.order_type = fccr.source_order_type
+        where fcc.order_type = 34
+        and fcc.order_status = 3
+        and fccr.is_cancel != 1
+        and t.dept_id in
+        <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+            #{deptId}
+        </foreach>
+        <if test="year != null">
+            and YEAR(fcc.submit_time) = #{year}
+        </if>
+        group by t.dept_id
+    </select>
+    <select id="queryUserDeptReceivedAmount"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptReceivedAmount">
+        select t.dept_id,
+        t.user_id,
+        YEAR(fcc.submit_time) AS `year`,
+        MONTH(fcc.submit_time) AS `month`,
+        sum(fccr.exchange_settlement_amount) received_amount
+        from fms_collection_claim_relate fccr
+        left join fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        left join
+        (select bdob.order_id,
+        12 as order_type,
+        bdob.sale_department_id as dept_id,
+        bdob.prepared_by as user_id
+        from biz_domestic_order_base bdob
+        union
+        select bdob.id as order_id,
+        13 as order_type,
+        bdob.dept_id as dept_id,
+        bdob.prepared_by as user_id
+        from biz_export_order_base bdob
+        union
+        select bdob.order_id as order_id,
+        bdob.order_type as order_type,
+        bdob.sale_department_id as dept_id,
+        bdob.prepared_by as user_id
+        from biz_ecommerce_order_base bdob
+        where bdob.order_type in (135, 136)
+        union
+        SELECT baso.id                 AS order_id,
+        40                      AS order_type,
+        CASE
+        WHEN baso.source_bill_type = 12 THEN bdob.sale_department_id
+        WHEN baso.source_bill_type = 13 THEN beob.dept_id
+        ELSE null
+        END                 AS dept_id,
+        baso.create_by          AS user_id
+        FROM biz_after_sales_order baso
+        LEFT JOIN biz_domestic_order_base bdob on bdob.order_id = baso.source_bill_id
+        LEFT JOIN biz_export_order_base beob on beob.id = baso.source_bill_id
+        ) as t
+        on t.order_id = fccr.related_order_id and t.order_type = fccr.source_order_type
+        where fcc.order_type = 34
+        and fcc.order_status = 3
+        and fccr.is_cancel != 1
+        and
+        <foreach collection="userList" item="user" open="(" close=")" separator="or">
+            (t.dept_id = #{user.deptId} and t.user_id = #{user.userId})
+        </foreach>
+        <if test="year != null">
+            and YEAR(fcc.submit_time) = #{year}
+        </if>
+        group by t.dept_id, t.user_id
+    </select>
+    <select id="queryUserMonthReceivedAmount" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptReceivedAmount">
+        select t.user_id, t.dept_id,
+        YEAR(fcc.submit_time) AS `year`,
+        MONTH(fcc.submit_time) AS `month`,
+        sum(fccr.exchange_settlement_amount) received_amount
+        from fms_collection_claim_relate fccr
+        left join fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        left join
+        (select bdob.order_id,
+                12 as order_type,
+                bdob.sale_department_id as dept_id,
+                bdob.prepared_by as user_id
+        from biz_domestic_order_base bdob
+        union
+        select bdob.id as order_id,
+                13 as order_type,
+                bdob.dept_id as dept_id,
+                bdob.prepared_by as user_id
+        from biz_export_order_base bdob
+        union
+        select bdob.order_id as order_id,
+                bdob.order_type as order_type,
+                bdob.sale_department_id as dept_id,
+                bdob.prepared_by as user_id
+        from biz_ecommerce_order_base bdob
+        where bdob.order_type in (135, 136)
+        union
+        SELECT baso.id                 AS order_id,
+                40                      AS order_type,
+                CASE
+                WHEN baso.source_bill_type = 12 THEN bdob.sale_department_id
+                WHEN baso.source_bill_type = 13 THEN beob.dept_id
+                ELSE null
+                END                 AS dept_id,
+                baso.create_by          AS user_id
+        FROM biz_after_sales_order baso
+        LEFT JOIN biz_domestic_order_base bdob on bdob.order_id = baso.source_bill_id
+        LEFT JOIN biz_export_order_base beob on beob.id = baso.source_bill_id
+        ) as t
+        on t.order_id = fccr.related_order_id and t.order_type = fccr.source_order_type
+        where fcc.order_type = 34
+        and fcc.order_status = 3
+        and fccr.is_cancel != 1
+        <if test="userIds != null and userIds.size() > 0">
+            AND t.user_id in
+            <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND t.dept_id in
+            <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="year != null">
+            and YEAR(fcc.submit_time) = #{year}
+        </if>
+        <if test="startTime != null">
+            and fcc.submit_time >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            and fcc.submit_time &lt;= #{endTime}
+        </if>
+        group by t.user_id, t.dept_id, `month`
+    </select>
+
+
+</mapper>

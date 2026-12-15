@@ -1,0 +1,778 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.SaleQuotaEmpMapper">
+
+    <insert id="batchSave">
+        insert into sale_quota_emp (id, user_id, dept_id, dept_name, parent_id, dept_leader, dept_status, seniority_months, `year`, `month`,
+        `type`, base_quota, cost_quota, salary_performance_quota, growth_performance_quota, performance_quota, challenge_quota,
+        allocated_quota, unassigned_quota, param_id, create_by, create_time, update_by, update_time,
+        delete_flag, org_id, tenant_id, user_status, status, disable_month)
+        values
+        <foreach collection="saleQuotaEmps" item="item" separator=",">
+            (#{item.id}, #{item.userId}, #{item.deptId}, #{item.deptName}, #{item.parentId}, #{item.deptLeader}, #{item.deptStatus},
+             #{item.seniorityMonths}, #{item.year}, #{item.month}, #{item.type}, #{item.baseQuota}, #{item.costQuota}, #{item.salaryPerformanceQuota},
+             #{item.growthPerformanceQuota}, #{item.performanceQuota}, #{item.challengeQuota}, #{item.allocatedQuota}, #{item.unassignedQuota}, #{item.paramId},
+             #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime}, #{item.deleteFlag}, #{item.orgId}, #{item.tenantId}, #{item.userStatus},
+             #{item.status}, #{item.disableMonth})
+        </foreach>
+    </insert>
+    <update id="batchUpdateEmpByParam">
+        <foreach collection="saleQuotaEmps" item="item" separator=";">
+            update sale_quota_emp
+            <set>
+                seniority_months = #{item.seniorityMonths},
+                dept_name = #{item.deptName},
+                parent_id = #{item.parentId},
+                dept_leader = #{item.deptLeader},
+                dept_status = #{item.deptStatus},
+                user_status = #{item.userStatus},
+                base_quota = #{item.baseQuota},
+                cost_quota = #{item.costQuota},
+                salary_performance_quota = #{item.salaryPerformanceQuota},
+                growth_performance_quota = #{item.growthPerformanceQuota},
+                performance_quota = #{item.performanceQuota},
+                challenge_quota = #{item.challengeQuota},
+                <if test="item.performanceQuotaConfirm != null">
+                    performance_quota_confirm = #{item.performanceQuotaConfirm},
+                </if>
+                <if test="item.challengeQuotaConfirm != null">
+                    challenge_quota_confirm = #{item.challengeQuotaConfirm},
+                </if>
+                allocated_quota = #{item.allocatedQuota},
+                unassigned_quota = #{item.unassignedQuota},
+                update_by = #{item.updateBy},
+                update_time = now()
+            </set>
+            <where>
+                user_id = #{item.userId}
+                and dept_id = #{item.deptId}
+                and type = #{item.type}
+                and `year` = #{item.year}
+                <if test="item.month != null">
+                    and `month` = #{item.month}
+                </if>
+                and org_id = #{item.orgId}
+                and delete_flag = 0
+                and status = 0
+                <if test="item.paramId != null">
+                    and param_id = #{item.paramId}
+                </if>
+            </where>
+        </foreach>
+    </update>
+    <update id="batchUpdateQuotaByPrimaryKey">
+        <foreach collection="saleQuotaEmps" item="item" separator=";">
+            update sale_quota_emp
+            <set>
+                performance_quota_confirm = #{item.performanceQuotaConfirm},
+                challenge_quota_confirm = #{item.challengeQuotaConfirm},
+                allocated_quota = #{item.allocatedQuota},
+                unassigned_quota = #{item.unassignedQuota},
+                update_by = #{item.updateBy},
+                update_time = now()
+            </set>
+            <where>
+                and delete_flag = 0
+                and id = #{item.id}
+                and status = 0
+            </where>
+        </foreach>
+    </update>
+    <update id="batchUpdateMigration">
+        UPDATE sale_quota_emp
+        <set>
+            performance_quota = CASE id
+            <foreach collection="saleQuotaEmps" item="item">
+                <choose>
+                    <when test="item.performanceQuota != null">WHEN #{item.id} THEN #{item.performanceQuota}</when>
+                    <otherwise>WHEN #{item.id} THEN performance_quota</otherwise>
+                </choose>
+            </foreach>
+            ELSE performance_quota END,
+            performance_quota_confirm = CASE id
+            <foreach collection="saleQuotaEmps" item="item">
+                <choose>
+                    <when test="item.performanceQuotaConfirm != null">WHEN #{item.id} THEN #{item.performanceQuotaConfirm}</when>
+                    <otherwise>WHEN #{item.id} THEN performance_quota_confirm</otherwise>
+                </choose>
+            </foreach>
+            ELSE performance_quota_confirm END,
+            challenge_quota = CASE id
+            <foreach collection="saleQuotaEmps" item="item">
+                <choose>
+                    <when test="item.challengeQuota != null">WHEN #{item.id} THEN #{item.challengeQuota}</when>
+                    <otherwise>WHEN #{item.id} THEN challenge_quota</otherwise>
+                </choose>
+            </foreach>
+            ELSE challenge_quota END,
+            challenge_quota_confirm = CASE id
+            <foreach collection="saleQuotaEmps" item="item">
+                <choose>
+                    <when test="item.challengeQuotaConfirm != null">WHEN #{item.id} THEN #{item.challengeQuotaConfirm}</when>
+                    <otherwise>WHEN #{item.id} THEN challenge_quota_confirm</otherwise>
+                </choose>
+            </foreach>
+            ELSE challenge_quota_confirm END,
+            status = CASE id
+            <foreach collection="saleQuotaEmps" item="item">
+                <choose>
+                    <when test="item.status != null">WHEN #{item.id} THEN #{item.status}</when>
+                    <otherwise>WHEN #{item.id} THEN status</otherwise>
+                </choose>
+            </foreach>
+            ELSE status END,
+            disable_month = CASE id
+            <foreach collection="saleQuotaEmps" item="item">
+                <choose>
+                    <when test="item.disableMonth != null">WHEN #{item.id} THEN #{item.disableMonth}</when>
+                    <otherwise>WHEN #{item.id} THEN disable_month</otherwise>
+                </choose>
+            </foreach>
+            ELSE disable_month END,
+            unassigned_quota = CASE id
+            <foreach collection="saleQuotaEmps" item="item">
+                <choose>
+                    <when test="item.unassignedQuota != null">WHEN #{item.id} THEN #{item.unassignedQuota}</when>
+                    <otherwise>WHEN #{item.id} THEN unassigned_quota</otherwise>
+                </choose>
+            </foreach>
+            ELSE unassigned_quota END,
+            update_time = NOW()
+        </set>
+        WHERE delete_flag = 0
+          AND id IN
+        <foreach collection="saleQuotaEmps" item="item" open="(" close=")" separator=",">
+            #{item.id}
+        </foreach>
+    </update>
+    <select id="selectMigrationRows" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        SELECT id, org_id, type, `year`, `month`, dept_id, dept_name, parent_id, dept_leader, dept_status,
+               user_id, performance_quota, challenge_quota, performance_quota_confirm,
+               challenge_quota_confirm, unassigned_quota, status, disable_month
+        FROM sale_quota_emp
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND `year` >= #{year}
+          AND type IN (1, 2)
+          AND user_id IN
+        <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+    </select>
+    <select id="selectMigrationYearlyRows" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        SELECT id, performance_quota, challenge_quota, performance_quota_confirm, challenge_quota_confirm
+        FROM sale_quota_emp
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND dept_id = #{deptId}
+          AND `year` = #{year}
+          AND type = 1
+    </select>
+    <select id="queryQuota" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        select e.id,
+               e.org_id,
+               e.type,
+               e.`year`,
+               e.dept_id,
+               e.dept_name,
+               e.dept_leader,
+               su.real_name as leader_name,
+               e.dept_status,
+               e.parent_id,
+               e.user_id,
+               e.seniority_months,
+               e.unassigned_quota,
+               e.`month`,
+               e.base_quota,
+               e.cost_quota,
+               e.performance_quota_confirm,
+               e.challenge_quota_confirm,
+               e.performance_quota,
+               e.challenge_quota,
+               e.salary_performance_quota,
+               e.growth_performance_quota,
+               e.allocated_quota,
+               e.create_by,
+               e.create_time,
+               e.update_by,
+               e.update_time,
+               e.delete_flag,
+               e.tenant_id,
+               e.user_status,
+               e.status,
+               e.disable_month
+        from sale_quota_emp as e
+                 left join sys_user as su on e.user_id = su.user_id
+        where e.delete_flag = 0
+          and e.org_id = #{orgId}
+          and e.type = 1
+          and e.`year` = #{year}
+    </select>
+
+    <sql id="Base_Column_List">
+        id, org_id, type, `year`, dept_id, user_id, seniority_months, unassigned_quota,
+        `month`, base_quota, cost_quota, performance_quota, challenge_quota,
+        salary_performance_quota, growth_performance_quota, allocated_quota,
+        create_by, create_time, update_by, update_time, delete_flag, tenant_id,
+        status, disable_month
+    </sql>
+
+    <!-- 分页查询返回的列，包括关联表的信息 -->
+    <sql id="getList_Column_List">
+        e.id, e.org_id, e.type, e.`year`, e.dept_id, e.dept_name, e.user_id, su.real_name as userName, e.user_status,
+        e.seniority_months, e.unassigned_quota, e.`month`, e.base_quota, e.cost_quota, e.performance_quota, e.challenge_quota,
+        e.salary_performance_quota, e.growth_performance_quota, e.allocated_quota, e.challenge_quota_confirm, e.performance_quota_confirm,
+        e.status, e.disable_month
+    </sql>
+
+    <sql id="month_Column_List">
+        e.id, e.org_id, e.type, e.`year`, e.dept_id, e.user_id, e.seniority_months, e.unassigned_quota,
+        e.`month`, e.base_quota, e.cost_quota, e.performance_quota, e.challenge_quota, e.performance_quota_confirm, e.challenge_quota_confirm, e.user_status,
+        e.salary_performance_quota, e.growth_performance_quota, e.allocated_quota, e.param_id,
+        e.create_by, e.create_time, e.update_by, e.update_time, e.delete_flag, e.tenant_id,
+        e.status,
+        e.disable_month,
+        u.real_name as userName,
+        e.dept_name,
+        (SELECT GROUP_CONCAT(DISTINCT p.post_name)
+         FROM sys_user_post up
+                  LEFT JOIN sys_post p ON up.post_id = p.post_id
+         WHERE up.user_id = e.user_id
+           AND p.delete_flag = 0) as postName
+    </sql>
+    <!-- 不分页查询 -->
+    <select id="getList" resultType="com.huake.erp.business.vo.resp.SaleQuotaEmpPageRespVo">
+        SELECT
+        <include refid="getList_Column_List"/>
+        FROM sale_quota_emp e
+        LEFT JOIN sys_user su ON su.user_id = e.user_id
+        <where>
+            e.delete_flag = 0
+            AND e.org_id = #{reqVo.orgId}
+            <if test="reqVo.year != null">
+                AND e.year = #{reqVo.year}
+            </if>
+            <if test="reqVo.month != null">
+                AND e.month = #{reqVo.month}
+            </if>
+            <if test="reqVo.type != null">
+                AND e.type = #{reqVo.type}
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND e.dept_id IN
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND e.user_id IN
+                <foreach collection="reqVo.userIds" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.userStatus != null and reqVo.userStatus.size() > 0">
+                AND su.user_status IN
+                <foreach collection="reqVo.userStatus" item="userStatus" open="(" close=")" separator=",">
+                    #{userStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.empStatuses != null and reqVo.empStatuses.size() > 0">
+                AND exists(
+                SELECT 1 FROM sale_quota_emp sqe
+                where
+                sqe.user_id = e.user_id and sqe.dept_id = e.dept_id and sqe.year = e.year
+                and sqe.delete_flag = 0
+                and sqe.type = 1
+                and sqe.status IN
+                <foreach collection="reqVo.empStatuses" item="empStatus" open="(" close=")" separator=",">
+                    #{empStatus}
+                </foreach>
+                )
+            </if>
+            <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+                and e.user_id in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!-- 不分页查询 -->
+    <select id="pageEmp" resultType="com.huake.erp.business.vo.resp.SaleQuotaEmpPageRespVo">
+        SELECT
+        <include refid="getList_Column_List"/>
+        FROM sale_quota_emp e
+        LEFT JOIN sys_user su ON su.user_id = e.user_id
+        <where>
+            e.delete_flag = 0
+            AND e.org_id = #{reqVo.orgId}
+            <if test="reqVo.year != null">
+                AND e.year = #{reqVo.year}
+            </if>
+            <if test="reqVo.month != null">
+                AND e.month = #{reqVo.month}
+            </if>
+            <if test="reqVo.type != null">
+                AND e.type = #{reqVo.type}
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND e.dept_id IN
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND e.user_id IN
+                <foreach collection="reqVo.userIds" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+                AND e.id IN
+                <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="reqVo.userStatus != null and reqVo.userStatus.size() > 0">
+                AND su.user_status IN
+                <foreach collection="reqVo.userStatus" item="userStatus" open="(" close=")" separator=",">
+                    #{userStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.empStatuses != null and reqVo.empStatuses.size() > 0">
+                AND e.status IN
+                <foreach collection="reqVo.empStatuses" item="empStatus" open="(" close=")" separator=",">
+                    #{empStatus}
+                </foreach>
+            </if>
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 根据 userId, year, month 查询 -->
+    <select id="selectByUserIdAndYearMonth" resultType="com.huake.erp.business.vo.resp.SaleQuotaEmpPageRespVo">
+        SELECT
+        <include refid="month_Column_List"/>
+        FROM sale_quota_emp e
+        LEFT JOIN sys_user u ON e.user_id = u.user_id
+        <where>
+            e.delete_flag = 0
+            AND e.user_id = #{userId}
+            <if test="deptId != null">
+                AND e.`dept_id` = #{deptId}
+            </if>
+            AND e.`year` = #{year}
+            <if test="month != null">
+                AND e.`month` = #{month}
+            </if>
+            AND e.org_id = #{orgId}
+        </where>
+    </select>
+    <select id="selectByUserIdAndYearType" resultType="com.huake.erp.business.vo.resp.SaleQuotaEmpPageRespVo">
+        SELECT
+        <include refid="getList_Column_List"/>
+        FROM sale_quota_emp e
+        LEFT JOIN sys_user su ON su.user_id = e.user_id
+        <where>
+            e.delete_flag = 0
+            AND e.user_id = #{userId}
+            <if test="deptId != null">
+                AND e.`dept_id` = #{deptId}
+            </if>
+            AND e.`year` = #{year}
+            <if test="type != null">
+                AND e.`type` = #{type}
+            </if>
+            AND e.org_id = #{orgId}
+        </where>
+    </select>
+    <!-- 根据 id 查询单个对象 -->
+    <select id="selectByIdResp" resultType="com.huake.erp.business.vo.resp.SaleQuotaEmpPageRespVo">
+        SELECT
+        <include refid="getList_Column_List"/>
+        FROM sale_quota_emp e
+        LEFT JOIN sys_user u ON e.user_id = u.user_id
+        LEFT JOIN sys_dept d ON e.dept_id = d.dept_id
+        LEFT JOIN sale_quota_dept dept_quota ON e.dept_id = dept_quota.dept_id
+        AND e.`year` = dept_quota.`year`
+        AND e.type = 1
+        WHERE e.id = #{id}
+        AND e.delete_flag = 0
+    </select>
+    <select id="queryEmpQuotaYears"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$YearMonthQuota">
+        SELECT
+        `year`,
+        `month`,
+        SUM(ifnull(performance_quota_confirm,performance_quota)) AS performanceQuota,
+        SUM(ifnull(challenge_quota_confirm,challenge_quota)) AS challengeQuota
+        FROM sale_quota_emp
+        WHERE delete_flag = 0
+        AND org_id = #{orgId}
+        AND type = 2
+        AND `month` is not null
+        AND `year` IN
+        <foreach collection="years" item="year" open="(" close=")" separator=",">
+            #{year}
+        </foreach>
+        GROUP BY `year`, `month`
+        ORDER BY `year`, `month`
+    </select>
+    <select id="queryEmpQuotaDepts"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$YearMonthQuota">
+        SELECT dept_id,
+        `year`,
+        `month`,
+        SUM(ifnull(performance_quota_confirm,performance_quota)) AS performanceQuota,
+        SUM(ifnull(challenge_quota_confirm,challenge_quota)) AS challengeQuota
+        FROM sale_quota_emp
+        WHERE delete_flag = 0
+        AND `month` is not null
+        AND dept_id in
+        <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+            #{deptId}
+        </foreach>
+        AND type = 2
+        <if test="year != null">
+            AND `year` = #{year}
+        </if>
+        GROUP BY `year`, `month`, dept_id
+        ORDER BY `year`, `month`, dept_id
+    </select>
+    <select id="queryEmpStatistics" resultType="com.huake.erp.business.vo.resp.SaleQuotaEmpStatisticsRespVo">
+        SELECT
+        e.id,
+        e.user_id,
+        e.dept_id,
+        e.year,
+        ifnull(e.performance_quota_confirm,e.performance_quota) AS performanceQuota,
+        ifnull(e.challenge_quota_confirm,e.challenge_quota) AS challengeQuota,
+        e.cost_quota,
+        su.real_name AS user_name,
+        d.dept_name AS dept_name,
+        group_concat(distinct p.post_name ) AS post_name,
+        e.status
+        FROM sale_quota_emp e
+        LEFT JOIN sys_user su ON su.user_id = e.user_id
+        LEFT JOIN sys_dept d ON e.dept_id = d.dept_id
+        LEFT JOIN sys_user_post up ON e.user_id = up.user_id
+        LEFT JOIN sys_post p ON up.post_id = p.post_id
+        <where>
+            e.type = 1 and e.delete_flag = 0
+            AND e.org_id = #{reqVo.orgId}
+            <if test="reqVo.year != null">
+                and e.`year` = #{reqVo.year}
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0 and !reqVo.deptIds.contains(0)">
+                AND e.dept_id in
+                <foreach item="deptId" collection="reqVo.deptIds" separator="," open="(" close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0 and !reqVo.userIds.contains(0)">
+                AND e.user_id in
+                <foreach item="userId" collection="reqVo.userIds" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+
+            </if>
+            <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+                and e.user_id in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.empStatuses != null and reqVo.empStatuses.size() > 0">
+                AND e.status IN
+                <foreach collection="reqVo.empStatuses" item="empStatus" open="(" close=")" separator=",">
+                    #{empStatus}
+                </foreach>
+            </if>
+        </where>
+        group by e.user_id, e.dept_id, e.year
+    </select>
+    <select id="getUserIdNameList" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT distinct e.user_id, u.real_name
+        FROM sale_quota_emp e
+        LEFT JOIN sys_user u ON e.user_id = u.user_id
+        WHERE e.delete_flag = 0
+          AND e.type = 1
+          AND e.org_id = #{orgId}
+          AND e.`year` = #{year}
+    </select>
+    <select id="getDeptIdNameList" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        SELECT distinct dept_id, dept_name
+        FROM sale_quota_emp
+        WHERE delete_flag = 0
+        AND type = 1
+        AND org_id = #{orgId}
+        AND `year` = #{year}
+    </select>
+
+    <select id="queryDataScopeEmpQuotaDepts"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$YearMonthQuota">
+        SELECT e.dept_id, e.`year`, e.`month`,
+        SUM(ifnull(e.performance_quota_confirm, ifnull(e.performance_quota, 0))) AS performanceQuota,
+        SUM(ifnull(e.challenge_quota_confirm, ifnull(e.challenge_quota, 0))) AS challengeQuota
+        FROM sale_quota_emp e
+        <where>
+            e.delete_flag = 0
+            AND e.`year` = #{year}
+            AND e.type = 2
+            AND e.org_id = #{orgId}
+            <if test="deptIds != null and deptIds.size() > 0">
+                AND e.dept_id in
+                <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            ${reqVo.params.dataScope}
+        </where>
+        GROUP BY e.`year`, e.`month`, e.dept_id
+        ORDER BY e.`year`, e.`month`, e.dept_id
+    </select>
+
+    <select id="queryUserMonthEmps" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$UserMonthQuota">
+        SELECT e.user_id, e.dept_id, e.`month`,
+        SUM(ifnull(e.performance_quota_confirm, ifnull(e.performance_quota, 0))) AS performanceQuota,
+        SUM(ifnull(e.challenge_quota_confirm, ifnull(e.challenge_quota, 0))) AS challengeQuota
+        FROM sale_quota_emp e
+        <where>
+            e.delete_flag = 0
+            AND e.`year` = #{year}
+            AND e.type = 2
+            AND e.org_id = #{orgId}
+            <if test="deptIds != null and deptIds.size() > 0">
+                AND e.dept_id in
+                <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="userId != null">
+                AND e.user_id = #{userId}
+            </if>
+            <if test="month != null">
+                AND e.`month` = #{month}
+            </if>
+        </where>
+        GROUP BY e.user_id, e.dept_id, e.`month`
+    </select>
+
+    <select id="queryDataScopeUserMonthEmps" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$UserMonthQuota">
+        SELECT e.user_id, e.dept_id, e.`month`,
+        SUM(ifnull(e.performance_quota_confirm, ifnull(e.performance_quota, 0))) AS performanceQuota,
+        SUM(ifnull(e.challenge_quota_confirm, ifnull(e.challenge_quota, 0))) AS challengeQuota
+        FROM sale_quota_emp e
+        <where>
+            e.delete_flag = 0
+            AND e.`year` = #{year}
+            AND e.type = 2
+            AND e.org_id = #{orgId}
+            <if test="deptIds != null and deptIds.size() > 0">
+                AND e.dept_id in
+                <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="userId != null">
+                AND e.user_id = #{userId}
+            </if>
+            <if test="month != null">
+                AND e.`month` = #{month}
+            </if>
+            ${reqVo.params.dataScope}
+        </where>
+        GROUP BY e.user_id, e.dept_id, e.`month`
+    </select>
+
+    <select id="queryDataScopeUserYearEmps" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$UserMonthQuota">
+        SELECT e.user_id, e.dept_id, e.`year`,
+        SUM(ifnull(e.performance_quota_confirm, ifnull(e.performance_quota, 0))) AS performanceQuota,
+        SUM(ifnull(e.challenge_quota_confirm, ifnull(e.challenge_quota, 0))) AS challengeQuota,
+        SUM(ifnull(e.unassigned_quota, 0)) AS unassignedQuota
+        FROM sale_quota_emp e
+        <where>
+            e.delete_flag = 0
+            AND e.`year` = #{year}
+            AND e.type = 1
+            AND e.org_id = #{orgId}
+            <if test="deptIds != null and deptIds.size() > 0">
+                AND e.dept_id in
+                <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="userId != null">
+                AND e.user_id = #{userId}
+            </if>
+            ${reqVo.params.dataScope}
+        </where>
+        GROUP BY e.user_id, e.dept_id, e.`year`
+    </select>
+
+    <select id="queryDataScopeChildUserMonthByUserId"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$UserMonthQuota">
+        <include refid="Child_Dept_Leader_Recursive"/>
+        SELECT e.user_id, e.dept_id, e.`month`,
+        SUM(ifnull(e.performance_quota_confirm, ifnull(e.performance_quota, 0))) AS performanceQuota,
+        SUM(ifnull(e.challenge_quota_confirm, ifnull(e.challenge_quota, 0))) AS challengeQuota
+        FROM region_temp e
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+        GROUP BY e.user_id, e.dept_id, e.`month`
+    </select>
+    <select id="queryDataScopeChildUserMonthEmps"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$UserMonthQuota">
+        <include refid="Child_Dept_Recursive"/>
+        SELECT e.user_id, e.dept_id, e.`month`,
+        SUM(ifnull(e.performance_quota_confirm, ifnull(e.performance_quota, 0))) AS performanceQuota,
+        SUM(ifnull(e.challenge_quota_confirm, ifnull(e.challenge_quota, 0))) AS challengeQuota
+        FROM region_temp e
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+        GROUP BY e.user_id, e.dept_id, e.`month`
+    </select>
+
+
+    <select id="selectDataScopeUserByYear" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT DISTINCT e.user_id, su.real_name
+        FROM sale_quota_emp e
+        left join sys_user su ON e.user_id = su.user_id
+        <where>
+            e.delete_flag = 0
+            AND e.type = 1
+            AND e.org_id = #{orgId}
+            AND e.`year` = #{year}
+            <if test="deptIds != null and deptIds.size() > 0">
+                AND e.dept_id in
+                <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+
+    <select id="selectDataScopeDeptByYear" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        SELECT DISTINCT e.dept_id, e.dept_name, e.parent_id
+        FROM sale_quota_emp e
+        <where>
+            e.delete_flag = 0
+            AND e.type = 1
+            AND e.org_id = #{orgId}
+            AND e.`year` = #{year}
+            ${reqVo.params.dataScope}
+        </where>
+        order by e.parent_id
+    </select>
+
+    <sql id="Child_Dept_Leader_Recursive">
+        with recursive region_temp as (select *
+                                       from sale_quota_emp
+                                       where dept_leader = #{userId}
+                                         and org_id = #{orgId}
+                                         and `year` = #{year}
+                                         and type = #{type}
+                                         and delete_flag = 0
+                                       union all
+                                       select e.*
+                                       from sale_quota_emp e
+                                                inner join region_temp t1
+                                                           on t1.dept_id = e.parent_id and e.delete_flag = 0
+                                                               and e.org_id = #{orgId}
+                                                               and e.`year` = #{year}
+                                                               and e.type = {type})
+    </sql>
+    <!--根据父级部门查询所属子部门信息-->
+    <sql id="Child_Dept_Recursive">
+        with recursive region_temp as (select *
+        from sale_quota_emp
+        where dept_id = #{deptId}
+        and org_id = #{orgId}
+        and `year` = #{year}
+        and type = {type}
+        and delete_flag = 0
+        union all
+        select e.*
+        from sale_quota_emp e
+        inner join region_temp t1 on t1.dept_id = e.parent_id and e.delete_flag = 0
+        and e.org_id = #{orgId}
+        and e.`year` = #{year}
+        and e.type = {type})
+    </sql>
+    <!--根据父级部门查询所属子部门信息-->
+    <select id="selectDataScopeChildDept" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        <include refid="Child_Dept_Recursive"/>
+        select *
+        from region_temp e
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+
+    <select id="selectDataScopeChildDeptByUserId" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        <include refid="Child_Dept_Leader_Recursive"/>
+        select *
+        from region_temp e
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+
+    <select id="selectCountDeptLeaderByUser" resultType="java.lang.Long">
+        <include refid="Child_Dept_Leader_Recursive"/>
+        select count(distinct e.dept_id)
+        from region_temp e
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+    <select id="selectEmpMonthListByEmpYear" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        SELECT e.user_id,e.dept_id, e.`year`, e.`month`,
+               SUM(ifnull(e.performance_quota_confirm, ifnull(e.performance_quota, 0))) AS performanceQuota,
+               SUM(ifnull(e.challenge_quota_confirm, ifnull(e.challenge_quota, 0))) AS challengeQuota
+        FROM sale_quota_emp e
+        <where>
+            delete_flag = 0
+            AND type = 2
+            AND e.org_id = #{orgId}
+            AND e.`year` = #{year}
+            <if test="emps != null and emps.size() > 0">
+                AND
+                <foreach collection="emps" item="emp" open="(" close=")" separator=" or ">
+                    (e.user_id = #{emp.userId}
+                    and e.dept_id = #{emp.deptId})
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="queryEmpListByDeptIdsAndYear" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        SELECT *
+        FROM sale_quota_emp e
+        <where>
+            delete_flag = 0
+            AND type = 1
+            AND e.org_id = #{orgId}
+            AND e.`year` = #{year}
+            <if test="deptIds != null and deptIds.size() > 0">
+                AND e.dept_id IN
+                <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="lockByIds" resultType="com.huake.erp.business.entity.SaleQuotaEmp">
+        SELECT *
+        FROM sale_quota_emp
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
+</mapper>

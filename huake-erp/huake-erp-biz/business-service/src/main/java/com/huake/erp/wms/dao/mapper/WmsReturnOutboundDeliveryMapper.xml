@@ -1,0 +1,290 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsReturnOutboundDeliveryMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsReturnOutboundDelivery">
+        <id column="bill_id" property="billId"/>
+        <result column="bill_code" property="billCode"/>
+        <result column="bill_date" property="billDate"/>
+        <result column="bill_status" property="billStatus"/>
+        <result column="instance_id" property="instanceId"/>
+        <result column="flow_status" property="flowStatus"/>
+        <result column="order_freeze_status" property="orderFreezeStatus"/>
+        <result column="business_type" property="businessType"/>
+        <result column="sale_type" property="saleType"/>
+        <result column="sale_id" property="saleId"/>
+        <result column="sale_code" property="saleCode"/>
+        <result column="sale_create_by" property="saleCreateBy"/>
+        <result column="sale_create_name" property="saleCreateName"/>
+        <result column="source_order_id" property="sourceOrderId"/>
+        <result column="source_order_type" property="sourceOrderType"/>
+        <result column="source_order_code" property="sourceOrderCode"/>
+        <result column="source_order_prepared_by" property="sourceOrderPreparedBy"/>
+        <result column="source_order_prepared_name" property="sourceOrderPreparedName"/>
+        <result column="actual_shipping_date" property="actualShippingDate"/>
+        <result column="remark" property="remark"/>
+        <result column="prepared_by" property="preparedBy"/>
+        <result column="prepared_name" property="preparedName"/>
+        <result column="cooperation_by" property="cooperationBy"/>
+        <result column="submit_date" property="submitDate"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <select id="selectList" parameterType="com.huake.erp.wms.entity.WmsReturnOutboundDelivery" resultMap="BaseResultMap">
+        select * from wms_return_outbound_delivery
+        <where>
+            <if test="billId != null">and bill_id = #{billId}</if>
+            <if test="billCode != null and billCode != ''">and bill_code = #{billCode}</if>
+            <if test="billDate != null">and bill_date = #{billDate}</if>
+            <if test="billStatus != null">and bill_status = #{billStatus}</if>
+            <if test="flowStatus != null">and flow_status = #{flowStatus}</if>
+            <if test="orderFreezeStatus != null">and order_freeze_status = #{orderFreezeStatus}</if>
+            <if test="businessType != null">and business_type = #{businessType}</if>
+            <if test="sourceOrderId != null">and source_order_id = #{sourceOrderId}</if>
+            <if test="sourceOrderType != null">and source_order_type = #{sourceOrderType}</if>
+            <if test="sourceOrderCode != null and sourceOrderCode != ''">and source_order_code = #{sourceOrderCode}</if>
+            <if test="preparedBy != null">and prepared_by = #{preparedBy}</if>
+            <if test="cooperationBy != null">and cooperation_by = #{cooperationBy}</if>
+            <if test="deleteFlag != null">and delete_flag = #{deleteFlag}</if>
+            <if test="orgId != null">and org_id = #{orgId}</if>
+            <if test="tenantId != null">and tenant_id = #{tenantId}</if>
+        </where>
+    </select>
+    <sql id="commonWhere">
+        wrod.delete_flag = 0
+        and wrod.org_id = #{reqVo.orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != '' ">
+            and (
+            wrod.bill_code like concat('%',#{reqVo.keyword},'%') or
+            wrod.prepared_name like concat('%',#{reqVo.keyword},'%') or
+            wrod.sale_code like concat('%',#{reqVo.keyword},'%')
+            )
+        </if>
+        <if test="reqVo.startTime != null">
+            and wrod.bill_date <![CDATA[ >= ]]> #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            and wrod.bill_date <![CDATA[ < ]]> #{reqVo.endTime}
+        </if>
+    </sql>
+    <!--数据范围权限-->
+    <sql id="permission">
+        <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+            and (
+            (wrod.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            and wrod.create_by != -1
+            )
+            or
+            wrod.prepared_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            <if test="reqVo.userId != null">
+                or wrod.cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+    </sql>
+    <sql id="pageSorts">
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                order by
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'billDate'">
+                        wrod.bill_date ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        wrod.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'actualShippingDate'">
+                        wrod.actual_shipping_date ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by wrod.bill_status asc, wrod.bill_date desc
+            </otherwise>
+        </choose>
+    </sql>
+    <select id="getPageNoPermission" resultType="com.huake.erp.wms.vo.resp.WmsReturnOutboundDeliveryPageRespVo">
+        select wrod.* from wms_return_outbound_delivery wrod
+        <where>
+            wrod.delete_flag = 0
+            and wrod.org_id = #{reqVo.orgId}
+            <if test="reqVo.downKeyword != null and reqVo.downKeyword != '' ">
+                and (wrod.bill_code like concat('%', #{reqVo.downKeyword}, '%')
+                or wrod.prepared_name like concat('%', #{reqVo.downKeyword}, '%')
+                )
+            </if>
+            <if test="reqVo.billStatuses != null and reqVo.billStatuses.size() > 0">
+                and wrod.bill_status in
+                <foreach collection="reqVo.billStatuses" item="billStatus" open="(" close=")" separator=",">
+                    #{billStatus}
+                </foreach>
+            </if>
+        </where>
+        order by wrod.create_time DESC, wrod.bill_id DESC
+    </select>
+     <select id="getPage" resultType="com.huake.erp.wms.vo.resp.WmsReturnOutboundDeliveryPageRespVo">
+        select wrod.* from wms_return_outbound_delivery wrod
+        left join sys_user u1 on wrod.prepared_by = u1.user_id
+        left join sys_user u2 on wrod.create_by = u2.user_id
+        left join sys_user u3 on wrod.cooperation_by = u3.user_id
+        <where>
+            <include refid="commonWhere"/>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            <if test="reqVo.businessTypeList != null and reqVo.businessTypeList.size() > 0">
+                and wrod.business_type in
+                <foreach collection="reqVo.businessTypeList" item="businessType" open="(" close=")" separator=",">
+                    #{businessType}
+                </foreach>
+            </if>
+            <if test="reqVo.billStatuses != null and reqVo.billStatuses.size() > 0">
+                and wrod.bill_status in
+                <foreach collection="reqVo.billStatuses" item="billStatus" open="(" close=")" separator=",">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+                and wrod.flow_status in
+                <foreach collection="reqVo.flowStatusList" item="flowStatus" open="(" close=")" separator=",">
+                    #{flowStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+                and (
+                wrod.prepared_by in
+                <foreach item="item" collection="reqVo.preparedByList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                <if test="reqVo.preparedByList.contains(0L)">
+                    or wrod.prepared_by = -1
+                </if>
+                )
+            </if>
+            <if test="reqVo.cooperationByList != null and reqVo.cooperationByList.size() > 0">
+                and (
+                wrod.cooperation_by in
+                <foreach item="item" collection="reqVo.cooperationByList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                <if test="reqVo.cooperationByList.contains(0L)">
+                    or wrod.cooperation_by is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.salePreparedByList != null and reqVo.salePreparedByList.size() > 0">
+                and (
+                wrod.sale_create_by in
+                <foreach item="item" collection="reqVo.salePreparedByList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                <if test="reqVo.salePreparedByList.contains(0L)">
+                    or wrod.sale_create_by is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+                and wrod.create_by in
+                <foreach item="item" collection="reqVo.createByList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+        <include refid="pageSorts"/>
+    </select>
+    <!--出库单业务类型-->
+    <select id="funnelBusinessType" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct business_type as id, (CASE WHEN business_type = 42 THEN '采购退货出库' ELSE '生产退货出库' END)
+        as value
+        from wms_return_outbound_delivery wrod
+        <where>
+            <include refid="commonWhere"/>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+        </where>
+    </select>
+    <!--出库单制单人列表-->
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(us.user_id, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        from wms_return_outbound_delivery wrod left join sys_user us on us.user_id = wrod.prepared_by
+        <where>
+            <include refid="commonWhere"/>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND us.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by user_id
+    </select>
+
+    <!--出库单销售制单人列表-->
+    <select id="funnelCooperation" resultType="com.huake.erp.user.entity.SysUser">
+        select distinct ifnull(us.user_id, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        from wms_return_outbound_delivery wrod left join sys_user us on us.user_id = wrod.cooperation_by
+        <where>
+            <include refid="commonWhere"/>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND us.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by user_id
+    </select>
+
+    <select id="funnelSalePrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(us.user_id, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        from wms_return_outbound_delivery wrod
+        left join sys_user us on us.user_id = wrod.sale_create_by
+        <where>
+            <include refid="commonWhere"/>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND us.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by user_id
+    </select>
+
+    <select id="funnelCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct wrod.create_by as user_id, us.real_name realName
+        from wms_return_outbound_delivery wrod
+        left join sys_user us on us.user_id = wrod.create_by
+        <where>
+            <include refid="commonWhere"/>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND us.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by user_id
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_return_outbound_delivery wrod
+        <where>
+            wrod.bill_id = #{reqVo.orderId}
+            and wrod.org_id = #{reqVo.orgId}
+            <include refid="permission"/>
+            and wrod.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

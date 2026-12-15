@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmFollowupChatMapper">
+    <sql id="associatedRows">
+        from archive_main_chat_relation main
+        inner join archive_chat_relation relation on relation.chat_contact_id = main.chat_contact_id
+            and relation.tenant_id = main.tenant_id and relation.org_id = main.org_id
+            and relation.is_primary_whatsapp = 1 and relation.bill_type = 58
+        inner join ${erp_chat}.account account on account.id = main.account_id and account.delete_flag = 0
+        inner join ${erp_chat}.account_charge charge on charge.account_id = main.account_id
+            and charge.tenant_id = main.tenant_id and charge.org_id = main.org_id
+        where main.org_id = #{orgId} and main.tenant_id = #{tenantId}
+          and main.message_count &gt; 0 and main.last_message_time is not null
+          and main.account_id is not null and main.serialized is not null and relation.bill_id is not null
+          and charge.charge_user_id is not null
+        <if test="customerId != null">and relation.bill_id = #{customerId}</if>
+        <if test="createdAfter != null">
+            and (main.create_time &gt;= #{createdAfter} or relation.create_time &gt;= #{createdAfter})
+        </if>
+    </sql>
+
+    <insert id="rememberAssociations">
+        insert ignore into crm_followup_source_state
+        (code, source_id, source_sub_id, source_type, valid_status, first_effective_at, first_user_ids, org_id, tenant_id)
+        select concat('CHAT:', md5(concat(main.account_id, ':', main.serialized, ':',
+                   date(main.last_message_time), ':', relation.bill_id))),
+               min(main.id), 0, 5, 1, now(3), json_arrayagg(charge.charge_user_id), main.org_id, main.tenant_id
+        <include refid="associatedRows"/>
+        group by relation.bill_id, main.account_id, main.serialized,
+                 date(main.last_message_time), main.org_id, main.tenant_id
+    </insert>
+
+    <select id="selectAssociated" resultType="com.huake.erp.crm.entity.CrmFollowupAction">
+        select grouped.source_id, grouped.customer_id, grouped.user_id, grouped.user_id as operator_id,
+               grouped.event_id, grouped.org_id, grouped.tenant_id, 2 as action_type, 2 as source_type,
+               state.first_effective_at as effective_at
+        from (
+            select min(main.id) as source_id, relation.bill_id as customer_id, charge.charge_user_id as user_id,
+                   main.org_id, main.tenant_id,
+                   md5(concat(main.account_id, ':', main.serialized, ':', date(main.last_message_time), ':', relation.bill_id)) as event_id
+            <include refid="associatedRows"/>
+            group by relation.bill_id, charge.charge_user_id, main.account_id, main.serialized,
+                     date(main.last_message_time), main.org_id, main.tenant_id
+        ) grouped
+        inner join crm_followup_source_state state on state.code = concat('CHAT:', grouped.event_id)
+            and state.org_id = grouped.org_id and state.tenant_id = grouped.tenant_id and state.valid_status = 1
+        where json_contains(state.first_user_ids, cast(grouped.user_id as json))
+    </select>
+</mapper>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmProductionReturnEntryPositionSelMapper">
+
+    <sql id="base_sql">
+        select ps.*,
+               swp.position_code,
+               swp.warehouse_id,
+               swp.warehouse_shelf_id,
+               swp.warehouse_area_id,
+               sws.shelf_name as warehouse_shelf_name,
+               swa.area_name  as warehouse_area_name
+        from pm_production_return_entry_position_sel ps
+                 left join sys_warehouse_position swp on swp.id = ps.position_id
+                 left join sys_warehouse_shelf sws on sws.warehouse_shelf_id = swp.warehouse_shelf_id
+                 left join sys_warehouse_area swa on swa.warehouse_area_id = sws.warehouse_area_id
+    </sql>
+
+    <select id="getProductPos" resultType="com.huake.erp.pm.entity.PmProductionReturnEntryPositionSel">
+        <include refid="base_sql"/>
+        where ps.pd_related_id = #{pdRelatedId}
+    </select>
+
+    <select id="getProductPosByOrderId" resultType="com.huake.erp.pm.entity.PmProductionReturnEntryPositionSel">
+        <include refid="base_sql"/>
+        where ps.order_id = #{orderId}
+    </select>
+
+    <select id="sumEffectiveReturnQuantity" resultType="com.huake.erp.pm.entity.PmProductionReturnEntryPositionSel">
+        select ps.source_returnable_batch_key,
+        sum(ps.`count`) as `count`
+        from pm_production_return_entry_position_sel ps
+        inner join pm_production_return_entry_product p
+        on p.id = ps.pd_related_id
+        inner join biz_product_spu_snapshot spu
+        on spu.spu_snapshot_id = p.spu_snapshot_id
+        inner join biz_product_sku_snapshot sku
+        on sku.sku_snapshot_id = p.sku_snapshot_id
+        and sku.spu_snapshot_id = p.spu_snapshot_id
+        inner join pm_production_return_entry e
+        on e.entry_id = ps.order_id
+        where e.delete_flag = 0
+        and e.bill_status = 2
+        and e.source_bill_type = #{sourceBillType}
+        and e.source_bill_id = #{sourceBillId}
+        and p.source_material_line_id = #{sourceMaterialLineId}
+        and spu.pd_id = #{pdId}
+        and sku.sku_pd_id = #{skuPdId}
+        <if test="excludedEntryId != null">
+            and e.entry_id != #{excludedEntryId}
+        </if>
+        group by ps.source_returnable_batch_key
+    </select>
+
+    <select id="sumEffectiveReturnQuantityBySource" resultType="com.huake.erp.pm.vo.resp.PmProductionReturnEffectiveRowVo">
+        select p.source_material_line_id,
+        spu.pd_id,
+        sku.sku_pd_id,
+        ps.source_returnable_batch_key,
+        sum(ps.`count`) as `count`
+        from pm_production_return_entry_position_sel ps
+        inner join pm_production_return_entry_product p
+        on p.id = ps.pd_related_id
+        inner join biz_product_spu_snapshot spu
+        on spu.spu_snapshot_id = p.spu_snapshot_id
+        inner join biz_product_sku_snapshot sku
+        on sku.sku_snapshot_id = p.sku_snapshot_id
+        and sku.spu_snapshot_id = p.spu_snapshot_id
+        inner join pm_production_return_entry e
+        on e.entry_id = ps.order_id
+        where e.delete_flag = 0
+        and e.bill_status = 2
+        and e.source_bill_type = #{sourceBillType}
+        and e.source_bill_id = #{sourceBillId}
+        <if test="excludedEntryId != null">
+            and e.entry_id != #{excludedEntryId}
+        </if>
+        group by p.source_material_line_id, spu.pd_id, sku.sku_pd_id, ps.source_returnable_batch_key
+    </select>
+</mapper>

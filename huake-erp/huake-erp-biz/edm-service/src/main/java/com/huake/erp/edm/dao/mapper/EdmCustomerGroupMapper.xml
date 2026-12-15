@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.EdmCustomerGroupMapper">
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.EdmCustomerGroup">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="type" column="type" jdbcType="INTEGER"/>
+        <result property="description" column="description" jdbcType="VARCHAR"/>
+        <result property="filter" column="filter" jdbcType="VARCHAR"/>
+        <result property="emailNum" column="email_num" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <sql id="EdmCustomerGroupColumns">
+        id, `name`, `type`, description, filter, email_num, create_by, create_time, update_by, update_time,
+        org_id, tenant_id, delete_flag
+    </sql>
+
+    <sql id="EdmCustomerGroupPageColumns">
+        cg.id, cg.`name`, cg.`type`, cg.description, cg.filter, cg.email_num, cg.create_by, cg.create_time, cg.update_by, cg.update_time,
+	    cg.org_id, cg.tenant_id, cg.delete_flag
+    </sql>
+
+    <update id="updateEdmCustomerGroupById">
+        update edm_customer_group
+        <set>
+            <if test="edmCustomerGroupVo.name != null and edmCustomerGroupVo.name != ''">
+                `name` = #{edmCustomerGroupVo.name},
+            </if>
+            <if test="edmCustomerGroupVo.type != null">
+                `type` = #{edmCustomerGroupVo.type},
+            </if>
+            <if test="edmCustomerGroupVo.description != null and edmCustomerGroupVo.description != ''">
+                description = #{edmCustomerGroupVo.description},
+            </if>
+            <if test="edmCustomerGroupVo.filter != null and edmCustomerGroupVo.filter != ''">
+                filter = #{edmCustomerGroupVo.filter},
+            </if>
+            <if test="edmCustomerGroupVo.emailNum != null">
+                email_num = #{edmCustomerGroupVo.emailNum},
+            </if>
+        </set>
+        <where>
+            <if test="edmCustomerGroupVo.id != null">
+                id = #{edmCustomerGroupVo.id}
+            </if>
+        </where>
+    </update>
+
+    <!--查询列表数据-->
+    <select id="getPage" resultMap="BaseResultMap">
+        select
+        <include refid="EdmCustomerGroupPageColumns"/>, su.real_name as create_name
+        from edm_customer_group cg
+        left join sys_user su on cg.create_by = su.user_id
+        <where>
+            <if test="condition.orgId != null">
+                and cg.org_id = #{condition.orgId}
+            </if>
+            and cg.delete_flag = 0
+            <if test="condition.type != null">
+                and cg.type = #{condition.type}
+            </if>
+            <if test="condition.startTime != null">
+                AND cg.create_time &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND cg.create_time &lt;= #{condition.endTime}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (cg.`name` like concat('%', #{condition.keyword},'%')
+                or cg.description like concat('%', #{condition.keyword},'%')
+                or su.real_name like concat('%', #{condition.keyword},'%')
+                )
+            </if>
+        </where>
+        order by cg.update_time desc
+    </select>
+    <select id="selectGroupByIds" resultType="com.huake.erp.model.edm.entity.EdmCustomerGroup">
+        select * from edm_customer_group where id in
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <update id="updateEdmGroupEmailNum">
+        update edm_customer_group
+        <set>
+            <if test="edmCustomerGroup.emailNum != null">
+                email_num = email_num - #{edmCustomerGroup.emailNum},
+            </if>
+        </set>
+        <where>
+            <if test="edmCustomerGroup.id != null">
+                id = #{edmCustomerGroup.id}
+            </if>
+        </where>
+    </update>
+</mapper>

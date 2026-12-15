@@ -1,0 +1,1372 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSaleOrderMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.vo.resp.BizSaleOrderPageRespVo">
+        <id property="id" column="id"/>
+        <result property="version" column="version"/>
+        <result property="code" column="code"/>
+        <result property="documentDate" column="document_date"/>
+        <result property="documentType" column="document_type"/>
+        <result property="saleType" column="sale_type"/>
+        <result property="documentStatus" column="document_status"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="customerCode" column="customer_code"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="contactId" column="contact_id"/>
+        <result property="contactName" column="contact_name"/>
+        <result property="customerCountryName" column="customer_country_name"/>
+        <result property="deptName" column="dept_name"/>
+        <result property="preparedBy" column="prepared_by"/>
+        <result property="preparedName" column="prepared_name"/>
+        <result property="totalOrderAmount" column="total_order_amount"/>
+        <result property="currencyId" column="currency_id"/>
+        <result property="currencyName" column="currency_name"/>
+        <result property="saleCurrencyName" column="sale_currency_name"/>
+        <result property="baseCurrencyTotalOrderAmount" column="base_currency_total_order_amount"/>
+        <result property="receiptStatus" column="receipt_status"/>
+        <result property="warehousingStatus" column="warehousing_status"/>
+        <result property="shipmentStatus" column="shipment_status"/>
+        <result property="invoicingAmount" column="invoicing_amount"/>
+        <result property="receiptAmount" column="receipt_amount"/>
+        <result property="invoicingFrozenAmount" column="invoicing_frozen_amount"/>
+        <result property="invoice" column="is_invoice"/>
+        <result property="submitDateRate" column="submit_date_rate"/>
+    </resultMap>
+
+    <resultMap id="salesReconciliationResultMap" type="com.huake.erp.business.vo.resp.BizSalesReconciliationStatisticsRespVo">
+        <id property="orderId" column="order_id" javaType="java.lang.Long" jdbcType="BIGINT"/>
+        <result property="orderDate" column="order_date" javaType="java.util.Date" jdbcType="DATE"/>
+        <result property="orderCode" column="order_code" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="orderType" column="order_type" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="customerName" column="customer_name" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="orderStatus" column="order_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="currencyType" column="currency_type" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="totalOrderAmount" column="total_order_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="baseCurrencyTotalOrderAmount" column="base_currency_total_order_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="preparedName" column="prepared_name" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="saleDepartment" column="sale_department" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="receiptStatus" column="receipt_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="shipmentStatus" column="shipment_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="invoicedStatus" column="invoiced_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="receivedAmount" column="received_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="receivedAmountCurrencyType" column="received_amount_currency_type" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="unReceivedAmount" column="un_received_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="unReceivedAmountCurrencyType" column="un_received_amount_currency_type" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="writtenOffAmount" column="written_off_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="unWrittenOffAmount" column="un_written_off_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="submitDate" column="submit_date" javaType="java.util.Date" jdbcType="DATE"/>
+    </resultMap>
+
+
+    <select id="page" resultMap="BaseResultMap">
+        select *
+        from (
+        <trim suffixOverrides="union all">
+            <if test="sel.isGiveaway != true">
+                <if test="sel.saleType == null or sel.saleType == 13">
+                    (<include refid="exportOrderSql"/>)
+                    union all
+                </if>
+                <if test="sel.saleType == null or sel.saleType == 12">
+                    (<include refid="domesticOrderSql"/>)
+                    union all
+                </if>
+            </if>
+            <if test="sel.isGiveaway == true">
+                (<include refid="giveawayOrderSql"/>)
+                union all
+            </if>
+        </trim>
+        ) region_temp
+        <if test="sel.isOnlyReturnable == true">
+            INNER JOIN (<include refid="getReturnableSales"/>) returnable_orders
+            ON id = returnable_orders.sale_id
+        </if>
+        <where>
+            <if test="sel.keywordProperties != null and sel.keywordProperties.size() > 0 and sel.keyword != null">
+                and
+                <foreach collection="sel.keywordProperties" item="property" open="(" close=")" separator="or">
+                    ${property} like concat('%', #{sel.keyword}, '%')
+                </foreach>
+            </if>
+        </where>
+        order by update_time desc
+    </select>
+    <sql id="giveawayOrderSql">
+        select
+        bgob.order_id as id, 1 as version, bgob.order_code as `code`, bgob.order_date as document_date,
+        bgob.sale_order_type as document_type, bgob.order_status as document_status, bgob.customer_id,
+        bgob.customer_code, bgob.customer_name,
+        bgob.customer_user_id as contact_id,
+        bgob.customer_user as contact_name,
+        '中国' as customer_country_name,
+        <if test="sel.saleType == null or sel.saleType == 13">
+            base.dept_name as dept_name,
+        </if>
+        <if test="sel.saleType == null or sel.saleType == 12">
+            base.sale_department as dept_name,
+        </if>
+        0 as total_order_amount, 'CNY' as currency_name, bgob.currency_type as sale_currency_name,
+        0 as as base_currency_total_order_amount, bgob.create_name as create_name,
+        bgob.create_by as create_by, base.receipt_status, bgob.warehousing_status, bgob.shipment_status,
+        bgob.update_time,
+        0 as receipt_amount, 0 as invoicing_amount, 0 as invoicing_frozen_amount
+        from biz_giveaway_order_base bgob
+        <if test="sel.saleType == null or sel.saleType == 13">
+            left join biz_export_order_base base on bgob.sale_order_id = base.id
+            left join biz_export_order_finance financial on base.id = financial.export_od_id
+        </if>
+        <if test="sel.saleType == null or sel.saleType == 12">
+            left join biz_domestic_order_base base on bgob.sale_order_id = base.order_id
+            left join biz_domestic_order_financial_info financial on base.order_id = financial.order_id
+        </if>
+        <where>
+            base.delete_flag = 0 AND bgob.org_id = #{sel.orgId}
+            <if test="sel.ids != null and sel.ids.size() > 0">
+                and bgob.order_id in
+                <foreach collection="sel.ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="sel.saleType != null">
+                and bgob.sale_order_type= #{sel.saleType}
+            </if>
+            <if test="sel.customerId != null">
+                and bgob.customer_id = #{sel.customerId}
+            </if>
+            <if test="sel.permissionScope != null and sel.permissionScope == 1">
+                and bgob.create_by = #{sel.createBy}
+            </if>
+            <if test="sel.tax != null">
+                and financial.is_tax = #{sel.tax}
+            </if>
+            <if test="sel.documentDate != null">
+                and bgob.order_date >= #{sel.documentDate}
+            </if>
+            <if test="sel.documentDateEnd != null">
+                and bgob.order_date <![CDATA[ < ]]> #{sel.documentDateEnd}
+            </if>
+            <if test="sel.documentStatusList != null and sel.documentStatusList.size() > 0">
+                and bgob.order_status in
+                <foreach collection="sel.documentStatusList" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="sel.receiptStatusList != null and sel.receiptStatusList.size() > 0">
+                and base.receipt_status in
+                <foreach collection="sel.receiptStatusList" item="receiptStatus" open="(" close=")" separator=",">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="sel.warehousingStatusList != null and sel.warehousingStatusList.size() > 0">
+                and bgob.warehousing_status in
+                <foreach collection="sel.warehousingStatusList" item="warehousingStatus" open="(" close=")"
+                         separator=",">
+                    #{warehousingStatus}
+                </foreach>
+            </if>
+            <if test="sel.shipmentStatusList != null and sel.shipmentStatusList.size() > 0">
+                and bgob.shipment_status in
+                <foreach collection="sel.shipmentStatusList" item="shipmentStatus" open="(" close=")" separator=",">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+        </where>
+    </sql>
+    <sql id="exportOrderSql">
+        select
+        base.id, base.version, base.`code`, base.document_date, 13 as document_type, base.document_status,
+        base.customer_id, base.customer_code, base.customer_name, base.contact_id, base.contact_name,
+        base.customer_country_name, base.dept_name,
+        base.total_order_amount, base.currency_name, base.currency_name as sale_currency_name,
+        base.base_currency_order_amount as base_currency_total_order_amount, base.prepared_name,
+        base.prepared_by ,
+        base.receipt_status, base.warehousing_status, base.shipment_status, base.update_time,
+        base.receipt_amount, 0 as invoicing_amount, 0 as invoicing_frozen_amount, financial.is_invoice,
+        base.submit_date_rate
+        from biz_export_order_base base
+        left join biz_export_order_finance financial on base.id = financial.export_od_id
+        <where>
+            base.org_id = #{sel.orgId}
+            <if test="sel.ids != null and sel.ids.size() > 0">
+                and base.id in
+                <foreach collection="sel.ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="sel.customerId != null">
+                and base.customer_id = #{sel.customerId}
+            </if>
+            <if test="sel.documentStatusList != null and sel.documentStatusList.size() > 0">
+                and base.document_status in
+                <foreach collection="sel.documentStatusList" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="sel.permissionScope != null and sel.permissionScope == 1">
+                and base.prepared_by = #{sel.createBy}
+            </if>
+            <if test="sel.documentDate != null">
+                and base.document_date >= #{sel.documentDate}
+            </if>
+            <if test="sel.documentDateEnd != null">
+                and base.document_date <![CDATA[ < ]]> #{sel.documentDateEnd}
+            </if>
+            <if test="sel.flowStateList != null and sel.flowStateList.size() > 0">
+                and base.flow_state in
+                <foreach collection="sel.flowStateList" item="flowState" open="(" separator="," close=")">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="sel.receiptStatusList != null and sel.receiptStatusList.size() > 0">
+                and base.receipt_status in
+                <foreach collection="sel.receiptStatusList" item="receiptStatus" open="(" close=")" separator=",">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="sel.warehousingStatusList != null and sel.warehousingStatusList.size() > 0">
+                and base.warehousing_status in
+                <foreach collection="sel.warehousingStatusList" item="warehousingStatus" open="(" close=")"
+                         separator=",">
+                    #{warehousingStatus}
+                </foreach>
+            </if>
+            <if test="sel.shipmentStatusList != null and sel.shipmentStatusList.size() > 0">
+                and base.shipment_status in
+                <foreach collection="sel.shipmentStatusList" item="shipmentStatus" open="(" close=")" separator=",">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            and base.delete_flag = 0
+        </where>
+    </sql>
+
+    <sql id="domesticOrderSql">
+        select
+        base.order_id as id, base.version, base.order_code as `code`, base.order_date as document_date,
+        12 as document_type, base.order_status as document_status, base.customer_id,
+        base.customer_code, base.customer_name, null as contact_id, base.customer_user as contact_name,
+        '中国' as customer_country_name, base.sale_department as dept_name,
+        base.total_order_amount as total_order_amount, 'CNY' as currency_name, base.currency_type as sale_currency_name,
+        base.base_currency_total_order_amount, base.prepared_name ,
+        base.prepared_by , base.receipt_status, base.warehousing_status, base.shipment_status,
+        base.update_time,
+        base.receipt_amount, base.invoicing_amount, base.invoicing_frozen_amount, financial.is_invoice,
+        base.submit_date_rate
+        from biz_domestic_order_base base
+        left join biz_domestic_order_financial_info financial on base.order_id = financial.order_id
+        <where>
+            base.org_id = #{sel.orgId}
+            <if test="sel.ids != null and sel.ids.size() > 0">
+                and base.order_id in
+                <foreach collection="sel.ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="sel.customerId != null">
+                and base.customer_id = #{sel.customerId}
+            </if>
+            <if test="sel.permissionScope != null and sel.permissionScope == 1">
+                and base.create_by = #{sel.createBy}
+            </if>
+            <if test="sel.tax != null">
+                and financial.is_tax = #{sel.tax}
+            </if>
+            <if test="sel.documentStatusList != null and sel.documentStatusList.size() > 0">
+                and base.order_status in
+                <foreach collection="sel.documentStatusList" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="sel.documentDate != null">
+                and base.order_date >= #{sel.documentDate}
+            </if>
+            <if test="sel.documentDateEnd != null">
+                and base.order_date <![CDATA[ < ]]> #{sel.documentDateEnd}
+            </if>
+            <if test="sel.flowStateList != null and sel.flowStateList.size() > 0">
+                and base.flow_status in
+                <foreach collection="sel.flowStateList" item="flowState" open="(" separator="," close=")">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="sel.receiptStatusList != null and sel.receiptStatusList.size() > 0">
+                and base.receipt_status in
+                <foreach collection="sel.receiptStatusList" item="receiptStatus" open="(" close=")" separator=",">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="sel.warehousingStatusList != null and sel.warehousingStatusList.size() > 0">
+                and base.warehousing_status in
+                <foreach collection="sel.warehousingStatusList" item="warehousingStatus" open="(" close=")"
+                         separator=",">
+                    #{warehousingStatus}
+                </foreach>
+            </if>
+            <if test="sel.shipmentStatusList != null and sel.shipmentStatusList.size() > 0">
+                and base.shipment_status in
+                <foreach collection="sel.shipmentStatusList" item="shipmentStatus" open="(" close=")" separator=",">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <if test="sel.invoicingStatusList != null and sel.invoicingStatusList.size() > 0">
+                and base.invoicing_status in
+                <foreach collection="sel.invoicingStatusList" item="invoicingStatus" open="(" close=")" separator=",">
+                    #{invoicingStatus}
+                </foreach>
+            </if>
+            <if test="sel.invoicedStatusList != null and sel.invoicedStatusList.size() > 0">
+                and base.invoiced_status in
+                <foreach collection="sel.invoicedStatusList" item="invoicedStatus" open="(" close=")" separator=",">
+                    #{invoicedStatus}
+                </foreach>
+            </if>
+            AND base.delete_flag = 0
+        </where>
+    </sql>
+
+    <!--  查询可退货的销售订单（不再按已退数量过滤，全部退完的订单保留展示）  -->
+    <sql id="getReturnableSales">
+        SELECT ib.sale_id
+        FROM wms_invoice_base ib
+                 LEFT JOIN wms_invoice_product ipd ON ipd.invoice_id = ib.invoice_id
+        WHERE ib.org_id = #{sel.orgId}
+          AND ib.flow_state in (1, 6)
+          AND ipd.should_be_count &gt; 0
+        GROUP BY ib.sale_id
+    </sql>
+
+
+    <select id="domesticPagePermissionWithCustomerChargeUser" resultMap="BaseResultMap">
+        select
+            base.order_id as id, base.order_code as `code`, base.order_date as document_date,
+            12 as document_type,  base.sale_type, base.order_status as document_status, base.customer_id,
+            base.customer_code, base.customer_name, base.customer_user_id as contact_id, base.customer_user as contact_name,
+            '中国' as customer_country_name, base.sale_department as dept_name,
+            base.total_order_amount as total_order_amount, base.currency_type_id as currency_id, base.currency_type as currency_name, base.prepared_name,
+            base.prepared_by, base.receipt_status, base.warehousing_status, base.shipment_status,
+            base.update_time,
+            base.receipt_amount, base.invoicing_amount, base.invoicing_frozen_amount, financial.is_invoice
+        from biz_domestic_order_base base
+        left join biz_domestic_order_financial_info financial on base.order_id = financial.order_id
+        inner join biz_supply_plan_base bspb on bspb.source_order_id = base.order_id and bspb.source_order_type = #{sel.saleType} and bspb.status = 3
+        left join crm_charge_user ccu on base.customer_id = ccu.customer_id
+        <where>
+            base.org_id = #{sel.orgId} and base.delete_flag = 0
+            <if test="sel.documentStatusList != null and sel.documentStatusList.size() > 0">
+                and base.order_status in
+                <foreach collection="sel.documentStatusList" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="sel.receiptStatusList != null and sel.receiptStatusList.size() > 0">
+                and base.receipt_status in
+                <foreach collection="sel.receiptStatusList" item="receiptStatus" open="(" close=")" separator=",">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="sel.keywordProperties != null and sel.keywordProperties.size() > 0 and sel.keyword != null">
+                and
+                <foreach collection="sel.keywordProperties" item="property" open="(" close=")" separator="or">
+                    ${property} like concat('%', #{sel.keyword}, '%')
+                </foreach>
+            </if>
+            <if test="sel.warehousingStatusList != null and sel.warehousingStatusList.size() > 0">
+                and base.warehousing_status in
+                <foreach collection="sel.warehousingStatusList" item="warehousingStatus" open="(" close=")"
+                         separator=",">
+                    #{warehousingStatus}
+                </foreach>
+            </if>
+            <choose>
+                <when test="sel.params.dataScope == null or sel.params.dataScope == ''">
+
+                </when>
+                <otherwise>
+                    ${sel.params.dataScope} or (ccu.user_id = #{userId} and ccu.delete_flag = 0))
+                </otherwise>
+            </choose>
+        </where>
+        GROUP BY base.order_id
+        order by base.create_time desc
+    </select>
+
+    <select id="exportPagePermissionWithCustomerChargeUser" resultMap="BaseResultMap">
+        select
+        base.id, base.`code`, base.document_date, 13 as document_type, base.sale_type, base.document_status,
+        base.customer_id, base.customer_code, base.customer_name, base.contact_id, base.contact_name,
+        base.customer_country_name, base.dept_name,
+        base.total_order_amount,base.currency_id,  base.currency_name, base.prepared_name, base.prepared_by,
+        base.receipt_status, base.warehousing_status, base.shipment_status, base.update_time,
+        base.receipt_amount, 0 as invoicing_amount, 0 as invoicing_frozen_amount, financial.is_invoice
+        from biz_export_order_base base
+        left join biz_export_order_finance financial on base.id = financial.export_od_id
+        inner join biz_supply_plan_base bspb on bspb.source_order_id = base.id and bspb.source_order_type = #{sel.saleType}  and bspb.status = 3
+        left join crm_charge_user ccu on base.customer_id = ccu.customer_id
+        <where>
+            base.org_id = #{sel.orgId} and base.delete_flag = 0
+            <if test="sel.documentStatusList != null and sel.documentStatusList.size() > 0">
+                and base.document_status in
+                <foreach collection="sel.documentStatusList" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="sel.receiptStatusList != null and sel.receiptStatusList.size() > 0">
+                and base.receipt_status in
+                <foreach collection="sel.receiptStatusList" item="receiptStatus" open="(" close=")" separator=",">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="sel.warehousingStatusList != null and sel.warehousingStatusList.size() > 0">
+                and base.warehousing_status in
+                <foreach collection="sel.warehousingStatusList" item="warehousingStatus" open="(" close=")"
+                         separator=",">
+                    #{warehousingStatus}
+                </foreach>
+            </if>
+            <if test="sel.keywordProperties != null and sel.keywordProperties.size() > 0 and sel.keyword != null">
+                and
+                <foreach collection="sel.keywordProperties" item="property" open="(" close=")" separator="or">
+                    ${property} like concat('%', #{sel.keyword}, '%')
+                </foreach>
+            </if>
+            <!-- 数据范围过滤 -->
+            <choose>
+                <when test="sel.params.dataScope == null or sel.params.dataScope == ''">
+
+                </when>
+                <otherwise>
+                    ${sel.params.dataScope} or (ccu.user_id = #{userId} and ccu.delete_flag = 0))
+                </otherwise>
+            </choose>
+        </where>
+
+        GROUP BY base.id
+        order by base.create_time desc
+    </select>
+
+    <select id="salesReconciliation" resultMap="salesReconciliationResultMap">
+        SELECT *
+        FROM (
+        <if test="reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(12)">
+            (
+            SELECT
+            bdob.order_date,
+            bdob.order_id,
+            bdob.order_code,
+            12 AS order_type,
+            bdob.customer_name,
+            bdob.order_status,
+            bdob.total_order_amount,
+            bdob.base_currency_total_order_amount,
+            bdob.currency_type,
+            bdob.prepared_by,
+            bdob.prepared_name,
+            bdob.sale_department_id,
+            bdob.sale_department,
+            bdob.receipt_status,
+            bdob.shipment_status,
+            bdob.invoiced_status,
+            bdob.org_id,
+            bdob.submit_date
+            FROM biz_domestic_order_base bdob
+            WHERE bdob.order_status IN (-2, -1, 2, 3, 4, 8)
+
+            <if test="orgId != null">
+                AND bdob.org_id = #{orgId}
+            </if>
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bdob.order_date BETWEEN #{reqVo.startTime} AND #{reqVo.endTime}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bdob.order_code LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                bdob.customer_name LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                bdob.prepared_name LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                bdob.sale_department LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND bdob.prepared_by IN
+                <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND bdob.sale_department_id IN
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() > 0">
+                AND bdob.order_status IN
+                <foreach collection="reqVo.orderStatus" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.receiptStatuses != null and reqVo.receiptStatuses.size() > 0">
+                AND bdob.receipt_status IN
+                <foreach collection="reqVo.receiptStatuses" item="receiptStatus" open="(" separator="," close=")">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.shipmentStatuses != null and reqVo.shipmentStatuses.size() > 0">
+                AND bdob.shipment_status IN
+                <foreach collection="reqVo.shipmentStatuses" item="shipmentStatus" open="(" separator="," close=")">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.invoicedStatuses != null and reqVo.invoicedStatuses.size() > 0">
+                <choose>
+                    <when test="reqVo.invoicedStatuses.contains(null)">
+                        AND (bdob.invoiced_status IS NULL
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" index="index" separator="OR">
+                            <if test="invoicedStatus != null">
+                                OR bdob.invoiced_status = #{invoicedStatus}
+                            </if>
+                        </foreach>
+                        )
+                    </when>
+                    <otherwise>
+                        AND bdob.invoiced_status IN
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" open="(" separator="," close=")">
+                            #{invoicedStatus}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            )
+            <if test="(reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(12)) and (reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(13))">UNION ALL</if>
+        </if>
+        <if test="reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(13)">
+            (
+            SELECT
+                beob.document_date AS order_date,
+                beob.id AS order_id,
+                beob.code AS order_code,
+                13 AS order_type,
+                beob.customer_name,
+                beob.document_status AS order_status,
+                beob.total_order_amount AS total_order_amount,
+                beob.base_currency_order_amount AS base_currency_total_order_amount,
+                beob.currency_name AS currency_type,
+                beob.prepared_by,
+                beob.prepared_name,
+                beob.dept_id AS sale_department_id,
+                beob.dept_name AS sale_department,
+                beob.receipt_status,
+                beob.shipment_status,
+                beob.invoiced_status,
+                beob.org_id,
+                beob.submit_date
+            FROM biz_export_order_base beob
+
+            WHERE beob.document_status IN (-2, -1, 2, 3, 4, 8)
+
+            <if test="orgId != null">
+                AND beob.org_id = #{orgId}
+            </if>
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND beob.document_date BETWEEN #{reqVo.startTime} AND #{reqVo.endTime}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                beob.code LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                beob.customer_name LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                beob.prepared_by LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                beob.dept_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND beob.prepared_by IN
+                <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND beob.dept_id IN
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() > 0">
+                AND beob.document_status IN
+                <foreach collection="reqVo.orderStatus" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.receiptStatuses != null and reqVo.receiptStatuses.size() > 0">
+                AND beob.receipt_status IN
+                <foreach collection="reqVo.receiptStatuses" item="receiptStatus" open="(" separator="," close=")">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.shipmentStatuses != null and reqVo.shipmentStatuses.size() > 0">
+                AND beob.shipment_status IN
+                <foreach collection="reqVo.shipmentStatuses" item="shipmentStatus" open="(" separator="," close=")">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.invoicedStatuses != null and reqVo.invoicedStatuses.size() > 0">
+                <choose>
+                    <when test="reqVo.invoicedStatuses.contains(null)">
+                        AND (beob.invoiced_status IS NULL
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" index="index" separator="OR">
+                            <if test="invoicedStatus != null">
+                                OR beob.invoiced_status = #{invoicedStatus}
+                            </if>
+                        </foreach>
+                        )
+                    </when>
+                    <otherwise>
+                        AND beob.invoiced_status IN
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" open="(" separator="," close=")">
+                            #{invoicedStatus}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            )
+        </if>
+        ) record
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        <if test="reqVo.orderDateSortMark != null">
+            record.order_date
+            <choose>
+                <when test="reqVo.orderDateSortMark == 1">ASC</when>
+                <otherwise>DESC</otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.totalOrderAmountMark != null">
+            <if test="reqVo.orderDateSortMark != null">,</if>
+            record.total_order_amount
+            <choose>
+                <when test="reqVo.totalOrderAmountMark == 1">ASC</when>
+                <otherwise>DESC</otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.orderDateSortMark == null and reqVo.totalOrderAmountMark == null">
+            record.order_date DESC
+        </if>
+    </select>
+
+    <select id="allSalesReconciliation" resultMap="salesReconciliationResultMap">
+        SELECT *
+        FROM (
+        <if test="reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(12)">
+            (
+            SELECT
+                bdob.order_date,
+                bdob.order_id,
+                bdob.order_code,
+                12 AS order_type,
+                bdob.customer_name,
+                bdob.order_status,
+                bdob.total_order_amount,
+                bdob.base_currency_total_order_amount,
+                bdob.currency_type,
+                bdob.prepared_by,
+                bdob.prepared_name,
+                bdob.sale_department_id,
+                bdob.sale_department,
+                bdob.receipt_status,
+                bdob.shipment_status,
+                bdob.invoiced_status,
+                bdob.org_id,
+                bdob.submit_date
+            FROM biz_domestic_order_base bdob
+            WHERE bdob.order_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="orgId != null">
+                AND bdob.org_id = #{orgId}
+            </if>
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bdob.order_date BETWEEN #{reqVo.startTime} AND #{reqVo.endTime}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bdob.order_code LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                bdob.customer_name LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                bdob.prepared_name LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                bdob.sale_department LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND bdob.prepared_by IN
+                <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND bdob.sale_department_id IN
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() > 0">
+                AND bdob.order_status IN
+                <foreach collection="reqVo.orderStatus" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.receiptStatuses != null and reqVo.receiptStatuses.size() > 0">
+                AND bdob.receipt_status IN
+                <foreach collection="reqVo.receiptStatuses" item="receiptStatus" open="(" separator="," close=")">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.shipmentStatuses != null and reqVo.shipmentStatuses.size() > 0">
+                AND bdob.shipment_status IN
+                <foreach collection="reqVo.shipmentStatuses" item="shipmentStatus" open="(" separator="," close=")">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.invoicedStatuses != null and reqVo.invoicedStatuses.size() > 0">
+                <choose>
+                    <when test="reqVo.invoicedStatuses.contains(null)">
+                        AND (bdob.invoiced_status IS NULL
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" index="index" separator="OR">
+                            <if test="invoicedStatus != null">
+                                OR bdob.invoiced_status = #{invoicedStatus}
+                            </if>
+                        </foreach>
+                        )
+                    </when>
+                    <otherwise>
+                        AND bdob.invoiced_status IN
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" open="(" separator="," close=")">
+                            #{invoicedStatus}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            )
+            <if test="(reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(12)) and (reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(13))">UNION ALL</if>
+        </if>
+        <if test="reqVo.orderTypes == null or reqVo.orderTypes.size() == 0 or reqVo.orderTypes.contains(13)">
+            (
+            SELECT
+                beob.document_date AS order_date,
+                beob.id AS order_id,
+                beob.code AS order_code,
+                13 AS order_type,
+                beob.customer_name,
+                beob.document_status AS order_status,
+                beob.total_order_amount AS total_order_amount,
+                beob.base_currency_order_amount AS base_currency_total_order_amount,
+                beob.currency_name AS currency_type,
+                beob.prepared_by,
+                beob.prepared_name,
+                beob.dept_id AS sale_department_id,
+                beob.dept_name AS sale_department,
+                beob.receipt_status,
+                beob.shipment_status,
+                beob.invoiced_status AS invoiced_status,
+                beob.org_id,
+                beob.submit_date
+            FROM biz_export_order_base beob
+            WHERE beob.document_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="orgId != null">
+                AND beob.org_id = #{orgId}
+            </if>
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND beob.document_date BETWEEN #{reqVo.startTime} AND #{reqVo.endTime}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                beob.code LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                beob.customer_name LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                beob.prepared_by LIKE CONCAT('%', #{reqVo.keyword}, '%') OR
+                beob.dept_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND beob.create_by IN
+                <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND beob.dept_id IN
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() > 0">
+                AND beob.document_status IN
+                <foreach collection="reqVo.orderStatus" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.receiptStatuses != null and reqVo.receiptStatuses.size() > 0">
+                AND beob.receipt_status IN
+                <foreach collection="reqVo.receiptStatuses" item="receiptStatus" open="(" separator="," close=")">
+                    #{receiptStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.shipmentStatuses != null and reqVo.shipmentStatuses.size() > 0">
+                AND beob.shipment_status IN
+                <foreach collection="reqVo.shipmentStatuses" item="shipmentStatus" open="(" separator="," close=")">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.invoicedStatuses != null and reqVo.invoicedStatuses.size() > 0">
+                <choose>
+                    <when test="reqVo.invoicedStatuses.contains(null)">
+                        AND (beob.invoiced_status IS NULL
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" index="index" separator="OR">
+                            <if test="invoicedStatus != null">
+                                OR beob.invoiced_status = #{invoicedStatus}
+                            </if>
+                        </foreach>
+                        )
+                    </when>
+                    <otherwise>
+                        AND beob.invoiced_status IN
+                        <foreach collection="reqVo.invoicedStatuses" item="invoicedStatus" open="(" separator="," close=")">
+                            #{invoicedStatus}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            )
+        </if>
+        ) record
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        <if test="reqVo.orderDateSortMark != null">
+            record.order_date
+            <choose>
+                <when test="reqVo.orderDateSortMark == 1">ASC</when>
+                <otherwise>DESC</otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.totalOrderAmountMark != null">
+            <if test="reqVo.orderDateSortMark != null">,</if>
+            record.total_order_amount
+            <choose>
+                <when test="reqVo.totalOrderAmountMark == 1">ASC</when>
+                <otherwise>DESC</otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.orderDateSortMark == null and reqVo.totalOrderAmountMark == null">
+            record.order_date DESC
+        </if>
+    </select>
+
+    <select id="factoryDirectDeliveryDalculateDirectDeliveryTotalAmount" resultType="com.huake.erp.business.vo.resp.BizSalesDirectDeliverySummary">
+        SELECT
+            sale_order_id,
+            SUM(total_price_sum) AS total_price_sum
+            FROM (
+            SELECT
+                wodp.sale_order_id,
+                ROUND(COALESCE(wodp.send_num, 0.0000) * COALESCE(bdop.unit_price, 0.0000), 7) AS total_price_sum
+            FROM wms_outbound_delivery_base wodb
+            LEFT JOIN wms_outbound_delivery_product wodp ON wodb.bill_id = wodp.bill_id
+            LEFT JOIN biz_domestic_order_product bdop ON wodp.spu_snapshot_id = bdop.spu_snapshot_id AND wodp.sale_order_id = bdop.order_id
+                WHERE wodb.source_bill_type = 18
+                AND wodp.sale_order_type = 12
+                AND wodb.bill_status = 3
+                <if test="domesticOrderIds != null and domesticOrderIds.size() > 0">
+                    AND bdop.order_id IN
+                    <foreach item="id" collection="domesticOrderIds" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+
+        UNION ALL
+
+            SELECT
+                wodp.sale_order_id,
+                ROUND(COALESCE(wodp.send_num, 0.0000) * COALESCE(beop.unit_price, 0.0000), 7) AS total_price_sum
+            FROM wms_outbound_delivery_base wodb
+            LEFT JOIN wms_outbound_delivery_product wodp ON wodb.bill_id = wodp.bill_id
+            LEFT JOIN biz_export_order_product beop ON wodp.spu_snapshot_id = beop.spu_snapshot_id AND wodp.sale_order_id = beop.export_od_id
+            WHERE wodb.source_bill_type = 18
+                AND wodp.sale_order_type = 13
+                AND wodb.bill_status = 3
+                <if test="exportOrderIds != null and exportOrderIds.size() > 0">
+                    AND beop.export_od_id IN
+                    <foreach item="id" collection="exportOrderIds" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+            ) AS combined_results
+        GROUP BY sale_order_id;
+    </select>
+
+    <select id="unFactoryDirectDeliveryDalculateDirectDeliveryTotalAmount" resultType="com.huake.erp.business.vo.resp.BizSalesDirectDeliverySummary">
+        SELECT
+        sale_order_id,
+        SUM(total_price_sum) AS total_price_sum
+        FROM (
+        SELECT
+        wpp.sale_order_id,
+        ROUND(COALESCE(wpp.send_num, 0.0000) * COALESCE(bdop.unit_price, 0.0000), 7) AS total_price_sum
+        FROM wms_outbound_delivery_base wodb
+        LEFT JOIN wms_packing_product wpp on wpp.packing_id = wodb.source_bill_id
+        LEFT JOIN biz_domestic_order_product bdop ON wpp.spu_snapshot_id = bdop.spu_snapshot_id AND wpp.sale_order_id = bdop.order_id
+        WHERE wodb.source_bill_type = 19
+        AND wpp.sale_order_type = 12
+        AND wodb.bill_status = 3
+        <if test="domesticOrderIds != null and domesticOrderIds.size() > 0">
+            AND bdop.order_id IN
+            <foreach item="id" collection="domesticOrderIds" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+
+        UNION ALL
+
+        SELECT
+        wpp.sale_order_id,
+        ROUND(COALESCE(wpp.send_num, 0.0000) * COALESCE(beop.unit_price, 0.0000), 7) AS total_price_sum
+        FROM wms_outbound_delivery_base wodb
+        LEFT JOIN wms_packing_product wpp on wpp.packing_id = wodb.source_bill_id
+        LEFT JOIN biz_export_order_product beop ON wpp.spu_snapshot_id = beop.spu_snapshot_id AND wpp.sale_order_id = beop.export_od_id
+        WHERE wodb.source_bill_type = 19
+        AND wpp.sale_order_type = 13
+        AND wodb.bill_status = 3
+        <if test="exportOrderIds != null and exportOrderIds.size() > 0">
+            AND beop.export_od_id IN
+            <foreach item="id" collection="exportOrderIds" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+        ) AS combined_results
+        GROUP BY sale_order_id;
+    </select>
+
+    <select id="creators" resultType="com.huake.erp.user.entity.SysUser">
+    SELECT DISTINCT record.*
+        FROM (SELECT us.user_id, us.real_name
+                FROM biz_domestic_order_base bdob
+                left join sys_user us on us.user_id = bdob.prepared_by
+                <where>
+                    <if test="orgId != null">
+                        and bdob.org_id = #{orgId}
+                    </if>
+                    and bdob.order_status in (-2, -1, 2, 3, 4, 8)
+                </where>
+                UNION ALL
+                SELECT us.user_id, us.real_name
+                FROM biz_export_order_base beob
+                left join sys_user us on us.user_id = beob.prepared_by
+                <where>
+                    <if test="orgId != null">
+                        and beob.org_id = #{orgId}
+                    </if>
+                    and beob.document_status in (-2, -1, 2, 3, 4, 8)
+                </where>
+        ) record
+        <where>
+            ${paramVo.params.dataScope}
+        </where>
+    </select>
+
+    <select id="depts" resultType="com.huake.erp.user.entity.SysDept">
+        SELECT record.dept_id, record.dept_name
+        FROM (SELECT bdob.sale_department_id dept_id, IFNULL(sd.dept_name, bdob.sale_department) dept_name, bdob.prepared_by
+              FROM biz_domestic_order_base bdob
+              left join sys_dept sd on sd.dept_id = bdob.sale_department_id
+              <where>
+                  <if test="orgId != null">
+                      and bdob.org_id = #{orgId}
+                  </if>
+                  and bdob.order_status in (-2, -1, 2, 3, 4, 8)
+              </where>
+
+              UNION
+
+              SELECT beob.dept_id, IFNULL(sd.dept_name,beob.dept_name) dept_name, beob.create_by AS prepared_by
+              FROM biz_export_order_base beob
+              left join sys_dept sd on sd.dept_id = beob.dept_id
+              <where>
+                  <if test="orgId != null">
+                      and beob.org_id = #{orgId}
+                  </if>
+                  and beob.document_status in (-2, -1, 2, 3, 4, 8)
+              </where>
+             ) record
+        <where>
+            ${paramVo.params.dataScope}
+        </where>
+        group by dept_id
+        order by dept_id
+    </select>
+
+    <select id="collectionDetail" resultType="com.huake.erp.business.vo.resp.BizSalesReconciliationCollectionDetailRespVo">
+        SElECT fcc.receive_date,
+               fccr.claimant_name,
+               fcc.order_id,
+               fcc.order_code,
+               fccr.currency_name,
+               fccr.remittance_amount,
+               COALESCE(fccr.foreign_exchange_collection_fee, 0.0000) AS foreign_exchange_collection_fee,
+               (COALESCE(fccr.remittance_amount, 0) + COALESCE(fccr.foreign_exchange_collection_fee, 0)) AS total_amount_received,
+               fccr.related_order_id,
+               fccr.source_order_code,
+               fccr.source_order_type
+        FROM fms_collection_claim_relate fccr
+                 LEFT JOIN fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        where fccr.related_order_id is not null
+          and fcc.order_type = 34
+          and fcc.order_status = 3
+          and fccr.related_order_id = #{reqVo.orderId}
+          and fccr.source_order_type = #{reqVo.orderType};
+    </select>
+    <select id="collectionDetailList" resultType="com.huake.erp.business.vo.resp.BizSalesReconciliationCollectionDetailRespVo">
+        SElECT fcc.receive_date,
+               fccr.claimant_name,
+               fcc.order_id,
+               fcc.order_code,
+               fccr.currency_name,
+               fccr.remittance_amount,
+               COALESCE(fccr.foreign_exchange_collection_fee, 0.0000) AS foreign_exchange_collection_fee,
+               (COALESCE(fccr.remittance_amount, 0) + COALESCE(fccr.foreign_exchange_collection_fee, 0)) AS total_amount_received,
+               fccr.related_order_id,
+               fccr.source_order_code,
+               fccr.source_order_type
+        FROM fms_collection_claim_relate fccr
+                 LEFT JOIN fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        where fccr.related_order_id is not null
+          and fcc.order_type = 34
+          and fcc.order_status = 3
+          and (
+            <foreach collection="record" item="item" separator=" OR ">
+                (fccr.related_order_id = #{item.orderId} AND fccr.source_order_type = #{item.orderType})
+            </foreach>
+            )
+    </select>
+
+    <select id="outBoundDetail" resultType="com.huake.erp.business.vo.resp.BizSalesReconciliationOutBoundDetailRespVo">
+        SELECT wodp.bill_id,
+               wodb.bill_date,
+               wodb.prepared_by   create_by,
+               wodb.prepared_name create_name,
+               wodb.bill_code,
+               wodb.bill_status,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bsss.sku_pd_code,
+               wodp.order_num,
+               wodps.send_num,
+               wodps.giveaway_quantity as giveawayOutboundCount,
+               wodp.sale_order_id,
+               wodp.sale_order_type
+        FROM wms_outbound_delivery_product wodp
+                 LEFT JOIN wms_outbound_delivery_base wodb on wodp.bill_id = wodb.bill_id
+                 LEFT JOIN wms_outbound_delivery_product_sku wodps
+                           on wodp.outbound_delivery_product_id = wodps.outbound_delivery_product_id
+                 LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+                 LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = wodps.sku_snapshot_id
+        where wodp.sale_order_id = #{reqVo.orderId}
+          and wodp.sale_order_type = #{reqVo.orderType}
+          and wodb.bill_status = 3
+    </select>
+
+    <select id="outBoundDetailList" resultType="com.huake.erp.business.vo.resp.BizSalesReconciliationOutBoundDetailRespVo">
+        SELECT wodp.bill_id,
+        wodb.bill_date,
+        wodb.prepared_by create_by,
+        wodb.prepared_name create_name,
+        wodb.bill_code,
+        wodb.bill_status,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bsss.sku_pd_code,
+        wodp.order_num,
+        wodps.send_num,
+        wodps.giveaway_quantity as giveawayOutboundCount,
+        wodp.sale_order_id,
+        wodp.sale_order_type
+        FROM wms_outbound_delivery_product wodp
+        LEFT JOIN wms_outbound_delivery_base wodb on wodp.bill_id = wodb.bill_id
+        LEFT JOIN wms_outbound_delivery_product_sku wodps
+        on wodp.outbound_delivery_product_id = wodps.outbound_delivery_product_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = wodps.sku_snapshot_id
+        where wodb.bill_status = 3
+        and (
+        <foreach collection="record" item="item" separator=" OR ">
+            (wodp.sale_order_id = #{item.orderId} AND wodp.sale_order_type = #{item.orderType})
+        </foreach>
+        );
+    </select>
+
+    <select id="invoiceDetail" resultType="com.huake.erp.business.vo.resp.BizSalesReconciliationInvoiceDetailRespVo">
+        SELECT foii.invoice_date,
+               foi.create_name,
+               foi.invoice_id,
+               foi.bill_code,
+               foii.invoice_num,
+               foii.invoice_amount,
+               foii.written_off_amount
+        FROM fms_output_invoice_info foii
+                 LEFT JOIN fms_output_invoice foi on foii.invoice_id = foi.invoice_id
+        where foi.bill_status = 3 and foii.invoice_source = 49 and foii.source_order_id = #{reqVo.orderId}
+    </select>
+
+
+    <select id="getPdUnitPrice" resultType="com.huake.erp.business.vo.resp.BizSalesReconciliationPdUnitPriceVo">
+        SELECT bdop.order_id, bpss.pd_id, bdop.unit_price, bdop.count, bdop.giveaway_count
+        FROM biz_domestic_order_product bdop
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        WHERE bdop.order_id in
+        <foreach item="orderId" collection="orderIds" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+        and bpss.pd_id in
+        <foreach item="pdId" collection="pdIds" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+
+        UNION ALL
+
+        SELECT beop.export_od_id order_id, bpss.pd_id, beop.unit_price, beop.quantity count, beop.giveaway_count
+        FROM biz_export_order_product beop
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = beop.spu_snapshot_id
+        WHERE beop.export_od_id in
+        <foreach item="orderId" collection="orderIds" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+        and bpss.pd_id in
+        <foreach item="pdId" collection="pdIds" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="saleHistoryPd" resultType="com.huake.erp.product.vo.resp.SaleProductListResp">
+        select *
+        from (SELECT bdob.order_date,
+        bdob.order_id,
+        bdob.order_code,
+        12 AS order_type,
+        bdob.order_status,
+        bdob.prepared_name,
+        bdob.submit_date,
+        bdob.customer_id,
+        bdop.spu_snapshot_id history_spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.meter_unit_name,
+        bpss.meter_unit_en_name,
+        bpss.meter_unit_symbol,
+        bpss.brand_id,
+        bpss.brand_name_cn,
+        bpss.brand_name_en,
+        bpss.country_id,
+        bpss.place_origin,
+        bpss.sell_date_unit,
+        bpss.sell_by_date,
+        bpss.pd_remark,
+        bpss.create_time,
+        bpss.org_id,
+        bpss.tenant_id
+        FROM biz_domestic_order_base bdob
+        left join biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join biz_product_spu_snapshot bpss on bdop.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE bdob.order_status IN (2, 3)
+        union all
+        SELECT beob.document_date order_date,
+        beob.id order_id,
+        beob.code order_code,
+        13 AS order_type,
+        beob.document_status order_status,
+        beob.prepared_name,
+        beob.submit_date,
+        beob.customer_id,
+        beop.spu_snapshot_id history_spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.meter_unit_name,
+        bpss.meter_unit_en_name,
+        bpss.meter_unit_symbol,
+        bpss.brand_id,
+        bpss.brand_name_cn,
+        bpss.brand_name_en,
+        bpss.country_id,
+        bpss.place_origin,
+        bpss.sell_date_unit,
+        bpss.sell_by_date,
+        bpss.pd_remark,
+        bpss.create_time,
+        bpss.org_id,
+        bpss.tenant_id
+        FROM biz_export_order_base beob
+        left join biz_export_order_product beop on beop.export_od_id = beob.id
+        left join biz_product_spu_snapshot bpss on beop.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE beob.document_status IN (2, 3)
+        ) as t
+        where
+        t.pd_id = #{reqVo.pdId}
+        <if test="reqVo.orderStatusList != null and reqVo.orderStatusList.size() > 0">
+            AND t.order_status IN
+            <foreach item="item" index="index" collection="reqVo.orderStatusList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.orderTypeList != null and reqVo.orderTypeList.size() > 0">
+            AND t.order_type IN
+            <foreach item="item" index="index" collection="reqVo.orderTypeList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.customerId != null">
+            AND t.customer_id = #{reqVo.customerId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (t.order_code like concat('%', #{reqVo.keyword}, '%')
+            OR t.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        order by
+
+        <if test="reqVo.orderDateSort == 1">
+            t.`order_date` asc,
+        </if>
+        <if test="reqVo.orderDateSort == null or reqVo.orderDateSort == 0">
+            t.`order_date` desc,
+        </if>
+        t.order_status , t.submit_date desc
+    </select>
+    <select id="saleLastPdInfos" resultType="com.huake.erp.product.vo.resp.SaleProductListResp">
+        with t as (
+        SELECT bdob.order_date,
+        bdob.order_id,
+        bdob.order_code,
+        12 AS order_type,
+        bdob.order_status,
+        bdob.prepared_name,
+        bdob.submit_date,
+        bdob.customer_id,
+        bdop.spu_snapshot_id history_spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.meter_unit_name,
+        bpss.meter_unit_en_name,
+        bpss.meter_unit_symbol,
+        bpss.brand_id,
+        bpss.brand_name_cn,
+        bpss.brand_name_en,
+        bpss.country_id,
+        bpss.place_origin,
+        bpss.sell_date_unit,
+        bpss.sell_by_date,
+        bpss.pd_remark,
+        bpss.create_time,
+        bpss.org_id,
+        bpss.tenant_id
+        FROM biz_domestic_order_base bdob
+        left join biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join biz_product_spu_snapshot bpss on bdop.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE bdob.order_status IN ( 2, 3)
+        union all
+        SELECT beob.document_date order_date,
+        beob.id order_id,
+        beob.code order_code,
+        13 AS order_type,
+        beob.document_status order_status,
+        beob.prepared_name,
+        beob.submit_date,
+        beob.customer_id,
+        beop.spu_snapshot_id history_spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.meter_unit_name,
+        bpss.meter_unit_en_name,
+        bpss.meter_unit_symbol,
+        bpss.brand_id,
+        bpss.brand_name_cn,
+        bpss.brand_name_en,
+        bpss.country_id,
+        bpss.place_origin,
+        bpss.sell_date_unit,
+        bpss.sell_by_date,
+        bpss.pd_remark,
+        bpss.create_time,
+        bpss.org_id,
+        bpss.tenant_id
+        FROM biz_export_order_base beob
+        left join biz_export_order_product beop on beop.export_od_id = beob.id
+        left join biz_product_spu_snapshot bpss on beop.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE beob.document_status IN ( 2, 3)
+        )
+        select * from
+        (select t.*,
+        ROW_NUMBER() OVER (PARTITION BY t.pd_id ORDER BY t.order_date DESC, t.order_status , t.submit_date desc) AS rn
+        from t
+        where
+        t.pd_id in
+        <foreach item="item" index="index" collection="pdIds" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+        AND t.customer_id = #{customerId}
+        ) as w
+        where w.rn = 1
+        order by find_in_set(w.pd_id, #{sortStr})
+    </select>
+
+    <select id="countSaleOrder" resultType="java.lang.Integer">
+        select sum(co)
+        from(
+            select count(*) co
+            from biz_domestic_order_base
+            <where>
+                customer_id = #{customerId}
+                and ((order_status in (-2, -1, 2, 3, 4, 8) and flow_status in (0, 1, 6))
+                  or (order_status = 1 and flow_status in (0, 1) and submit_date is not null))
+                and delete_flag = 0
+            </where>
+            union all
+            select count(*) co
+            from biz_export_order_base
+            <where>
+                customer_id = #{customerId}
+                and ((document_status in (-2, -1, 2, 3, 4, 8) and flow_state in (0, 1, 6))
+                  or (document_status = 1 and flow_state in (0, 1) and submit_date is not null))
+                and delete_flag = 0
+            </where>
+            union all
+            select count(*) co
+            from biz_ecommerce_order_base
+            <where>
+                customer_id = #{customerId}
+                and ((order_status in (-2, -1, 2, 3, 4, 8) and flow_status in (0, 1, 6))
+                  or (order_status = 1 and flow_status in (0, 1) and submit_date is not null))
+                and order_type in (135, 136) and delete_flag = 0
+            </where>
+        ) tmp
+    </select>
+</mapper>

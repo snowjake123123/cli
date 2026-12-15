@@ -1,0 +1,456 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workflow.dao.PcsHiExecutionMapper">
+    <resultMap id="pcsFormStateVoMap" type="com.huake.erp.model.workflow.vo.dto.PcsFormStateVo">
+        <id property="formId" column="form_id" jdbcType="BIGINT"/>
+        <result property="flowState" column="flow_state" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap id="pcsOperationVoMap" type="com.huake.erp.model.workflow.vo.resp.PcsOperationVo">
+        <result property="approval" column="approval" jdbcType="INTEGER"/>
+        <result property="revocable" column="revocable" jdbcType="INTEGER"/>
+        <result property="taskId" column="task_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <select id="listFormState" resultMap="pcsFormStateVoMap">
+        select
+        he.form_id,
+        he.flow_state
+        from pcs_hi_execution he
+        <where>
+            he.is_enabled = true
+            <if test="formIdList != null and formIdList.size > 0">
+                and he.form_id in
+                <foreach collection="formIdList" close=")" item="id" open="(" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="formIdList == null or formIdList.size == 0">
+                and 1=2
+            </if>
+        </where>
+    </select>
+
+    <select id="getOperation" resultMap="pcsOperationVoMap">
+        SELECT t1.approvable as approval,
+               t1.task_id,
+               t2.revocable  as revocable
+        FROM
+            -- 查询审核操作
+            (SELECT IF
+                    (count(ra.id) > 0, 1, 0) approvable,
+                    ra.task_id
+             FROM pcs_ru_assignee ra
+             WHERE ra.form_id = #{formId}
+               AND ra.user_id = #{userId}
+               AND ra.is_enabled = 1
+               AND ra.approve_result = 0) t1,
+            -- 查询反审核操作
+            (SELECT IF
+                    (count(rv.id) > 0, 1, 0) revocable
+             FROM pcs_ru_revoke rv
+                      INNER JOIN pcs_hi_execution he ON rv.execution_id = he.id
+             WHERE he.form_id = #{formId}
+               AND he.is_enabled = 1
+               AND he.flow_state = 0
+               AND rv.user_id = #{userId}) t2
+    </select>
+
+    <select id="listTodo" resultType="com.huake.erp.model.workflow.vo.resp.PcsTodoListResp">
+        SELECT DISTINCT
+        e.form_id,
+        e.form_code,
+        e.bill_type,
+        e.source_bill_type,
+        e.bill_name,
+        e.bill_date,
+        e.start_time,
+        e.update_time,
+        e.end_time,
+        e.user_id,
+        e.user_name,
+        e.create_by,
+        e.create_name,
+        e.dept_id,
+        e.dept_name,
+        e.flow_state,
+        a.create_time AS assignee_time,
+        org.org_name,
+        org.org_id
+        FROM pcs_hi_execution e
+        LEFT JOIN pcs_ru_task t ON t.execution_id = e.id
+        LEFT JOIN pcs_ru_assignee a ON a.r_task_id = t.id
+        LEFT JOIN sys_organization org on org.org_id = e.org_id
+        <include refid="todoSelSql"/>
+        ORDER BY assignee_time DESC
+    </select>
+
+    <select id="listTodoBillType" resultType="com.huake.erp.model.workflow.vo.resp.PcsSourceBillTypeResp">
+        SELECT
+        DISTINCT e.bill_type
+        FROM pcs_hi_execution e
+        LEFT JOIN pcs_ru_task t ON t.execution_id = e.id
+        LEFT JOIN pcs_ru_assignee a ON a.r_task_id = t.id
+        <include refid="todoSelSql"/>
+        order by e.bill_type
+    </select>
+
+
+    <select id="listDone" resultType="com.huake.erp.model.workflow.vo.resp.PcsDoneListResp">
+        SELECT
+        e.form_id,
+        e.form_code,
+        e.bill_type,
+        e.bill_name,
+        e.start_time,
+        e.update_time,
+        e.flow_state,
+        e.end_time,
+        e.user_id,
+        e.user_name,
+        e.create_name,
+        IF(e.flow_state = 0, ra.approve_time, ha.approve_time) AS approve_time,
+        IF(e.flow_state = 0, ra.comment, ha.comment) AS comment,
+        org.org_id,
+        org.org_name
+        FROM pcs_hi_execution e
+        LEFT JOIN pcs_de_task t ON t.inst_id = e.inst_id AND t.is_submit = 0
+        LEFT JOIN pcs_hi_task ht ON ht.execution_id = e.id AND ht.task_id = t.id AND ht.approve_result in (1, 2)
+        LEFT JOIN pcs_hi_assignee ha ON ha.r_task_id = ht.id AND ha.approve_result in (1, 2)
+        LEFT JOIN pcs_ru_task rt ON rt.execution_id = e.id AND rt.task_id = t.id AND rt.approve_result in (1, 2)
+        LEFT JOIN pcs_ru_assignee ra ON ra.r_task_id = rt.id AND ra.approve_result in (1, 2)
+        LEFT JOIN sys_organization org on org.org_id = e.org_id
+        <include refid="doneSelSql"/>
+        ORDER BY approve_time DESC
+    </select>
+
+    <select id="listDoneBillType" resultType="com.huake.erp.model.workflow.vo.resp.PcsSourceBillTypeResp">
+        SELECT
+        DISTINCT e.bill_type
+        FROM pcs_hi_execution e
+        LEFT JOIN pcs_de_task t ON t.inst_id = e.inst_id AND t.is_submit = 0
+        LEFT JOIN pcs_hi_task ht ON ht.execution_id = e.id AND ht.task_id = t.id AND ht.approve_result in (1, 2)
+        LEFT JOIN pcs_hi_assignee ha ON ha.r_task_id = ht.id AND ha.approve_result in (1, 2)
+        LEFT JOIN pcs_ru_task rt ON rt.execution_id = e.id AND rt.task_id = t.id AND rt.approve_result in (1, 2)
+        LEFT JOIN pcs_ru_assignee ra ON ra.r_task_id = rt.id AND ra.approve_result in (1, 2)
+        <include refid="doneSelSql"/>
+        order by e.bill_type
+    </select>
+
+    <select id="listMyApply" resultType="com.huake.erp.model.workflow.vo.resp.PcsMyApplyListResp">
+        SELECT
+        e.form_id,
+        e.form_code,
+        e.bill_type,
+        e.bill_name,
+        e.bill_Date,
+        e.start_time,
+        e.update_time,
+        e.end_time,
+        e.user_id,
+        e.user_name,
+        e.create_by,
+        e.create_name,
+        e.dept_id,
+        e.dept_name,
+        e.flow_state,
+        t.todo_tasks,
+        t.todo_users,
+        org.org_id,
+        org.org_name
+        FROM
+        pcs_hi_execution e
+        LEFT JOIN (
+        SELECT
+        rt.execution_id,
+        GROUP_CONCAT( dt.display_name ) AS todo_tasks,
+        GROUP_CONCAT( ra.user_name ) AS todo_users
+        FROM
+        pcs_hi_execution e
+        LEFT JOIN pcs_ru_task rt ON e.id = rt.execution_id
+        LEFT JOIN pcs_de_task dt ON dt.id = rt.task_id
+        LEFT JOIN pcs_ru_assignee ra ON ra.r_task_id = rt.id
+        <where>
+            exists (
+            SELECT 1
+            FROM sys_user us1
+            INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+            <where>
+                us1.user_id = #{req.userId} AND e.user_id = us2.user_id
+                and us2.delete_flag = 0 and us2.user_status = 0
+            </where>
+            )
+            AND e.is_enabled = 1
+            AND rt.is_enabled = 1
+            AND rt.task_state = 0
+            AND rt.approve_result = 0
+            AND ra.is_enabled = 1
+            AND ra.approve_result = 0
+        </where>
+        GROUP BY
+        rt.execution_id
+        ) t ON e.id = t.execution_id
+        inner join sys_organization org on e.org_id = org.org_id
+        <include refid="myApplySelSql"/>
+        ORDER BY
+        e.update_time DESC,
+        e.start_time DESC
+    </select>
+
+    <select id="listMyApplyBillType" resultType="com.huake.erp.model.workflow.vo.resp.PcsSourceBillTypeResp">
+        SELECT
+        distinct e.bill_type
+        FROM
+        pcs_hi_execution e
+        LEFT JOIN (
+        SELECT
+        rt.execution_id,
+        GROUP_CONCAT( dt.display_name ) AS todo_tasks,
+        GROUP_CONCAT( ra.user_name ) AS todo_users
+        FROM
+        pcs_hi_execution e
+        LEFT JOIN pcs_ru_task rt ON e.id = rt.execution_id
+        LEFT JOIN pcs_de_task dt ON dt.id = rt.task_id
+        LEFT JOIN pcs_ru_assignee ra ON ra.r_task_id = rt.id
+        <where>
+            exists (
+            SELECT 1
+            FROM sys_user us1
+            INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+            <where>
+                us1.user_id = #{req.userId} AND e.user_id = us2.user_id
+                and us2.delete_flag = 0 and us2.user_status = 0
+            </where>
+            )
+            AND e.is_enabled = 1
+            AND rt.is_enabled = 1
+            AND rt.task_state = 0
+            AND rt.approve_result = 0
+            AND ra.is_enabled = 1
+            AND ra.approve_result = 0
+        </where>
+        GROUP BY
+        rt.execution_id
+        ) t ON e.id = t.execution_id
+        <include refid="myApplySelSql"/>
+        order by e.bill_type
+    </select>
+
+    <select id="listTodoTaskAssignee" resultType="com.huake.erp.model.workflow.vo.resp.PcsTodoTaskAssigneeResp">
+        SELECT e.id            as execution_id,
+               e.form_id,
+               e.form_code,
+               e.bill_name,
+               dt.id           AS todo_task_id,
+               dt.display_name AS todo_task_name,
+               ra.user_id      AS todo_user_id,
+               ra.user_name    AS todo_user_name
+        FROM pcs_hi_execution e
+                 LEFT JOIN pcs_ru_task rt ON e.id = rt.execution_id
+                 LEFT JOIN pcs_de_task dt ON dt.id = rt.task_id
+                 LEFT JOIN pcs_ru_assignee ra ON ra.r_task_id = rt.id
+        WHERE e.form_id = #{formId}
+          AND e.is_enabled = 1
+          AND e.flow_state = 0
+          AND rt.is_enabled = 1
+          AND rt.task_state = 0
+          AND rt.approve_result = 0
+          AND ra.is_enabled = 1
+          AND ra.approve_result = 0
+    </select>
+
+    <select id="getAllAppRecords" resultType="com.huake.erp.model.workflow.vo.resp.PcsAppRecordResp">
+        select dt.display_name,
+               IF(rt.id is null, ht.create_time, rt.create_time)       as create_time,
+               IF(rt.id is null, ha.approve_time, ra.approve_time)     as app_time,
+               IF(rt.id is null, ha.approve_result, ra.approve_result) as app_result,
+               IF(rt.id is null, ha.user_name, ra.user_name)           as app_user,
+               IF(rt.id is null, ha.approve_result, ra.approve_result) as app_result,
+               IF(rt.id is null, ha.comment, ra.comment)               as comment
+        from pcs_hi_execution e
+                 INNER JOIN pcs_de_task dt ON e.inst_id = dt.inst_id AND dt.event = 0 AND dt.assignee!=${employee}
+            LEFT JOIN pcs_hi_task ht
+        ON ht.execution_id = e.id AND ht.task_id = dt.id
+            LEFT JOIN pcs_hi_assignee ha ON ha.r_task_id = ht.id
+            LEFT JOIN pcs_ru_task rt ON rt.execution_id = e.id AND rt.task_id = dt.id
+            LEFT JOIN pcs_ru_assignee ra ON ra.r_task_id = rt.id
+        where e.form_id = #{formId}
+        order by IF(rt.id is null, ha.approve_time, ra.approve_time) DESC,
+                 IF(rt.id is null, ha.create_time, ra.create_time) DESC
+    </select>
+
+    <update id="updateBizFlowState">
+        UPDATE ${param.tableName}
+        SET ${param.flowStateColumn} = #{param.flowStateValue}
+        WHERE ${param.pkIdColumn} = #{param.pkIdValue}
+    </update>
+
+    <sql id="todoSelSql">
+        <where>
+            <if test="req.orgIdList != null and req.orgIdList.size() > 0">
+                AND e.org_id in
+                <foreach collection="req.orgIdList" item="orgId" open="(" separator="," close=")">
+                    #{orgId}
+                </foreach>
+            </if>
+            AND e.is_enabled = 1
+            AND e.flow_state = 0
+            AND EXISTS (
+            SELECT 1
+            FROM sys_user us1
+            INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+            <where>
+                us1.user_id = #{req.todoId} and a.user_id = us2.user_id
+                and us2.delete_flag = 0 and us2.user_status = 0
+            </where>
+            )
+            AND a.is_enabled = 1
+            AND a.approve_result = 0
+            AND t.is_enabled = 1
+            AND t.task_state = 0
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (
+                e.form_code like CONCAT('%', #{req.keyword}, '%')
+                OR e.bill_name like CONCAT('%', #{req.keyword}, '%')
+                OR e.create_name like CONCAT('%', #{req.keyword}, '%')
+                OR (e.create_by = -1 AND #{req.keyword} like CONCAT('%', '系统制单', '%'))
+                )
+            </if>
+            <if test="req.appKeyword != null and req.appKeyword != ''">
+                AND (
+                e.form_code like CONCAT('%', #{req.appKeyword}, '%')
+                OR e.create_name like CONCAT('%', #{req.appKeyword}, '%')
+                OR (e.create_by = -1 AND #{req.appKeyword} like CONCAT('%', '系统制单', '%'))
+                )
+            </if>
+            <if test="req.billTypeList != null and req.billTypeList.size() > 0">
+                and e.bill_type in
+                <foreach collection="req.billTypeList" item="billType" open="(" close=")" separator=",">
+                    #{billType}
+                </foreach>
+            </if>
+            <if test="req.startTime!=null">
+                AND e.start_time &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime!=null">
+                AND e.start_time &lt;= #{req.endTime}
+            </if>
+        </where>
+    </sql>
+
+    <sql id="doneSelSql">
+        <where>
+            <if test="req.orgIdList != null and req.orgIdList.size() > 0">
+                AND e.org_id in
+                <foreach collection="req.orgIdList" item="orgId" open="(" separator="," close=")">
+                    #{orgId}
+                </foreach>
+            </if>
+            AND e.is_enabled = 1
+            <if test="req.flowStateList!=null and req.flowStateList.size() > 0">
+                AND e.flow_state IN
+                <foreach collection="req.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            AND IF( e.flow_state = 0, ra.user_id, ha.user_id )
+            in (
+            SELECT us2.user_id
+            FROM sys_user us1
+            INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+            <where>
+                us1.user_id = #{req.doneId}
+                and us2.delete_flag = 0 and us2.user_status = 0
+            </where>
+            )
+            AND IF( e.flow_state = 0, rt.is_enabled, ht.is_enabled ) = 1
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (
+                e.form_code like CONCAT('%', #{req.keyword}, '%')
+                OR e.bill_name like CONCAT('%', #{req.keyword}, '%')
+                OR e.create_name like CONCAT('%', #{req.keyword}, '%')
+                OR (e.create_by = -1 AND #{req.keyword} like CONCAT('%', '系统制单', '%'))
+                )
+            </if>
+            <if test="req.appKeyword != null and req.appKeyword != ''">
+                AND (
+                e.form_code like CONCAT('%', #{req.appKeyword}, '%')
+                OR e.create_name like CONCAT('%', #{req.appKeyword}, '%')
+                OR (e.create_by = -1 AND #{req.appKeyword} like CONCAT('%', '系统制单', '%'))
+                )
+            </if>
+            <if test="req.billTypeList != null and req.billTypeList.size() > 0">
+                and e.bill_type in
+                <foreach collection="req.billTypeList" item="billType" open="(" close=")" separator=",">
+                    #{billType}
+                </foreach>
+            </if>
+            <if test="req.startTime!=null">
+                AND
+                (
+                (e.flow_state = 0 AND ra.approve_time >= #{req.startTime})
+                OR
+                (e.flow_state != 0 AND ha.approve_time >= #{req.startTime})
+                )
+            </if>
+            <if test="req.endTime!=null">
+                AND
+                (
+                (e.flow_state = 0 AND ra.approve_time <![CDATA[ <= ]]> #{req.endTime})
+                OR
+                (e.flow_state != 0 AND ha.approve_time <![CDATA[ <= ]]> #{req.endTime})
+                )
+            </if>
+        </where>
+    </sql>
+    <sql id="myApplySelSql">
+        <where>
+            <if test="req.orgIdList != null and req.orgIdList.size() > 0">
+                AND e.org_id in
+                <foreach collection="req.orgIdList" item="orgId" open="(" separator="," close=")">
+                    #{orgId}
+                </foreach>
+            </if>
+            AND e.is_enabled = 1
+            AND e.user_id in (
+            SELECT us2.user_id
+            FROM sys_user us1, sys_user us2
+            <where>
+                us1.account_id = us2.account_id
+                and us1.user_id = #{req.userId}
+            </where>
+            )
+            <if test="req.flowStateList!=null and req.flowStateList.size() > 0">
+                AND e.flow_state IN
+                <foreach collection="req.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="req.billTypeList != null and req.billTypeList.size() > 0">
+                and e.bill_type in
+                <foreach collection="req.billTypeList" item="billType" open="(" close=")" separator=",">
+                    #{billType}
+                </foreach>
+            </if>
+            <if test="req.startTime!=null">
+                AND e.start_time &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime!=null">
+                AND e.start_time &lt;= #{req.endTime}
+            </if>
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (
+                e.form_code like CONCAT('%', #{req.keyword}, '%')
+                OR e.bill_name like CONCAT('%', #{req.keyword}, '%')
+                OR t.todo_users like CONCAT('%', #{req.keyword}, '%')
+                )
+            </if>
+            <if test="req.appKeyword != null and req.appKeyword != ''">
+                AND (
+                e.form_code like CONCAT('%', #{req.appKeyword}, '%')
+                OR e.create_name like CONCAT('%', #{req.appKeyword}, '%')
+                )
+            </if>
+        </where>
+    </sql>
+</mapper>

@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttImportDeleteMapper">
+    <resultMap id="result_identity" type="com.huake.erp.hr.entity.attendance.HrAttDayResult">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="employee_id" property="employeeId"/>
+        <result column="attendance_date" property="attendanceDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+    </resultMap>
+    <sql id="batch_ids">
+        <foreach collection="batchIds" item="batchId" open="(" separator="," close=")">#{batchId}</foreach>
+    </sql>
+    <sql id="result_scope">
+        r.org_id = #{orgId} AND r.source = 2 AND r.source_batch_id IN <include refid="batch_ids"/>
+    </sql>
+    <sql id="apply_scope">
+        a.org_id = #{orgId} AND a.source = 2 AND a.source_batch_id IN <include refid="batch_ids"/>
+    </sql>
+    <sql id="apply_ids">
+        <foreach collection="applyIds" item="applyId" open="(" separator="," close=")">#{applyId}</foreach>
+    </sql>
+    <!-- 日报按单日范围、申请按[start_time,end_time)半开区间，统一供确认变化选择与插入使用。 -->
+    <sql id="confirm_change_ranges">
+        SELECT r.org_id, r.tenant_id, r.user_id,
+            r.attendance_date AS range_start, DATE_ADD(r.attendance_date, INTERVAL 1 DAY) AS range_end
+        FROM hr_att_day_result r WHERE <include refid="result_scope"/>
+        UNION ALL
+        SELECT a.org_id, a.tenant_id, a.user_id, a.start_time, a.end_time
+        FROM hr_att_apply a WHERE <include refid="apply_scope"/>
+    </sql>
+    <select id="selectBatchesForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttImportBatch">
+        SELECT id, status FROM hr_att_import_batch
+        WHERE org_id = #{orgId} AND id IN <include refid="batch_ids"/>
+        ORDER BY id FOR UPDATE
+    </select>
+    <select id="lockUsers" resultType="java.lang.Long">
+        SELECT u.user_id FROM sys_user u
+        WHERE u.org_id = #{orgId} AND u.user_id IN (
+            SELECT r.user_id FROM hr_att_day_result r WHERE <include refid="result_scope"/>
+            UNION
+            SELECT a.user_id FROM hr_att_apply a WHERE <include refid="apply_scope"/>
+        ) ORDER BY u.user_id FOR UPDATE
+    </select>
+    <select id="selectResults" resultMap="result_identity">
+        SELECT r.id, r.user_id, r.employee_id, r.attendance_date FROM hr_att_day_result r
+        WHERE <include refid="result_scope"/> ORDER BY r.user_id, r.attendance_date
+    </select>
+    <select id="selectApplyIds" resultType="java.lang.Long">
+        SELECT a.id FROM hr_att_apply a WHERE <include refid="apply_scope"/> ORDER BY a.id
+    </select>
+    <!-- 节点没有批次字段，必须在日结果仍存在时按其当前批次归属定位。 -->
+    <delete id="deleteNodes">
+        DELETE FROM hr_att_day_node
+        WHERE org_id = #{orgId} AND source = 2 AND EXISTS (
+            SELECT 1 FROM hr_att_day_result r WHERE <include refid="result_scope"/>
+                AND r.user_id = hr_att_day_node.user_id
+                AND r.attendance_date = hr_att_day_node.attendance_date
+                AND r.tenant_id = hr_att_day_node.tenant_id
+        )
+    </delete>
+    <delete id="deleteEvents">
+        DELETE FROM hr_att_punch_event WHERE org_id = #{orgId} AND source = 2
+            AND source_batch_id IN <include refid="batch_ids"/>
+    </delete>
+    <delete id="deleteLeaves">
+        DELETE FROM hr_att_leave WHERE org_id = #{orgId} AND apply_id IN <include refid="apply_ids"/>
+    </delete>
+    <delete id="deleteOuts">
+        DELETE FROM hr_att_out WHERE org_id = #{orgId} AND apply_id IN <include refid="apply_ids"/>
+    </delete>
+    <delete id="deleteTravelSegments">
+        DELETE FROM hr_att_travel_segment WHERE org_id = #{orgId} AND apply_id IN <include refid="apply_ids"/>
+    </delete>
+    <delete id="deleteTravels">
+        DELETE FROM hr_att_travel WHERE org_id = #{orgId} AND apply_id IN <include refid="apply_ids"/>
+    </delete>
+    <delete id="deleteOvertimes">
+        DELETE FROM hr_att_overtime WHERE org_id = #{orgId} AND apply_id IN <include refid="apply_ids"/>
+    </delete>
+    <delete id="deleteApplies">
+        DELETE FROM hr_att_apply WHERE org_id = #{orgId} AND source = 2
+            AND source_batch_id IN <include refid="batch_ids"/>
+    </delete>
+    <delete id="deleteResults">
+        DELETE FROM hr_att_day_result WHERE org_id = #{orgId} AND source = 2
+            AND source_batch_id IN <include refid="batch_ids"/>
+    </delete>
+    <delete id="deleteBatches">
+        DELETE FROM hr_att_import_batch WHERE org_id = #{orgId} AND status IN (5, 6, 7)
+            AND id IN <include refid="batch_ids"/>
+    </delete>
+    <select id="selectConfirmChanges" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmChangeDto">
+        SELECT DISTINCT ce.id AS confirm_employee_id, ce.current_snapshot_id AS old_snapshot_id
+        FROM hr_att_confirm_employee ce
+        WHERE ce.org_id = #{orgId} AND ce.send_status = 2 AND ce.current_snapshot_id IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM (<include refid="confirm_change_ranges"/>) d
+                WHERE d.org_id = ce.org_id AND d.tenant_id = ce.tenant_id AND d.user_id = ce.user_id
+                    AND d.range_start &lt; DATE_ADD(STR_TO_DATE(CONCAT(ce.stat_month, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+                    AND d.range_end &gt; STR_TO_DATE(CONCAT(ce.stat_month, '-01'), '%Y-%m-%d')
+            )
+    </select>
+    <insert id="insertConfirmChanges">
+        INSERT INTO hr_att_confirm_change (id, confirm_employee_id, user_id, employee_id, stat_month,
+            trigger_type, trigger_source, change_time, affected_dates, old_snapshot_id, old_content_hash,
+            process_status, create_time, org_id, tenant_id)
+        SELECT c.id, ce.id, ce.user_id, ce.employee_id, ce.stat_month, 7, '系统（删除考勤导入批次）', NOW(),
+            SUBSTRING(GROUP_CONCAT(DISTINCT DATE_FORMAT(
+                GREATEST(DATE(d.range_start), STR_TO_DATE(CONCAT(ce.stat_month, '-01'), '%Y-%m-%d')), '%Y-%m-%d')
+                ORDER BY DATE_FORMAT(GREATEST(DATE(d.range_start), STR_TO_DATE(CONCAT(ce.stat_month, '-01'), '%Y-%m-%d')), '%Y-%m-%d')
+                SEPARATOR ','), 1, 500),
+            ce.current_snapshot_id, s.content_hash, 1, NOW(), ce.org_id, ce.tenant_id
+        FROM hr_att_confirm_employee ce
+        JOIN hr_att_confirm_snapshot s ON s.id = ce.current_snapshot_id AND s.org_id = ce.org_id AND s.tenant_id = ce.tenant_id
+        JOIN (
+            <foreach collection="changes" item="change" separator=" UNION ALL ">
+                SELECT #{change.id} AS id, #{change.confirmEmployeeId} AS confirm_employee_id,
+                    #{change.oldSnapshotId} AS old_snapshot_id
+            </foreach>
+        ) c ON c.confirm_employee_id = ce.id AND c.old_snapshot_id = ce.current_snapshot_id
+        JOIN (<include refid="confirm_change_ranges"/>) d ON d.org_id = ce.org_id
+            AND d.tenant_id = ce.tenant_id AND d.user_id = ce.user_id
+            AND d.range_start &lt; DATE_ADD(STR_TO_DATE(CONCAT(ce.stat_month, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+            AND d.range_end &gt; STR_TO_DATE(CONCAT(ce.stat_month, '-01'), '%Y-%m-%d')
+        WHERE ce.org_id = #{orgId} AND ce.tenant_id = #{tenantId} AND ce.send_status = 2
+        GROUP BY c.id, ce.id, ce.user_id, ce.employee_id, ce.stat_month, ce.current_snapshot_id,
+            s.content_hash, ce.org_id, ce.tenant_id
+    </insert>
+    <update id="markConfirmPending">
+        UPDATE hr_att_confirm_employee ce SET ce.auto_withdraw_status = 2, ce.update_time = NOW()
+        WHERE ce.org_id = #{orgId} AND ce.send_status = 2 AND EXISTS (
+            SELECT 1 FROM hr_att_confirm_change ch
+            WHERE ch.org_id = #{orgId} AND ch.tenant_id = ce.tenant_id
+                AND ch.confirm_employee_id = ce.id AND ch.old_snapshot_id = ce.current_snapshot_id
+                AND ch.id IN
+                <foreach collection="changes" item="change" open="(" separator="," close=")">#{change.id}</foreach>
+        )
+    </update>
+</mapper>

@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workflow.dao.PcsDeTaskMapper">
+    <select id="getSourceTasks" resultType="com.huake.erp.model.workflow.entity.PcsDeTask">
+        select task.id,
+               task.inst_id,
+               task.bpmn_id,
+               task.event,
+               task.gateway_type,
+               task.display_name,
+               task.assignee,
+               task.assignee_type,
+               task.proportion,
+               task.interceptor,
+               task.front_trigger,
+               task.rear_trigger,
+               task.expire_time,
+               task.expire_unit,
+               task.abnormal_type,
+               task.abnormal_assignee,
+               task.cc_user
+        from pcs_de_task task
+        where task.id in
+              (select trans.source_task_id
+               from pcs_de_transition trans
+               where trans.inst_id = #{instId}
+                 and trans.target_task_id = #{targetTaskId})
+    </select>
+
+
+    <select id="getTargetTasks" resultType="com.huake.erp.model.workflow.entity.PcsDeTask">
+        select task.id,
+               task.inst_id,
+               task.bpmn_id,
+               task.event,
+               task.gateway_type,
+               task.display_name,
+               task.assignee,
+               task.assignee_type,
+               task.proportion,
+               task.interceptor,
+               task.front_trigger,
+               task.rear_trigger,
+               task.expire_time,
+               task.expire_unit,
+               task.abnormal_type,
+               task.abnormal_assignee,
+               task.cc_user
+        from pcs_de_task task
+        where task.id in
+              (select trans.target_task_id
+               from pcs_de_transition trans
+               where trans.inst_id = #{instId}
+                 and trans.source_task_id = #{sourceTaskId})
+    </select>
+
+    <select id="getAllAfter" resultType="com.huake.erp.model.workflow.entity.PcsDeTask">
+        WITH recursive region_temp AS (SELECT source_task_id,
+                                              target_task_id,
+                                              tenant_id
+                                       FROM pcs_de_transition
+                                       WHERE inst_id = #{instId}
+                                         AND source_task_id = #{taskId}
+                                       UNION ALL
+                                       SELECT t.source_task_id,
+                                              t.target_task_id,
+                                              t.tenant_id
+                                       FROM pcs_de_transition t
+                                                INNER JOIN region_temp region_temp2
+                                                           ON t.source_task_id = region_temp2.target_task_id)
+        SELECT DISTINCT d_t.*
+        FROM pcs_de_task d_t
+                 INNER JOIN region_temp r_t ON r_t.source_task_id = d_t.id;
+    </select>
+
+    <select id="getPreUserTasks" resultType="com.huake.erp.model.workflow.entity.PcsDeTask">
+        WITH recursive region_temp AS (SELECT 1 lev,
+                                              dtr0.source_task_id,
+                                              dtr0.target_task_id,
+                                              dtr0.tenant_id,
+                                              dt0.EVENT
+                                       FROM pcs_de_transition dtr0
+                                                LEFT JOIN pcs_de_task dt0 ON dtr0.target_task_id = dt0.id
+                                       WHERE dtr0.inst_id = #{instId}
+                                         AND dtr0.target_task_id = #{taskId}
+                                       UNION ALL
+                                       SELECT (CASE dt1.EVENT WHEN 3 THEN region_temp2.lev ELSE region_temp2.lev + 1 END) lev,
+                                              dtr1.source_task_id,
+                                              dtr1.target_task_id,
+                                              dtr1.tenant_id,
+                                              dt1.EVENT
+                                       FROM pcs_de_transition dtr1
+                                                LEFT JOIN pcs_de_task dt1 ON dtr1.target_task_id = dt1.id
+                                                INNER JOIN region_temp region_temp2
+                                                           ON dtr1.target_task_id = region_temp2.source_task_id)
+        SELECT DISTINCT d_t.*
+        FROM pcs_de_task d_t
+                 INNER JOIN region_temp r_t ON r_t.target_task_id = d_t.id
+        WHERE r_t.lev = 2
+          AND d_t.EVENT = 0
+        ORDER BY d_t.id ASC;
+    </select>
+
+    <select id="getNextUserTasks" resultType="com.huake.erp.model.workflow.entity.PcsDeTask">
+        WITH recursive region_temp AS (SELECT 1 lev,
+                                              dtr0.source_task_id,
+                                              dtr0.target_task_id,
+                                              dtr0.tenant_id,
+                                              dt0.EVENT,
+                                              dt0.prompt
+                                       FROM pcs_de_transition dtr0
+                                                LEFT JOIN pcs_de_task dt0 ON dtr0.source_task_id = dt0.id
+                                       WHERE dtr0.inst_id = #{instId}
+                                         AND dtr0.source_task_id = #{taskId}
+                                       UNION ALL
+                                       SELECT (CASE dt1.EVENT WHEN 3 THEN region_temp2.lev ELSE region_temp2.lev + 1 END) lev,
+                                              dtr1.source_task_id,
+                                              dtr1.target_task_id,
+                                              dtr1.tenant_id,
+                                              dt1.EVENT,
+                                              dt1.prompt
+                                       FROM pcs_de_transition dtr1
+                                                LEFT JOIN pcs_de_task dt1 ON dtr1.source_task_id = dt1.id
+                                                INNER JOIN region_temp region_temp2
+                                                           ON dtr1.source_task_id = region_temp2.target_task_id)
+        SELECT DISTINCT d_t.*
+        FROM pcs_de_task d_t
+                 INNER JOIN region_temp r_t ON r_t.source_task_id = d_t.id
+        WHERE r_t.lev = 2
+          AND d_t.EVENT = 0
+        ORDER BY d_t.id ASC;
+    </select>
+
+    <!--查询流程实例的第一个用户节点-->
+    <select id="getFirstUserTask" resultType="com.huake.erp.model.workflow.entity.PcsDeTask">
+        SELECT d_t2.*
+        FROM pcs_de_task d_t
+                 INNER JOIN pcs_de_transition d_tr ON d_tr.source_task_id = d_t.id
+                 INNER JOIN pcs_de_task d_t2 ON d_t2.id = d_tr.target_task_id
+        WHERE d_t.inst_id = #{instId}
+          AND d_t.EVENT = 1
+    </select>
+
+    <!--查询流程实例的结束节点-->
+    <select id="getEndTask" resultType="com.huake.erp.model.workflow.entity.PcsDeTask">
+        SELECT d_t.*
+        FROM pcs_de_task d_t
+        WHERE d_t.inst_id = #{instId}
+          AND d_t.EVENT = 2
+    </select>
+</mapper>

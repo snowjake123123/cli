@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutboundCostAdjustmentMapper">
+    <select id="selectBillsByLegacyOutbounds" resultType="java.util.LinkedHashMap">
+        SELECT o.obd_id AS obdId, o.tenant_id AS outboundTenantId, o.record_status AS recordStatus,
+               o.relation_id AS relationId, r.order_type AS billType, r.order_id AS billId,
+               r.tenant_id AS relationTenantId, r.org_id AS relationOrgId,
+               b.bill_id AS existingBillId, b.delete_flag AS billDeleteFlag, b.bill_status AS billStatus
+        FROM wms_inv_obd_record o
+        LEFT JOIN wms_inv_relation_order r ON r.relation_id = o.relation_id
+        LEFT JOIN wms_outbound_delivery_base b ON r.order_type = 9 AND b.bill_id = r.order_id
+        WHERE o.obd_id IN
+        <foreach collection="outboundIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY o.obd_id
+    </select>
+    <select id="selectDocumentSources" resultType="java.util.LinkedHashMap">
+        SELECT b.bill_id AS billId, b.bill_code AS billCode, b.bill_status AS billStatus,
+               b.delete_flag AS deleteFlag, b.tenant_id AS tenantId, b.org_id AS orgId,
+               b.update_by AS sourceModifiedBy, b.submit_date AS submitDate,
+               b.update_time AS sourceUpdatedAt, b.currency_name AS documentCurrency,
+               p.outbound_delivery_product_id AS productLineId, p.tenant_id AS productTenantId,
+               ps.pd_id AS pdId, ps.tenant_id AS spuTenantId,
+               s.outbound_delivery_product_sku_id AS skuLineId, s.sku_snapshot_id AS skuSnapshotId,
+               ss.sku_pd_id AS skuPdId, ss.tenant_id AS skuTenantId,
+               s.send_num AS totalQuantity, s.normal_quantity AS normalQuantity,
+               s.giveaway_quantity AS giveawayQuantity,
+               s.outbound_unit_price AS reportUnitCost, s.outbound_cost AS reportAmount,
+               s.giveaway_unit_price AS giveawayUnitCost, s.giveaway_outbound_cost AS giveawayAmount,
+               s.unit_price_FIFO AS fifoUnitCost, s.cost_FIFO AS fifoAmount,
+               s.unit_price_MWAM AS mwamUnitCost, s.cost_MWAM AS mwamAmount,
+               s.cost_adjustment_version AS adjustmentVersion
+        FROM wms_outbound_delivery_base b
+        JOIN wms_outbound_delivery_product p ON p.bill_id = b.bill_id
+        JOIN wms_outbound_delivery_product_sku s
+          ON s.outbound_delivery_product_id = p.outbound_delivery_product_id
+        LEFT JOIN biz_product_spu_snapshot ps ON ps.spu_snapshot_id = p.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot ss ON ss.sku_snapshot_id = s.sku_snapshot_id
+        WHERE b.delete_flag = 0 AND b.bill_id IN
+        <foreach collection="billIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY b.bill_id, p.outbound_delivery_product_id, s.outbound_delivery_product_sku_id
+    </select>
+
+    <select id="selectLegacyOutbounds" resultType="java.util.LinkedHashMap">
+        SELECT r.order_id AS billId, r.relation_id AS relationId, r.tenant_id AS relationTenantId,
+               r.org_id AS relationOrgId, o.obd_id AS obdId, o.inv_id AS invId, o.ibd_id AS ibdId,
+               o.tenant_id AS outboundTenantId, o.operate_count AS quantity,
+               o.unit_price AS unitCost, o.cost AS amount, o.record_status AS recordStatus,
+               i.pd_id AS pdId, i.sku_pd_id AS skuPdId, i.tenant_id AS inventoryTenantId,
+               i.org_id AS inventoryOrgId
+        FROM wms_inv_relation_order r
+        JOIN wms_inv_obd_record o ON o.relation_id = r.relation_id
+        LEFT JOIN wms_inv_base i ON i.inv_id = o.inv_id
+        WHERE r.order_type = 9 AND o.record_status = 0 AND r.order_id IN
+        <foreach collection="billIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY r.order_id, o.obd_id
+    </select>
+
+    <select id="selectByKeys" resultType="com.huake.erp.wms.entity.WmsOutboundCostAdjustment">
+        SELECT id, adjustment_no, idempotency_key, outbound_bill_type, outbound_bill_id,
+               outbound_bill_line_id, outbound_sku_line_id, pd_id, sku_pd_id, quantity_type,
+               adjustment_type, quantity, cost_method, system_unit_cost, system_amount,
+               before_report_unit_cost, before_report_amount, after_report_unit_cost, after_report_amount,
+               adjustment_amount, baseline_difference_amount, currency, source_modified_by,
+               source_digest, source_evidence, original_adjustment_id, return_bill_type, return_bill_id,
+               return_bill_line_id, effective_at, adjustment_reason, version, delete_flag,
+               create_time, create_by, update_by, update_time, tenant_id, org_id
+        FROM wms_outbound_cost_adjustment
+        WHERE idempotency_key IN
+        <foreach collection="keys" item="key" open="(" close=")" separator=",">#{key}</foreach>
+    </select>
+
+    <update id="updateDisplayCost">
+        UPDATE wms_outbound_delivery_product_sku s
+        JOIN wms_outbound_delivery_product p
+          ON p.outbound_delivery_product_id = s.outbound_delivery_product_id
+        JOIN wms_outbound_delivery_base b ON b.bill_id = p.bill_id
+        SET s.outbound_unit_price = #{after.reportUnitCost}, s.outbound_cost = #{after.reportAmount},
+            s.giveaway_unit_price = #{after.giveawayUnitCost}, s.giveaway_outbound_cost = #{after.giveawayAmount},
+            s.cost_adjustment_version = s.cost_adjustment_version + 1
+        WHERE b.bill_id = #{before.billId} AND b.bill_status = 3 AND b.delete_flag = 0
+          AND b.org_id = #{before.orgId} AND p.tenant_id = b.tenant_id
+          AND s.outbound_delivery_product_sku_id = #{before.skuLineId}
+          AND s.outbound_delivery_product_id = #{before.productLineId}
+          AND s.sku_snapshot_id = #{before.skuSnapshotId}
+          AND s.cost_adjustment_version = #{before.adjustmentVersion}
+          AND s.send_num &lt;=> #{before.totalQuantity}
+          AND s.normal_quantity &lt;=> #{before.normalQuantity}
+          AND s.giveaway_quantity &lt;=> #{before.giveawayQuantity}
+          AND s.outbound_unit_price &lt;=> #{before.reportUnitCost}
+          AND s.outbound_cost &lt;=> #{before.reportAmount}
+          AND s.giveaway_unit_price &lt;=> #{before.giveawayUnitCost}
+          AND s.giveaway_outbound_cost &lt;=> #{before.giveawayAmount}
+          AND s.unit_price_FIFO &lt;=> #{before.fifoUnitCost}
+          AND s.cost_FIFO &lt;=> #{before.fifoAmount}
+          AND s.unit_price_MWAM &lt;=> #{before.mwamUnitCost}
+          AND s.cost_MWAM &lt;=> #{before.mwamAmount}
+    </update>
+</mapper>

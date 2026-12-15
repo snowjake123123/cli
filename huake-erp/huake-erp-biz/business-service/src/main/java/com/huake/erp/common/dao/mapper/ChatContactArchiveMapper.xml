@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.common.dao.ChatContactArchiveMapper">
+
+    <select id="getChatContactArchiveStatus" resultType="com.huake.erp.business.api.dto.ArchiveRelationStatusDto">
+        SELECT
+        chat_contact_id AS whatsAppContactId,
+            COUNT(CASE WHEN bill_type = 58 THEN 1 END) > 0 AS hasCustomerRelation,
+            COUNT(CASE WHEN bill_type = 59 THEN 1 END) > 0 AS hasSupplierRelation,
+            COUNT(CASE WHEN bill_type = 60 THEN 1 END) > 0 AS hasCarrierRelation,
+            COUNT(CASE WHEN bill_type = 61 THEN 1 END) > 0 AS hasProviderRelation
+        FROM archive_chat_relation
+        WHERE chat_contact_id IN
+        <foreach collection="reqVo.whatsAppContactIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND org_id = #{reqVo.orgId}
+        GROUP BY chat_contact_id
+    </select>
+
+    <select id="getChatContactArchiveCompany" resultType="com.huake.erp.business.api.dto.ArchiveRelationArchiveInfoDto">
+        SELECT
+            result.bill_type companyType,
+            result.name companyName,
+            sc.duty companyContactDuty
+        FROM (
+                 -- 客户 (bill_type = 58)
+                 SELECT acr.bill_type, ccb.customer_name AS name, acr.archive_contact_id
+                 FROM archive_chat_relation acr
+                          LEFT JOIN crm_customer_base ccb ON acr.bill_id = ccb.customer_id
+                 WHERE acr.bill_type = 58
+                   AND acr.is_primary_whatsapp = true
+                   AND acr.org_id = #{orgId}
+                   AND acr.chat_contact_id = #{whatsAppContactId}
+                   AND ccb.customer_name IS NOT NULL
+
+                 UNION ALL
+
+                 -- 供应商 (bill_type = 59)
+                 SELECT acr.bill_type, bsab.supplier_name AS name, acr.archive_contact_id
+                 FROM archive_chat_relation acr
+                          LEFT JOIN bp_supplier_archives_base bsab ON acr.bill_id = bsab.supplier_id
+                 WHERE acr.bill_type = 59
+                   AND acr.is_primary_whatsapp = true
+                   AND acr.org_id = #{orgId}
+                   AND acr.chat_contact_id = #{whatsAppContactId}
+                   AND bsab.supplier_name IS NOT NULL
+
+                 UNION ALL
+
+                 -- 承运商 (bill_type = 60)
+                 SELECT acr.bill_type, bcar.carrier_name AS name, acr.archive_contact_id
+                 FROM archive_chat_relation acr
+                          LEFT JOIN bp_carrier_archives_base bcar ON acr.bill_id = bcar.carrier_id
+                 WHERE acr.bill_type = 60
+                   AND acr.is_primary_whatsapp = true
+                   AND acr.org_id = #{orgId}
+                   AND acr.chat_contact_id = #{whatsAppContactId}
+                   AND bcar.carrier_name IS NOT NULL
+
+                 UNION ALL
+
+                 -- 合作方 (bill_type = 61)
+                 SELECT acr.bill_type, bdcb.dealings_name AS name, acr.archive_contact_id
+                 FROM archive_chat_relation acr
+                          LEFT JOIN bp_dealings_company_base bdcb ON acr.bill_id = bdcb.dealings_id
+                 WHERE acr.bill_type = 61
+                   AND acr.is_primary_whatsapp = true
+                   AND acr.org_id = #{orgId}
+                   AND acr.chat_contact_id = #{whatsAppContactId}
+                   AND bdcb.dealings_name IS NOT NULL
+             ) AS result
+                 LEFT JOIN sys_contact sc ON result.archive_contact_id = sc.contact_id
+        ORDER BY
+            CASE result.bill_type
+                WHEN 58 THEN 1
+                WHEN 59 THEN 2
+                WHEN 60 THEN 3
+                WHEN 61 THEN 4
+                END
+        LIMIT 1;
+    </select>
+
+    <select id="getContactListWithKeyword" resultType="com.huake.erp.chat.vo.resp.PrimaryAssociatedArchiveContactInfo">
+        SELECT
+        sc.contact_id  as associatedContactId,
+        sc.contact_name,
+        sc.sex,
+        IFNULL((
+        SELECT d.dict_label
+        FROM sys_dict_data d
+        WHERE d.dict_value = sc.sex
+        AND d.dict_type = 'sys_user_sex'
+        ), NULL) AS dict_label,
+        sc.duty ,
+        sc.common_mail ,
+        sc.alternative_mail,
+        sc.is_default,
+        sc.create_time,
+        CASE
+        WHEN acr.archive_contact_id IS NOT NULL AND acr.is_primary_whatsapp = 1 THEN 0
+        WHEN acr.archive_contact_id IS NOT NULL THEN 1
+        ELSE 2
+        END AS relationStatus
+        FROM sys_contact sc
+        LEFT JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+        LEFT JOIN archive_chat_relation acr on acr.archive_contact_id = sc.contact_id AND acr.chat_contact_id = #{reqVo.chatContactId}
+        WHERE sc.module_id = #{reqVo.primaryArchiveId} AND sc.delete_flag = 0 AND sc.contact_status = 0
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+            SELECT 1
+            FROM contact_type_filed_value ctfv2
+            WHERE ctfv2.contact_id = sc.contact_id
+            AND ctfv2.contact_type_code = 'WHATSAPP'
+            AND ctfv2.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+        </if>
+        GROUP BY sc.contact_id
+        ORDER BY relationStatus ASC, sc.create_time DESC;
+    </select>
+
+    <select id="getAllAssociatedCustomerInfo" resultType="com.huake.erp.chat.vo.resp.AssociatedCustomerInfo">
+        SELECT ccb.customer_id,
+               ccb.customer_name,
+               ccb.customer_status  as customer_location,
+               ccb.customer_code,
+               ccb.customer_short_name,
+               ccd.country_name as countryCnName,
+               ccb.trace_status,
+               ccb.trace_status_name,
+               acr.archive_contact_id,
+               acr.is_primary_whatsapp
+        FROM archive_chat_relation acr
+                 LEFT JOIN crm_customer_base ccb on acr.bill_id = ccb.customer_id
+                 LEFT JOIN crm_customer_detail ccd on ccd.customer_id = ccb.customer_id
+        WHERE acr.bill_type = 58
+          and acr.org_id = #{orgId}
+          and ccb.delete_flag = 0
+          and acr.chat_contact_id = #{whatsAppContactId};
+    </select>
+
+    <select id="getAllAssociatedSupplierInfo" resultType="com.huake.erp.chat.vo.resp.AssociatedOtherArchiveInfo">
+        SELECT bsab.supplier_id as id,
+               bsab.supplier_name as name,
+               bsab.supplier_code as code,
+               bsab.supplier_short_name as shortName,
+               bsab.supplier_level as level,
+               acr.archive_contact_id,
+               acr.is_primary_whatsapp
+        FROM archive_chat_relation acr
+                 LEFT JOIN bp_supplier_archives_base bsab on acr.bill_id = bsab.supplier_id
+        WHERE acr.bill_type = 59
+          and acr.org_id = #{orgId}
+          and bsab.delete_flag = 0
+          and acr.chat_contact_id = #{whatsAppContactId};
+    </select>
+
+
+    <select id="getAllAssociatedCarrierInfo" resultType="com.huake.erp.chat.vo.resp.AssociatedOtherArchiveInfo">
+        SELECT bcar.carrier_id         as id,
+               bcar.carrier_name        as name,
+               bcar.carrier_code       as code,
+               bcar.carrier_short_name as shortName,
+               bcar.carrier_level      as level,
+               acr.archive_contact_id,
+               acr.is_primary_whatsapp
+        FROM archive_chat_relation acr
+                 LEFT JOIN bp_carrier_archives_base bcar on acr.bill_id = bcar.carrier_id
+        WHERE acr.bill_type = 60
+          and acr.org_id = #{orgId}
+          and bcar.delete_flag = 0
+          and acr.chat_contact_id = #{whatsAppContactId};
+    </select>
+
+    <select id="getAllAssociatedDealingsInfo" resultType="com.huake.erp.chat.vo.resp.AssociatedOtherArchiveInfo">
+        SELECT bdcb.dealings_id         as id,
+               bdcb.dealings_name        as name,
+               bdcb.dealings_code       as code,
+               bdcb.dealings_short_name as shortName,
+               bdcb.dealings_level      as level,
+               acr.archive_contact_id,
+               acr.is_primary_whatsapp
+        FROM archive_chat_relation acr
+                 LEFT JOIN bp_dealings_company_base bdcb on acr.bill_id = bdcb.dealings_id
+        WHERE acr.bill_type = 61
+          and acr.org_id = #{orgId}
+          and bdcb.delete_flag = 0
+          and acr.chat_contact_id = #{whatsAppContactId};
+    </select>
+
+
+</mapper>

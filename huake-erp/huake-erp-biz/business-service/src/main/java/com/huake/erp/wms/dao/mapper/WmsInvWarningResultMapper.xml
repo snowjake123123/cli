@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInvWarningResultMapper">
+
+    <!-- 批量新增或更新规则产品当前结果 -->
+    <insert id="upsertBatch">
+        INSERT INTO wms_inv_warning_result (
+            id, rule_id, pd_id, warehouse_name, inventory_qty, max_warning_stock, min_warning_stock,
+            warning_level_type, trigger_status, overstock_diff, shortage_diff, diff_abs, rule_create_time,
+            refreshed_at, delete_flag, create_time, update_time, org_id, tenant_id
+        ) VALUES
+        <foreach collection="results" item="item" separator=",">
+            (#{item.id}, #{item.ruleId}, #{item.pdId}, #{item.warehouseName}, #{item.inventoryQty},
+             #{item.maxWarningStock}, #{item.minWarningStock}, #{item.warningLevelType}, #{item.triggerStatus},
+             #{item.overstockDiff}, #{item.shortageDiff}, #{item.diffAbs}, #{item.ruleCreateTime},
+             #{item.refreshedAt}, 0, NOW(3), NOW(3), #{item.orgId}, #{item.tenantId})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            warehouse_name = VALUES(warehouse_name),
+            inventory_qty = VALUES(inventory_qty),
+            max_warning_stock = VALUES(max_warning_stock),
+            min_warning_stock = VALUES(min_warning_stock),
+            warning_level_type = VALUES(warning_level_type),
+            trigger_status = VALUES(trigger_status),
+            overstock_diff = VALUES(overstock_diff),
+            shortage_diff = VALUES(shortage_diff),
+            diff_abs = VALUES(diff_abs),
+            rule_create_time = VALUES(rule_create_time),
+            refreshed_at = VALUES(refreshed_at),
+            delete_flag = 0,
+            update_time = NOW(3)
+    </insert>
+
+    <!-- 当前集合之外的产品不再属于该规则，直接物理删除可重建结果 -->
+    <delete id="deleteRemovedProducts">
+        DELETE FROM wms_inv_warning_result
+        WHERE org_id = #{orgId}
+          AND rule_id = #{ruleId}
+        <if test="pdIds != null and pdIds.size() > 0">
+          AND pd_id NOT IN
+          <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+              #{pdId}
+          </foreach>
+        </if>
+    </delete>
+
+    <!-- 规则删除时物理清理可重建结果 -->
+    <delete id="deleteByRuleIds">
+        DELETE FROM wms_inv_warning_result
+        WHERE org_id = #{orgId}
+          AND rule_id IN
+        <foreach collection="ruleIds" item="ruleId" open="(" separator="," close=")">
+            #{ruleId}
+        </foreach>
+    </delete>
+
+    <!-- 禁用规则保留最近库存快照，但不再计入当前命中 -->
+    <update id="clearTriggerByRuleIds">
+        UPDATE wms_inv_warning_result
+        SET warning_level_type = 0,
+            trigger_status = 0,
+            overstock_diff = NULL,
+            shortage_diff = NULL,
+            diff_abs = 0,
+            update_time = NOW(3)
+        WHERE org_id = #{orgId}
+          AND rule_id IN
+        <foreach collection="ruleIds" item="ruleId" open="(" separator="," close=")">
+            #{ruleId}
+        </foreach>
+    </update>
+
+    <!-- 库存预警命中明细公共查询条件 -->
+    <sql id="warningResultWhere">
+        FROM wms_inv_warning_result r
+        INNER JOIN wms_inv_warning_rule rule ON rule.id = r.rule_id
+        INNER JOIN pd_info_spu spu ON spu.pd_id = r.pd_id
+        WHERE r.org_id = #{req.orgId}
+          AND r.delete_flag = 0
+          AND r.trigger_status = 1
+          AND rule.is_enable = 1
+          AND spu.delete_flag = 0
+        <if test="req.ruleId != null">
+            AND r.rule_id = #{req.ruleId}
+        </if>
+        <if test="req.ruleName != null and req.ruleName != ''">
+            AND rule.rule_name LIKE CONCAT('%', #{req.ruleName}, '%')
+        </if>
+        <if test="req.pdCnName != null and req.pdCnName != ''">
+            AND spu.pd_cn_name LIKE CONCAT('%', #{req.pdCnName}, '%')
+        </if>
+        <if test="req.warehouseName != null and req.warehouseName != ''">
+            AND r.warehouse_name LIKE CONCAT('%', #{req.warehouseName}, '%')
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (rule.rule_name LIKE CONCAT('%', #{req.keyword}, '%')
+            OR spu.pd_cn_name LIKE CONCAT('%', #{req.keyword}, '%')
+            OR r.warehouse_name LIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        <if test="req.warningLevelList != null and req.warningLevelList.size() > 0">
+            AND r.warning_level_type IN
+            <foreach collection="req.warningLevelList" item="level" open="(" separator="," close=")">
+                #{level}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 分页查询库存预警命中明细 -->
+    <select id="selectWarningList" resultType="com.huake.erp.wms.vo.resp.WmsInvWarningStatisticalDetailsVo">
+        SELECT r.rule_id AS ruleId,
+               rule.rule_name AS ruleName,
+               r.pd_id AS pdId,
+               spu.pd_code AS pdCode,
+               spu.pd_cn_name AS pdCnName,
+               spu.pd_type AS pdType,
+               r.warning_level_type AS warningLevel,
+               r.warehouse_name AS warehouseName,
+               r.inventory_qty AS currentStock,
+               r.max_warning_stock AS maxWarningStock,
+               r.min_warning_stock AS minWarningStock,
+               r.overstock_diff AS overstockDiff,
+               r.shortage_diff AS shortageDiff,
+               r.diff_abs AS diffAbs,
+               r.rule_create_time AS createTime
+        <include refid="warningResultWhere"/>
+        ORDER BY
+        <choose>
+            <when test="req.sorts != null and req.sorts.size() > 0">
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'currentStock'">
+                            r.inventory_qty ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'maxWarningStock'">
+                            r.max_warning_stock ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'overstockDiff'">
+                            r.overstock_diff ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'minWarningStock'">
+                            r.min_warning_stock ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'shortageDiff'">
+                            r.shortage_diff ${sort.sortValue}
+                        </when>
+                        <otherwise>
+                            r.rule_create_time DESC
+                        </otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                r.rule_create_time DESC
+            </otherwise>
+        </choose>
+        , r.rule_id DESC, r.pd_id ASC
+    </select>
+
+    <!-- 查询差异最大的前 20 条命中明细 -->
+    <select id="selectWarningBarChart" resultType="com.huake.erp.wms.vo.resp.WmsInvWarningStatisticalDetailsVo">
+        SELECT r.rule_id AS ruleId,
+               rule.rule_name AS ruleName,
+               r.pd_id AS pdId,
+               spu.pd_code AS pdCode,
+               spu.pd_cn_name AS pdCnName,
+               spu.pd_type AS pdType,
+               r.warning_level_type AS warningLevel,
+               r.warehouse_name AS warehouseName,
+               r.inventory_qty AS currentStock,
+               r.max_warning_stock AS maxWarningStock,
+               r.min_warning_stock AS minWarningStock,
+               r.overstock_diff AS overstockDiff,
+               r.shortage_diff AS shortageDiff,
+               r.diff_abs AS diffAbs,
+               r.rule_create_time AS createTime
+        <include refid="warningResultWhere"/>
+        ORDER BY r.diff_abs DESC, r.rule_id ASC, r.pd_id ASC
+        LIMIT 20
+    </select>
+
+    <!-- 按六种预警级别类型统计命中数量 -->
+    <select id="selectWarningStats" resultType="java.util.Map">
+        SELECT r.warning_level_type AS warningLevelType,
+               COUNT(*) AS warningCount
+        <include refid="warningResultWhere"/>
+        GROUP BY r.warning_level_type
+    </select>
+
+    <!-- 查询单规则命中明细（规则图表） -->
+    <select id="selectRuleWarningList" resultType="com.huake.erp.wms.vo.resp.WmsInvWarningStatisticalDetailsVo">
+        SELECT r.rule_id AS ruleId,
+               rule.rule_name AS ruleName,
+               r.pd_id AS pdId,
+               spu.pd_code AS pdCode,
+               spu.pd_cn_name AS pdCnName,
+               spu.pd_type AS pdType,
+               r.warning_level_type AS warningLevel,
+               r.warehouse_name AS warehouseName,
+               r.inventory_qty AS currentStock,
+               r.max_warning_stock AS maxWarningStock,
+               r.min_warning_stock AS minWarningStock,
+               r.overstock_diff AS overstockDiff,
+               r.shortage_diff AS shortageDiff,
+               r.diff_abs AS diffAbs,
+               r.rule_create_time AS createTime
+        FROM wms_inv_warning_result r
+        INNER JOIN wms_inv_warning_rule rule ON rule.id = r.rule_id
+        INNER JOIN pd_info_spu spu ON spu.pd_id = r.pd_id
+        WHERE r.org_id = #{orgId}
+          AND r.rule_id = #{ruleId}
+          AND r.delete_flag = 0
+          AND r.trigger_status = 1
+          AND rule.is_enable = 1
+          AND spu.delete_flag = 0
+        ORDER BY r.diff_abs DESC, r.pd_id ASC
+    </select>
+
+</mapper>

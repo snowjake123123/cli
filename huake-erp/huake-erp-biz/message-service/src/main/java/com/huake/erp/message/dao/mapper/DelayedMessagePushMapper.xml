@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.message.dao.DelayedMessagePushMapper">
+
+    <!-- resources/mapper/DelayedMessagePushMapper.xml -->
+    <select id="selectPendingMessages" resultType="com.huake.erp.message.vo.DelayedMessagePush">
+        SELECT * FROM delayed_message_push
+        WHERE status = 0
+        AND scheduled_time &lt;= #{now}
+        ORDER BY created_time ASC
+        LIMIT 1000  <!-- 分页防爆 -->
+    </select>
+
+
+    <update id="batchUpdateStatusAndRetry">
+        UPDATE delayed_message_push
+        SET
+        status = CASE
+        <foreach collection="messages" item="msg">
+            WHEN id = #{msg.id} THEN #{msg.status}
+        </foreach>
+        END,
+        retry_count = CASE
+        <foreach collection="messages" item="msg">
+            WHEN id = #{msg.id} THEN #{msg.retryCount}
+        </foreach>
+        END,
+        updated_time = NOW()
+        WHERE id IN
+        <foreach collection="messages" item="msg" open="(" close=")" separator=",">
+            #{msg.id}
+        </foreach>
+    </update>
+
+</mapper>
+

@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.EdmMailAccountMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.EdmMailAccount">
+        <!--@Table edm_mail_account-->
+        <result property="accountId" column="account_id" jdbcType="INTEGER"/>
+        <result property="accountNickname" column="account_nickname" jdbcType="VARCHAR"/>
+        <result property="accountNo" column="account_no" jdbcType="VARCHAR"/>
+        <result property="accountPass" column="account_pass" jdbcType="VARCHAR"/>
+        <result property="accountType" column="account_type" jdbcType="INTEGER"/>
+        <result property="brandId" column="brand_id" jdbcType="INTEGER"/>
+        <result property="replyAddress" column="reply_address" jdbcType="VARCHAR"/>
+        <result property="isDefault" column="is_default" jdbcType="BOOLEAN"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="INTEGER"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="INTEGER"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap id="BaseResultMapVO" type="com.huake.erp.model.edm.vo.EdmMailAccountVo" extends="BaseResultMap">
+        <collection property="list" ofType="com.huake.erp.model.base.vo.DownListVo">
+            <id column="id" property="id"/>
+            <result column="value" property="value"/>
+        </collection>
+    </resultMap>
+
+    <sql id="selectVo">
+        select ema.account_id,
+               ema.account_nickname,
+               ema.account_no,
+               ema.account_pass,
+               ema.account_type,
+               ema.brand_id,
+               ema.reply_address,
+               ema.is_default,
+               ema.delete_flag,
+               ema.create_by,
+               ema.create_time,
+               ema.update_by,
+               su.real_name as create_name,
+               ema.update_time,
+               ema.org_id,
+               ema.tenant_id,
+               t.id,
+               t.value
+        from edm_mail_account ema
+                 left join sys_user su on su.user_id = ema.create_by
+                 LEFT JOIN edm_mail_account_obj emao ON emao.account_id = ema.account_id AND emao.org_id = ema.org_id
+                 LEFT JOIN (select dept_id as id, dept_name as `value`
+                            from sys_dept sd
+                            where delete_flag = 0
+                            union all
+                            select su.user_id as id, su.real_name as `value`
+                            from sys_user su
+                            where su.delete_flag = 0) t on emao.obj_id = t.id
+    </sql>
+
+
+    <!--设置默认EDM邮箱账号-->
+    <update id="setDefault">
+        update edm_mail_account
+        set is_default = case when account_id = #{accountId} then true else false end
+        where org_id = #{orgId}
+    </update>
+
+
+    <!--查询单个-->
+    <select id="getEdmMailAccountById" resultMap="BaseResultMapVO">
+        <include refid="selectVo"/>
+        where ema.account_id = #{accountId}
+        and ema.delete_flag = 0
+    </select>
+
+    <!--查询列表数据-->
+    <select id="getPage" resultMap="BaseResultMapVO">
+        <include refid="selectVo"/>
+        <where>
+            ema.delete_flag = 0
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (ema.account_nickname like concat('%', #{condition.keyword},'%')
+                or ema.account_no like concat('%', #{condition.keyword},'%')
+                or ema.reply_address like concat('%', #{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.orgId != null">
+                and ema.org_id = #{condition.orgId}
+            </if>
+        </where>
+        order by ema.update_time desc
+    </select>
+
+
+    <!--查询当前用户可用的edm账号列表-->
+    <select id="getCurrentList" resultType="com.huake.erp.model.edm.entity.EdmMailAccount">
+        select ema.*
+        from edm_mail_account ema
+                 left join edm_mail_account_obj emao on emao.account_id = ema.account_id and emao.org_id = ema.org_id
+                 left join sys_user su on su.user_id = emao.obj_id
+        where ema.delete_flag = 0
+          and su.user_id = #{condition.userId}
+          and ema.org_id = #{condition.orgId}
+          and ema.account_type = 1
+        union
+        select ema.*
+        from edm_mail_account ema
+                 left join edm_mail_account_obj emao on emao.account_id = ema.account_id and emao.org_id = ema.org_id
+                 left join (select sd.dept_id
+                            from sys_user_dept sud
+                                     left join sys_dept sd on sd.dept_id = sud.dept_id
+                            where sd.org_id = #{condition.orgId}
+                              and sud.user_id = #{condition.userId}) t on t.dept_id = emao.obj_id
+        where ema.delete_flag = 0
+          and su.user_id = #{condition.userId}
+          and ema.org_id = #{condition.orgId}
+          and ema.account_type = 2
+    </select>
+
+    <!--查询edm未删除账号数量-->
+    <select id="selectAccountCount" resultType="java.lang.Long">
+        select count(*)
+        from edm_mail_account
+        where org_id = #{orgId}
+          and delete_flag = 0
+    </select>
+
+
+</mapper>
+

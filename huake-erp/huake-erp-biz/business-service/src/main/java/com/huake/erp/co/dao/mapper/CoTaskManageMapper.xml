@@ -1,0 +1,910 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoTaskManageMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoTaskManage">
+        <id column="task_id" property="taskId"/>
+        <result column="task_code" property="taskCode"/>
+        <result column="title" property="title"/>
+        <result column="content" property="content"/>
+        <result column="task_type" property="taskType"/>
+        <result column="task_level" property="taskLevel"/>
+        <result column="priority_level_id" property="priorityLevelId"/>
+        <result column="state" property="state"/>
+        <result column="progress" property="progress"/>
+        <result column="template_id" property="templateId"/>
+        <result column="parent_task_id" property="parentTaskId"/>
+        <result column="sub_task_count" property="subTaskCount"/>
+        <result column="plan_begin_time" property="planBeginTime"/>
+        <result column="plan_end_time" property="planEndTime"/>
+        <result column="expected_time" property="expectedTime"/>
+        <result column="actual_start_time" property="actualStartTime"/>
+        <result column="actual_end_time" property="actualEndTime"/>
+        <result column="plan_work_hour" property="planWorkHour"/>
+        <result column="actual_work_hour" property="actualWorkHour"/>
+        <result column="plan_begin_time_update" property="planBeginTimeUpdate"/>
+        <result column="plan_end_time_update" property="planEndTimeUpdate"/>
+        <result column="expected_time_update" property="expectedTimeUpdate"/>
+        <result column="plan_work_hour_update" property="planWorkHourUpdate"/>
+        <result column="source" property="source"/>
+        <result column="is_issue" property="issue"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+    <sql id="Base_Column_List">
+        task_id
+        , task_code, title, content, task_type, task_level, priority_level_id, state, progress, template_id,
+        parent_task_id, sub_task_count, plan_begin_time, plan_end_time, expected_time, actual_start_time, actual_end_time,
+        plan_work_hour, actual_work_hour, plan_begin_time_update, plan_end_time_update, expected_time_update,
+        plan_work_hour_update, `source`, is_issue, delete_flag, create_by, create_time, update_by, update_time, org_id, tenant_id
+    </sql>
+
+    <sql id="allPermissionSql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            task.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or exists (
+            select 1 from co_task_participant tp
+            <where>
+                tp.task_id = task.task_id and tp.type in (0,1,2)
+                and tp.user_id in
+                <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                    #{objId}
+                </foreach>
+            </where>
+            )
+            )
+        </if>
+    </sql>
+
+    <sql id="MyAllPermissionSql">
+        and (
+        task.create_by = #{reqVo.currentUserId}
+        or exists (
+        select 1 from co_task_participant tp
+        <where>
+            tp.task_id = task.task_id and tp.type in (0,1,2)
+            and tp.user_id = #{reqVo.currentUserId}
+        </where>
+        )
+        )
+    </sql>
+
+    <sql id="screenSql">
+        <include refid="Category_Sql"/>
+        <if test="reqVo.taskId != null">
+            and task.task_id = #{reqVo.taskId}
+        </if>
+        <if test="reqVo.orgId != null">
+            and task.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.types != null and reqVo.types.size() > 0">
+            and task.task_type in
+            <foreach collection="reqVo.types" item="type" open="(" separator="," close=")">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.taskTags != null and reqVo.taskTags.size() > 0">
+            AND (
+            <if test="reqVo.taskTags.contains('-1')">
+                NOT EXISTS (
+                SELECT 1
+                FROM co_task_tag_reference r2
+                WHERE r2.task_id = task.task_id
+                )
+                <if test="reqVo.taskTags.size() > 1">
+                    OR EXISTS (
+                    SELECT 1
+                    FROM co_task_tag_reference r
+                    LEFT JOIN co_task_tag tag ON r.tag_id = tag.tag_id
+                    WHERE r.task_id = task.task_id
+                    AND tag.tag_name IN
+                    <foreach collection="reqVo.taskTags" item="tagName" open="(" separator="," close=")">
+                        <if test="tagName != '-1'">#{tagName}</if>
+                    </foreach>
+                    )
+                </if>
+            </if>
+
+            <if test="!reqVo.taskTags.contains('-1')">
+                EXISTS (
+                SELECT 1
+                FROM co_task_tag_reference r
+                LEFT JOIN co_task_tag tag ON r.tag_id = tag.tag_id
+                WHERE r.task_id = task.task_id
+                AND tag.tag_name IN
+                <foreach collection="reqVo.taskTags" item="tagName" open="(" separator="," close=")">
+                    #{tagName}
+                </foreach>
+                )
+            </if>
+            )
+        </if>
+        <if test="reqVo.states != null and reqVo.states.size() > 0">
+            and task.state in
+            <foreach collection="reqVo.states" item="state" open="(" separator="," close=")">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.dateType != null">
+            <choose>
+                <when test="reqVo.dateType == 0">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="create_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 1">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="plan_begin_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 2">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="plan_end_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 3">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="expected_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 4">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="actual_start_time"/>
+                    </include>
+                </when>
+                <otherwise>
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="actual_end_time"/>
+                    </include>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.priorityLevelIds != null and reqVo.priorityLevelIds.size() > 0">
+            and task.priority_level_id in
+            <foreach collection="reqVo.priorityLevelIds" item="levelId" open="(" separator="," close=")">
+                #{levelId}
+            </foreach>
+        </if>
+        <if test="reqVo.mainIds != null and reqVo.mainIds.size() > 0">
+            and task.task_id in (select pa.task_id from co_task_participant pa
+            left join sys_user su on pa.user_id = su.user_id where pa.type = 2
+            and su.real_name in
+            <foreach collection="reqVo.mainIds" item="mainId" open="(" separator="," close=")">
+                #{mainId}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.mains != null and reqVo.mains.size() > 0">
+            and task.task_id in (select pa.task_id from co_task_participant pa where
+            pa.type = 2
+            and pa.user_id in
+            <foreach collection="reqVo.mains" item="mainId" open="(" separator="," close=")">
+                #{mainId}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.joinIds != null and reqVo.joinIds.size() > 0">
+            and (
+            <if test="reqVo.joinIds.contains('-1')">
+                not exists (
+                select 1 from co_task_participant jp
+                where jp.task_id = task.task_id and jp.type = 0 and jp.org_id = task.org_id
+                )
+                <if test="reqVo.joinIds.size() > 1">
+                    or task.task_id in (select pa.task_id from co_task_participant pa
+                    left join sys_user su on pa.user_id = su.user_id where pa.type = 0
+                    and su.real_name in
+                    <foreach collection="reqVo.joinIds" item="joinId" open="(" separator="," close=")">
+                        <if test="joinId != '-1'">#{joinId}</if>
+                    </foreach>
+                    )
+                </if>
+            </if>
+            <if test="!reqVo.joinIds.contains('-1')">
+                task.task_id in (select pa.task_id from co_task_participant pa
+                left join sys_user su on pa.user_id = su.user_id where pa.type = 0
+                and su.real_name in
+                <foreach collection="reqVo.joinIds" item="joinId" open="(" separator="," close=")">
+                    #{joinId}
+                </foreach>
+                )
+            </if>
+            )
+        </if>
+        <if test="reqVo.remindIds != null and reqVo.remindIds.size() > 0">
+            and (
+            <if test="reqVo.remindIds.contains('-1')">
+                not exists (
+                select 1 from co_task_participant rp
+                where rp.task_id = task.task_id and rp.type = 1 and rp.org_id = task.org_id
+                )
+                <if test="reqVo.remindIds.size() > 1">
+                    or task.task_id in (select pa.task_id from co_task_participant pa
+                    left join sys_user su on pa.user_id = su.user_id where pa.type = 1
+                    and su.real_name in
+                    <foreach collection="reqVo.remindIds" item="remindId" open="(" separator="," close=")">
+                        <if test="remindId != '-1'">#{remindId}</if>
+                    </foreach>
+                    )
+                </if>
+            </if>
+            <if test="!reqVo.remindIds.contains('-1')">
+                task.task_id in (select pa.task_id from co_task_participant pa
+                left join sys_user su on pa.user_id = su.user_id where pa.type = 1
+                and su.real_name in
+                <foreach collection="reqVo.remindIds" item="remindId" open="(" separator="," close=")">
+                    #{remindId}
+                </foreach>
+                )
+            </if>
+            )
+        </if>
+        <if test="reqVo.taskLevels != null and reqVo.taskLevels.size() > 0">
+            and task.task_level in
+            <foreach collection="reqVo.taskLevels" item="taskLevel" open="(" separator="," close=")">
+                #{taskLevel}
+            </foreach>
+        </if>
+        and task.delete_flag = 0
+    </sql>
+
+    <sql id="keywordSql">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (task.title like concat('%', #{reqVo.keyword}, '%')
+            or u.real_name like concat('%',#{reqVo.keyword},'%')
+            or task.task_code like concat('%',#{reqVo.keyword},'%')
+            or (user.real_name like concat('%',#{reqVo.keyword},'%') and p.type in (0,2)))
+        </if>
+    </sql>
+    <select id="page" resultType="com.huake.erp.co.vo.resp.task.CoTaskManagePageRespVo">
+        select distinct task.*, u.real_name as create_name
+        from co_task_manage task
+        left join co_task_participant part on task.task_id = part.task_id
+        left join co_task_participant p on task.task_id = p.task_id
+        left join sys_user user on p.user_id = user.user_id
+        left join sys_user u on task.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <include refid="keywordSql"/>
+            <include refid="task_page_sorts"/>
+        </where>
+    </select>
+
+    <!-- 关联候选弹窗专用关键字：仅按弹窗列表所需字段检索——标题/编号/负责人姓名（type 2 负责人），不含创建人与参与人姓名（弹窗列表仅展示负责人列；主列表 keywordSql 才含创建人/参与人） -->
+    <sql id="unrelatedKeywordSql">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (task.title like concat('%', #{reqVo.keyword}, '%')
+            or task.task_code like concat('%',#{reqVo.keyword},'%')
+            or (user.real_name like concat('%',#{reqVo.keyword},'%') and p.type = 2))
+        </if>
+    </sql>
+
+    <select id="unrelatedPage" resultType="com.huake.erp.co.vo.resp.task.CoTaskManagePageRespVo">
+        select distinct task.*, u.real_name as create_name
+        from co_task_manage task
+        left join co_task_participant part on task.task_id = part.task_id
+        left join co_task_participant p on task.task_id = p.task_id
+        left join sys_user user on p.user_id = user.user_id
+        left join sys_user u on task.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <if test="reqVo.excludeTaskIds != null and reqVo.excludeTaskIds.size() > 0">
+                and task.task_id not in
+                <foreach collection="reqVo.excludeTaskIds" item="taskId" open="(" separator="," close=")">
+                    #{taskId}
+                </foreach>
+            </if>
+            <!-- 关键字仅按弹窗列表所需字段：标题/编号/负责人姓名（type 2 负责人），不含创建人与参与人 -->
+            <include refid="unrelatedKeywordSql"/>
+            <include refid="task_page_sorts"/>
+        </where>
+    </select>
+
+    <select id="relatedList" resultType="com.huake.erp.co.vo.resp.task.CoTaskManagePageRespVo">
+        select distinct task.*, u.real_name as create_name
+        from co_task_manage task
+        left join co_task_participant part on task.task_id = part.task_id
+        left join co_task_participant p on task.task_id = p.task_id
+        left join sys_user user on p.user_id = user.user_id
+        left join sys_user u on task.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <if test="reqVo.taskIds != null and reqVo.taskIds.size() > 0">
+                and task.task_id in
+                <foreach collection="reqVo.taskIds" item="taskId" open="(" separator="," close=")">
+                    #{taskId}
+                </foreach>
+            </if>
+            <include refid="task_page_sorts"/>
+        </where>
+    </select>
+
+    <select id="relatedTaskMainFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct part.user_id as id, user.real_name as `value`
+        from co_task_participant part
+        left join co_task_manage task on task.task_id = part.task_id
+        left join sys_user user on part.user_id = user.user_id
+        left join sys_user u on task.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <if test="reqVo.taskIds != null and reqVo.taskIds.size() > 0">
+                and task.task_id in
+                <foreach collection="reqVo.taskIds" item="taskId" open="(" separator="," close=")">
+                    #{taskId}
+                </foreach>
+            </if>
+            and part.type = 2
+        </where>
+    </select>
+
+    <sql id="task_page_sorts">
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                order by
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        task.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'planBeginTime'">
+                        task.plan_begin_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'planEndTime'">
+                        task.plan_end_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'expectedTime'">
+                        task.expected_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'actualStartTime'">
+                        task.actual_start_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'actualEndTime'">
+                        task.actual_end_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by task.create_time desc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="Category_Sql">
+        <if test="reqVo.category != null">
+            <choose>
+                <when test="reqVo.category == 0">
+                    <include refid="allPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 1">
+                    and part.user_id = #{reqVo.currentUserId} and part.type = 2
+                </when>
+                <when test="reqVo.category == 2">
+                    and part.user_id = #{reqVo.currentUserId} and part.type = 0
+                </when>
+                <when test="reqVo.category == 3">
+                    and task.create_by = #{reqVo.currentUserId}
+                </when>
+                <when test="reqVo.category == 4">
+                    and part.user_id = #{reqVo.currentUserId} and part.type = 1
+                </when>
+                <when test="reqVo.category == 5">
+                    and task.state = 5
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 6">
+                    and task.state = 6
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 7">
+                    and task.state = 7
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 8">
+                    and task.state = 8
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 9">
+                    and task.state = 9
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+    <sql id="Start_End_Time_Rang">
+        <if test="reqVo.startTime != null">
+            and task.${dateField} >= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            and task.${dateField} <![CDATA[ <= ]]> #{reqVo.endTime}
+        </if>
+    </sql>
+
+    <update id="updateSubTaskCount">
+        UPDATE co_task_manage
+        set sub_task_count = #{count}
+        where task_id = #{taskId}
+    </update>
+
+    <update id="decrSubOneTaskCount">
+        UPDATE co_task_manage
+        set sub_task_count = sub_task_count - 1
+        where task_id = #{taskId}
+    </update>
+
+    <update id="incrSubOneTaskCount">
+        UPDATE co_task_manage
+        set sub_task_count = sub_task_count + 1
+        where task_id = #{taskId}
+    </update>
+
+    <insert id="saveBatchSql">
+        insert into co_task_manage
+        (<include refid="Base_Column_List"/>) values
+        <foreach collection="tasks" item="item" separator=",">
+            (
+            #{item.taskId},
+            #{item.taskCode},
+            #{item.title},
+            #{item.content},
+            #{item.taskType},
+            #{item.taskLevel},
+            #{item.priorityLevelId},
+            #{item.state},
+            #{item.progress},
+            #{item.templateId},
+            #{item.parentTaskId},
+            #{item.subTaskCount},
+            #{item.planBeginTime},
+            #{item.planEndTime},
+            #{item.expectedTime},
+            #{item.actualStartTime},
+            #{item.actualEndTime},
+            #{item.planWorkHour},
+            #{item.actualWorkHour},
+            #{item.planBeginTimeUpdate},
+            #{item.planEndTimeUpdate},
+            #{item.expectedTimeUpdate},
+            #{item.planWorkHourUpdate},
+            #{item.source},
+            #{item.issue},
+            #{item.deleteFlag},
+            #{item.createBy},
+            #{item.createTime},
+            #{item.updateBy},
+            #{item.updateTime},
+            #{item.orgId},
+            #{item.tenantId}
+            )
+        </foreach>
+    </insert>
+
+    <update id="removeTaskDatas">
+        UPDATE co_task_manage set delete_flag = 1 where task_id in
+        <foreach collection="taskIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <select id="workHourTaskStatistics" resultType="com.huake.erp.co.vo.resp.work.CoWorkHourPageRespVo">
+        select
+        distinct task.task_id as id, task.theme as theme,'任务' as type, remindPart.remind_name as remindNameStr,
+        remindMan.remind_name as managerNameStr,task.estimated_work_hour as estimatedWorkHour,
+        task.actual_work_hour as actualWorkHour, task.create_by as createBy, task.create_time as createTime,
+        task.parent_task_id as parentId,
+        task.category_id as categoryId, task.task_type as jumpType
+        from co_task_manage task
+        LEFT join (
+        SELECT part.task_id,GROUP_CONCAT(us2.real_name) as remind_name FROM co_task_participants part
+        left join sys_user us2 on part.remind_user_id = us2.user_id
+        <where>
+            part.is_manager = 0
+        </where>
+        GROUP BY part.task_id
+        ) remindPart on task.task_id = remindPart.task_id
+        LEFT join (
+        SELECT part.task_id,GROUP_CONCAT(us2.real_name) as remind_name FROM co_task_participants part
+        inner join sys_user us2 on part.remind_user_id = us2.user_id
+        <where>
+            part.is_manager = 1
+        </where>
+        GROUP BY part.task_id
+        union all
+        SELECT part.task_id,GROUP_CONCAT(us2.real_name) as remind_name FROM co_task_participants part
+        inner join sys_user_post up ON up.post_id = part.user_post_id
+        inner join sys_user us2 on up.user_id = us2.user_id
+        GROUP BY part.task_id
+        ) remindMan on task.task_id = remindMan.task_id
+
+        LEFT join (
+        SELECT part.task_id,us2.real_name as remind_name FROM co_task_participants part
+        left join sys_user us2 on part.remind_user_id = us2.user_id
+        <where>
+            part.is_manager = 0
+        </where>
+        ) remindPartReq on task.task_id = remindPartReq.task_id
+        LEFT join (
+        SELECT part.task_id,us2.real_name as remind_name FROM co_task_participants part
+        inner join sys_user us2 on part.remind_user_id = us2.user_id
+        <where>
+            part.is_manager = 1
+        </where>
+        union all
+        SELECT part.task_id,us2.real_name as remind_name FROM co_task_participants part
+        inner join sys_user_post up ON up.post_id = part.user_post_id
+        inner join sys_user us2 on up.user_id = us2.user_id
+        ) remindManReq on task.task_id = remindManReq.task_id
+        <where>
+            task.delete_flag = 0
+            <if test="reqVo.beginTime != null">
+                and (task.begin_time >= #{reqVo.beginTime} or task.actual_start_time >= #{reqVo.beginTime})
+            </if>
+            <if test="reqVo.endTime != null">
+                and (task.end_time <![CDATA[ <= ]]> #{reqVo.endTime} or task.actual_end_time <![CDATA[ <= ]]>
+                #{reqVo.endTime})
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != '' ">
+                and (task.theme like concat('%', #{reqVo.keyword},'%') or
+                remindPartReq.remind_name like concat('%', #{reqVo.keyword},'%') or
+                remindManReq.remind_name like concat('%', #{reqVo.keyword},'%'))
+            </if>
+        </where>
+        order by task.create_time desc
+    </select>
+
+    <sql id="SELECT_PARENT_SELF_TASK_LIST">
+        with recursive region_parent_self as (select task_id,
+                                                     parent_task_id
+                                              from co_task_manage
+                                              where task_id = ${taskIdField}
+                                                and delete_flag = 0
+                                                and org_id = ${orgIdField}
+                                              union all
+                                              select task.task_id,
+                                                     task.parent_task_id
+                                              from co_task_manage task
+                                                       inner join region_parent_self r
+                                                                  on task.task_id = r.parent_task_id and
+                                                                     task.delete_flag = 0 and org_id = ${orgIdField})
+    </sql>
+
+    <sql id="SELECT_PARENT_TASK_LIST">
+        with recursive region_parent as (select task_id,
+                                                parent_task_id
+                                         from co_task_manage
+                                         where parent_task_id = ${taskIdField}
+                                           and delete_flag = 0
+                                           and org_id = ${orgIdField}
+                                         union all
+                                         select task.task_id,
+                                                task.parent_task_id
+                                         from co_task_manage task
+                                                  inner join region_parent r on task.task_id = r.parent_task_id and
+                                                                                task.delete_flag = 0 and
+                                                                                org_id = ${orgIdField})
+    </sql>
+
+    <sql id="SELECT_SUB_TASK_LIST">
+        with recursive region_sub as (select task_id,
+                                             parent_task_id
+                                      from co_task_manage
+                                      where parent_task_id = ${taskIdField}
+                                        and delete_flag = 0
+                                        and org_id = ${orgIdField}
+                                      union all
+                                      select task.task_id,
+                                             task.parent_task_id
+                                      from co_task_manage task
+                                               inner join region_sub r on task.parent_task_id = r.task_id and
+                                                                          task.delete_flag = 0 and
+                                                                          org_id = ${orgIdField})
+    </sql>
+
+    <sql id="SELECT_SUB_SELF_TASK_LIST">
+        with recursive region_sub_self as (select task_id,
+                                                  parent_task_id
+                                           from co_task_manage
+                                           where task_id = ${taskIdField}
+                                             and delete_flag = 0
+                                             and org_id = ${orgIdField}
+                                           union all
+                                           select task.task_id,
+                                                  task.parent_task_id
+                                           from co_task_manage task
+                                                    inner join region_sub_self r on task.parent_task_id = r.task_id and
+                                                                                    task.delete_flag = 0 and
+                                                                                    org_id = ${orgIdField})
+    </sql>
+
+    <sql id="NO_WITH_SUB_TASK_LIST">
+        region_sub
+        as (
+            select task_id, parent_task_id
+            from co_task_manage
+            where parent_task_id =
+        ${taskIdField}
+        and
+        delete_flag
+        =
+        0
+        and
+        org_id
+        =
+        ${orgIdField}
+        union
+        all
+        select
+        task
+        .
+        task_id,
+        task
+        .
+        parent_task_id
+        from
+        co_task_manage
+        task
+        inner
+        join
+        region_sub
+        r
+        on
+        task
+        .
+        parent_task_id
+        =
+        r
+        .
+        task_id
+        and
+        task
+        .
+        delete_flag
+        =
+        0
+        and
+        org_id
+        =
+        ${orgIdField}
+        )
+    </sql>
+
+    <select id="selectAllSubTaskCount" resultType="java.lang.Long">
+        <include refid="SELECT_SUB_TASK_LIST">
+            <property name="taskIdField" value="#{taskId}"/>
+            <property name="orgIdField" value="#{orgId}"/>
+        </include>
+        select ifnull(count(r.task_id), 0) from region_sub r
+    </select>
+
+    <select id="countAllPermission" resultType="java.lang.Long">
+        select count(distinct task.task_id)
+        from co_task_manage task
+        right join co_task_participant part on task.task_id = part.task_id
+        <where>
+            task.delete_flag = 0
+            and task.org_id = #{reqVo.orgId}
+            and part.org_id = #{reqVo.orgId}
+            <include refid="Category_Sql"/>
+            <if test="reqVo.states != null and reqVo.states.size() > 0">
+                and task.state in
+                <foreach collection="reqVo.states" item="state" open="(" separator="," close=")">
+                    #{state}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="subTaskPage" resultType="com.huake.erp.co.vo.resp.task.CoTaskManagePageRespVo">
+        <include refid="SELECT_PARENT_SELF_TASK_LIST">
+            <property name="taskIdField" value="#{reqVo.taskId}"/>
+            <property name="orgIdField" value="#{reqVo.orgId}"/>
+        </include>
+        ,
+        <include refid="NO_WITH_SUB_TASK_LIST">
+            <property name="taskIdField" value="#{reqVo.taskId}"/>
+            <property name="orgIdField" value="#{reqVo.orgId}"/>
+        </include>
+        select distinct task.task_id, task.task_code, task.title, task.state, task.priority_level_id
+        from co_task_manage task left join co_task_participant part on task.task_id = part.task_id
+        <where>
+            task.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (task.title like concat('%', #{reqVo.keyword}, '%') or
+                task.task_code like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            and task.org_id = #{reqVo.orgId}
+            and part.org_id = #{reqVo.orgId}
+            and not exists (select 1 from region_parent_self r where r.task_id = task.task_id)
+            and not exists (select 1 from region_sub r where r.task_id = task.task_id)
+            <include refid="Category_Sql"/>
+        </where>
+        order by task.create_time desc
+    </select>
+    <select id="selectFirstSubTask" resultType="com.huake.erp.co.vo.resp.task.CoTaskManagePageRespVo">
+        select task_id, task_code, title, state, priority_level_id, progress
+        from co_task_manage
+        <where>
+            delete_flag = 0
+            and parent_task_id = #{reqVo.taskId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (title like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            and org_id = #{reqVo.orgId}
+        </where>
+    </select>
+
+    <select id="selectFirstSubTaskCount" resultType="java.lang.Long">
+        select count(1)
+        from co_task_manage
+        <where>
+            delete_flag = 0
+            and parent_task_id = #{taskId}
+        </where>
+    </select>
+
+    <select id="existSubTaskByParentTaskId" resultType="java.lang.Long">
+        select parent_task_id
+        from co_task_manage
+        <where>
+            delete_flag = 0
+            <if test="taskIds != null and taskIds.size() > 0">
+                and parent_task_id in
+                <foreach collection="taskIds" item="taskId" open="(" separator="," close=")">
+                    #{taskId}
+                </foreach>
+            </if>
+            and org_id = #{orgId}
+        </where>
+        GROUP BY parent_task_id
+        HAVING count(task_id) > 0
+    </select>
+
+    <select id="parentTaskPage" resultType="com.huake.erp.co.vo.resp.task.CoTaskManagePageRespVo">
+        <include refid="SELECT_SUB_SELF_TASK_LIST">
+            <property name="taskIdField" value="#{reqVo.taskId}"/>
+            <property name="orgIdField" value="#{reqVo.orgId}"/>
+        </include>
+        select distinct task.task_id, task.task_code, task.title, task.state, task.priority_level_id
+        from co_task_manage task left join co_task_participant part on task.task_id = part.task_id
+        <where>
+            task.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and task.title like concat('%', #{reqVo.keyword}, '%')
+            </if>
+            and task.org_id = #{reqVo.orgId}
+            and part.org_id = #{reqVo.orgId}
+            and not exists (select 1 from region_sub_self r where r.task_id = task.task_id)
+        </where>
+        order by task.create_time desc
+    </select>
+    <select id="checkParentTask" resultType="java.lang.Long">
+        <include refid="SELECT_SUB_TASK_LIST">
+            <property name="taskIdField" value="#{taskId}"/>
+            <property name="orgIdField" value="#{orgId}"/>
+        </include>
+        select count(1) from region_sub r where r.task_id = #{parentId}
+    </select>
+    <select id="checkSubTask" resultType="java.lang.Long">
+        <include refid="SELECT_PARENT_TASK_LIST">
+            <property name="taskIdField" value="#{taskId}"/>
+            <property name="orgIdField" value="#{orgId}"/>
+        </include>
+        select count(1) from region_parent r where r.task_id = #{subId}
+    </select>
+    <select id="getSubTaskMains" resultType="com.huake.erp.co.entity.CoTaskParticipant">
+        select p.task_id, p.user_id, p.type
+        from co_task_participant p left join co_task_manage task on task.task_id = p.task_id
+        <where>
+            task.delete_flag = 0
+            and task.parent_task_id = #{taskId}
+            and p.type = 2
+            and task.source = 1
+            and task.org_id = #{orgId}
+        </where>
+    </select>
+    <select id="tagFunnel" resultType="java.lang.String">
+        SELECT DISTINCT IFNULL(tag.tag_name,'空') as tag_name FROM co_task_manage task
+        LEFT JOIN co_task_tag_reference tr ON task.task_id = tr.task_id
+        LEFT JOIN co_task_tag tag ON tr.tag_id = tag.tag_id
+        LEFT JOIN co_task_participant part ON task.task_id = part.task_id
+        LEFT JOIN co_task_participant pa ON task.task_id = pa.task_id
+        LEFT JOIN sys_user user ON pa.user_id = user.user_id
+        LEFT JOIN sys_user u on task.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <include refid="keywordSql"/>
+        </where>
+    </select>
+    <select id="taskParticipantFunnel" resultType="com.huake.erp.co.entity.CoTaskParticipant">
+        select pa.type, pa.user_id, pa.type, user.real_name as userName
+        from co_task_manage task
+        left join co_task_participant part on task.task_id = part.task_id
+        left join co_task_participant pa on task.task_id = pa.task_id
+        LEFT JOIN sys_user user ON pa.user_id = user.user_id
+        LEFT JOIN sys_user u on task.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <!--            <include refid="keywordSql"/>-->
+        </where>
+    </select>
+
+    <select id="noPartPerson" resultType="java.lang.Integer">
+        select count(1) from co_task_manage as task left join co_task_participant as part ON task.task_id = part.task_id
+        LEFT JOIN co_task_participant pa ON task.task_id = pa.task_id
+        and pa.type = #{reqVo.personType}
+        LEFT JOIN sys_user user ON part.user_id = user.user_id
+        LEFT JOIN sys_user u on task.create_by = u.user_id
+        <include refid="Category_Sql"/>
+        <where>
+            pa.task_id is null
+            <include refid="screenSql"/>
+        </where>
+    </select>
+
+    <select id="getTaskById" resultType="com.huake.erp.co.entity.CoTaskManage">
+        select *
+        from co_task_manage
+        where task_id = #{taskId}
+    </select>
+
+    <sql id="SUB_TASK_BATCH_LIST">
+        with recursive region_temp as (
+        select
+        task_id,
+        parent_task_id
+        from co_task_manage
+        where
+        task_id in
+        <foreach collection="taskIds" item="taskId" open="(" separator="," close=")">
+            #{taskId}
+        </foreach>
+        and delete_flag = 0
+        and org_id = #{orgId}
+        union all
+        select
+        task.task_id,
+        task.parent_task_id
+        from co_task_manage task
+        inner join region_temp r on task.parent_task_id = r.task_id and task.delete_flag = 0 and org_id = #{orgId})
+    </sql>
+
+    <select id="getTaskAndSubByTaskIds" resultType="com.huake.erp.co.entity.CoTaskManage">
+        <include refid="SUB_TASK_BATCH_LIST"/>
+        select * from co_task_manage where task_id in (select r.task_id from region_temp r)
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from co_task_manage task
+        left join co_task_participant part on task.task_id = part.task_id
+        left join co_task_participant p on task.task_id = p.task_id
+        left join sys_user user on p.user_id = user.user_id
+        left join sys_user u on task.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+        </where>
+    </select>
+
+    <delete id="deleteAllSubTasks">
+        <include refid="SUB_TASK_BATCH_LIST"/>
+        UPDATE co_task_manage set delete_flag = 1 where task_id in (select r.task_id from region_temp r)
+    </delete>
+
+    <delete id="deleteAllSubTaskParticipant">
+        <include refid="SUB_TASK_BATCH_LIST"/>
+        delete from co_task_participant where task_id in (select r.task_id from region_temp r)
+    </delete>
+
+    <update id="updateSubTaskParentIds">
+        <include refid="SUB_TASK_BATCH_LIST"/>
+        UPDATE co_task_manage set parent_task_id = null where task_id in (select r.task_id from region_temp r)
+    </update>
+</mapper>

@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.SupplyChainReportStatisticMapper">
+
+    <!-- 查询产品档案创建人id -->
+    <sql id="query_pd_create_by">
+        SELECT create_by AS userId
+        FROM pd_info_spu
+        WHERE create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        AND org_id = #{req.orgId}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 查询产品档案修改人id -->
+    <sql id="query_pd_update_by">
+        SELECT update_by AS userId
+        FROM pd_info_spu
+        WHERE update_time BETWEEN #{req.startDate} AND #{req.endDate}
+        AND org_id = #{req.orgId}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND update_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 查询供货商档案创建人id -->
+    <sql id="query_supplier_create_by">
+        SELECT create_by AS userId
+        FROM bp_supplier_archives_base
+        WHERE create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        AND org_id = #{req.orgId}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 查询供货商档案分管人id -->
+    <sql id="query_supplier_charge_user">
+        SELECT bcu.user_id AS userId
+        FROM bp_charge_user bcu
+        INNER JOIN bp_supplier_archives_base bsab ON bcu.obj_id = bsab.supplier_id
+        AND bsab.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        WHERE bcu.org_id = #{req.orgId}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND bcu.user_id IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </sql>
+
+    <!--查询当前用户待办事项-->
+    <select id="selectUserAndDeptWithPage" resultType="com.huake.erp.bp.vo.resp.SupplyChainReportStatisticVo">
+        SELECT subquery.userId AS userId,
+        su.real_name AS userName,
+        group_concat(DISTINCT sd.dept_name) AS deptName
+        FROM (
+        <include refid="query_pd_create_by"/>
+        UNION
+        <include refid="query_pd_update_by"/>
+        UNION
+        <include refid="query_supplier_create_by"/>
+        UNION
+        <include refid="query_supplier_charge_user"/>
+        ) AS subquery
+        LEFT JOIN sys_user su ON subquery.userId = su.user_id
+        LEFT JOIN sys_user_dept sud ON sud.user_id = subquery.userId
+        LEFT JOIN sys_dept sd ON sd.dept_id = sud.dept_id
+        where subquery.userId is not null
+        GROUP BY subquery.userId
+    </select>
+
+    <!--查询当前用户待办事项-->
+    <select id="fillCustomerStatisticData" resultType="com.huake.erp.bp.vo.resp.SupplyChainReportAboutCustomerInfo">
+        select count(record_id) followUpNum, follow_up_mode_id followUpId
+        from crm_contact_record
+        where follow_up_mode_id in (select dict_value from sys_dict_data where dict_type = 'follow_up_type')
+          AND create_time >= #{startDate}
+          and create_time <![CDATA[ <= ]]> #{endDate}
+          and customer_id in (select customer_id
+                              from crm_charge_user
+                              where delete_flag = 0
+                                and user_id = #{userId}
+                                and customer_id in (select customer_id from crm_customer_base where org_id = #{orgId}))
+        GROUP BY follow_up_mode_id
+    </select>
+
+    <!-- 用户创建的产品档案数量 -->
+    <select id="countByNewPdNum" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        create_by AS id,
+        count(pd_id) AS `value`
+        FROM pd_info_spu
+        WHERE delete_flag =0
+        AND org_id = #{req.orgId}
+        AND create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY create_by
+    </select>
+    <!-- 查询用户修改过的产品档案个数 -->
+    <select id="countByEditPdNum" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        per.operate_by AS id,
+        count(DISTINCT per.data_id) AS `value`
+        FROM pd_edit_record per
+        INNER JOIN pd_info_spu pib ON per.data_id = pib.pd_id
+        AND pib.org_id = #{req.orgId}
+        WHERE per.operate_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND per.operate_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY per.operate_by
+    </select>
+    <!-- 查询用户创建的主营行业数量 -->
+    <select id="countByNewMainIndustry" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        create_by AS id,
+        count(create_by) AS `value`
+        FROM pd_main_industry
+        WHERE delete_flag = 0
+        AND org_id = #{req.orgId}
+        AND create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY create_by
+    </select>
+    <!-- 查询主营行业上传文件数量 -->
+    <select id="countByMainIndustryFile" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT userId AS id,
+        count(DISTINCT `value`) AS `value`
+        FROM (SELECT sfr.create_by AS userId,
+        sfr.file_name AS `value`
+        FROM sys_file_related sfr
+        INNER JOIN pd_main_industry pmi ON sfr.file_id = pmi.cn_related_id and pmi.industry_id = sfr.obj_id AND pmi.delete_flag = 0
+        AND pmi.org_id = #{req.orgId}
+        WHERE
+        sfr.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND sfr.create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        UNION ALL
+        SELECT sf2.create_by AS userId,
+        sf2.file_name AS `value`
+        FROM sys_file_related sf2
+        INNER JOIN pd_main_industry pmi2 ON sf2.file_id = pmi2.en_related_id and pmi2.industry_id = sf2.obj_id AND pmi2.delete_flag = 0
+        AND pmi2.org_id = #{req.orgId}
+        WHERE sf2.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND sf2.create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        ) temp
+        GROUP BY userId
+    </select>
+    <!-- 查询用户创建的供货商数量 -->
+    <select id="countByNewSupplier" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        create_by AS id,
+        count(create_by) AS `value`
+        FROM bp_supplier_archives_base
+        WHERE delete_flag =0
+        AND org_id = #{req.orgId}
+        AND create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY create_by
+    </select>
+    <!-- 优化供货商数量 -->
+    <select id="countByEditSupplierNum" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        ber.operate_by AS id,
+        count(DISTINCT ber.data_id) AS `value`
+        FROM bp_edit_record ber
+        INNER JOIN bp_supplier_archives_base bsab ON ber.data_id = bsab.supplier_id
+        AND bsab.org_id = #{req.orgId}
+        WHERE ber.operate_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND ber.operate_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY ber.operate_by
+    </select>
+
+    <!-- 电话跟进数量 -->
+    <select id="countFollowUpByType" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT userId AS id,
+        sum(value) AS `value`
+        FROM (
+        SELECT ccr.create_by AS userId,
+        count(DISTINCT ccr.record_id) AS `value`
+        FROM crm_contact_record ccr
+        INNER JOIN crm_customer_base ccb ON ccr.customer_id = ccb.customer_id
+        AND ccb.delete_flag = 0 AND ccb.org_id = #{req.orgId}
+        WHERE ccr.delete_flag = 0
+        AND ccr.follow_up_mode_id = #{req.followUpType}
+        AND ccr.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND ccr.create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY ccr.create_by
+        UNION ALL
+        SELECT bcr.create_by AS userId,
+        count(DISTINCT bcr.record_id) AS `value`
+        FROM bp_contact_record bcr
+        INNER JOIN bp_supplier_archives_base bsab ON bcr.obj_id = bsab.supplier_id
+        AND bsab.delete_flag = 0 AND bcr.org_id = #{req.orgId}
+        WHERE bcr.delete_flag = 0
+        AND bcr.follow_up_mode_id = #{req.followUpType}
+        AND bcr.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND bcr.create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY bcr.create_by
+        ) temp
+        GROUP BY userId
+    </select>
+
+
+
+    <!-- 新增产品总数 -->
+    <select id="totalByNewPd" resultType="java.lang.Long">
+        SELECT
+        count(DISTINCT pd_id)
+        FROM pd_info_spu
+        WHERE delete_flag =0
+        AND org_id = #{req.orgId}
+        AND create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </select>
+    <!-- 新增主营行业总数 -->
+    <select id="totalByNewIndustry" resultType="java.lang.Long">
+        SELECT
+        count(DISTINCT industry_id)
+        FROM pd_main_industry
+        WHERE delete_flag = 0
+        AND org_id = #{req.orgId}
+        AND create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </select>
+
+    <!-- 新增供货商总数 -->
+    <select id="totalByNewSupplier" resultType="java.lang.Long">
+        SELECT
+        count(supplier_id)
+        FROM bp_supplier_archives_base
+        WHERE delete_flag =0
+        AND org_id = #{req.orgId}
+        AND create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </select>
+
+    <!-- 面谈跟进总数 -->
+    <select id="totalByInterviewFollowUp" resultType="java.lang.Long">
+        SELECT
+        sum(`value`)
+        FROM (SELECT
+        count(DISTINCT ccr.record_id) AS `value`
+        FROM crm_contact_record ccr
+        INNER JOIN crm_customer_base ccb ON ccr.customer_id = ccb.customer_id
+        AND ccb.delete_flag = 0 AND ccb.org_id = #{req.orgId}
+        WHERE ccr.delete_flag = 0
+        AND ccr.follow_up_mode_id = 1
+        AND ccr.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND ccr.create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        UNION ALL
+        SELECT
+        count(DISTINCT bcr.record_id) AS `value`
+        FROM bp_contact_record bcr
+        INNER JOIN bp_supplier_archives_base bsab ON bcr.obj_id = bsab.supplier_id
+        AND bsab.delete_flag = 0 AND bcr.org_id = #{req.orgId}
+        WHERE bcr.delete_flag = 0
+        AND bcr.follow_up_mode_id = 1
+        AND bcr.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND bcr.create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        ) temp
+    </select>
+
+    <select id="countByEditIndustryNum" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        mier.operate_by AS id,
+        count(DISTINCT mier.data_id) AS `value`
+        FROM main_industry_edit_record mier
+        INNER JOIN pd_main_industry pmi ON mier.data_id = pmi.industry_id
+        AND pmi.org_id = #{req.orgId}
+        WHERE mier.operate_time BETWEEN #{req.startDate} AND #{req.endDate}
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND mier.operate_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY mier.operate_by
+    </select>
+
+    <!-- 查询供货商档案完善率 -->
+    <select id="supplierCompletionRateByUserId" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT bcu.user_id AS id,
+        bsab.perfection_rate AS `value`
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_charge_user bcu ON bcu.obj_id = bsab.supplier_id
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND bcu.user_id IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        WHERE bsab.delete_flag = 0
+        AND bsab.perfection_rate != '0'
+        AND bsab.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+    </select>
+
+    <select id="productCompletionRateByUserId" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT pib.create_by AS id,
+        pib.perfection_rate AS `value`
+        FROM pd_info_spu pib
+        WHERE pib.delete_flag = 0
+        AND pib.create_time BETWEEN #{req.startDate} AND #{req.endDate}
+        AND pib.perfection_rate != '0'
+        <if test="req.userIds != null and req.userIds.size() > 0">
+            AND pib.create_by IN
+            <foreach collection="req.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+    </select>
+
+
+</mapper>
+

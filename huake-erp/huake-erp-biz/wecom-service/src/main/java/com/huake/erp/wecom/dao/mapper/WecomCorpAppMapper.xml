@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomCorpAppMapper">
+
+    <sql id="corpAppColumns">
+        corp_app_id
+        , corp_id, corp_name, agent_id, agent_name, trusted_domain,
+        secret_ciphertext, secret_key_version, callback_key, callback_token_ciphertext,
+        callback_aes_key_ciphertext, callback_status, app_status, capability_json,
+        last_check_time, last_error_code, last_error_message, delete_flag, tenant_id,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <!-- 公开回调与异步同步必须使用已知tenant_id读取应用配置。 -->
+    <select id="selectByIdAndTenant" resultType="com.huake.erp.wecom.entity.WecomCorpApp">
+        SELECT
+        <include refid="corpAppColumns"/>
+        FROM wecom_corp_app
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0 LIMIT 1
+    </select>
+
+    <!-- 回调验签仅更新回调状态，避免无登录上下文下覆盖其他应用配置。 -->
+    <update id="updateCallbackStatus">
+        UPDATE wecom_corp_app
+        SET callback_status = #{callbackStatus},
+            update_by       = #{updateBy},
+            update_time     = #{updateTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <!-- 部门同步完成后，以企微根部门名称更新企业名称。 -->
+    <update id="updateCorpName">
+        UPDATE wecom_corp_app
+        SET corp_name   = #{corpName},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <!-- 域名检测成功后切换应用公网入口；回调状态由调用方按是否换域名决定。 -->
+    <update id="updateTrustedDomain">
+        UPDATE wecom_corp_app
+        SET trusted_domain  = #{trustedDomain},
+            callback_status = #{callbackStatus},
+            update_by       = #{updateBy},
+            update_time     = #{updateTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+
+</mapper>

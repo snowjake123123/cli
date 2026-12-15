@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.BizExportOrderStatisticMapper">
+
+
+    <select id="getExportOrderStatisticTimeAxis" resultType="com.huake.erp.business.vo.resp.report.BizTimeAxisRespVo">
+        select max(document_date) as endDate, min(document_date) as startDate
+        from biz_export_order_base base
+        <where>
+            <include refid="base_sql"/>
+            and base.document_status in (-2, -1, 2, 3, 4, 8)
+            and base.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getExportOrderTopOrder" resultType="com.huake.erp.business.vo.resp.report.BizOrderDateStatisticRespVo">
+        select
+        base.document_date, base.currency_name, base.code,
+        base.document_status, base.receipt_status, base.customer_id, base.submit_date,
+        ifnull(base.receipt_amount, 0) as receipt_amount,
+        ifnull(base.total_order_amount, 0) as order_amount
+        from
+        biz_export_order_base base
+        <where>
+            <include refid="base_sql"/>
+            <include refid="date_sql"/>
+            and base.document_status in (-2, -1, 2, 3, 4, 8)
+            and base.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getExportOrderStatisticAnalysisStatus" resultType="com.huake.erp.business.vo.resp.report.BizOrderDateStatisticStatusRespVo">
+        select
+        base.currency_name, base.document_status, base.submit_date, base.code,
+        ifnull(base.total_order_amount, 0) as order_amount
+        from
+        biz_export_order_base base
+        <where>
+            <include refid="base_sql"/>
+            <include refid="date_current_sql"/>
+            and base.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getExportOrderStatisticAnalysisReceive"
+            resultType="com.huake.erp.business.vo.resp.report.BizOrderDateStatisticReceiveRespVo">
+        select
+        base.currency_name, base.submit_date, base.receipt_status, base.code,
+        ifnull(base.total_order_amount, 0) as order_amount
+        from biz_export_order_base base
+        <where>
+            <include refid="base_sql"/>
+            <include refid="date_current_sql"/>
+            and base.document_status in (-2, -1, 2, 3, 4, 8)
+            and base.delete_flag = 0
+        </where>
+    </select>
+    <select id="getExportOrderStatisticAnalysisProduct"
+            resultType="com.huake.erp.business.vo.resp.report.BizOrderDateStatisticProductRespVo">
+        select
+        base.submit_date, bpss.pd_id, base.currency_name, base.code,
+        ifnull(product.order_amount, 0) as order_amount,
+        IFNULL(product.quantity, 0) + IFNULL(product.giveaway_count, 0) AS quantity
+        from biz_export_order_base base
+        join biz_export_order_product product on base.id = product.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = product.spu_snapshot_id
+        <where>
+            <include refid="base_sql"/>
+            <include refid="date_current_sql"/>
+            and base.document_status in (-2, -1, 2, 3, 4, 8)
+            and base.delete_flag = 0
+        </where>
+    </select>
+    <select id="getExportOrderStatisticAnalysisAmount"
+            resultType="com.huake.erp.business.vo.resp.report.BizOrderDateStatisticAmountRespVo">
+        select
+        base.submit_date, base.currency_name, base.document_date, base.code,
+        ifnull(base.total_order_amount, 0) as order_amount
+        from biz_export_order_base base
+        <where>
+            <include refid="base_sql"/>
+            <include refid="date_sql"/>
+            and base.document_status in (-2, -1, 2, 3, 4, 8)
+            and base.delete_flag = 0
+        </where>
+    </select>
+
+    <!--基础查询条件-->
+    <sql id="base_sql">
+        <if test="reqVo.orgId">
+            and base.org_id = #{reqVo.orgId}
+        </if>
+        ${reqVo.params.dataScope}
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            and base.dept_id in
+            <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+            and base.prepared_by in
+            <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </if>
+        and base.currency_name != ''
+    </sql>
+
+    <!--日期查询条件 (存在同比环比查询)-->
+    <sql id="date_sql">
+        <if test="reqVo.startDate != null and reqVo.endDate != null">
+            and
+            (
+            base.document_date between #{reqVo.startDate} and #{reqVo.endDate}
+            or
+            base.document_date between #{reqVo.startDateYear} and #{reqVo.endDateYear}
+            or
+            base.document_date between #{reqVo.startDateChain} and #{reqVo.endDateChain}
+            )
+        </if>
+    </sql>
+
+    <!--日期查询条件 (当前日期查询)-->
+    <sql id="date_current_sql">
+        <if test="reqVo.startDate != null and reqVo.endDate != null">
+            and base.document_date between #{reqVo.startDate} and #{reqVo.endDate}
+        </if>
+    </sql>
+</mapper>
+

@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskEventMapper">
+
+    <sql id="eventColumns">
+        re.event_id         AS eventId,
+        re.user_id          AS userId,
+        re.user_name        AS userName,
+        re.user_no          AS userNo,
+        re.dept_id          AS deptId,
+        re.dept_name        AS deptName,
+        re.module_id        AS moduleId,
+        re.module_name      AS moduleName,
+        re.tier_item_id     AS tierItemId,
+        re.tier_name        AS tierName,
+        re.trigger_type     AS triggerType,
+        re.trigger_value    AS triggerValue,
+        re.effective_limit  AS effectiveLimit,
+        re.actual_threshold AS actualThreshold,
+        re.hit_count        AS hitCount,
+        re.handle_type      AS handleType,
+        re.status           AS status,
+        re.lock_until       AS lockUntil,
+        re.notify_status    AS notifyStatus,
+        re.notify_channels  AS notifyChannels,
+        re.notify_receivers AS notifyReceivers,
+        re.notify_time      AS notifyTime,
+        re.aggregated_flag  AS aggregatedFlag,
+        re.degrade_flag     AS degradeFlag,
+        re.trigger_time     AS triggerTime,
+        re.org_id           AS orgId,
+        re.tenant_id        AS tenantId,
+        re.create_by        AS createBy,
+        re.create_time      AS createTime,
+        re.update_by        AS updateBy,
+        re.update_time      AS updateTime
+    </sql>
+
+    <!--  风控事件分页查询  -->
+    <select id="selectEventPage" resultType="com.huake.erp.risk.model.vo.resp.RiskEventRespVo">
+        SELECT
+        <include refid="eventColumns"/>,
+        CASE WHEN re.status = 'BLOCKED' AND (re.lock_until IS NULL OR re.lock_until &gt; NOW())
+        THEN 1 ELSE 0 END AS unlockable,
+        CASE WHEN re.lock_until IS NULL THEN NULL
+        ELSE TIMESTAMPDIFF(MINUTE, NOW(), re.lock_until) END AS remainMinutes,
+        CASE re.status
+        WHEN 'BLOCKED' THEN '拦截中'
+        WHEN 'UNLOCKED' THEN '已解锁'
+        WHEN 'AUTO_UNLOCKED' THEN '已自动解锁'
+        WHEN 'NOTIFY_ONLY' THEN '仅通知'
+        WHEN 'PENDING_CHALLENGE' THEN '待验证'
+        WHEN 'CHALLENGE_PASSED' THEN '验证通过'
+        WHEN 'NOTIFIED' THEN '已通知'
+        WHEN 'CANCELLED' THEN '已取消'
+        ELSE re.status END AS statusDesc,
+        CASE re.handle_type
+        WHEN 'NOTIFY_ONLY' THEN '仅通知'
+        WHEN 'NOTIFY_BLOCK' THEN '通知+拦截'
+        WHEN 'BLOCK_ONLY' THEN '仅拦截'
+        ELSE re.handle_type END AS handleTypeDesc,
+        re.tier_name AS tierNameDesc,
+        CASE WHEN re.tier_name LIKE 'CAPTCHA:%' THEN SUBSTRING(re.tier_name, 9)
+        ELSE NULL END AS challengeType
+        FROM risk_event re
+        <where>
+            AND re.delete_flag = 0
+            <if test="vo.orgId != null">
+                AND re.org_id = #{vo.orgId}
+            </if>
+            <if test="vo.status != null and vo.status != ''">
+                AND re.status = #{vo.status}
+            </if>
+            <if test="vo.statusList != null and vo.statusList.size() > 0">
+                AND re.status IN
+                <foreach collection="vo.statusList" item="s" open="(" close=")" separator=",">#{s}</foreach>
+            </if>
+            <if test="vo.notifyStatus != null and vo.notifyStatus != ''">
+                AND re.notify_status = #{vo.notifyStatus}
+            </if>
+            <if test="vo.challengeType != null and vo.challengeType != ''">
+                AND re.tier_name = CONCAT('CAPTCHA:', #{vo.challengeType})
+            </if>
+            <if test="vo.userId != null">
+                AND re.user_id = #{vo.userId}
+            </if>
+            <if test="vo.deptId != null">
+                AND re.dept_id = #{vo.deptId}
+            </if>
+            <if test="vo.moduleId != null">
+                AND re.module_id = #{vo.moduleId}
+            </if>
+            <if test="vo.startTime != null">
+                AND re.trigger_time &gt;= #{vo.startTime}
+            </if>
+            <if test="vo.endTime != null">
+                AND re.trigger_time &lt;= #{vo.endTime}
+            </if>
+            <if test="vo.keyword != null and vo.keyword != ''">
+                AND (re.user_name LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR re.user_no LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR re.dept_name LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR re.module_name LIKE CONCAT('%', #{vo.keyword}, '%'))
+            </if>
+            <if test="vo.userNameList != null and vo.userNameList.size() > 0">
+                AND re.user_name IN
+                <foreach collection="vo.userNameList" item="n" open="(" close=")" separator=",">#{n}</foreach>
+            </if>
+            <if test="vo.deptNameList != null and vo.deptNameList.size() > 0">
+                AND re.dept_name IN
+                <foreach collection="vo.deptNameList" item="n" open="(" close=")" separator=",">#{n}</foreach>
+            </if>
+            <if test="vo.moduleNameList != null and vo.moduleNameList.size() > 0">
+                AND re.module_name IN
+                <foreach collection="vo.moduleNameList" item="n" open="(" close=")" separator=",">#{n}</foreach>
+            </if>
+        </where>
+        <!-- 排序白名单：仅允许锁定/安全期、触发时间两列，方向同样白名单映射，防 SQL 注入 -->
+        <choose>
+            <when test="vo.sortColumn == 'lockUntil' and vo.sortOrder == 'asc'">ORDER BY re.lock_until ASC, re.trigger_time DESC, re.event_id DESC</when>
+            <when test="vo.sortColumn == 'lockUntil' and vo.sortOrder == 'desc'">ORDER BY re.lock_until DESC, re.trigger_time DESC, re.event_id DESC</when>
+            <when test="vo.sortColumn == 'triggerTime' and vo.sortOrder == 'asc'">ORDER BY re.trigger_time ASC, re.event_id DESC</when>
+            <when test="vo.sortColumn == 'triggerTime' and vo.sortOrder == 'desc'">ORDER BY re.trigger_time DESC, re.event_id DESC</when>
+            <otherwise>ORDER BY re.trigger_time DESC, re.event_id DESC</otherwise>
+        </choose>
+    </select>
+
+    <!--  事件字段去重值列表（动态漏斗选项）  -->
+    <sql id="filterOptionColumn">
+        <choose>
+            <when test="field == 'userName'">re.user_name</when>
+            <when test="field == 'deptName'">re.dept_name</when>
+            <otherwise>re.module_name</otherwise>
+        </choose>
+    </sql>
+    <sql id="filterOptionCondition">
+        re.delete_flag = 0
+        <if test="orgId != null">
+            AND re.org_id = #{orgId}
+        </if>
+        <choose>
+            <when test="field == 'userName'">AND re.user_name IS NOT NULL AND re.user_name != ''</when>
+            <when test="field == 'deptName'">AND re.dept_name IS NOT NULL AND re.dept_name != ''</when>
+            <otherwise>AND re.module_name IS NOT NULL AND re.module_name != ''</otherwise>
+        </choose>
+        <if test="keyword != null and keyword != ''">
+            AND <include refid="filterOptionColumn"/> LIKE CONCAT('%', #{keyword}, '%')
+        </if>
+    </sql>
+    <select id="selectFilterOptions" resultType="java.lang.String">
+        SELECT DISTINCT
+        <include refid="filterOptionColumn"/>
+        FROM risk_event re
+        WHERE
+        <include refid="filterOptionCondition"/>
+        ORDER BY 1 ASC
+        LIMIT #{offset}, #{size}
+    </select>
+    <select id="countFilterOptions" resultType="java.lang.Integer">
+        SELECT COUNT(1) FROM (
+            SELECT DISTINCT
+            <include refid="filterOptionColumn"/>
+            FROM risk_event re
+            WHERE
+            <include refid="filterOptionCondition"/>
+        ) t
+    </select>
+
+    <!--  概览统计数据  -->
+    <select id="selectOverviewCount" resultType="java.util.Map">
+        SELECT COUNT(1)                                                                   AS eventCount,
+               COUNT(DISTINCT CASE WHEN re.handle_type IN ('NOTIFY_BLOCK', 'BLOCK_ONLY') THEN re.user_id END) AS blockCount,
+               COUNT(DISTINCT CASE WHEN re.status = 'BLOCKED' AND (re.lock_until IS NULL OR re.lock_until &gt; #{now})
+                                   THEN re.user_id END)                                  AS blockingUserCount,
+               COUNT(CASE WHEN re.status = 'BLOCKED' AND (re.lock_until IS NULL OR re.lock_until &gt; #{now})
+                          THEN re.event_id END)                                          AS blockingEventCount
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+          AND re.trigger_time &gt;= #{startTime}
+          AND re.trigger_time &lt;= #{endTime}
+        <if test="orgId != null">
+            AND re.org_id = #{orgId}
+        </if>
+    </select>
+
+    <!--  事件趋势（按日聚合）  -->
+    <select id="selectTrend" resultType="com.huake.erp.risk.model.vo.resp.RiskOverviewVo$RiskTrendPointVo">
+        SELECT DATE_FORMAT(re.trigger_time, '%Y-%m-%d')                                          AS statDate,
+               COUNT(1)                                                                          AS eventCount,
+               SUM(CASE WHEN re.handle_type IN ('NOTIFY_BLOCK', 'BLOCK_ONLY') THEN 1 ELSE 0 END) AS blockCount,
+               SUM(CASE WHEN re.handle_type = 'NOTIFY_ONLY' THEN 1 ELSE 0 END)                   AS notifyCount
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+          AND re.trigger_time &gt;= #{startTime}
+          AND re.trigger_time &lt;= #{endTime}
+        <if test="orgId != null">
+            AND re.org_id = #{orgId}
+        </if>
+        GROUP BY DATE_FORMAT(re.trigger_time, '%Y-%m-%d')
+        ORDER BY statDate ASC
+    </select>
+
+    <!--  触发排行  -->
+    <select id="selectRank" resultType="com.huake.erp.risk.model.vo.resp.RiskOverviewVo$RiskRankVo">
+        SELECT
+        <choose>
+            <when test="&quot;MODULE&quot;.equals(dimension)">
+                re.module_id AS targetId, MAX(re.module_name) AS targetName
+            </when>
+            <when test="&quot;DEPT&quot;.equals(dimension)">
+                re.dept_id AS targetId, MAX(re.dept_name) AS targetName
+            </when>
+            <otherwise>
+                re.user_id AS targetId, MAX(re.user_name) AS targetName
+            </otherwise>
+        </choose>
+        ,
+        COUNT(1) AS eventCount,
+        SUM(CASE WHEN re.handle_type IN ('NOTIFY_BLOCK', 'BLOCK_ONLY') THEN 1 ELSE 0 END) AS blockCount
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+        AND re.trigger_time &gt;= #{startTime}
+        AND re.trigger_time &lt;= #{endTime}
+        <if test="orgId != null">
+            AND re.org_id = #{orgId}
+        </if>
+        <choose>
+            <when test="&quot;MODULE&quot;.equals(dimension)">
+                AND re.module_id IS NOT NULL GROUP BY re.module_id
+            </when>
+            <when test="&quot;DEPT&quot;.equals(dimension)">
+                AND re.dept_id IS NOT NULL GROUP BY re.dept_id
+            </when>
+            <otherwise>
+                GROUP BY re.user_id
+            </otherwise>
+        </choose>
+        ORDER BY eventCount DESC
+        LIMIT #{topN}
+    </select>
+
+    <!--  查询锁定已到期但仍为拦截中的事件  -->
+    <select id="selectExpiredBlockedEvents" resultType="com.huake.erp.risk.model.entity.RiskEvent">
+        SELECT
+        <include refid="eventColumns"/>
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+        AND re.status = 'BLOCKED'
+        AND re.lock_until IS NOT NULL
+        AND re.lock_until &lt;= #{now}
+        ORDER BY re.lock_until ASC
+        LIMIT #{limit}
+    </select>
+
+    <!--  查询用户在指定模块当前仍拦截中的事件  -->
+    <select id="selectBlockingEvent" resultType="com.huake.erp.risk.model.entity.RiskEvent">
+        SELECT
+        <include refid="eventColumns"/>
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+        AND re.status = 'BLOCKED'
+        AND re.user_id = #{userId}
+        AND re.module_id = #{moduleId}
+        AND (re.lock_until IS NULL OR re.lock_until &gt; #{now})
+        ORDER BY re.trigger_time DESC
+        LIMIT 1
+    </select>
+
+    <!--  查询用户当前仍拦截中事件的最晚锁定到期时间（解锁重建用户级全局拦截用）  -->
+    <select id="selectLatestUserLockUntil" resultType="java.util.Date">
+        SELECT MAX(re.lock_until)
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+        AND re.status = 'BLOCKED'
+        AND re.user_id = #{userId}
+        AND (re.lock_until IS NULL OR re.lock_until &gt; #{now})
+    </select>
+
+    <!--  批量将事件更新为已自动解锁  -->
+    <update id="batchAutoUnlock">
+        UPDATE risk_event
+        SET status = 'AUTO_UNLOCKED',
+        update_by = #{updateBy},
+        update_time = NOW()
+        WHERE delete_flag = 0
+        AND status = 'BLOCKED'
+        AND event_id IN
+        <foreach collection="eventIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </update>
+
+    <!--  统计当日同用户同模块同梯次事件数  -->
+    <select id="countTodayTierEvent" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+          AND re.user_id = #{userId}
+          AND re.module_id = #{moduleId}
+          AND re.tier_item_id = #{tierItemId}
+          AND re.trigger_time &gt;= #{startTime}
+    </select>
+
+    <!--  最近风控事件（拦截中，供风控概览展示）  -->
+    <select id="selectRecentEvents" resultType="com.huake.erp.risk.model.vo.resp.RiskOverviewVo$RiskRecentEventVo">
+        SELECT re.event_id      AS eventId,
+               re.user_name     AS userName,
+               re.user_no       AS userNo,
+               re.dept_name     AS deptName,
+               re.module_name   AS moduleName,
+               re.status        AS status,
+               re.trigger_time  AS triggerTime
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+          AND re.status = 'BLOCKED'
+          AND (re.lock_until IS NULL OR re.lock_until &gt; NOW())
+        <if test="orgId != null">
+            AND re.org_id = #{orgId}
+        </if>
+        ORDER BY re.trigger_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <!--  查询用户+模块当日已命中的梯次明细ID  -->
+    <select id="selectTierItemIdsByUserModule" resultType="java.lang.Long">
+        SELECT DISTINCT re.tier_item_id
+        FROM risk_event re
+        WHERE re.delete_flag = 0
+          AND re.user_id = #{userId}
+          AND re.module_id = #{moduleId}
+          AND re.tier_item_id IS NOT NULL
+          AND re.trigger_time &gt;= DATE_FORMAT(NOW(), '%Y-%m-%d 00:00:00')
+    </select>
+
+</mapper>

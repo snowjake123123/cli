@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskModuleMapper">
+
+    <sql id="moduleColumns">
+        rm.module_id     AS moduleId,
+        rm.menu_id       AS menuId,
+        rm.module_name   AS moduleName,
+        rm.default_limit AS defaultLimit,
+        rm.enabled       AS enabled,
+        rm.force_monitor AS forceMonitor,
+        rm.detail_paths  AS detailPaths,
+        rm.remarks       AS remarks,
+        rm.org_id        AS orgId,
+        rm.tenant_id     AS tenantId,
+        rm.create_by     AS createBy,
+        rm.create_time   AS createTime,
+        rm.update_by     AS updateBy,
+        rm.update_time   AS updateTime
+    </sql>
+
+    <sql id="moduleCondition">
+        AND rm.delete_flag = 0
+        <if test="vo.orgId != null">
+            AND rm.org_id = #{vo.orgId}
+        </if>
+        <if test="vo.moduleIds != null and vo.moduleIds.size() > 0">
+            AND rm.module_id IN
+            <foreach collection="vo.moduleIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        <if test="vo.menuId != null">
+            AND rm.menu_id = #{vo.menuId}
+        </if>
+        <if test="vo.enabled != null">
+            AND rm.enabled = #{vo.enabled}
+        </if>
+        <if test="vo.onlyMonitored != null and vo.onlyMonitored">
+            AND rm.enabled = 1 AND rm.default_limit &gt; 0
+        </if>
+        <if test="vo.keyword != null and vo.keyword != ''">
+            AND (rm.module_name LIKE CONCAT('%', #{vo.keyword}, '%') OR sm.menu_name LIKE CONCAT('%', #{vo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!--  受控模块分页查询  -->
+    <select id="selectModulePage" resultType="com.huake.erp.risk.model.vo.resp.RiskModuleRespVo">
+        SELECT
+        <include refid="moduleColumns"/>,
+        sm.menu_name AS menuName,
+        sm.request_path AS menuPath,
+        pm.menu_name AS parentMenuName,
+        (SELECT COUNT(1) FROM risk_limit_override o
+        WHERE o.module_id = rm.module_id AND o.delete_flag = 0) AS overrideCount,
+        (SELECT COUNT(1) FROM risk_whitelist w
+        WHERE w.module_id = rm.module_id AND w.delete_flag = 0 AND w.status = 1) AS whitelistCount
+        FROM risk_module rm
+        LEFT JOIN ${erp_db}.sys_menu sm ON sm.menu_id = rm.menu_id AND sm.delete_flag = 0
+        LEFT JOIN ${erp_db}.sys_menu pm ON pm.menu_id = sm.parent_id AND pm.delete_flag = 0
+        <where>
+            <include refid="moduleCondition"/>
+        </where>
+        ORDER BY rm.enabled DESC, rm.update_time DESC, rm.module_id DESC
+    </select>
+
+    <!--  受控模块列表查询  -->
+    <select id="selectModuleList" resultType="com.huake.erp.risk.model.vo.resp.RiskModuleRespVo">
+        SELECT
+        <include refid="moduleColumns"/>,
+        sm.menu_name AS menuName,
+        sm.request_path AS menuPath
+        FROM risk_module rm
+        LEFT JOIN ${erp_db}.sys_menu sm ON sm.menu_id = rm.menu_id AND sm.delete_flag = 0
+        <where>
+            <include refid="moduleCondition"/>
+        </where>
+        ORDER BY rm.module_id ASC
+    </select>
+
+    <!--  查询启用中的受控模块（仅当前组织，组织隔离）  -->
+    <select id="selectEnabledModules" resultType="com.huake.erp.risk.model.entity.RiskModule">
+        SELECT
+        <include refid="moduleColumns"/>,
+        sm.request_path AS menuPath,
+        -- 菜单层级深度：parent_ids 逗号数+1（'0'=1 级, '0,112'=2 级, '0,112,71'=3 级），
+        -- 用于父子级模块同时命中同一请求时按「子级优先」取优
+        (LENGTH(COALESCE(sm.parent_ids, '0')) - LENGTH(REPLACE(COALESCE(sm.parent_ids, '0'), ',', '')) + 1) AS menuDepth
+        FROM risk_module rm
+        LEFT JOIN ${erp_db}.sys_menu sm ON sm.menu_id = rm.menu_id AND sm.delete_flag = 0
+        WHERE rm.delete_flag = 0
+        AND rm.enabled = 1
+        AND rm.org_id = #{orgId}
+        ORDER BY rm.module_id ASC
+    </select>
+
+</mapper>

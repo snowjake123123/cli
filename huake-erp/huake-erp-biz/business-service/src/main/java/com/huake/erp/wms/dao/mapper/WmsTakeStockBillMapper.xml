@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTakeStockBillMapper">
+
+    <!-- 查询库存盘点单列表 -->
+    <select id="findList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInventoryCheckBillPageVo">
+        SELECT wicb.check_id AS checkId,
+        wicb.check_code AS checkCode,
+        wicb.plan_name AS planName,
+        wicb.stock_date AS stockDate,
+        wicb.check_state AS checkState,
+        wicb.inventory_type AS inventoryType,
+        wicb.source_order_id AS sourceOrderId,
+        wicb.source_order_code AS sourceOrderCode,
+        wicb.remark AS remark,
+        wicb.create_name AS createName,
+        wicb.checker_name AS checkerName,
+        wicb.flow_state AS flowState,
+        wicb.update_time AS updateTime
+        FROM wms_inventory_check_base wicb
+        WHERE wicb.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND wicb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.checkState != null and reqVo.checkState.size() > 0">
+            AND wicb.check_state IN
+            <foreach collection="reqVo.checkState" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (wicb.source_order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR wicb.plan_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR wicb.checker_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.startTime != null">
+            AND wicb.stock_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND wicb.stock_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.flowState != null and reqVo.flowState.size() > 0">
+            AND wicb.flow_state IN
+            <foreach collection="reqVo.flowState" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        ORDER BY wicb.check_state , wicb.update_time desc, wicb.stock_date
+    </select>
+
+    <!-- 根据仓库id和产品id集合获取该仓库正在盘点的商品名称集合 -->
+    <select id="listTakeStockProductName" resultType="java.lang.String">
+        SELECT
+        wicp.pd_cn_name
+        FROM wms_inventory_check_base wicb
+        INNER JOIN wms_inventory_check_product wicp ON wicb.source_order_id = wicp.plan_id
+        WHERE wicb.delete_flag = 0
+        AND wicb.warehouse_id = #{warehouseId}
+        AND wicb.org_id = #{orgId}
+        AND wicb.check_state IN (1,2)
+        AND wicp.pd_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+</mapper>

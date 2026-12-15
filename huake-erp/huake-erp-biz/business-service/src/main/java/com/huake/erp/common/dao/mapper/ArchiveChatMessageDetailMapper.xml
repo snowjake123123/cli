@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.common.dao.ArchiveChatMessageDetailMapper">
+
+    <!-- 批量插入（忽略重复） -->
+    <insert id="batchInsertIgnore">
+        INSERT IGNORE INTO archive_chat_message_detail
+        (main_relation_id, serialized, account_id, message_id, message_body, message_type, from_me, send_time, has_media, tenant_id, org_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.mainRelationId},
+            #{item.serialized},
+            #{item.accountId},
+            #{item.messageId},
+            #{item.messageBody},
+            #{item.messageType},
+            #{item.fromMe},
+            #{item.sendTime},
+            #{item.hasMedia},
+            #{item.tenantId},
+            #{item.orgId}
+            )
+        </foreach>
+    </insert>
+
+    <!-- 查询未同步的消息明细 -->
+    <select id="selectUnSyncMessageDetail" resultType="com.huake.erp.common.entity.ArchiveChatMessageDetail">
+        SELECT
+            #{mainId} AS mainRelationId,
+            me.chat_id AS serialized,
+            me.account_id AS accountId,
+            me.message_id AS messageId,
+            -- 非文本消息取类型作为内容摘要
+            IF(me.type = 'chat', me.body, CONCAT('[', me.type, '消息]')) AS messageBody,
+            me.type AS messageType,
+            -- bit类型转int：0/1
+            IF(me.from_me = b'1', 1, 0) AS fromMe,
+            FROM_UNIXTIME(me.timestamp) AS sendTime,
+            IF(me.has_media = b'1', 1, 0) AS hasMedia,
+            #{tenantId} AS tenantId,
+            #{orgId} AS orgId
+        FROM ${erp_chat}.message me
+        WHERE me.chat_id = #{serialized}  COLLATE utf8mb4_general_ci
+          AND me.account_id = #{accountId}
+        -- 过滤已同步的消息
+          AND NOT EXISTS (
+            SELECT 1 FROM archive_chat_message_detail d
+            WHERE d.account_id = me.account_id AND d.message_id = me.message_id COLLATE utf8mb4_general_ci
+            )
+    </select>
+
+</mapper>

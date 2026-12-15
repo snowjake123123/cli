@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.EdmMailTemplateMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.EdmMailTemplate">
+        <!--@Table edm_mail_template-->
+        <result property="templateId" column="template_id" jdbcType="INTEGER"/>
+        <result property="templateName" column="template_name" jdbcType="VARCHAR"/>
+        <result property="templateSubject" column="template_subject" jdbcType="VARCHAR"/>
+        <result property="templateType" column="template_type" jdbcType="INTEGER"/>
+        <result property="templateContent" column="template_content" jdbcType="VARCHAR"/>
+        <result property="templateRemark" column="template_remark" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="INTEGER"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="INTEGER"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap id="BaseResultMapVO" type="com.huake.erp.edm.vo.EdmMailTemplateRespVo" extends="BaseResultMap"/>
+
+    <sql id="allColumn">
+        select template_id,
+               template_name,
+               template_subject,
+               template_type,
+               template_content,
+               template_remark,
+               delete_flag,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               org_id,
+               tenant_id
+        from edm_mail_template
+    </sql>
+
+    <sql id="voColumn">
+        select emt.template_id,
+               emt.template_name,
+               emt.template_subject,
+               emt.template_type,
+               emt.template_content,
+               emt.template_remark,
+               emt.delete_flag,
+               emt.create_by,
+               emt.create_time,
+               emt.update_by,
+               emt.update_time,
+               emt.org_id,
+               emt.tenant_id,
+               su.real_name as create_name
+        from edm_mail_template emt
+                 left join sys_user su on emt.create_by = su.user_id
+    </sql>
+
+    <!--查询邮件营销模板列表-->
+    <select id="getTemplateList" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            delete_flag = 0
+            <if test="condition.templateType != null">
+                and template_type = #{condition.templateType}
+            </if>
+            <if test="condition.orgId != null">
+                and org_id = #{condition.orgId}
+            </if>
+            <if test="condition.userId != null">
+                and create_by = #{condition.userId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and template_name like concat('%', #{condition.keyword}, '%')
+            </if>
+        </where>
+    </select>
+
+
+    <!--分页查询邮件营销模板列表-->
+    <select id="getTemplatePage" resultMap="BaseResultMapVO">
+        <include refid="voColumn"/>
+        <where>
+            emt.delete_flag = 0
+            <if test="condition.templateType != null">
+                and emt.template_type = #{condition.templateType}
+            </if>
+            <if test="condition.orgId != null">
+                and emt.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.userId != null">
+                and emt.create_by = #{condition.userId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and emt.template_name like concat('%', #{condition.keyword}, '%')
+            </if>
+        </where>
+    </select>
+
+    <!--校验是否可删除-->
+    <select id="checkCanDelete" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            delete_flag = 0
+            <if test="templateType != null">
+                and template_type = #{templateType}
+            </if>
+            <if test="idList != null and idList.size > 0 ">
+                and template_id in
+                <foreach collection="idList" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+
+    <select id="queryBuildInTemplate" resultType="com.huake.erp.model.edm.entity.EdmMailTemplate">
+        select *
+        from edm_mail_template_build_in
+    </select>
+
+</mapper>
+

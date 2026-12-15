@@ -1,0 +1,87 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.report.CoWrOperationLogMapper">
+
+    <!-- 操作日志分页查询：只读日志，派生字段（objectTypeName）由 Service 补齐 -->
+    <select id="page" resultType="com.huake.erp.co.vo.resp.report.CoWrLogPageRespVo">
+        select log_id, operator_name, action, object_type, object_name, remark, create_time
+        from co_wr_operation_log l
+        <where>
+            <include refid="filterWhere"/>
+        </where>
+        <choose>
+            <when test="reqVo.sortType != null and reqVo.sortType == 'asc'">
+                order by create_time asc
+            </when>
+            <otherwise>
+                order by create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 操作人动态漏斗 -->
+    <select id="funnel" resultType="com.huake.erp.co.vo.resp.report.CoWrFunnelItemVo">
+        select
+        case when operator_name is null or operator_name = '' then '空' else operator_name end as `name`,
+        case when operator_name is null or operator_name = '' then -99 else ifnull(operator_id, -99) end as `value`
+        from co_wr_operation_log l
+        <where>
+            <include refid="filterWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and (case when operator_name is null or operator_name = '' then '空' else operator_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        group by `value`, `name`
+        order by
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                case when `value` in
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" close=")" separator=",">
+                    #{sortId}
+                </foreach>
+                then 1 else 10000 end,
+            </when>
+            <otherwise>
+            </otherwise>
+        </choose>
+        `name` asc
+    </select>
+
+    <!-- 操作日志筛选条件（分页与漏斗共用） -->
+    <sql id="filterWhere">
+        l.delete_flag = 0
+        <!-- 数据权限：由 @DataScope 切面按当前角色/菜单数据权限注入，锚定操作人 -->
+        ${reqVo.params.dataScope}
+        <if test="reqVo.orgId != null">
+            and l.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.objectType != null">
+            and l.object_type = #{reqVo.objectType}
+        </if>
+        <if test="reqVo.operatorId != null">
+            and l.operator_id = #{reqVo.operatorId}
+        </if>
+        <if test="reqVo.operatorIds != null and reqVo.operatorIds.size() > 0">
+            and (l.operator_id in
+            <foreach collection="reqVo.operatorIds" item="oid" open="(" close=")" separator=",">
+                #{oid}
+            </foreach>
+            <if test="reqVo.operatorIds.contains(-99L)">
+                or l.operator_id is null or l.operator_name is null or l.operator_name = ''
+            </if>
+            )
+        </if>
+        <if test="reqVo.startDate != null">
+            and l.create_time <![CDATA[ >= ]]> #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            and l.create_time <![CDATA[ <= ]]> #{reqVo.endDate}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (l.object_name like concat('%', #{reqVo.keyword}, '%')
+            or l.operator_name like concat('%', #{reqVo.keyword}, '%')
+            or l.action like concat('%', #{reqVo.keyword}, '%')
+            or l.remark like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+</mapper>

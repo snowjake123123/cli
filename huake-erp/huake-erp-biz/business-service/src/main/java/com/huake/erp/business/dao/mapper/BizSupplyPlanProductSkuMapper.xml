@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSupplyPlanProductSkuMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.supply.BizSupplyPlanProductSku">
+        <id column="product_sku_id" property="productSkuId"/>
+        <result column="sku_snapshot_id" property="skuSnapshotId"/>
+        <result column="product_id" property="productId"/>
+        <result column="stock_up" property="stockUp"/>
+        <result column="sku_normal_quantity" property="skuNormalQuantity"/>
+        <result column="sku_giveaway_quantity" property="skuGiveawayQuantity" />
+        <result column="receipt_quantity" property="receiptQuantity"/>
+        <result column="normal_outbound_quantity" property="normalOutboundQuantity"/>
+        <result column="giveaway_outbound_quantity" property="giveawayOutboundQuantity"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        product_sku_id
+        , sku_snapshot_id, product_id, stock_up, sku_normal_quantity, sku_giveaway_quantity, receipt_quantity, normal_outbound_quantity, giveaway_outbound_quantity
+    </sql>
+    <insert id="insertBatch">
+        insert into biz_supply_plan_product_sku (product_sku_id, sku_snapshot_id, product_id, stock_up, sku_normal_quantity, sku_giveaway_quantity,
+                                                 receipt_quantity, normal_outbound_quantity, giveaway_outbound_quantity)
+        values
+        <foreach item="item" index="index" collection="productSkuList" separator=",">
+            (#{item.productSkuId}, #{item.skuSnapshotId}, #{item.productId}, #{item.stockUp}, #{item.skuNormalQuantity}, #{item.skuGiveawayQuantity},
+             #{item.receiptQuantity}, #{item.normalOutboundQuantity}, #{item.giveawayOutboundQuantity})
+        </foreach>
+    </insert>
+
+    <select id="getSupplyPlanProductSkuListByProductIdList"
+            resultType="com.huake.erp.business.entity.supply.BizSupplyPlanProductSku">
+        select product_sku.*, sku.*
+        from biz_supply_plan_product_sku product_sku
+        inner join biz_supply_plan_product product on product_sku.product_id = product.product_id
+        left join biz_product_sku_snapshot sku on sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        <where>
+            product.product_id in
+            <foreach item="item" index="index" collection="productIdList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </where>
+        order by product_sku.product_sku_id
+    </select>
+
+
+    <delete id="physicalDeleteBySupplyPlanIds">
+        delete from biz_supply_plan_product_sku
+        where product_id in (select product_id from biz_supply_plan_product where supply_plan_id IN
+                <foreach collection="supplyPlanIds" item="id" separator="," open="(" close=")">#{id}</foreach>)
+    </delete>
+</mapper>

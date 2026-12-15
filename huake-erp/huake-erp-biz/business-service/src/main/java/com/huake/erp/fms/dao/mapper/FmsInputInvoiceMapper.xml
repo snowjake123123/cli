@@ -1,0 +1,1347 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInputInvoiceMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.fms.vo.resp.FmsInputInvoicePageVo">
+        <id property="invoiceId" column="invoiceId" jdbcType="BIGINT"/>
+        <result property="billDate" column="billDate" jdbcType="TIMESTAMP"/>
+        <result property="billCode" column="billCode" jdbcType="VARCHAR"/>
+        <result property="billType" column="billType" jdbcType="INTEGER"/>
+        <result property="billStatus" column="billStatus" jdbcType="INTEGER"/>
+        <result property="businessPartner" column="businessPartner" jdbcType="VARCHAR"/>
+        <result property="relOrderCreateBy" column="relOrderCreateBy" jdbcType="BIGINT"/>
+        <result property="relOrderCreateName" column="relOrderCreateName" jdbcType="VARCHAR"/>
+        <result property="receiverId" column="receiverId" jdbcType="BIGINT"/>
+        <result property="receiverName" column="receiverName" jdbcType="VARCHAR"/>
+        <result property="orderAmount" column="orderAmount" jdbcType="DECIMAL"/>
+        <result property="orderCurrency" column="orderCurrency" jdbcType="VARCHAR"/>
+        <result property="baseCurrencyAmount" column="baseCurrencyAmount" jdbcType="DECIMAL"/>
+        <result property="entryProductAmount" column="entryProductAmount" jdbcType="DECIMAL"/>
+
+        <result property="invoiceStatus" column="invoiceStatus" jdbcType="INTEGER"/>
+        <result property="invoicedAmount" column="invoicedAmount" jdbcType="DECIMAL"/>
+        <result property="unInvoicedAmount" column="unInvoicedAmount" jdbcType="DECIMAL"/>
+        <result property="isDeclareCustoms" column="isDeclareCustoms" jdbcType="BOOLEAN"/>
+        <result property="source" column="source" jdbcType="INTEGER"/>
+        <result property="sourceOrderId" column="sourceOrderId" jdbcType="BIGINT"/>
+        <result property="sourceOrderType" column="sourceOrderType" jdbcType="INTEGER"/>
+        <result property="sourceOrderCode" column="sourceOrderCode" jdbcType="VARCHAR"/>
+        <result property="saleOrderId" column="saleOrderId" jdbcType="BIGINT"/>
+        <result property="saleOrderCode" column="saleOrderCode" jdbcType="VARCHAR"/>
+        <result property="saleOrderType" column="saleOrderType" jdbcType="INTEGER"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="BOOLEAN"/>
+        <result property="isAbnormal" column="is_abnormal" jdbcType="INTEGER"/>
+        <result property="isCancel" column="is_cancel" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <select id="getInvoicePage" resultMap="BaseResultMap">
+        SELECT fii.invoice_id               AS invoiceId,
+               CASE fii.rel_order_type
+                   WHEN 3  THEN bpob.order_date
+                   WHEN 24 THEN wsb.bill_date
+                   WHEN 26 THEN fpabb.bill_date
+                   WHEN 44 THEN fea.create_time
+                   WHEN 45 THEN fea.create_time
+                   WHEN 40 THEN asa.bill_date
+                   WHEN 41 THEN sro.bill_date
+                   WHEN 42 THEN ro.bill_date
+                   WHEN 43 THEN ro.bill_date
+                   ELSE fii.bill_date
+               END                          AS billDate,
+               fii.rel_order_code           AS billCode,
+               fii.rel_order_type           AS billType,
+               CASE fii.rel_order_type
+                   WHEN 3  THEN bpob.order_status
+                   WHEN 24 THEN wsb.bill_status
+                   WHEN 26 THEN fpabb.bill_status
+                   WHEN 44 THEN fea.apply_status
+                   WHEN 45 THEN fea.apply_status
+                   WHEN 40 THEN asa.bill_status
+                   WHEN 41 THEN sro.bill_status
+                   WHEN 42 THEN ro.bill_status
+                   WHEN 43 THEN ro.bill_status
+                   ELSE fii.bill_status
+               END                          AS billStatus,
+               fii.business_partner_name    AS businessPartner,
+               fii.rel_order_create_by      AS relOrderCreateBy,
+               fii.rel_order_create_name    AS relOrderCreateName,
+               fii.receiver_id AS receiverId,
+               fii.receiver_name AS receiverName,
+               fii.rel_order_amount         AS orderAmount,
+               fii.rel_order_currency       AS orderCurrency,
+               fii.rel_base_currency_amount AS baseCurrencyAmount,
+               null                         AS entryProductAmount,
+               CASE fii.rel_order_type
+                   WHEN 3  THEN bpob.invoice_status
+                   WHEN 24 THEN wsb.invoicing_status
+                   ELSE CASE
+                       WHEN fii.invoiced_amount IS NULL OR fii.invoiced_amount &lt;= 0 THEN 1
+                       WHEN fii.un_invoiced_amount IS NOT NULL AND fii.un_invoiced_amount &lt;= 0 THEN 3
+                       ELSE 2
+                   END
+               END                          AS invoiceStatus,
+               fii.invoiced_amount          AS invoicedAmount,
+               fii.un_invoiced_amount       AS unInvoicedAmount,
+               beot.is_declare_customs      AS isDeclareCustoms,
+               fii.source                   AS source,
+               fii.source_order_id          AS sourceOrderId,
+               fii.source_order_type        AS sourceOrderType,
+               fii.source_order_code        AS sourceOrderCode,
+               CASE fii.rel_order_type
+                   WHEN 3  THEN bpob.sale_order_id
+               END                          AS saleOrderId,
+               CASE fii.rel_order_type
+                   WHEN 3  THEN bpob.sale_order_code
+               END                          AS saleOrderCode,
+               CASE fii.rel_order_type
+                   WHEN 3  THEN bpob.sale_order_type
+               END                          AS saleOrderType,
+               fii.order_freeze_status,
+               fii.is_abnormal,
+               fii.is_cancel
+        FROM fms_input_invoice fii
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN biz_purchase_order_base bpob ON fii.rel_order_id = bpob.order_id AND fii.rel_order_type = 3
+        <!--是否报关：出口订单交易信息按订单去重，避免一对多导致行重复、取值不确定-->
+        LEFT JOIN (
+            SELECT beot.export_od_id, MAX(beot.is_declare_customs) AS is_declare_customs
+            FROM biz_export_order_trade beot
+            GROUP BY beot.export_od_id
+        ) beot ON beot.export_od_id = bpob.sale_order_id AND bpob.sale_order_type = 13
+        LEFT JOIN wms_settlement_base wsb ON fii.rel_order_id = wsb.settlement_id AND fii.rel_order_type = 24
+        LEFT JOIN fms_payment_apply_bill_base fpabb ON fii.rel_order_id = fpabb.bill_id AND fii.rel_order_type = 26
+        LEFT JOIN fms_expense_apply fea ON fii.rel_order_id = fea.apply_id AND fii.rel_order_type IN (44, 45)
+        LEFT JOIN biz_after_sales_order asa ON fii.rel_order_id = asa.id AND fii.rel_order_type = 40
+        LEFT JOIN biz_sale_return_order sro ON fii.rel_order_id = sro.id AND fii.rel_order_type = 41
+        LEFT JOIN biz_supply_return ro ON fii.rel_order_id = ro.id AND fii.rel_order_type IN (42, 43)
+        <!-- 核销明细表 fms_invoice_stub_write_off_detail 未在查询中引用，一对多 join 导致结果膨胀，不参与本查询 -->
+        <where>
+            AND fii.delete_flag = 0
+            <if test="queryReq.orgId != null">
+                AND fii.org_id = #{queryReq.orgId}
+            </if>
+            <!--关键字：单据编号、业务伙伴、制单人、源单编号、销售订单编号、收票人-->
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND ( fii.rel_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.business_partner_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.rel_order_create_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.source_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR bpob.sale_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.create_name like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <!--单据日期（源单日期）orderTimeStart/orderTimeEnd-->
+            <if test="queryReq.orderTimeStart != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &gt;= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &lt;= #{queryReq.orderTimeEnd}
+            </if>
+            <!--单据类型 billTypeList：源单类型 rel_order_type-->
+            <if test="queryReq.billTypeList != null and queryReq.billTypeList.size() > 0">
+                AND fii.rel_order_type IN
+                <foreach collection="queryReq.billTypeList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!--单据状态 billStatusList：源单单据状态，case when取出-->
+            <if test="queryReq.billStatusList != null and queryReq.billStatusList.size() > 0">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_status
+                WHEN 24 THEN wsb.bill_status
+                WHEN 26 THEN fpabb.bill_status
+                WHEN 44 THEN fea.apply_status
+                WHEN 45 THEN fea.apply_status
+                WHEN 40 THEN asa.bill_status
+                WHEN 41 THEN sro.bill_status
+                WHEN 42 THEN ro.bill_status
+                WHEN 43 THEN ro.bill_status
+                END IN
+                <foreach collection="queryReq.billStatusList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!--收票状态 invoiceStatusList：采购/物流结算取源单维护状态，其余按发票收票金额推导-->
+            <if test="queryReq.invoiceStatusList != null and queryReq.invoiceStatusList.size() > 0">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.invoice_status
+                WHEN 24 THEN wsb.invoicing_status
+                ELSE CASE
+                    WHEN fii.invoiced_amount IS NULL OR fii.invoiced_amount &lt;= 0 THEN 1
+                    WHEN fii.un_invoiced_amount IS NOT NULL AND fii.un_invoiced_amount &lt;= 0 THEN 3
+                    ELSE 2
+                END
+                END IN
+                <foreach collection="queryReq.invoiceStatusList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!--制单人 creators：源单制单人 rel_order_create_by-->
+            <if test="queryReq.creators != null and queryReq.creators.size() > 0">
+                AND fii.rel_order_create_by IN
+                <foreach collection="queryReq.creators" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!--收票人 receiverIds：进项发票创建人 create_by；receiverEmptySelected=true 表示勾选了"空"（-99 已在服务端拆出，不能进 IN）-->
+            <if test="(queryReq.receiverIds != null and queryReq.receiverIds.size() > 0) or (queryReq.receiverEmptySelected != null and queryReq.receiverEmptySelected)">
+                AND (
+                <if test="queryReq.receiverIds != null and queryReq.receiverIds.size() > 0">
+                    fii.receiver_id IN
+                    <foreach collection="queryReq.receiverIds" item="item" open="(" separator="," close=")">
+                        #{item}
+                    </foreach>
+                </if>
+                <if test="queryReq.receiverIds != null and queryReq.receiverIds.size() > 0 and queryReq.receiverEmptySelected != null and queryReq.receiverEmptySelected">
+                    OR
+                </if>
+                <if test="queryReq.receiverEmptySelected != null and queryReq.receiverEmptySelected">
+                    fii.receiver_id IS NULL
+                </if>
+                )
+            </if>
+            <!--订单币别 currencyNames：-99 代表空值-->
+            <if test="queryReq.currencyNames != null and queryReq.currencyNames.size() > 0">
+                AND (
+                <foreach collection="queryReq.currencyNames" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null or item == '-99'">(fii.rel_order_currency IS NULL OR fii.rel_order_currency = '')</when>
+                        <otherwise>fii.rel_order_currency = #{item}</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <if test="queryReq.sourceOrderTypes != null and queryReq.sourceOrderTypes.size() > 0">
+                AND (
+                <foreach collection="queryReq.sourceOrderTypes" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null or item == -99">fii.source_order_type IS NULL</when>
+                        <otherwise>fii.source_order_type = #{item}</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!--是否报关 isDeclareCustomsList：仅采购订单关联的出口订单有值，-99 代表空值（未关联出口订单或交易信息为空）-->
+            <if test="queryReq.isDeclareCustomsList != null and queryReq.isDeclareCustomsList.size() > 0">
+                <choose>
+                    <!--只传 -99：仅查空值-->
+                    <when test="queryReq.isDeclareCustomsList.size() == 1 and queryReq.isDeclareCustomsList.contains(-99)">
+                        AND beot.is_declare_customs IS NULL
+                    </when>
+                    <!--包含 -99：空值与所选报关标识并集（报关标识只有 0/1，逐个拼接避免空项产生非法 SQL）-->
+                    <when test="queryReq.isDeclareCustomsList.contains(-99)">
+                        AND ( beot.is_declare_customs IS NULL
+                        <if test="queryReq.isDeclareCustomsList.contains(0)">
+                            OR beot.is_declare_customs = 0
+                        </if>
+                        <if test="queryReq.isDeclareCustomsList.contains(1)">
+                            OR beot.is_declare_customs = 1
+                        </if>
+                        )
+                    </when>
+                    <!--普通报关标识筛选-->
+                    <otherwise>
+                        AND beot.is_declare_customs IN
+                        <foreach collection="queryReq.isDeclareCustomsList" item="item" open="(" separator="," close=")">
+                            #{item}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        GROUP BY fii.rel_order_id
+        <choose>
+            <when test="queryReq.sorts != null and queryReq.sorts.size() > 0">
+                ORDER BY
+                <foreach collection="queryReq.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        <choose>
+                            <!--单据日期 bill_date：源单日期，case when取出-->
+                            <when test="sort.sortKey == 'bill_date'">
+                                CASE fii.rel_order_type
+                                WHEN 3  THEN bpob.order_date
+                                WHEN 24 THEN wsb.bill_date
+                                WHEN 26 THEN fpabb.bill_date
+                                WHEN 44 THEN fea.create_time
+                                WHEN 45 THEN fea.create_time
+                                WHEN 40 THEN asa.bill_date
+                                WHEN 41 THEN sro.bill_date
+                                WHEN 42 THEN ro.bill_date
+                                WHEN 43 THEN ro.bill_date
+                                END ${sort.sortValue}
+                            </when>
+                            <!--单据状态 bill_status-->
+                            <when test="sort.sortKey == 'bill_status'">
+                                CASE fii.rel_order_type
+                                WHEN 3  THEN bpob.order_status
+                                WHEN 24 THEN wsb.bill_status
+                                WHEN 26 THEN fpabb.bill_status
+                                WHEN 44 THEN fea.apply_status
+                                WHEN 45 THEN fea.apply_status
+                                WHEN 40 THEN asa.bill_status
+                                WHEN 41 THEN sro.bill_status
+                                WHEN 42 THEN ro.bill_status
+                                WHEN 43 THEN ro.bill_status
+                                END ${sort.sortValue}
+                            </when>
+                            <!--收票状态 invoice_status-->
+                            <when test="sort.sortKey == 'invoice_status'">
+                                CASE fii.rel_order_type
+                                WHEN 3  THEN bpob.invoice_status
+                                WHEN 24 THEN wsb.invoicing_status
+                                ELSE CASE
+                                    WHEN fii.invoiced_amount IS NULL OR fii.invoiced_amount &lt;= 0 THEN 1
+                                    WHEN fii.un_invoiced_amount IS NOT NULL AND fii.un_invoiced_amount &lt;= 0 THEN 3
+                                    ELSE 2
+                                END
+                                END ${sort.sortValue}
+                            </when>
+                            <!--源单类型 source_order_type-->
+                            <when test="sort.sortKey == 'source_order_type'">
+                                fii.source_order_type ${sort.sortValue}
+                            </when>
+                            <!--销售订单编号 sale_order_code-->
+                            <when test="sort.sortKey == 'sale_order_code'">
+                                CASE fii.rel_order_type WHEN 3 THEN bpob.sale_order_code END ${sort.sortValue}
+                            </when>
+                            <!--销售订单id/类型：采购订单关联的销售订单，case when取出-->
+                            <when test="sort.sortKey == 'sale_order_id'">
+                                CASE fii.rel_order_type WHEN 3 THEN bpob.sale_order_id END ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'sale_order_type'">
+                                CASE fii.rel_order_type WHEN 3 THEN bpob.sale_order_type END ${sort.sortValue}
+                            </when>
+                            <!--单据编号/类型：列表展示取源单，对应 rel_order_code/rel_order_type（fii 自身的 bill_code 预留未用）-->
+                            <when test="sort.sortKey == 'bill_code'">
+                                fii.rel_order_code ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'bill_type'">
+                                fii.rel_order_type ${sort.sortValue}
+                            </when>
+                            <!--业务伙伴：存的是名称字段 business_partner_name-->
+                            <when test="sort.sortKey == 'business_partner'">
+                                fii.business_partner_name ${sort.sortValue}
+                            </when>
+                            <!--收票人：进项发票创建人 create_by/create_name-->
+                            <when test="sort.sortKey == 'receiver_id'">
+                                fii.create_by ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'receiver_name'">
+                                fii.create_name ${sort.sortValue}
+                            </when>
+                            <!--订单金额/币别/本位币金额：实际字段带 rel_ 前缀-->
+                            <when test="sort.sortKey == 'order_amount'">
+                                fii.rel_order_amount ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'order_currency'">
+                                fii.rel_order_currency ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'base_currency_amount'">
+                                fii.rel_base_currency_amount ${sort.sortValue}
+                            </when>
+                            <!--是否报关：出口订单交易信息，case when取出-->
+                            <when test="sort.sortKey == 'is_declare_customs'">
+                                beot.is_declare_customs ${sort.sortValue}
+                            </when>
+                            <!--主表真实字段：制单人、已收票、未收票金额、异常/作废标识等-->
+                            <otherwise>
+                                fii.${sort.sortKey} ${sort.sortValue}
+                            </otherwise>
+                        </choose>
+                    </if>
+                </foreach>
+                , fii.is_abnormal DESC, invoiceStatus, fii.update_time DESC
+            </when>
+            <otherwise>
+                ORDER BY
+                fii.is_abnormal DESC,
+                invoiceStatus,
+                fii.update_time DESC,
+                fii.invoice_id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <select id="selectCreators" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(fii.rel_order_create_by, -99)            AS userId,
+                        IFNULL(su.real_name, fii.rel_order_create_name) AS realName
+        FROM fms_input_invoice fii
+                 LEFT JOIN sys_user su on su.user_id = fii.rel_order_create_by
+                 LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+                 LEFT JOIN biz_purchase_order_base bpob
+                           ON fii.rel_order_id = bpob.order_id AND fii.rel_order_type = 3
+                 LEFT JOIN wms_settlement_base wsb
+                           ON fii.rel_order_id = wsb.settlement_id AND fii.rel_order_type = 24
+                 LEFT JOIN fms_payment_apply_bill_base fpabb
+                           ON fii.rel_order_id = fpabb.bill_id AND fii.rel_order_type = 26
+                 LEFT JOIN fms_expense_apply fea ON fii.rel_order_id = fea.apply_id AND fii.rel_order_type IN (44, 45)
+                 LEFT JOIN biz_after_sales_order asa ON fii.rel_order_id = asa.id AND fii.rel_order_type = 40
+                 LEFT JOIN biz_sale_return_order sro ON fii.rel_order_id = sro.id AND fii.rel_order_type = 41
+                 LEFT JOIN biz_supply_return ro ON fii.rel_order_id = ro.id AND fii.rel_order_type IN (42, 43)
+        <where>
+            fii.delete_flag = 0
+            <if test="queryReq.orgId != null">
+                AND fii.org_id = #{queryReq.orgId}
+            </if>
+            <!--关键字：单据编号、业务伙伴、制单人、源单编号、销售订单编号、收票人-->
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND ( fii.rel_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.business_partner_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.rel_order_create_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.source_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR bpob.sale_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.create_name like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <!--单据日期（源单日期）orderTimeStart/orderTimeEnd-->
+            <if test="queryReq.orderTimeStart != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &gt;= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &lt;= #{queryReq.orderTimeEnd}
+            </if>
+            <if test="queryReq.funnelKeyword != null and queryReq.funnelKeyword != ''">
+                AND fii.rel_order_currency LIKE CONCAT('%', #{queryReq.funnelKeyword}, '%')
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN fii.rel_order_create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end,
+        fii.rel_order_create_by ASC,
+        fii.is_abnormal DESC,
+        fii.update_time DESC
+    </select>
+
+    <select id="selectCurrencies" resultType="java.lang.String">
+        SELECT DISTINCT CASE WHEN fii.rel_order_currency IS NULL OR fii.rel_order_currency = '' THEN '-99' ELSE fii.rel_order_currency END AS currency
+        FROM fms_input_invoice fii
+        LEFT JOIN sys_user su on su.user_id = fii.rel_order_create_by
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN biz_purchase_order_base bpob
+        ON fii.rel_order_id = bpob.order_id AND fii.rel_order_type = 3
+        LEFT JOIN wms_settlement_base wsb
+        ON fii.rel_order_id = wsb.settlement_id AND fii.rel_order_type = 24
+        LEFT JOIN fms_payment_apply_bill_base fpabb
+        ON fii.rel_order_id = fpabb.bill_id AND fii.rel_order_type = 26
+        LEFT JOIN fms_expense_apply fea ON fii.rel_order_id = fea.apply_id AND fii.rel_order_type IN (44, 45)
+        LEFT JOIN biz_after_sales_order asa ON fii.rel_order_id = asa.id AND fii.rel_order_type = 40
+        LEFT JOIN biz_sale_return_order sro ON fii.rel_order_id = sro.id AND fii.rel_order_type = 41
+        LEFT JOIN biz_supply_return ro ON fii.rel_order_id = ro.id AND fii.rel_order_type IN (42, 43)
+        <where>
+            fii.delete_flag = 0
+            <if test="queryReq.orgId != null">
+                AND fii.org_id = #{queryReq.orgId}
+            </if>
+            <!--关键字：单据编号、业务伙伴、制单人、源单编号、销售订单编号、收票人-->
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND ( fii.rel_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.business_partner_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.rel_order_create_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.source_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR bpob.sale_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.create_name like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <!--单据日期（源单日期）orderTimeStart/orderTimeEnd-->
+            <if test="queryReq.orderTimeStart != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &gt;= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &lt;= #{queryReq.orderTimeEnd}
+            </if>
+            <if test="queryReq.funnelKeyword != null and queryReq.funnelKeyword != ''">
+                AND fii.rel_order_currency LIKE CONCAT('%', #{queryReq.funnelKeyword}, '%')
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="item" index="idx">
+                <if test="item == '-99'">
+                    WHEN fii.rel_order_currency IS NULL OR fii.rel_order_currency = '' THEN 0
+                </if>
+                <if test="item != '-99'">
+                    WHEN fii.rel_order_currency = #{item} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN fii.rel_order_currency IS NULL OR fii.rel_order_currency = '' THEN 9999
+        ELSE 10000
+        END,
+        fii.rel_order_currency ASC,
+        fii.is_abnormal DESC,
+        fii.update_time DESC
+    </select>
+
+    <select id="receiverFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(fii.receiver_id, -99) AS userId,
+        fii.receiver_name AS realName
+        FROM fms_input_invoice fii
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN biz_purchase_order_base bpob
+        ON fii.rel_order_id = bpob.order_id AND fii.rel_order_type = 3
+        LEFT JOIN wms_settlement_base wsb
+        ON fii.rel_order_id = wsb.settlement_id AND fii.rel_order_type = 24
+        LEFT JOIN fms_payment_apply_bill_base fpabb
+        ON fii.rel_order_id = fpabb.bill_id AND fii.rel_order_type = 26
+        LEFT JOIN fms_expense_apply fea ON fii.rel_order_id = fea.apply_id AND fii.rel_order_type IN (44, 45)
+        LEFT JOIN biz_after_sales_order asa ON fii.rel_order_id = asa.id AND fii.rel_order_type = 40
+        LEFT JOIN biz_sale_return_order sro ON fii.rel_order_id = sro.id AND fii.rel_order_type = 41
+        LEFT JOIN biz_supply_return ro ON fii.rel_order_id = ro.id AND fii.rel_order_type IN (42, 43)
+
+        <where>
+            fii.delete_flag = 0
+            <if test="queryReq.orgId != null">
+                AND fii.org_id = #{queryReq.orgId}
+            </if>
+            <!--关键字：单据编号、业务伙伴、制单人、源单编号、销售订单编号、收票人-->
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND ( fii.rel_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.business_partner_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.rel_order_create_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.source_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR bpob.sale_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.create_name like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <!--单据日期（源单日期）orderTimeStart/orderTimeEnd-->
+            <if test="queryReq.orderTimeStart != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &gt;= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &lt;= #{queryReq.orderTimeEnd}
+            </if>
+            <if test="queryReq.funnelKeyword != null and queryReq.funnelKeyword != ''">
+                AND fii.receiver_name LIKE CONCAT('%', #{queryReq.funnelKeyword}, '%')
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(fii.receiver_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN fii.receiver_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(fii.receiver_name, '') = '' then 9999 else 10000 end,
+        fii.receiver_id ASC,
+        fii.is_abnormal DESC,
+        fii.update_time DESC
+    </select>
+
+    <select id="sourceTypeFunnel" resultType="com.huake.erp.model.base.vo.DownListTypeVo">
+        SELECT DISTINCT IFNULL(fii.source_order_type, -99)             AS type
+        FROM fms_input_invoice fii
+        LEFT JOIN sys_user su on su.user_id = fii.rel_order_create_by
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN biz_purchase_order_base bpob
+        ON fii.rel_order_id = bpob.order_id AND fii.rel_order_type = 3
+        LEFT JOIN wms_settlement_base wsb
+        ON fii.rel_order_id = wsb.settlement_id AND fii.rel_order_type = 24
+        LEFT JOIN fms_payment_apply_bill_base fpabb
+        ON fii.rel_order_id = fpabb.bill_id AND fii.rel_order_type = 26
+        LEFT JOIN fms_expense_apply fea ON fii.rel_order_id = fea.apply_id AND fii.rel_order_type IN (44, 45)
+        LEFT JOIN biz_after_sales_order asa ON fii.rel_order_id = asa.id AND fii.rel_order_type = 40
+        LEFT JOIN biz_sale_return_order sro ON fii.rel_order_id = sro.id AND fii.rel_order_type = 41
+        LEFT JOIN biz_supply_return ro ON fii.rel_order_id = ro.id AND fii.rel_order_type IN (42, 43)
+        <where>
+            fii.delete_flag = 0
+            <if test="queryReq.orgId != null">
+                AND fii.org_id = #{queryReq.orgId}
+            </if>
+            <!--关键字：单据编号、业务伙伴、制单人、源单编号、销售订单编号、收票人-->
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND ( fii.rel_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.business_partner_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.rel_order_create_name like concat('%', #{queryReq.keyword}, '%')
+                OR fii.source_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR bpob.sale_order_code like concat('%', #{queryReq.keyword}, '%')
+                OR fii.create_name like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <!--单据日期（源单日期）orderTimeStart/orderTimeEnd-->
+            <if test="queryReq.orderTimeStart != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &gt;= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND CASE fii.rel_order_type
+                WHEN 3  THEN bpob.order_date
+                WHEN 24 THEN wsb.bill_date
+                WHEN 26 THEN fpabb.bill_date
+                WHEN 44 THEN fea.create_time
+                WHEN 45 THEN fea.create_time
+                WHEN 40 THEN asa.bill_date
+                WHEN 41 THEN sro.bill_date
+                WHEN 42 THEN ro.bill_date
+                WHEN 43 THEN ro.bill_date
+                END &lt;= #{queryReq.orderTimeEnd}
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN fii.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end,
+        fii.create_by ASC,
+        fii.is_abnormal DESC,
+        fii.update_time DESC
+    </select>
+
+    <select id="selectTotalWrittenOffAmountWithInvoiceNums"
+            resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceInfoAmountVo">
+        SELECT foii.invoice_num, SUM(foii.written_off_amount)
+        FROM fms_output_invoice_info foii
+        LEFT JOIN fms_output_invoice foi
+        ON foii.invoice_id = foi.invoice_id
+        WHERE invoice_source = #{type} AND foi.org_id = #{orgId} AND foi.delete_flag = 0
+        <if test="invoiceNums != null and invoiceNums.size() != 0">
+            AND foii.invoice_num in
+            <foreach collection="invoiceNums" item="invoiceNum" index="index" open="(" close=")" separator=",">
+                #{invoiceNum}
+            </foreach>
+        </if>
+        group by invoice_num;
+    </select>
+
+
+    <select id="selectInvoiceInfo" resultType="com.huake.erp.fms.entity.FmsConfirmedInvoiceInfo">
+        SELECT invoice_num, invoice_amount, invoice_date, is_tax, total_amount
+        FROM fms_confirmed_invoice_info fcii
+        WHERE fcii.org_id = #{orgId}
+          AND fcii.invoice_num = #{invoiceNum}
+    </select>
+
+    <select id="selectBusinessPartners" resultType="java.lang.String">
+        SELECT DISTINCT fii.business_partner FROM fms_input_invoice fii
+        WHERE fii.delete_flag = 0
+          -- and fii.business_partner is not null
+          AND org_id = #{orgId} ${queryReq.params.dataScope}
+    </select>
+
+    <select id="getCompletedRelationOrders" resultType="com.huake.erp.fms.entity.FmsInputInvoiceRelationOrder">
+        SELECT fiiro.*
+        FROM fms_input_invoice_relation_order fiiro
+        LEFT JOIN fms_input_invoice fii on fiiro.invoice_id = fii.invoice_id
+        WHERE fiiro.source_order_id in
+        <foreach collection="ids" item="id" index="index" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        AND fii.bill_status = 3 and fii.is_red_bill = false AND fiiro.is_redReverse = false AND fii.org_id = #{orgId}
+    </select>
+
+    <select id="getPurchaseReconciliationInvoiceData"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseReconciliationInvoiceInfoRespVo">
+        SELECT DISTINCT
+               foii.source_order_id    AS purchaseOrderId,
+               bpob.submit_date        AS submitDate,
+               bpob.currency_name      AS currencyName,
+               foii.invoice_date       AS invoiceDate,
+               fii.create_name         AS createName,
+               fii.invoice_id          AS invoiceId,
+               fii.bill_code           AS invoiceCode,
+               fii.bill_status         AS invoiceStatus,
+               foii.invoice_num        AS invoiceNumber,
+               foii.invoice_amount     AS invoiceAmount,
+               foii.written_off_amount AS writeOffAmount,
+               fiiro.currency_type     AS currencyType
+        FROM fms_output_invoice_info foii
+                 LEFT JOIN fms_input_invoice fii on foii.invoice_id = fii.invoice_id
+                 LEFT JOIN fms_input_invoice_relation_order fiiro on foii.invoice_id = fiiro.invoice_id
+                 LEFT JOIN biz_purchase_order_base bpob ON bpob.order_id = foii.source_order_id
+        where fiiro.source_order_type = 3
+          AND fii.bill_status = 3
+          and foii.source_order_id IN
+        <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="getOrdersNoTenant"
+            resultType="com.huake.erp.fms.entity.FmsInputInvoiceOld">
+        SELECT fii.*
+        FROM fms_input_invoice fii
+        WHERE fii.delete_flag = 0
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM fms_input_invoice fii
+        LEFT JOIN fms_input_invoice_relation_order fiiro on fiiro.invoice_id = fii.invoice_id
+        <where>
+            fii.invoice_id = #{queryReq.orderId}
+            AND fii.org_id = #{queryReq.orgId}
+            ${queryReq.params.dataScope}
+            AND fii.delete_flag = 0
+        </where>
+    </select>
+
+    <!-- 相关单据-查询业务伙伴名下未生成进项发票的采购订单（排除已选中的单据，选中的不再展示） -->
+    <select id="selectRelPurchaseOrdersBySupplierId" resultType="com.huake.erp.fms.vo.resp.FmsInputRelatedDocsEditVo">
+        SELECT fii.invoice_id as invoiceOrderId,
+                fii.rel_order_id,
+                fii.rel_order_code,
+                bpob.order_date as billDate,
+                fii.rel_order_type,
+                bpob.order_status as billStatus,
+                fii.rel_order_amount,
+                fii.rel_order_currency,
+                fii.rel_base_currency_amount,
+                bpob.invoice_status AS invoicedStatus,
+                fii.un_invoiced_amount,
+                fii.invoiced_amount,
+                fii.source_order_id,
+                fii.source_order_code,
+                fii.source_order_type,
+                beot.is_declare_customs
+        FROM fms_input_invoice fii
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN biz_purchase_order_base bpob on fii.rel_order_id = bpob.order_id
+        LEFT JOIN biz_export_order_trade beot on beot.export_od_id = bpob.sale_order_id and bpob.sale_order_type = 13
+        <where>
+            fii.rel_order_type = 3  AND fii.delete_flag = 0 AND fii.un_invoiced_amount >= 0.01 AND fii.order_freeze_status = 0
+            <if test="query.orgId != null">
+                AND fii.org_id = #{query.orgId}
+            </if>
+            AND fii.business_partner_id = #{query.businessPartnerId}
+            <if test="query.billStatus != null and query.billStatus.size() > 0">
+                AND bpob.order_status IN
+                <foreach collection="query.billStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.orderCurrency != null and query.orderCurrency.size() > 0">
+                AND fii.rel_order_currency IN
+                <foreach collection="query.orderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.relOrderCurrency != null and query.relOrderCurrency.size() > 0">
+                AND bpob.currency_id IN
+                <foreach collection="query.relOrderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.invoicedStatus != null and query.invoicedStatus.size() > 0">
+                AND bpob.invoice_status IN
+                <foreach collection="query.invoicedStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 是否报关筛选：null表示字段为空（非出口采购单未关联报关信息） -->
+            <if test="query.isCustoms != null and query.isCustoms.size() > 0">
+                AND (
+                <foreach collection="query.isCustoms" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null">beot.is_declare_customs IS NULL</when>
+                        <otherwise>beot.is_declare_customs = #{item}</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!-- 源单类型筛选：-99表示字段为空 -->
+            <if test="query.sourceOrderType != null and query.sourceOrderType.size() > 0">
+                AND (
+                <foreach collection="query.sourceOrderType" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null or item == -99">fii.source_order_type IS NULL</when>
+                        <otherwise>fii.source_order_type = #{item}</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!-- 排除已选中的单据id（选中的不再展示） -->
+            <if test="query.selectedRelOrderIds != null and query.selectedRelOrderIds.size() > 0">
+                AND fii.rel_order_id NOT IN
+                <foreach collection="query.selectedRelOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            ${query.params.dataScope}
+        </where>
+        <choose>
+            <when test="query.sortField != null and query.sortField != '' and query.sortOrder != null and query.sortOrder != ''">
+                ORDER BY
+                <choose>
+                    <!--单据状态 bill_status-->
+                    <when test="query.sortField == 'relOrderAmount'">
+                        fii.rel_order_amount ${query.sortOrder}
+                    </when>
+                    <when test="query.sortField == 'relBaseCurrencyAmount'">
+                        fii.rel_base_currency_amount ${query.sortOrder   }
+                    </when>
+                    <when test="query.sortField == 'billDate'">
+                        bpob.order_date ${query.sortOrder}
+                    </when>
+                    <when test="query.sortField == 'unInvoicedAmount'">
+                        fii.un_invoiced_amount ${query.sortOrder}
+                    </when>
+                </choose>
+            </when>
+            <otherwise>
+                ORDER BY bpob.order_date DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 相关单据-查询承运商名下已经生成进项发票的物流结算单（排除已选中的单据） -->
+    <select id="selectRelWmsSettlementsByCarrierId" resultType="com.huake.erp.fms.vo.resp.FmsInputRelatedDocsEditVo">
+        SELECT fii.invoice_id as invoiceOrderId,
+                fii.rel_order_id,
+                fii.rel_order_code,
+                wsb.bill_date,
+                fii.rel_order_type,
+                wsb.bill_status,
+                fii.rel_order_amount,
+                fii.rel_order_currency,
+                fii.rel_base_currency_amount,
+                wsb.invoicing_status AS invoicedStatus,
+                fii.un_invoiced_amount,
+                fii.invoiced_amount,
+                fii.source_order_id,
+                fii.source_order_code,
+                fii.source_order_type
+        FROM fms_input_invoice fii
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN wms_settlement_base wsb on fii.rel_order_id = wsb.settlement_id
+        <where>
+            fii.rel_order_type = 24  AND fii.delete_flag = 0 AND fii.un_invoiced_amount >= 0.01 AND fii.order_freeze_status = 0
+            <if test="query.orgId != null">
+                AND fii.org_id = #{query.orgId}
+            </if>
+            AND fii.business_partner_id = #{query.businessPartnerId}
+            <if test="query.billStatus != null and query.billStatus.size() > 0">
+                AND wsb.bill_status IN
+                <foreach collection="query.billStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.orderCurrency != null and query.orderCurrency.size() > 0">
+                AND wsb.rel_order_currency IN
+                <foreach collection="query.orderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.relOrderCurrency != null and query.relOrderCurrency.size() > 0">
+                AND wsb.currency_id IN
+                <foreach collection="query.relOrderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.invoicedStatus != null and query.invoicedStatus.size() > 0">
+                AND wsb.invoicing_status IN
+                <foreach collection="query.invoicedStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 源单类型筛选：-99表示字段为空 -->
+            <if test="query.sourceOrderType != null and query.sourceOrderType.size() > 0">
+                AND (
+                <foreach collection="query.sourceOrderType" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null or item == -99">fii.source_order_type IS NULL</when>
+                        <otherwise>fii.source_order_type = #{item}</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+
+            <!-- GGXM-5948：物流结算单无报关字段（仅采购订单关联出口订单有报关），按是否报关筛选时"是/否"无匹配、"空"全部返回 -->
+            <if test="query.isCustoms != null and query.isCustoms.size() > 0">
+                AND (
+                <foreach collection="query.isCustoms" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null">1 = 1</when>
+                        <otherwise>1 = 2</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!-- 排除已选中的单据id（选中的不再展示） -->
+            <if test="query.selectedRelOrderIds != null and query.selectedRelOrderIds.size() > 0">
+                AND fii.rel_order_id NOT IN
+                <foreach collection="query.selectedRelOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            ${query.params.dataScope}
+        </where>
+        <choose>
+            <when test="query.sortField != null and query.sortField != '' and query.sortOrder != null and query.sortOrder != ''">
+                ORDER BY
+                    <choose>
+                        <!--单据状态 bill_status-->
+                        <when test="query.sortField == 'relOrderAmount'">
+                            fii.rel_order_amount ${query.sortOrder}
+                        </when>
+                        <when test="query.sortField == 'relBaseCurrencyAmount'">
+                            fii.rel_base_currency_amount ${query.sortOrder   }
+                        </when>
+                        <when test="query.sortField == 'billDate'">
+                            wsb.bill_date ${query.sortOrder}
+                        </when>
+                        <when test="query.sortField == 'unInvoicedAmount'">
+                            fii.un_invoiced_amount ${query.sortOrder}
+                        </when>
+                    </choose>
+            </when>
+            <otherwise>
+                ORDER BY wsb.bill_date DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 相关单据-查询收款账户名下已生成进项发票的付款申请单（排除已选中的单据） -->
+    <select id="selectRelPaymentApplyBillsByAccountId" resultType="com.huake.erp.fms.vo.resp.FmsInputRelatedDocsEditVo">
+        SELECT fii.invoice_id as invoiceOrderId,
+            fii.rel_order_id,
+            fii.rel_order_code,
+            fpbb.bill_date,
+            fii.rel_order_type,
+            fpbb.bill_status,
+            fii.rel_order_amount,
+            fii.rel_order_currency,
+            fii.rel_base_currency_amount,
+            fii.un_invoiced_amount,
+            fii.invoiced_amount,
+            fii.source_order_id,
+            fii.source_order_code,
+            fii.source_order_type
+        FROM fms_input_invoice fii
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN fms_payment_apply_bill_base fpbb  on fii.rel_order_id = fpbb.bill_id
+        <where>
+            fii.rel_order_type = 26  AND fii.delete_flag = 0 AND fii.un_invoiced_amount >= 0.01 AND fii.order_freeze_status = 0
+            <if test="query.orgId != null">
+                AND fii.org_id = #{query.orgId}
+            </if>
+            <!-- 产品口径：业务伙伴名称可修改，改用业务伙伴ID匹配，名称作兜底 -->
+            <choose>
+                <when test="query.businessPartnerId != null">
+                    AND fii.business_partner_id = #{query.businessPartnerId}
+                </when>
+                <otherwise>
+                    AND fii.business_partner_name = #{query.businessPartnerName}
+                </otherwise>
+            </choose>
+            <if test="query.billStatus != null and query.billStatus.size() > 0">
+                AND fpbb.bill_status IN
+                <foreach collection="query.billStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.orderCurrency != null and query.orderCurrency.size() > 0">
+                AND fii.rel_order_currency IN
+                <foreach collection="query.orderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.relOrderCurrency != null and query.relOrderCurrency.size() > 0">
+                AND fpbb.currency_id IN
+                <foreach collection="query.relOrderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 源单类型筛选：-99表示字段为空 -->
+            <if test="query.sourceOrderType != null and query.sourceOrderType.size() > 0">
+                AND (
+                <foreach collection="query.sourceOrderType" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null or item == -99">fii.source_order_type IS NULL</when>
+                        <otherwise>fii.source_order_type = #{item}</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!-- GGXM-5948：付款申请单无报关字段（仅采购订单关联出口订单有报关），按是否报关筛选时"是/否"无匹配、"空"全部返回 -->
+            <if test="query.isCustoms != null and query.isCustoms.size() > 0">
+                AND (
+                <foreach collection="query.isCustoms" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null">1 = 1</when>
+                        <otherwise>1 = 2</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!-- 排除已选中的单据id（选中的不再展示） -->
+            <if test="query.selectedRelOrderIds != null and query.selectedRelOrderIds.size() > 0">
+                AND fii.rel_order_id NOT IN
+                <foreach collection="query.selectedRelOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            ${query.params.dataScope}
+        </where>
+        <choose>
+            <when test="query.sortField != null and query.sortField != '' and query.sortOrder != null and query.sortOrder != ''">
+                ORDER BY
+                <choose>
+                    <!--单据状态 bill_status-->
+                    <when test="query.sortField == 'relOrderAmount'">
+                        fii.rel_order_amount ${query.sortOrder}
+                    </when>
+                    <when test="query.sortField == 'relBaseCurrencyAmount'">
+                        fii.rel_base_currency_amount ${query.sortOrder   }
+                    </when>
+                    <when test="query.sortField == 'billDate'">
+                        fpbb.bill_date ${query.sortOrder}
+                    </when>
+                    <when test="query.sortField == 'unInvoicedAmount'">
+                        fii.un_invoiced_amount ${query.sortOrder}
+                    </when>
+                </choose>
+            </when>
+            <otherwise>
+                ORDER BY fpbb.bill_date DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 相关单据-查询收款账户名下未生成进项发票的费用/差旅报销单（排除已选中的单据） -->
+    <select id="selectRelExpenseAppliesByAccountName" resultType="com.huake.erp.fms.vo.resp.FmsInputRelatedDocsEditVo">
+        SELECT fii.invoice_id as invoiceOrderId,
+            fii.rel_order_id,
+            fii.rel_order_code,
+            fea.create_time as billDate,
+            fii.rel_order_type,
+            fea.apply_status AS billStatus,
+            fii.rel_order_amount,
+            fii.rel_order_currency,
+            fii.rel_base_currency_amount,
+            null AS invoicedStatus,
+            fii.un_invoiced_amount,
+            fii.invoiced_amount,
+            fii.source_order_id,
+            fii.source_order_code,
+            fii.source_order_type
+        FROM fms_input_invoice fii
+        LEFT JOIN bp_charge_user bcu ON fii.business_partner_id = bcu.obj_id
+        LEFT JOIN fms_expense_apply fea on fii.rel_order_id = fea.apply_id
+        LEFT JOIN biz_after_sales_order asa ON fii.rel_order_id = asa.id AND fii.rel_order_type = 40
+        LEFT JOIN biz_sale_return_order sro ON fii.rel_order_id = sro.id AND fii.rel_order_type = 41
+        LEFT JOIN biz_supply_return ro ON fii.rel_order_id = ro.id AND fii.rel_order_type IN (42, 43)
+        <where>
+            fii.rel_order_type = #{query.relOrderType}  AND fii.delete_flag = 0 AND fii.un_invoiced_amount >= 0.01 AND fii.order_freeze_status = 0
+            <if test="query.orgId != null">
+                AND fii.org_id = #{query.orgId}
+            </if>
+            <!-- 产品口径：业务伙伴名称可修改，改用业务伙伴ID匹配，名称作兜底 -->
+            <choose>
+                <when test="query.businessPartnerId != null">
+                    AND fii.business_partner_id = #{query.businessPartnerId}
+                </when>
+                <otherwise>
+                    AND fii.business_partner_name = #{query.businessPartnerName}
+                </otherwise>
+            </choose>
+            <if test="query.billStatus != null and query.billStatus.size() > 0">
+                AND fea.apply_status IN
+                <foreach collection="query.billStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.orderCurrency != null and query.orderCurrency.size() > 0">
+                AND fii.rel_order_currency IN
+                <foreach collection="query.orderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.relOrderCurrency != null and query.relOrderCurrency.size() > 0">
+                AND fea.currency_id IN
+                <foreach collection="query.relOrderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 源单类型筛选：-99表示字段为空 -->
+            <if test="query.sourceOrderType != null and query.sourceOrderType.size() > 0">
+                AND (
+                <foreach collection="query.sourceOrderType" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null or item == -99">fii.source_order_type IS NULL</when>
+                        <otherwise>fii.source_order_type = #{item}</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!-- GGXM-5948：费用/差旅报销单无报关字段（仅采购订单关联出口订单有报关），按是否报关筛选时"是/否"无匹配、"空"全部返回 -->
+            <if test="query.isCustoms != null and query.isCustoms.size() > 0">
+                AND (
+                <foreach collection="query.isCustoms" item="item" separator=" OR ">
+                    <choose>
+                        <when test="item == null">1 = 1</when>
+                        <otherwise>1 = 2</otherwise>
+                    </choose>
+                </foreach>
+                )
+            </if>
+            <!-- 排除已选中的单据id（选中的不再展示） -->
+            <if test="query.selectedRelOrderIds != null and query.selectedRelOrderIds.size() > 0">
+                AND fii.rel_order_id NOT IN
+                <foreach collection="query.selectedRelOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            ${query.params.dataScope}
+        </where>
+        <choose>
+            <when test="query.sortField != null and query.sortField != '' and query.sortOrder != null and query.sortOrder != ''">
+                ORDER BY
+                <choose>
+                    <!--单据状态 bill_status-->
+                    <when test="query.sortField == 'relOrderAmount'">
+                        fii.rel_order_amount ${query.sortOrder}
+                    </when>
+                    <when test="query.sortField == 'relBaseCurrencyAmount'">
+                        fii.rel_base_currency_amount ${query.sortOrder   }
+                    </when>
+                    <when test="query.sortField == 'billDate'">
+                        fea.create_time ${query.sortOrder}
+                    </when>
+                    <when test="query.sortField == 'unInvoicedAmount'">
+                        fii.un_invoiced_amount ${query.sortOrder}
+                    </when>
+                </choose>
+            </when>
+            <otherwise>
+                ORDER BY fea.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 新增收票-供货商下拉列表（逻辑与 getBusinessPartners 供货商部分一致） -->
+    <select id="selectSupplierDownList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT supplier_id   AS id,
+               supplier_name AS value,
+               supplier_code AS code
+        FROM bp_supplier_archives_base
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+            AND status = 0
+            AND supplier_type = 0
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (supplier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+              OR supplier_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        ORDER BY supplier_id
+    </select>
+
+    <!-- 新增收票-承运商下拉列表（逻辑与 getBusinessPartners 承运商部分一致） -->
+    <select id="selectCarrierDownList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT carrier_id   AS id,
+               carrier_name AS value,
+               carrier_code AS code
+        FROM bp_carrier_archives_base
+        WHERE delete_flag = 0 AND status = 0
+          AND org_id = #{orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (carrier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+              OR carrier_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        ORDER BY carrier_id
+    </select>
+
+    <select id="serRelatedPurchaseDocs" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT carrier_id   AS id,
+        carrier_name AS value,
+        carrier_code AS code
+        FROM bp_carrier_archives_base
+        WHERE delete_flag = 0
+        AND org_id = #{orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (carrier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR carrier_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        ORDER BY carrier_name
+    </select>
+
+    <select id="selectOrderCurrencyDownList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+            IFNULL( COALESCE(
+            bpob.currency_id,
+            wsb.currency_id,
+            fpabb.currency_id,
+            fea.currency_id
+            ) , -99) AS id,
+            IFNULL( COALESCE(
+            CASE WHEN bpob.currency_id IS NOT NULL THEN bpob.currency_name END,
+            CASE WHEN wsb.currency_id IS NOT NULL THEN wsb.currency_name END,
+            CASE WHEN fpabb.currency_id IS NOT NULL THEN fpabb.currency_name END,
+            CASE WHEN fea.currency_id IS NOT NULL THEN fea.currency_name END
+            ), '') AS value
+        FROM fms_input_invoice fii
+        -- 类型3：采购订单
+        LEFT JOIN biz_purchase_order_base bpob
+        ON fii.rel_order_id = bpob.order_id
+        AND fii.rel_order_type = 3
+        -- 类型24：wms结算单
+        LEFT JOIN wms_settlement_base wsb
+        ON fii.rel_order_id = wsb.settlement_id
+        AND fii.rel_order_type = 24
+        LEFT JOIN fms_payment_apply_bill_base fpabb
+        ON fii.rel_order_id = fpabb.bill_id
+        AND fii.rel_order_type = 26
+        LEFT JOIN fms_expense_apply fea ON fii.rel_order_id = fea.apply_id
+        AND (fii.rel_order_type = 44 or fii.rel_order_type = 45)
+        LEFT JOIN biz_after_sales_order asa ON fii.rel_order_id = asa.id AND fii.rel_order_type = 40
+        LEFT JOIN biz_sale_return_order sro ON fii.rel_order_id = sro.id AND fii.rel_order_type = 41
+        LEFT JOIN biz_supply_return ro ON fii.rel_order_id = ro.id AND fii.rel_order_type IN (42, 43)
+        <where>
+            fii.delete_flag = 0 AND fii.un_invoiced_amount >= 0.01 AND fii.order_freeze_status = 0
+            <if test="query.orgId != null">
+                AND fii.org_id = #{query.orgId}
+            </if>
+            <if test="query.relOrderType != null">
+                AND fii.rel_order_type = #{query.relOrderType}
+            </if>
+            <if test="query.businessPartnerId != null">
+                AND fii.business_partner_id = #{query.businessPartnerId}
+            </if>
+            <if test="query.selectedRelOrderIds != null and query.selectedRelOrderIds.size() > 0">
+                AND fii.rel_order_id NOT IN
+                <foreach collection="query.selectedRelOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                AND COALESCE(
+                CASE WHEN bpob.currency_id IS NOT NULL THEN bpob.currency_name END,
+                CASE WHEN wsb.currency_id IS NOT NULL THEN wsb.currency_name END,
+                CASE WHEN fpabb.currency_id IS NOT NULL THEN fpabb.currency_name END,
+                CASE WHEN fea.currency_id IS NOT NULL THEN fea.currency_name END
+                ) LIKE CONCAT('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY IFNULL( COALESCE(bpob.currency_id, wsb.currency_id, fpabb.currency_id, fea.currency_id), -99),
+         IFNULL( COALESCE(
+         CASE WHEN bpob.currency_id IS NOT NULL THEN bpob.currency_name END,
+         CASE WHEN wsb.currency_id IS NOT NULL THEN wsb.currency_name END,
+         CASE WHEN fpabb.currency_id IS NOT NULL THEN fpabb.currency_name END,
+         CASE WHEN fea.currency_id IS NOT NULL THEN fea.currency_name END
+         ), '')
+        ORDER BY
+        CASE
+        <if test="query.funnelSorts != null and query.funnelSorts.size() > 0">
+            <foreach collection="query.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(value, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN IFNULL( COALESCE(bpob.currency_id, wsb.currency_id, fpabb.currency_id, fea.currency_id), -99) = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(value, '') = '' then 9999 else 10000 end, IFNULL( COALESCE(bpob.currency_id, wsb.currency_id, fpabb.currency_id, fea.currency_id), -99) ASC
+    </select>
+
+</mapper>

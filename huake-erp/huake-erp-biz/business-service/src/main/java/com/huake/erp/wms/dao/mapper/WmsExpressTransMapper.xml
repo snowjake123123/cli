@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsExpressTransMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsExpressTrans">
+        <!--@Table wms_express_trans-->
+        <id property="transId" column="trans_id" jdbcType="BIGINT"/>
+        <result property="transCode" column="trans_code" jdbcType="VARCHAR"/>
+        <result property="transDate" column="trans_date" jdbcType="TIMESTAMP"/>
+        <result property="transStatus" column="trans_status" jdbcType="INTEGER"/>
+        <result property="totalCost" column="total_cost" jdbcType="DECIMAL"/>
+        <result property="currencyId" column="currency_id" jdbcType="BIGINT"/>
+        <result property="currencyName" column="currency_name" jdbcType="VARCHAR"/>
+        <result property="baseCurrencyAmount" column="base_currency_amount" jdbcType="DECIMAL"/>
+        <result property="settlementMethodId" column="settlement_method_id" jdbcType="BIGINT"/>
+        <result property="settlementMethodName" column="settlement_method_name" jdbcType="VARCHAR"/>
+        <result property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="deptName" column="dept_name" jdbcType="VARCHAR"/>
+        <result property="instanceId" column="instance_id" jdbcType="BIGINT"/>
+        <result property="approvalStatus" column="approval_status" jdbcType="INTEGER"/>
+        <result property="carrierName" column="carrier_name" jdbcType="VARCHAR"/>
+        <result property="logisticsNo" column="logistics_no" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select wet.trans_id,
+               wet.trans_code,
+               wet.trans_date,
+               wet.trans_status,
+               wet.total_cost,
+               wet.base_currency_amount,
+               wet.currency_id,
+               wet.currency_name,
+               wet.settlement_method_id,
+               wet.settlement_method_name,
+               wet.dept_id,
+               wet.dept_name,
+               wet.instance_id,
+               wet.approval_status,
+               (select group_concat(distinct we1.logistics_no) from wms_express we1 where we1.trans_id = wet.trans_id group by we1.trans_id) as logistics_no,
+               (select group_concat(distinct we2.carrier_name) from wms_express we2 where we2.trans_id = wet.trans_id group by we2.trans_id) as carrier_name,
+               wet.delete_flag,
+               wet.create_by,
+               wet.create_name,
+               wet.create_time,
+               wet.update_by,
+               wet.update_time,
+               wet.org_id,
+               wet.tenant_id
+        from wms_express_trans wet
+                 left join wms_express we on we.trans_id = wet.trans_id
+    </sql>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        where wet.trans_id = #{transId}
+        group by wet.trans_id
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getList" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            wet.delete_flag = 0 and wet.org_id = #{condition.orgId}
+            <if test="condition.transStatus != null and condition.transStatus.size() > 0 ">
+                and wet.trans_status in
+                <foreach collection="condition.transStatus" item="transStatus" open="(" separator="," close=")">
+                    #{transStatus}
+                </foreach>
+            </if>
+            <if test="condition.deptIdList != null and condition.deptIdList.size() > 0">
+                and wet.dept_id in
+                <foreach collection="condition.deptIdList" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="condition.approvalStatus != null and condition.approvalStatus.size() > 0">
+                and wet.approval_status in
+                <foreach collection="condition.approvalStatus" item="approvalStatus" open="(" separator="," close=")">
+                    #{approvalStatus}
+                </foreach>
+            </if>
+            <if test="condition.settlementMethodIdList != null and condition.settlementMethodIdList.size() > 0">
+                and wet.settlement_method_id in
+                <foreach collection="condition.settlementMethodIdList" item="settlementMethodId" open="(" separator=","
+                         close=")">
+                    #{settlementMethodId}
+                </foreach>
+            </if>
+            <if test="condition.createByList != null and condition.createByList.size() > 0">
+                and wet.create_by in
+                <foreach collection="condition.createByList" item="createBy" open="(" separator="," close=")">
+                    #{createBy}
+                </foreach>
+            </if>
+            <if test="condition.logisticsNoList != null and condition.logisticsNoList.size() > 0">
+                and we.logistics_no in
+                <foreach collection="condition.logisticsNoList" item="logisticsNo" open="(" separator="," close=")">
+                    #{logisticsNo}
+                </foreach>
+            </if>
+            <if test="condition.carrierIdList != null and condition.carrierIdList.size() > 0">
+                and we.carrier_id in
+                <foreach collection="condition.carrierIdList" item="carrierId" open="(" separator="," close=")">
+                    #{carrierId}
+                </foreach>
+            </if>
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                wet.trans_code like concat('%',#{condition.keyword},'%') or
+                wet.create_name like concat('%',#{condition.keyword},'%') or
+                we.logistics_no like concat('%',#{condition.keyword},'%') OR
+                we.carrier_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.startTime != null">
+                and wet.trans_date <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wet.trans_date <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${condition.params.dataScope}
+        </where>
+        group by wet.trans_id
+        order by
+        <choose>
+            <when test="condition.transDateSort != null and condition.transDateSort != '' and condition.transDateSort == 'desc' ">
+                wet.trans_status asc, wet.update_time desc
+            </when>
+            <when test="condition.transDateSort != null and condition.transDateSort != '' and condition.transDateSort == 'asc' ">
+                wet.trans_status asc, wet.update_time asc
+            </when>
+            <otherwise>
+                wet.trans_status asc, wet.update_time desc
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getFunnelData" resultMap="BaseResultMap">
+        select
+        wet.dept_id,
+        sd.dept_name,
+        wet.create_by,
+        su.real_name as create_name,
+        we2.carrier_name
+        from wms_express_trans wet
+        left join wms_express we on we.trans_id = wet.trans_id
+        left join wms_express we2 on we2.trans_id = wet.trans_id
+        left join sys_user su on su.user_id = wet.create_by
+        left join sys_dept sd on sd.dept_id = wet.dept_id
+        <where>
+            wet.delete_flag = 0 and wet.org_id = #{condition.orgId}
+            <if test="condition.transStatus != null and condition.transStatus.size() > 0 ">
+                and wet.trans_status in
+                <foreach collection="condition.transStatus" item="transStatus" open="(" separator="," close=")">
+                    #{transStatus}
+                </foreach>
+            </if>
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                wet.trans_code like concat('%',#{condition.keyword},'%') or
+                wet.create_name like concat('%',#{condition.keyword},'%') or
+                we.logistics_no like concat('%',#{condition.keyword},'%') OR
+                we.carrier_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.startTime != null">
+                and wet.trans_date <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wet.trans_date <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${condition.params.dataScope}
+        </where>
+        group by wet.trans_id
+        order by wet.trans_id
+    </select>
+    <select id="getListNoPermission" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            wet.delete_flag = 0 and wet.org_id = #{condition.orgId}
+            <if test="condition.transStatus != null and condition.transStatus.size() > 0 ">
+                and wet.trans_status in
+                <foreach collection="condition.transStatus" item="transStatus" open="(" separator="," close=")">
+                    #{transStatus}
+                </foreach>
+            </if>
+            <if test="condition.deptIdList != null and condition.deptIdList.size() > 0">
+                and wet.dept_id in
+                <foreach collection="condition.deptIdList" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="condition.approvalStatus != null and condition.approvalStatus.size() > 0">
+                and wet.approval_status in
+                <foreach collection="condition.approvalStatus" item="approvalStatus" open="(" separator="," close=")">
+                    #{approvalStatus}
+                </foreach>
+            </if>
+            <if test="condition.settlementMethodIdList != null and condition.settlementMethodIdList.size() > 0">
+                and wet.settlement_method_id in
+                <foreach collection="condition.settlementMethodIdList" item="settlementMethodId" open="(" separator=","
+                         close=")">
+                    #{settlementMethodId}
+                </foreach>
+            </if>
+            <if test="condition.createByList != null and condition.createByList.size() > 0">
+                and wet.create_by in
+                <foreach collection="condition.createByList" item="createBy" open="(" separator="," close=")">
+                    #{createBy}
+                </foreach>
+            </if>
+            <if test="condition.logisticsNoList != null and condition.logisticsNoList.size() > 0">
+                and we.logistics_no in
+                <foreach collection="condition.logisticsNoList" item="logisticsNo" open="(" separator="," close=")">
+                    #{logisticsNo}
+                </foreach>
+            </if>
+            <if test="condition.carrierIdList != null and condition.carrierIdList.size() > 0">
+                and we.carrier_id in
+                <foreach collection="condition.carrierIdList" item="carrierId" open="(" separator="," close=")">
+                    #{carrierId}
+                </foreach>
+            </if>
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                wet.trans_code like concat('%',#{condition.keyword},'%') or
+                wet.create_name like concat('%',#{condition.keyword},'%') or
+                we.logistics_no like concat('%',#{condition.keyword},'%') OR
+                we.carrier_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.startTime != null">
+                and wet.trans_date <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wet.trans_date <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+        </where>
+        group by wet.trans_id
+        order by
+        <choose>
+            <when test="condition.transDateSort != null and condition.transDateSort != '' and condition.transDateSort == 'desc' ">
+                wet.trans_date desc, wet.update_time desc
+            </when>
+            <when test="condition.transDateSort != null and condition.transDateSort != '' and condition.transDateSort == 'asc' ">
+                wet.trans_date asc, wet.update_time asc
+            </when>
+            <otherwise>
+                wet.create_time desc, wet.trans_id desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_express_trans wet
+        <where>
+            wet.trans_id = #{condition.orderId}
+            and wet.org_id = #{condition.orgId}
+            ${condition.params.dataScope}
+            and wet.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

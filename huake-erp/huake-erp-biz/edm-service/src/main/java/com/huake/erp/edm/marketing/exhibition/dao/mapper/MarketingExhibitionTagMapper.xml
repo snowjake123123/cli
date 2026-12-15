@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.marketing.exhibition.dao.MarketingExhibitionTagMapper">
+
+    <select id="listOrgTags" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionTagListRespVo">
+        SELECT
+            mt.id AS tag_id,
+            mt.tag_name,
+            mt.color
+        FROM marketing_exhibition_tag mt
+        WHERE mt.delete_flag = 0
+          AND mt.tenant_id = #{tenantId}
+          AND mt.org_id = #{orgId}
+          AND mt.tag_scope = 1
+        ORDER BY mt.id DESC
+    </select>
+
+    <select id="listDisplayTagsByExhibitionIds" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionTagRespVo">
+        SELECT
+            mtr.exhibition_id,
+            mt.id AS tag_id,
+            mt.tag_name,
+            mt.color,
+            CASE WHEN mt.tag_scope = 2 THEN 1 ELSE 0 END AS system_flag,
+            1 AS selected_flag
+        FROM marketing_exhibition_tag_rel mtr
+        INNER JOIN marketing_exhibition_tag mt ON mt.id = mtr.tag_id AND mt.delete_flag = 0
+        WHERE mtr.delete_flag = 0
+          AND mtr.exhibition_id IN
+        <foreach collection="exhibitionIds" item="item" open="(" close=")" separator=",">
+            #{item}
+        </foreach>
+          AND (
+              (mtr.tenant_id = #{tenantId} AND mtr.org_id = #{orgId} AND mtr.tag_scope = 1)
+              OR mtr.tag_scope = 2
+          )
+        ORDER BY mt.tag_scope ASC, mt.id DESC
+    </select>
+
+    <select id="listRelationTags" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionTagRelationItemRespVo">
+        SELECT
+            mt.id AS tag_id,
+            mt.tag_name,
+            mt.color,
+            CASE WHEN mt.tag_scope = 2 THEN 1 ELSE 0 END AS system_flag,
+            CASE WHEN EXISTS (
+                SELECT 1
+                FROM marketing_exhibition_tag_rel mtr
+                WHERE mtr.delete_flag = 0
+                  AND mtr.exhibition_id = #{reqVo.exhibitionId}
+                  AND mtr.tag_id = mt.id
+                  AND (
+                      (mtr.tenant_id = #{tenantId} AND mtr.org_id = #{orgId} AND mtr.tag_scope = 1)
+                      OR mtr.tag_scope = 2
+                  )
+            ) THEN 1 ELSE 0 END AS selected_flag
+        FROM marketing_exhibition_tag mt
+        WHERE mt.delete_flag = 0
+          AND (
+              (mt.tenant_id = #{tenantId} AND mt.org_id = #{orgId} AND mt.tag_scope = 1)
+              OR mt.tag_scope = 2
+          )
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND mt.tag_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+        </if>
+        ORDER BY mt.id DESC
+    </select>
+
+    <select id="countUsedByTagIds" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.dto.MarketingExhibitionTagUsedDto">
+        SELECT
+            mt.id AS tag_id,
+            mt.tag_name,
+            COUNT(mtr.id) AS used_count
+        FROM marketing_exhibition_tag mt
+        LEFT JOIN marketing_exhibition_tag_rel mtr ON mtr.tag_id = mt.id
+            AND mtr.delete_flag = 0
+            AND mtr.tenant_id = #{tenantId}
+            AND mtr.org_id = #{orgId}
+        WHERE mt.delete_flag = 0
+          AND mt.tenant_id = #{tenantId}
+          AND mt.org_id = #{orgId}
+          AND mt.tag_scope = 1
+          AND mt.id IN
+        <foreach collection="tagIds" item="item" open="(" close=")" separator=",">
+            #{item}
+        </foreach>
+        GROUP BY mt.id, mt.tag_name
+    </select>
+
+    <select id="listExampleExhibitionNames" resultType="java.lang.String">
+        SELECT me.name
+        FROM marketing_exhibition_tag_rel mtr
+        INNER JOIN marketing_exhibition me ON me.id = mtr.exhibition_id AND me.delete_flag = 0
+        WHERE mtr.delete_flag = 0
+          AND mtr.tenant_id = #{tenantId}
+          AND mtr.org_id = #{orgId}
+          AND mtr.tag_id = #{tagId}
+        ORDER BY me.update_time DESC, me.id DESC
+        LIMIT 5
+    </select>
+
+    <update id="restoreOrgTagByName">
+        UPDATE marketing_exhibition_tag
+        SET delete_flag = 0,
+            color = #{color},
+            update_time = NOW()
+        WHERE delete_flag = 1
+          AND tenant_id = #{tenantId}
+          AND org_id = #{orgId}
+          AND tag_scope = 1
+          AND tag_name = #{tagName}
+    </update>
+</mapper>

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoHolidayMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoHoliday">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="date" column="date" jdbcType="DATE"/>
+        <result property="year" column="year" jdbcType="VARCHAR"/>
+        <result property="type" column="type" jdbcType="INTEGER"/>
+        <result property="week" column="is_week" jdbcType="BIT"/>
+        <result property="holidayDayType" column="holiday_day_type" javaType="java.lang.Integer" jdbcType="TINYINT"/>
+        <result property="holidayCode" column="holiday_code" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, name, date, year, type, is_week, holiday_code, holiday_day_type
+    </sql>
+
+    <insert id="saveAll">
+        insert into co_holiday (id, name, date, year, type, is_week, holiday_code, holiday_day_type)
+        values
+            <foreach collection="coHolidays" item="item" separator=",">
+                (#{item.id}, #{item.name}, #{item.date}, #{item.year}, #{item.type}, #{item.week}, #{item.holidayCode}, #{item.holidayDayType,jdbcType=INTEGER})
+            </foreach>
+    </insert>
+
+    <update id="updateAll">
+        UPDATE co_holiday
+        SET name = CASE id
+        <foreach collection="coHolidays" item="item" separator=" ">WHEN #{item.id} THEN #{item.name}</foreach> END,
+            type = CASE id
+        <foreach collection="coHolidays" item="item" separator=" ">WHEN #{item.id} THEN #{item.type}</foreach> END,
+            is_week = CASE id
+        <foreach collection="coHolidays" item="item" separator=" ">WHEN #{item.id} THEN #{item.week}</foreach> END,
+            holiday_code = CASE id
+        <foreach collection="coHolidays" item="item" separator=" ">WHEN #{item.id} THEN #{item.holidayCode}</foreach> END,
+            holiday_day_type = CASE id
+        <foreach collection="coHolidays" item="item" separator=" ">WHEN #{item.id} THEN #{item.holidayDayType,jdbcType=INTEGER}</foreach> END
+        WHERE id IN
+        <foreach collection="coHolidays" item="item" open="(" separator="," close=")">#{item.id}</foreach>
+    </update>
+
+    <select id="getHolidaysByYear" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from co_holiday where year = #{year}
+    </select>
+
+    <select id="getHolidaysByYears" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM co_holiday
+        WHERE year IN
+        <foreach collection="years" item="year" open="(" separator="," close=")">#{year}</foreach>
+    </select>
+
+    <select id="getHolidayCount" resultType="java.lang.Long">
+        select count(1) from co_holiday
+        where date between #{startDate} and #{endDate}
+        <if test="type != null">
+            and type = #{type}
+        </if>
+        <if test="week != null">
+            and is_week = #{week}
+        </if>
+    </select>
+
+    <select id="getHolidaysByDate" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from co_holiday
+        where date between #{startDate} and #{endDate}
+        <if test="type != null">
+            and type = #{type}
+        </if>
+        <if test="week != null">
+            and is_week = #{week}
+        </if>
+    </select>
+</mapper>
+

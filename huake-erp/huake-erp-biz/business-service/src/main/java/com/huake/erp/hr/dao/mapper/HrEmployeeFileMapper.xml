@@ -1,0 +1,511 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeFileMapper">
+
+    <!-- 数据权限过滤 SQL片段 -->
+    <sql id="dataPermissionFilter">
+        <if test="reqVo.hasAllPermission == null or reqVo.hasAllPermission == false">
+            <choose>
+                <!-- 两个权限集合都不为空，取OR并集 -->
+                <when test="(reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0)
+                         and (reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0)">
+                    AND (
+                        hefdp.dept_id IN
+                        <foreach collection="reqVo.permissionDeptIds" item="pdId" open="(" close=")" separator=",">
+                            #{pdId}
+                        </foreach>
+                        OR hefb.id IN
+                        <foreach collection="reqVo.permissionEmployeeIds" item="peId" open="(" close=")" separator=",">
+                            #{peId}
+                        </foreach>
+                    )
+                </when>
+                <!-- 仅有部门权限 -->
+                <when test="reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0">
+                    AND hefdp.dept_id IN
+                    <foreach collection="reqVo.permissionDeptIds" item="pdId" open="(" close=")" separator=",">
+                        #{pdId}
+                    </foreach>
+                </when>
+                <!-- 仅有主管维度权限 -->
+                <when test="reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0">
+                    AND hefb.id IN
+                    <foreach collection="reqVo.permissionEmployeeIds" item="peId" open="(" close=")" separator=",">
+                        #{peId}
+                    </foreach>
+                </when>
+                <!-- 两个都为空，说明无任何权限，不允许看到数据 -->
+                <otherwise>
+                    AND 1 = 0
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <select id="getStatisticsCard" resultType="com.huake.erp.hr.vo.resp.HrEmployeeStatisticCardVo">
+        SELECT
+            -- 在职统计（试用期+已转正+待岗/停工）
+            COUNT(DISTINCT CASE WHEN hefj.employee_status IN (1, 2, 5) THEN hefb.id END) AS onJobCount,
+
+            -- 员工状态统计
+            COUNT(DISTINCT CASE WHEN hefj.employee_status = 1 THEN hefb.id END) AS probationCount,
+            COUNT(DISTINCT CASE WHEN hefj.employee_status = 2 THEN hefb.id END) AS regularCount,
+            COUNT(DISTINCT CASE WHEN hefj.employee_status = 3 THEN hefb.id END) AS resignedCount,
+
+            -- 在职员工的员工类型统计（劳务派遣并入其他）
+            COUNT(DISTINCT CASE WHEN hefj.employee_status IN (1, 2, 5) AND hefj.employee_type = 1 THEN hefb.id END) AS fullTimeCount,
+            COUNT(DISTINCT CASE WHEN hefj.employee_status IN (1, 2, 5) AND hefj.employee_type = 2 THEN hefb.id END) AS partTimeCount,
+            COUNT(DISTINCT CASE WHEN hefj.employee_status IN (1, 2, 5) AND hefj.employee_type = 3 THEN hefb.id END) AS internCount,
+            COUNT(DISTINCT CASE WHEN hefj.employee_status IN (1, 2, 5) AND hefj.employee_type IN (4, 5, 6, 8, 9) THEN hefb.id END) AS otherTypeCount
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp ON hefb.id = hefdp.employee_id
+        <where>
+            1 = 1
+            <if test="reqVo.orgId != null">
+                AND hefb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND hefdp.dept_id IN
+                <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <!-- 数据权限过滤 -->
+            <include refid="dataPermissionFilter"/>
+        </where>
+    </select>
+
+    <!-- 所属部门漏斗（主部门维度，筛选条件与列表查询一致；无主部门返回id=-99表示"为空"） -->
+    <select id="getDeptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            IFNULL(hefdp_main.dept_id, -99) AS id,
+            sd.dept_name AS value
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp ON hefb.id = hefdp.employee_id
+        LEFT JOIN hr_employee_file_credential hefc on hefb.id = hefc.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp_main ON hefb.id = hefdp_main.employee_id AND hefdp_main.is_main = 1
+        LEFT JOIN sys_dept sd ON hefdp_main.dept_id = sd.dept_id
+        LEFT JOIN sys_post sp ON hefdp_main.post_id = sp.post_id
+        <where>
+            <if test="reqVo.orgId != null">
+                AND hefb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND hefdp.dept_id IN
+                <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( hefb.employee_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR hefc.id_no LIKE concat('%', #{reqVo.keyword}, '%')
+                OR hefc.passport_no LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <!-- 数据权限过滤 -->
+            <include refid="dataPermissionFilter"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND sd.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE
+                <foreach collection="reqVo.funnelSorts" item="id">
+                    WHEN IFNULL(hefdp_main.dept_id, -99) = #{id} THEN 1
+                </foreach>
+                ELSE 2 END, sd.dept_name
+            </when>
+            <otherwise>
+                sd.dept_name
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 岗位名称漏斗（主岗位维度，筛选条件与列表查询一致；无主岗位返回id=-99表示"为空"） -->
+    <select id="getPostFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            IFNULL(hefdp_main.post_id, -99) AS id,
+            sp.post_name AS value
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp ON hefb.id = hefdp.employee_id
+        LEFT JOIN hr_employee_file_credential hefc on hefb.id = hefc.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp_main ON hefb.id = hefdp_main.employee_id AND hefdp_main.is_main = 1
+        LEFT JOIN sys_dept sd ON hefdp_main.dept_id = sd.dept_id
+        LEFT JOIN sys_post sp ON hefdp_main.post_id = sp.post_id
+        <where>
+            <if test="reqVo.orgId != null">
+                AND hefb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND hefdp.dept_id IN
+                <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( hefb.employee_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR hefc.id_no LIKE concat('%', #{reqVo.keyword}, '%')
+                OR hefc.passport_no LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <!-- 数据权限过滤 -->
+            <include refid="dataPermissionFilter"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND sp.post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE
+                <foreach collection="reqVo.funnelSorts" item="id">
+                    WHEN IFNULL(hefdp_main.post_id, -99) = #{id} THEN 1
+                </foreach>
+                ELSE 2 END, sp.post_name
+            </when>
+            <otherwise>
+                sp.post_name
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 列表查询 -->
+    <select id="getEmployeeFilePage" resultType="com.huake.erp.hr.vo.resp.HrEmployeeFilePageRespVo">
+        SELECT hefb.id,
+            hefb.user_id,
+            hefb.employee_code,
+            hefb.employee_job_number,
+            hefb.employee_name,
+            MAX(sd.dept_name) AS deptNameStr,
+            MAX(sp.post_name) AS postNameStr,
+            hefj.employee_status,
+            hefj.entry_date,
+            CASE WHEN hefj.employee_status IN (3, 4) THEN COALESCE(hefj.leave_date,
+                (SELECT h.leave_date FROM hr_employee_job_history h
+                 WHERE h.employee_id = hefb.id
+                 ORDER BY h.entry_date DESC, h.id DESC
+                 LIMIT 1))
+                ELSE hefj.leave_date
+            END AS leave_date,
+            hefj.employee_type,
+            hefb.phone
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp ON hefb.id = hefdp.employee_id
+        LEFT JOIN hr_employee_file_credential hefc on hefb.id = hefc.employee_id
+        <!-- 主部门岗位（独立join，不受部门过滤条件影响） -->
+        LEFT JOIN hr_employee_file_dept_post hefdp_main ON hefb.id = hefdp_main.employee_id AND hefdp_main.is_main = 1
+        LEFT JOIN sys_dept sd ON hefdp_main.dept_id = sd.dept_id
+        LEFT JOIN sys_post sp ON hefdp_main.post_id = sp.post_id
+        <where>
+            1 = 1
+            <if test="reqVo.orgId != null">
+                AND hefb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( hefb.employee_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR hefc.id_no LIKE concat('%', #{reqVo.keyword}, '%')
+                OR hefc.passport_no LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND hefdp.dept_id IN
+                <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="(reqVo.mainDeptIds != null and reqVo.mainDeptIds.size() > 0) or reqVo.mainDeptEmptySelected">
+                AND (hefdp_main.dept_id IN
+                <foreach collection="reqVo.mainDeptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="reqVo.mainDeptEmptySelected">
+                    OR hefdp_main.dept_id IS NULL
+                </if>
+                )
+            </if>
+            <if test="(reqVo.mainPostIds != null and reqVo.mainPostIds.size() > 0) or reqVo.mainPostEmptySelected">
+                AND (hefdp_main.post_id IN
+                <foreach collection="reqVo.mainPostIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="reqVo.mainPostEmptySelected">
+                    OR hefdp_main.post_id IS NULL
+                </if>
+                )
+            </if>
+            <if test="reqVo.employeeStatus != null and reqVo.employeeStatus.size() > 0">
+                AND (hefj.employee_status IN
+                <foreach collection="reqVo.employeeStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+                <if test="reqVo.employeeStatus.contains(-99)">
+                    OR hefj.employee_status IS NULL
+                </if>
+                )
+            </if>
+            <if test="reqVo.employeeTypes != null and reqVo.employeeTypes.size() > 0">
+                AND (hefj.employee_type IN
+                <foreach collection="reqVo.employeeTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+                <if test="reqVo.employeeTypes.contains(-99)">
+                    OR hefj.employee_type IS NULL
+                </if>
+                )
+            </if>
+            <!-- 数据权限过滤 -->
+            <include refid="dataPermissionFilter"/>
+        </where>
+        GROUP BY hefb.id
+        <choose>
+            <when test="reqVo.sorts != null and !reqVo.sorts.isEmpty()">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'leaveDate'">leave_date ${sort.sortValue}</when>
+                        <when test="sort.sortKey == 'createTime'">hefb.create_time ${sort.sortValue}</when>
+                        <otherwise>${sort.sortKey} ${sort.sortValue}</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY hefb.create_time DESC, hefb.id DESC
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getMyAllSubordinates" resultType="java.lang.Long">
+        WITH RECURSIVE subordinate_list AS (
+            -- 第一层：直接下属（去掉 DISTINCT）
+            SELECT
+                emp.id
+            FROM hr_employee_file_dept_post d
+                     JOIN hr_employee_file_base emp ON d.employee_id = emp.id
+            WHERE (
+                        d.direct_manager_id = #{currentEmployeeId}
+                    OR d.sub_manager_id = #{currentEmployeeId}
+                )
+              AND d.org_id = #{currentOrgId}
+
+            UNION ALL
+
+            -- 递归层：下属的下属（去掉 DISTINCT）
+            SELECT
+                emp.id
+            FROM hr_employee_file_dept_post d
+                     JOIN hr_employee_file_base emp ON d.employee_id = emp.id
+                     JOIN subordinate_list s ON (
+                        d.direct_manager_id = s.id
+                    OR d.sub_manager_id = s.id
+                )
+            WHERE d.org_id = #{currentOrgId}
+        )
+
+        -- 最终只在这里去重一次
+        SELECT DISTINCT id
+        FROM subordinate_list
+    </select>
+    <select id="getEmployeeUserIds" resultType="java.lang.Long">
+        SELECT DISTINCT user_id
+        FROM hr_employee_file_base
+        WHERE user_id IS NOT NULL
+    </select>
+    <select id="countEmployeeByUserId" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM hr_employee_file_base
+        WHERE user_id = #{userId}
+          AND org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+    </select>
+
+    <select id="getEmployeeFileSelect" resultType="com.huake.erp.hr.vo.resp.HrEmployeeFileSelectRespVo">
+        SELECT hefb.id,
+        hefb.user_id,
+        hefb.employee_code,
+        hefb.employee_job_number,
+        hefb.employee_name,
+        hefb.english_name,
+        hefb.gender,
+        hefb.birth_date,
+        hefb.calendar_type,
+        hefb.phone,
+        hefb.wechat,
+        hefb.personal_email,
+        hefb.nation,
+        hefb.political_status,
+        hefb.marital_status,
+        hefb.residential_address,
+        hefb.household_address,
+        hefb.first_work_date,
+        hefb.org_id,
+        hefb.tenant_id,
+        hefb.create_time,
+        hefb.update_time,
+
+        hefj.employee_status,
+        hefj.employee_type,
+        hefj.entry_date,
+        hefj.probation_period,
+        hefj.regular_date,
+        hefdp.dept_id,
+        sd.dept_name,
+        hefdp.post_id,
+        sp.post_name
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp on hefb.id = hefdp.employee_id AND hefdp.is_main = 1
+        LEFT JOIN sys_dept sd on hefdp.dept_id = sd.dept_id
+        LEFT JOIN sys_post sp on hefdp.post_id = sp.post_id
+        <where>
+            1 = 1
+            <if test="reqVo.orgId != null">
+                AND hefb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.employeeStatus != null and reqVo.employeeStatus.size() > 0">
+                AND hefj.employee_status IN
+                <foreach collection="reqVo.employeeStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY hefj.entry_date, hefj.id
+    </select>
+
+    <select id="getEmployeeFileForRelationSelect" resultType="com.huake.erp.hr.vo.resp.HrEmployeeFileSelectRespVo">
+        SELECT hefb.id,
+        hefb.user_id,
+        hefb.employee_code,
+        hefb.employee_job_number,
+        hefb.employee_name,
+        hefb.english_name,
+        hefb.gender,
+        hefb.birth_date,
+        hefb.calendar_type,
+        hefb.phone,
+        hefb.wechat,
+        hefb.personal_email,
+        hefb.nation,
+        hefb.political_status,
+        hefb.marital_status,
+        hefb.residential_address,
+        hefb.household_address,
+        hefb.first_work_date,
+        hefb.org_id,
+        hefb.tenant_id,
+        hefb.create_time,
+        hefb.update_time,
+
+        hefj.employee_status,
+        hefj.employee_type,
+        hefj.entry_date,
+        hefj.probation_period,
+        hefj.regular_date,
+        hefdp.dept_id,
+        sd.dept_name,
+        hefdp.post_id,
+        sp.post_name
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp on hefb.id = hefdp.employee_id AND hefdp.is_main = 1
+        LEFT JOIN sys_dept sd on hefdp.dept_id = sd.dept_id
+        LEFT JOIN sys_post sp on hefdp.post_id = sp.post_id
+        <where>
+            <if test="reqVo.orgId != null">
+                AND hefb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.employeeStatus != null and reqVo.employeeStatus.size() > 0">
+                AND (hefj.employee_status IN
+                <foreach collection="reqVo.employeeStatus" item="employeeStatus" open="(" close=")" separator=",">
+                    #{employeeStatus}
+                </foreach>
+                <if test="reqVo.employeeStatus.contains(-99)">
+                    or hefj.employee_status is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.employeeId != null">
+                AND hefb.id = #{reqVo.employeeId}
+            </if>
+            <!-- 数据权限过滤 -->
+            <include refid="dataPermissionFilter"/>
+        </where>
+        ORDER BY hefj.entry_date, hefj.id
+    </select>
+
+    <select id="checkOnboardRepeat" resultType="java.util.Map">
+        SELECT
+            IFNULL(MAX(CASE WHEN hefb.phone = #{phone} THEN 1 ELSE 0 END), 0) AS has_phone,
+            IFNULL(MAX(CASE WHEN hefb.personal_email = #{email} THEN 1 ELSE 0 END), 0) AS has_email,
+            IFNULL(MAX(CASE WHEN hc.id_no = #{idNo} AND hc.id_type = #{idType} THEN 1 ELSE 0 END), 0) AS has_id
+        FROM hr_employee_file_base hefb
+            -- 关联在职状态
+                 LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+            -- 关联证件表
+                 LEFT JOIN hr_employee_file_credential hc ON hefb.id = hc.employee_id
+        WHERE hefb.org_id = #{orgId}
+          -- 只查在职员工
+          AND (hefj.employee_status != 3 OR hefj.employee_status IS NULL)
+    </select>
+    <select id="getByEmployeeId" resultType="com.huake.erp.hr.entity.HrEmployeeFileBase">
+        select * from hr_employee_file_base where id = #{employeeId}
+    </select>
+
+    <!-- 覆盖导入 - 更新基础信息表 -->
+    <update id="updateForImport">
+        <foreach collection="entitys" item="entity" separator=";">
+            UPDATE hr_employee_file_base
+            SET employee_name = #{entity.employeeName},
+                english_name = #{entity.englishName},
+                phone = #{entity.phone},
+                personal_email = #{entity.personalEmail},
+                wechat = #{entity.wechat},
+                employee_job_number = #{entity.employeeJobNumber},
+                gender = #{entity.gender},
+                birth_date = #{entity.birthDate},
+                nation = #{entity.nation},
+                household_address = #{entity.householdAddress},
+                residential_address = #{entity.residentialAddress},
+                political_status = #{entity.politicalStatus},
+                marital_status = #{entity.maritalStatus},
+                first_work_date = #{entity.firstWorkDate},
+                foreign_language = #{entity.foreignLanguage},
+                foreign_language_level = #{entity.foreignLanguageLevel}
+            WHERE id = #{entity.id}
+        </foreach>
+    </update>
+
+    <!-- 面谈跑批：按适用范围联查员工档案（主岗 is_main=1 + 任职信息 + 部门名），排除离职 -->
+    <select id="listTalkScopeEmployees" resultType="com.huake.erp.hr.entity.HrEmployeeFileBase">
+        SELECT
+            hefb.id,
+            hefb.user_id,
+            hefb.employee_name,
+            hefb.org_id,
+            hefb.tenant_id,
+            hefj.employee_status,
+            hefj.entry_date,
+            hefj.regular_date,
+            hefdp.dept_id,
+            sd.dept_name,
+            hefdp.post_id,
+            hefdp.direct_manager_id
+        FROM hr_employee_file_base hefb
+        INNER JOIN hr_employee_file_job hefj
+            ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp
+            ON hefb.id = hefdp.employee_id AND hefdp.is_main = 1
+        LEFT JOIN sys_dept sd ON hefdp.dept_id = sd.dept_id
+        <where>
+            (hefj.employee_status != 3 OR hefj.employee_status IS NULL)
+            AND hefb.org_id IN
+            <foreach collection="orgIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+            <if test="employeeIds != null and employeeIds.size() > 0">
+                AND hefb.id IN
+                <foreach collection="employeeIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoConferenceTemplateVisibleMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoConferenceTemplateVisible">
+        <id column="id" property="id"/>
+        <result column="template_id" property="templateId"/>
+        <result column="dept_or_usr_id" property="deptOrUsrId"/>
+        <result column="dept_or_usr_type" property="deptOrUsrType"/>
+        <result column="dept_or_usr_name" property="deptOrUsrName"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+    <insert id="saveBatchSql">
+        INSERT INTO co_conference_template_visible(id, template_id, dept_or_usr_id, dept_or_usr_type, dept_or_usr_name, org_id, tenant_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id},#{item.templateId},#{item.deptOrUsrId},#{item.deptOrUsrType},#{item.deptOrUsrName},#{item.orgId},#{item.tenantId})
+        </foreach>
+    </insert>
+    <delete id="deleteByTemplateIds">
+        delete from co_conference_template_visible where template_id in
+        <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">
+            #{templateId}
+        </foreach>
+        and org_id = #{orgId}
+    </delete>
+    <select id="selectListByTemplateIds" resultType="com.huake.erp.co.entity.CoConferenceTemplateVisible">
+        SELECT tv.*,
+        CASE
+        WHEN tv.dept_or_usr_type = 0 THEN user.real_name
+        WHEN tv.dept_or_usr_type = 1 THEN post.post_name
+        WHEN tv.dept_or_usr_type = 2 THEN dept.dept_name
+        END AS userName
+        FROM co_conference_template_visible tv
+        left join sys_user user on tv.dept_or_usr_id = user.user_id and tv.dept_or_usr_type = 0
+        left join sys_post post on tv.dept_or_usr_id = post.post_id and tv.dept_or_usr_type = 1
+        left join sys_dept dept on tv.dept_or_usr_id = dept.dept_id and tv.dept_or_usr_type = 2
+        <where>
+            tv.template_id in
+            <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">
+                #{templateId}
+            </foreach>
+            and tv.org_id = #{orgId}
+        </where>
+    </select>
+
+</mapper>

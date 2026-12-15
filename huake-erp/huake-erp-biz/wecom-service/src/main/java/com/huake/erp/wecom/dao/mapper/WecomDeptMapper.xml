@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomDeptMapper">
+
+    <sql id="deptColumns">
+        dept_id
+        , corp_app_id, wecom_dept_id, parent_wecom_dept_id, dept_name, dept_name_en,
+        dept_order, dept_status, raw_data, last_sync_time, last_seen_task_id, delete_flag,
+        tenant_id, create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="selectByWecomDeptId" resultType="com.huake.erp.wecom.entity.WecomDept">
+        SELECT
+        <include refid="deptColumns"/>
+        FROM wecom_dept
+        WHERE corp_app_id = #{corpAppId}
+          AND wecom_dept_id = #{wecomDeptId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByWecomDeptIds" resultType="com.huake.erp.wecom.entity.WecomDept">
+        SELECT
+        <include refid="deptColumns"/>
+        FROM wecom_dept
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND wecom_dept_id IN
+        <foreach collection="wecomDeptIds" item="wecomDeptId" open="(" separator="," close=")">
+            #{wecomDeptId}
+        </foreach>
+    </select>
+
+    <insert id="insertDept">
+        INSERT INTO wecom_dept
+        (dept_id, corp_app_id, wecom_dept_id, parent_wecom_dept_id, dept_name,
+         dept_name_en, dept_order, dept_status, raw_data, last_sync_time, last_seen_task_id,
+         delete_flag, tenant_id, create_by, create_time, update_by, update_time)
+        VALUES (#{dept.deptId}, #{dept.corpAppId}, #{dept.wecomDeptId}, #{dept.parentWecomDeptId},
+                #{dept.deptName}, #{dept.deptNameEn}, #{dept.deptOrder}, #{dept.deptStatus},
+                #{dept.rawData}, #{dept.lastSyncTime}, #{dept.lastSeenTaskId}, #{dept.deleteFlag}, #{dept.tenantId},
+                #{dept.createBy}, #{dept.createTime}, #{dept.updateBy}, #{dept.updateTime})
+    </insert>
+
+    <insert id="insertDeptBatch">
+        INSERT INTO wecom_dept
+        (dept_id, corp_app_id, wecom_dept_id, parent_wecom_dept_id, dept_name,
+         dept_name_en, dept_order, dept_status, raw_data, last_sync_time, last_seen_task_id,
+         delete_flag, tenant_id, create_by, create_time, update_by, update_time)
+        VALUES
+        <foreach collection="depts" item="dept" separator=",">
+            (#{dept.deptId}, #{dept.corpAppId}, #{dept.wecomDeptId}, #{dept.parentWecomDeptId},
+             #{dept.deptName}, #{dept.deptNameEn}, #{dept.deptOrder}, #{dept.deptStatus},
+             #{dept.rawData}, #{dept.lastSyncTime}, #{dept.lastSeenTaskId}, #{dept.deleteFlag},
+             #{dept.tenantId}, #{dept.createBy}, #{dept.createTime}, #{dept.updateBy}, #{dept.updateTime})
+        </foreach>
+    </insert>
+
+    <update id="updateDept">
+        UPDATE wecom_dept
+        SET parent_wecom_dept_id = #{dept.parentWecomDeptId},
+            dept_name            = #{dept.deptName},
+            dept_name_en         = #{dept.deptNameEn},
+            dept_order           = #{dept.deptOrder},
+            dept_status          = #{dept.deptStatus},
+            raw_data             = #{dept.rawData},
+            last_sync_time       = #{dept.lastSyncTime},
+            last_seen_task_id    = COALESCE(#{dept.lastSeenTaskId}, last_seen_task_id),
+            update_by            = #{dept.updateBy},
+            update_time          = #{dept.updateTime}
+        WHERE dept_id = #{dept.deptId}
+          AND corp_app_id = #{dept.corpAppId}
+          AND tenant_id = #{dept.tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="updateDeptBatch">
+        UPDATE wecom_dept
+        SET parent_wecom_dept_id = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.parentWecomDeptId}
+        </foreach>
+        END,
+        dept_name = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.deptName}
+        </foreach>
+        END,
+        dept_name_en = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.deptNameEn}
+        </foreach>
+        END,
+        dept_order = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.deptOrder}
+        </foreach>
+        END,
+        dept_status = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.deptStatus}
+        </foreach>
+        END,
+        raw_data = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.rawData}
+        </foreach>
+        END,
+        last_sync_time = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.lastSyncTime}
+        </foreach>
+        END,
+        last_seen_task_id = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN COALESCE(#{dept.lastSeenTaskId}, last_seen_task_id)
+        </foreach>
+        END,
+        update_by = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.updateBy}
+        </foreach>
+        END,
+        update_time = CASE dept_id
+        <foreach collection="depts" item="dept">
+            WHEN #{dept.deptId} THEN #{dept.updateTime}
+        </foreach>
+        END
+        WHERE dept_id IN
+        <foreach collection="depts" item="dept" open="(" separator="," close=")">
+            #{dept.deptId}
+        </foreach>
+          AND corp_app_id = #{depts[0].corpAppId}
+          AND tenant_id = #{depts[0].tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markMissingInactive">
+        UPDATE wecom_dept
+        SET dept_status = 1,
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND dept_status = 0
+          AND (last_seen_task_id IS NULL OR last_seen_task_id != #{syncTaskId})
+    </update>
+
+</mapper>

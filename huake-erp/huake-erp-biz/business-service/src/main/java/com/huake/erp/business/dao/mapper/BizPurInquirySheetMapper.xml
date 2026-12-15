@@ -1,0 +1,571 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizPurInquirySheetMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.purchase.BizPurInquirySheet">
+        <id property="inquiryId" column="inquiry_id" jdbcType="BIGINT"/>
+        <result property="sheetCode" column="sheet_code" jdbcType="VARCHAR"/>
+        <result property="sheetTime" column="sheet_time" jdbcType="TIMESTAMP"/>
+        <result property="sheetStatus" column="sheet_status" jdbcType="INTEGER"/>
+        <result property="receiveName" column="receive_name" jdbcType="VARCHAR"/>
+        <result property="cooperationBy" column="cooperation_by" jdbcType="VARCHAR"/>
+        <result property="preparedBy" column="prepared_by" jdbcType="VARCHAR"/>
+        <result property="preparedName" column="prepared_name" jdbcType="VARCHAR"/>
+        <result property="needDescription" column="need_description" jdbcType="VARCHAR"/>
+        <result property="source" column="source" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="quotationStatus" column="quotation_status" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap id="baseResult" type="com.huake.erp.business.vo.resp.purchase.BizPurInquirySheetRespVo" extends="BaseResultMap">
+        <result property="sourceOrderStatus" column="source_order_status" jdbcType="INTEGER"/>
+        <collection property="receivedByList" ofType="com.huake.erp.business.vo.resp.BizSaleInquirySheetReceiveRespVo">
+            <result column="user_id" property="userId" jdbcType="BIGINT"/>
+            <result column="real_name" property="realName" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <sql id="allColumn">
+        select inquiry_id,
+               sheet_code,
+               sheet_time,
+               sheet_status,
+               receive_name,
+               need_description,
+               delete_flag,
+               org_id,
+               tenant_id,
+               cooperation_by,
+               prepared_by,
+               prepared_name,
+               create_by,
+               create_name,
+               create_time,
+               update_by,
+               update_time,
+               source
+        from biz_pur_inquiry_sheet
+    </sql>
+    <sql id="permission">
+        <if test="sheetReqVo.userIdsPermission != null and sheetReqVo.userIdsPermission.size() > 0">
+            and (
+                bpis.prepared_by in
+                <foreach collection="sheetReqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                or
+                (
+                bpis.create_by in
+                <foreach collection="sheetReqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                and bpis.create_by != -1
+                )
+                <if test="sheetReqVo.userId != null">
+                    or bpis.cooperation_by = #{sheetReqVo.userId}
+                    or bsirr.user_id = #{sheetReqVo.userId}
+                    or bpis.prepared_by = #{sheetReqVo.userId}
+                    or bpis.create_by = #{sheetReqVo.userId}
+                </if>
+            )
+        </if>
+    </sql>
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.purchase.BizPurInquirySheetPageVo">
+        select * from (SELECT
+        bpis.inquiry_id AS inquiryId,
+        bpis.create_time AS createTime,
+        bpis.sheet_time AS sheetTime,
+        bpis.sheet_code AS sheetCode,
+        bpis.sheet_status AS sheetStatus,
+        bpis.cooperation_by AS cooperationBy,
+        bpis.prepared_by AS preparedBy,
+        bpis.prepared_name AS preparedName,
+        bpis.create_by AS createBy,
+        su1.real_name AS createName,
+        bpis.need_description as needDescription,
+        su.real_name AS cooperationName,
+        bpis.quotation_status AS quotationStatus
+        FROM biz_pur_inquiry_sheet bpis
+        left join biz_pur_inquiry_receive_relate bsirr ON bpis.inquiry_id = bsirr.inquiry_id
+        left join sys_user su on bpis.cooperation_by = su.user_id
+        left join sys_user su1 on bpis.create_by = su1.user_id
+        WHERE bpis.delete_flag = 0
+        <if test="sheetReqVo.orgId != null">
+            AND bpis.org_id = #{sheetReqVo.orgId}
+        </if>
+        <if test="sheetReqVo.preparedUserIds != null and sheetReqVo.preparedUserIds.size() != 0">
+            AND bpis.prepared_by in
+            <foreach collection="sheetReqVo.preparedUserIds" item="enquirer" index="index" open="(" close=")" separator=",">
+                #{enquirer}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.quotationStatuses != null and sheetReqVo.quotationStatuses.size() > 0">
+            AND bpis.quotation_status IN
+            <foreach collection="sheetReqVo.quotationStatuses" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.cooperationUserIds != null and sheetReqVo.cooperationUserIds.size() != 0">
+            AND bpis.cooperation_by in
+            <foreach collection="sheetReqVo.cooperationUserIds" item="enquirer" index="index" open="(" close=")" separator=",">
+                #{enquirer}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.createUserIds != null and sheetReqVo.createUserIds.size() != 0">
+            AND bpis.create_by in
+            <foreach collection="sheetReqVo.createUserIds" item="enquirer" index="index" open="(" close=")" separator=",">
+                #{enquirer}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.sheetStatus != null and sheetReqVo.sheetStatus.size() > 0">
+            AND bpis.sheet_status IN
+            <foreach collection="sheetReqVo.sheetStatus" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <include refid="permission"/>
+        <if test="sheetReqVo.keyword != null and sheetReqVo.keyword != ''">
+            AND ( bpis.sheet_code like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.create_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.prepared_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su1.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or exists (
+            select 1
+            from biz_pur_inquiry_product_spu bsips
+            where bsips.inquiry_id = bpis.inquiry_id
+            and bsips.pd_cn_name like concat('%', #{sheetReqVo.keyword}, '%'))
+            )
+        </if>
+        <if test="sheetReqVo.startTime != null">
+            AND bpis.create_time &gt;= #{sheetReqVo.startTime}
+        </if>
+        <if test="sheetReqVo.endTime != null">
+            AND bpis.create_time &lt;= #{sheetReqVo.endTime}
+        </if>
+        GROUP BY bpis.sheet_code
+        ) temp
+        <where>
+            <if test="sheetReqVo.saleSheetStatus != null and sheetReqVo.saleSheetStatus.size() > 0">
+                AND temp.sourceOrderStatus IN
+                <foreach collection="sheetReqVo.saleSheetStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        <if test="sheetReqVo.sortMark == 1">
+            temp.sheetTime,
+        </if>
+        <if test="sheetReqVo.sortMark == 0">
+            temp.sheetTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 1">
+            temp.createTime,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 0">
+            temp.createTime DESC,
+        </if>
+        temp.sheetStatus ASC,temp.createTime DESC
+    </select>
+
+    <select id="findSelectList" resultType="com.huake.erp.business.vo.resp.purchase.BizPurInquirySheetPageVo">
+        select * from (SELECT
+        bpis.inquiry_id AS inquiryId,
+        bpis.create_time AS createTime,
+        bpis.sheet_time AS sheetTime,
+        bpis.sheet_code AS sheetCode,
+        bpis.sheet_status AS sheetStatus,
+        bpis.cooperation_by AS cooperationBy,
+        bpis.prepared_by AS preparedBy,
+        bpis.prepared_name AS preparedName,
+        bpis.create_by AS createBy,
+        su1.real_name AS createName,
+        bpis.need_description as needDescription,
+        su.real_name AS cooperationName,
+        bpis.quotation_status AS quotationStatus
+        FROM biz_pur_inquiry_sheet bpis
+        left join sys_user su on bpis.cooperation_by = su.user_id
+        left join sys_user su1 on bpis.create_by = su1.user_id
+        <where>
+            bpis.delete_flag = 0
+            and bpis.source = 1
+            and bpis.sheet_status in (1, 2)
+            <if test="sheetReqVo.orgId != null">
+                AND bpis.org_id = #{sheetReqVo.orgId}
+            </if>
+            <if test="sheetReqVo.preparedUserIds != null and sheetReqVo.preparedUserIds.size() != 0">
+                AND bpis.prepared_by in
+                <foreach collection="sheetReqVo.preparedUserIds" item="enquirer" index="index" open="(" close=")" separator=",">
+                    #{enquirer}
+                </foreach>
+            </if>
+            <if test="sheetReqVo.cooperationUserIds != null and sheetReqVo.cooperationUserIds.size() != 0">
+                AND bpis.cooperation_by in
+                <foreach collection="sheetReqVo.cooperationUserIds" item="enquirer" index="index" open="(" close=")" separator=",">
+                    #{enquirer}
+                </foreach>
+            </if>
+            <if test="sheetReqVo.createUserIds != null and sheetReqVo.createUserIds.size() != 0">
+                AND bpis.create_by in
+                <foreach collection="sheetReqVo.createUserIds" item="enquirer" index="index" open="(" close=")" separator=",">
+                    #{enquirer}
+                </foreach>
+            </if>
+            <include refid="selectPermission" />
+            <include refid="selectKeyword"/>
+        </where>
+        GROUP BY bpis.sheet_code
+        ) temp
+        <where>
+            <if test="sheetReqVo.saleSheetStatus != null and sheetReqVo.saleSheetStatus.size() > 0">
+                AND temp.sourceOrderStatus IN
+                <foreach collection="sheetReqVo.saleSheetStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        <if test="sheetReqVo.sortMark == 1">
+            temp.sheetTime,
+        </if>
+        <if test="sheetReqVo.sortMark == 0">
+            temp.sheetTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 1">
+            temp.createTime,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 0">
+            temp.createTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == null">
+            temp.createTime DESC,
+        </if>
+        temp.sheetStatus
+    </select>
+
+    <sql id="selectKeyword">
+        <if test="sheetReqVo.keyword != null and sheetReqVo.keyword != ''">
+            AND (bpis.sheet_code like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.create_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.prepared_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su1.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <sql id="selectPermission">
+        <if test="sheetReqVo.userId != null">
+            and(bpis.cooperation_by = #{sheetReqVo.userId}
+            or bpis.prepared_by = #{sheetReqVo.userId}
+            or bpis.create_by = #{sheetReqVo.userId}
+            )
+        </if>
+    </sql>
+
+    <select id="findById" resultMap="baseResult">
+        select bpis.inquiry_id,
+               bpis.sheet_code,
+               bpis.sheet_time,
+               bpis.sheet_status,
+               bpis.receive_name,
+               bpis.need_description,
+               bpis.delete_flag,
+               bpis.org_id,
+               bpis.tenant_id,
+               bpis.cooperation_by,
+               bpis.prepared_by,
+               bpis.prepared_name,
+               bpis.create_by,
+               bpis.create_name,
+               bpis.create_time,
+               bpis.update_by,
+               bpis.update_time,
+               su.user_id,
+               su.real_name,
+               bpis.source,
+               bpis.quotation_status
+        from biz_pur_inquiry_sheet bpis
+                 left join biz_pur_inquiry_receive_relate bpirr on bpis.inquiry_id = bpirr.inquiry_id
+                 left join sys_user su on bpirr.user_id = su.user_id
+        where bpis.delete_flag = 0
+          and bpis.inquiry_id = #{id}
+          and bpis.org_id = #{orgId}
+    </select>
+
+
+    <update id="editBatchIds">
+        update biz_pur_inquiry_sheet
+        set sheet_status = #{statusReqVo.status}
+        where inquiry_id in
+        <foreach collection="statusReqVo.ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+
+    <select id="enquirers" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT distinct bpis.prepared_by user_id, bpis.prepared_name real_name
+        FROM biz_pur_inquiry_sheet bpis
+        <where>
+            bpis.delete_flag = 0
+            <if test="orgId != null">
+                AND bpis.org_id = #{orgId}
+            </if>
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+
+
+    <select id="funnelCreator" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select temp.createBy AS id,
+        temp.createName AS value from (SELECT
+        bpis.inquiry_id AS inquiryId,
+        bpis.create_time AS createTime,
+        bpis.sheet_time AS sheetTime,
+        bpis.sheet_code AS sheetCode,
+        bpis.sheet_status AS sheetStatus,
+        bpis.cooperation_by AS cooperationBy,
+        bpis.prepared_by AS preparedBy,
+        bpis.prepared_name AS preparedName,
+        bpis.create_by AS createBy,
+        su1.real_name AS createName,
+        bpis.need_description as needDescription,
+        su.real_name AS cooperationName
+        FROM biz_pur_inquiry_sheet bpis
+        left join biz_pur_inquiry_receive_relate bsirr ON bpis.inquiry_id = bsirr.inquiry_id
+        left join sys_user su on bpis.cooperation_by = su.user_id
+        left join sys_user su1 on bpis.create_by = su1.user_id
+        WHERE bpis.delete_flag = 0
+        <if test="sheetReqVo.orgId != null">
+            AND bpis.org_id = #{sheetReqVo.orgId}
+        </if>
+        <if test="sheetReqVo.sheetStatus != null and sheetReqVo.sheetStatus.size() > 0">
+            AND bpis.sheet_status IN
+            <foreach collection="sheetReqVo.sheetStatus" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <include refid="permission"/>
+        <if test="sheetReqVo.keyword != null and sheetReqVo.keyword != ''">
+            AND ( bpis.sheet_code like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.create_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.prepared_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su1.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            )
+        </if>
+        <if test="sheetReqVo.startTime != null">
+            AND bpis.create_time &gt;= #{sheetReqVo.startTime}
+        </if>
+        <if test="sheetReqVo.endTime != null">
+            AND bpis.create_time &lt;= #{sheetReqVo.endTime}
+        </if>
+        GROUP BY bpis.create_by
+        ) temp
+        ORDER BY
+        <if test="sheetReqVo.sortMark == 1">
+            temp.sheetTime,
+        </if>
+        <if test="sheetReqVo.sortMark == 0">
+            temp.sheetTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 1">
+            temp.createTime,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 0">
+            temp.createTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == null">
+            temp.createTime DESC,
+        </if>
+        temp.sheetStatus
+    </select>
+
+    <select id="funnelCooperation" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select temp.cooperationBy AS id,
+        if(temp.cooperationBy = 0,'空',temp.cooperationName) AS value from (SELECT
+        bpis.inquiry_id AS inquiryId,
+        bpis.create_time AS createTime,
+        bpis.sheet_time AS sheetTime,
+        bpis.sheet_code AS sheetCode,
+        bpis.sheet_status AS sheetStatus,
+        bpis.cooperation_by AS cooperationBy,
+        bpis.prepared_by AS preparedBy,
+        bpis.prepared_name AS preparedName,
+        bpis.create_by AS createBy,
+        su1.real_name AS createName,
+        bpis.need_description as needDescription,
+        su.real_name AS cooperationName
+        FROM biz_pur_inquiry_sheet bpis
+        left join biz_pur_inquiry_receive_relate bsirr ON bpis.inquiry_id = bsirr.inquiry_id
+        left join sys_user su on bpis.cooperation_by = su.user_id
+        left join sys_user su1 on bpis.create_by = su1.user_id
+        WHERE bpis.delete_flag = 0
+        <if test="sheetReqVo.orgId != null">
+            AND bpis.org_id = #{sheetReqVo.orgId}
+        </if>
+        <if test="sheetReqVo.sheetStatus != null and sheetReqVo.sheetStatus.size() > 0">
+            AND bpis.sheet_status IN
+            <foreach collection="sheetReqVo.sheetStatus" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <include refid="permission"/>
+        <if test="sheetReqVo.keyword != null and sheetReqVo.keyword != ''">
+            AND ( bpis.sheet_code like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.create_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.prepared_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su1.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            )
+        </if>
+        <if test="sheetReqVo.startTime != null">
+            AND bpis.create_time &gt;= #{sheetReqVo.startTime}
+        </if>
+        <if test="sheetReqVo.endTime != null">
+            AND bpis.create_time &lt;= #{sheetReqVo.endTime}
+        </if>
+        GROUP BY bpis.cooperation_by
+        ) temp
+        ORDER BY
+        <if test="sheetReqVo.sortMark == 1">
+            temp.sheetTime,
+        </if>
+        <if test="sheetReqVo.sortMark == 0">
+            temp.sheetTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 1">
+            temp.createTime,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 0">
+            temp.createTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == null">
+            temp.createTime DESC,
+        </if>
+        temp.sheetStatus
+    </select>
+
+    <select id="funnelEnquirers" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select temp.preparedBy AS id,
+        if(temp.preparedBy = 0,'空',temp.preparedName) AS value from (SELECT
+        bpis.inquiry_id AS inquiryId,
+        bpis.create_time AS createTime,
+        bpis.sheet_time AS sheetTime,
+        bpis.sheet_code AS sheetCode,
+        bpis.sheet_status AS sheetStatus,
+        bpis.cooperation_by AS cooperationBy,
+        bpis.prepared_by AS preparedBy,
+        su_prepared.real_name AS preparedName,
+        bpis.create_by AS createBy,
+        su1.real_name AS createName,
+        bpis.need_description as needDescription,
+        su.real_name AS cooperationName
+        FROM biz_pur_inquiry_sheet bpis
+        left join biz_pur_inquiry_receive_relate bsirr ON bpis.inquiry_id = bsirr.inquiry_id
+        left join sys_user su on bpis.cooperation_by = su.user_id
+        left join sys_user su1 on bpis.create_by = su1.user_id
+        left join sys_user su_prepared on bpis.prepared_by = su_prepared.user_id
+        WHERE bpis.delete_flag = 0
+        <if test="sheetReqVo.orgId != null">
+            AND bpis.org_id = #{sheetReqVo.orgId}
+        </if>
+        <if test="sheetReqVo.sheetStatus != null and sheetReqVo.sheetStatus.size() > 0">
+            AND bpis.sheet_status IN
+            <foreach collection="sheetReqVo.sheetStatus" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <include refid="permission"/>
+        <if test="sheetReqVo.keyword != null and sheetReqVo.keyword != ''">
+            AND ( bpis.sheet_code like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.create_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or bpis.prepared_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            or su1.real_name like concat('%', #{sheetReqVo.keyword}, '%')
+            )
+        </if>
+        <if test="sheetReqVo.startTime != null">
+            AND bpis.create_time &gt;= #{sheetReqVo.startTime}
+        </if>
+        <if test="sheetReqVo.endTime != null">
+            AND bpis.create_time &lt;= #{sheetReqVo.endTime}
+        </if>
+        GROUP BY bpis.prepared_by
+        ) temp
+        ORDER BY
+        <if test="sheetReqVo.sortMark == 1">
+            temp.sheetTime,
+        </if>
+        <if test="sheetReqVo.sortMark == 0">
+            temp.sheetTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 1">
+            temp.createTime,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == 0">
+            temp.createTime DESC,
+        </if>
+        <if test="sheetReqVo.sortCreateTimeMark == null">
+            temp.createTime DESC,
+        </if>
+        temp.sheetStatus
+    </select>
+    <select id="selectFunnelEnquirers" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct bpis.prepared_by AS id,
+               if(bpis.prepared_by = 0,'空', bpis.prepared_name) AS value
+        FROM biz_pur_inquiry_sheet bpis
+        left join sys_user su on bpis.cooperation_by = su.user_id
+        left join sys_user su1 on bpis.create_by = su1.user_id
+        <where> bpis.delete_flag = 0
+            and bpis.source = 1
+            and bpis.sheet_status in (1, 2)
+            <if test="sheetReqVo.orgId != null">
+                AND bpis.org_id = #{sheetReqVo.orgId}
+            </if>
+            <include refid="selectPermission" />
+            <include refid="selectKeyword"/>
+        </where>
+    </select>
+    <select id="selectFunnelCoordinator" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct bpis.cooperation_by AS id,
+        if(bpis.cooperation_by = 0,'空',su.real_name) AS value
+        FROM biz_pur_inquiry_sheet bpis
+        left join sys_user su on bpis.cooperation_by = su.user_id
+        left join sys_user su1 on bpis.create_by = su1.user_id
+        <where> bpis.delete_flag = 0
+            and bpis.source = 1
+            and bpis.sheet_status in (1, 2)
+            <if test="sheetReqVo.orgId != null">
+                AND bpis.org_id = #{sheetReqVo.orgId}
+            </if>
+            <include refid="selectPermission" />
+            <include refid="selectKeyword"/>
+        </where>
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        FROM biz_pur_inquiry_sheet bpis
+        left join biz_pur_inquiry_receive_relate bsirr ON bpis.inquiry_id = bsirr.inquiry_id
+        <where>
+            <if test="sheetReqVo.orderId != null">
+                AND bpis.inquiry_id = #{sheetReqVo.orderId}
+            </if>
+            <if test="sheetReqVo.orgId != null">
+                AND bpis.org_id = #{record.orgId}
+            </if>
+            <include refid="permission"/>
+            and bpis.delete_flag = 0
+        </where>
+    </select>
+</mapper>

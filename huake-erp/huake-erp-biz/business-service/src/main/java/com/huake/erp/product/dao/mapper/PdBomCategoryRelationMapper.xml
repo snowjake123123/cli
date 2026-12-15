@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdBomCategoryRelationMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.PdBomCategoryRelation">
+        <id column="relation_id" property="relationId" />
+        <result column="bom_id" property="bomId" />
+        <result column="category_id" property="categoryId" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+    </resultMap>
+
+    <resultMap id="CategoryResultMap" type="com.huake.erp.product.vo.resp.PdBomCategoryRelationRespVo" extends="BaseResultMap">
+        <result column="category_name" property="categoryName" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        relation_id, bom_id, category_id, create_by, create_time
+    </sql>
+
+    <select id="selectCategoryName" resultMap="CategoryResultMap">
+        select
+            relation.bom_id, relation.category_id, category.category_name
+        from pd_bom_category_relation relation
+        inner join pd_bom_category category on relation.category_id = category.category_id
+        <where>
+            relation.bom_id in
+            <foreach item="item" index="index" collection="bomIdList" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 统计分类被未删除的 BOM 引用的数量（过滤掉已逻辑删除的 BOM） -->
+    <select id="countByCategoryIdsExcludeDeletedBom" resultType="java.lang.Long">
+        select count(1)
+        from pd_bom_category_relation relation
+        inner join pd_bom bom on relation.bom_id = bom.bom_id
+        where bom.delete_flag = 0
+        <if test="categoryIds != null and categoryIds.size() > 0">
+            and relation.category_id in
+            <foreach item="item" index="index" collection="categoryIds" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+    </select>
+
+</mapper>

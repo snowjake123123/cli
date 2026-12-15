@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysParamSettingMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysParamSetting">
+        <!--@Table sys_param_setting-->
+        <id property="settingId" column="setting_id" jdbcType="BIGINT"/>
+        <result property="paramKey" column="param_key" jdbcType="INTEGER"/>
+        <result property="paramValue" column="param_value" jdbcType="VARCHAR"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="menuName" column="menu_name" jdbcType="VARCHAR"/>
+        <result property="menuKey" column="menu_key" jdbcType="VARCHAR"/>
+        <result property="paramLabel" column="param_label" jdbcType="VARCHAR"/>
+        <result property="paramSubLabel" column="param_sub_label" jdbcType="VARCHAR"/>
+        <result property="paramValueType" column="param_value_type" jdbcType="INTEGER"/>
+        <result property="paramOrder" column="param_order" jdbcType="INTEGER"/>
+    </resultMap>
+
+
+    <!--查询某个模块配置项-->
+    <select id="getListByModuleId" resultMap="BaseResultMap">
+        select
+        spa.setting_id,
+        spi.menu_name,
+        spi.menu_key,
+        spi.param_key,
+        spi.param_label,
+        spi.param_sub_label,
+        spi.param_value_type,
+        IFNULL(spa.param_value,spi.param_default_value) as param_value,
+        spi.param_order,
+        spa.tenant_id,
+        spa.org_id
+        from sys_param_item spi
+        left join (select setting_id,param_key,param_value,org_id,tenant_id from sys_param_setting where org_id =
+        #{orgId}) spa on spa.param_key = spi.param_key
+        <where>
+            spi.module_id = #{moduleId}
+            AND spi.param_key != 'ORG_BASE_CURRENCY'
+        </where>
+        order by spi.param_order
+    </select>
+
+
+    <select id="selectCrmFollowupSettings" resultMap="BaseResultMap">
+        select item.param_key, coalesce(setting.param_value, item.param_default_value) as param_value
+        from sys_param_item item
+        left join sys_param_setting setting on setting.param_key = item.param_key
+            and setting.org_id = #{orgId} and setting.tenant_id = #{tenantId}
+        where item.param_key in
+        <foreach collection="paramKeys" item="paramKey" open="(" separator="," close=")">#{paramKey}</foreach>
+        <if test="lock">for update of setting</if>
+    </select>
+
+    <!--查询组织对应的自定义设置项-->
+    <select id="getByParamKeyAndOrgId" resultMap="BaseResultMap">
+        select spa.setting_id,
+               spi.menu_name,
+               spi.param_key,
+               spi.param_label,
+               spi.param_sub_label,
+               spi.param_value_type,
+               IFNULL(spa.param_value, spi.param_default_value) as param_value,
+               spi.param_order,
+               spa.tenant_id,
+               spa.org_id
+        from sys_param_item spi
+                 left join (select setting_id, param_key, param_value, org_id, tenant_id
+                            from sys_param_setting
+                            where param_key = #{paramKey}
+                              and org_id = #{orgId}) spa on spa.param_key = spi.param_key
+        where spi.param_key = #{paramKey}
+    </select>
+    <select id="getByParamKeyOrgAndTenant" resultType="com.huake.erp.model.system.entity.SysParamSetting">
+        select spi.param_key,
+               spi.param_value_type,
+               coalesce(spa.param_value, spi.param_default_value) param_value,
+               spa.setting_id,
+               spa.org_id,
+               spa.tenant_id
+        from sys_param_item spi
+                 left join (select setting_id, param_key, param_value, org_id, tenant_id
+                            from sys_param_setting
+                            where param_key = #{paramKey}
+                              and org_id = #{orgId}
+                              and tenant_id = #{tenantId}) spa on spa.param_key = spi.param_key
+        where spi.param_key = #{paramKey}
+    </select>
+    <select id="lockCrmFollowupSetting" resultMap="BaseResultMap">
+        select setting_id, param_key, param_value, org_id, tenant_id
+        from sys_param_setting
+        where param_key = #{paramKey} and org_id = #{orgId} and tenant_id = #{tenantId}
+        for update
+    </select>
+
+    <select id="getHaveParamsModuleList" resultType="com.huake.erp.user.vo.resp.CurrUserMenuRespVo">
+        select distinct spi.module_id menu_id, sm.menu_name, sm.menu_type, sm.permission
+        from sys_param_item spi
+                 inner join sys_menu sm on spi.module_id = sm.menu_id
+                 inner join sys_pv_menu spm on sm.menu_id = spm.menu_id
+        where spm.pv_id = #{pvId}
+        order by sm.order_num
+    </select>
+
+    <!--组织本位币切换冻结窗口判定：存在执行中/恢复中批次即命中-->
+    <select id="countSwitchingBaseCurrencyBatch" resultType="java.lang.Integer">
+        select count(*)
+        from biz_base_currency_switch_batch
+        where org_id = #{orgId}
+          and delete_flag = 0
+          and status in (2, 4)
+    </select>
+
+    <!--直查 org 级纯 KV 参数值(不经 sys_param_item 关联)-->
+    <select id="getPureParamValue" resultType="java.lang.String">
+        select param_value
+        from sys_param_setting
+        where param_key = #{paramKey}
+          and org_id = #{orgId}
+          and tenant_id = #{tenantId}
+        limit 1
+    </select>
+
+    <!--只读真实参数行，避免默认值掩盖缺行；两行即可识别重复配置-->
+    <select id="selectOrgBaseCurrencySettings" resultMap="BaseResultMap">
+        select setting_id, param_value
+        from sys_param_setting
+        where param_key = 'ORG_BASE_CURRENCY'
+          and org_id = #{orgId}
+          and tenant_id = #{tenantId}
+        limit 2
+    </select>
+
+    <!--本位币切换落位：重算全部完成后写入新本位币值(GGXM-2285)-->
+    <update id="updateOrgBaseCurrencyValue">
+        update sys_param_setting
+        set param_value = #{paramValue}
+        where param_key = 'ORG_BASE_CURRENCY'
+          and org_id = #{orgId}
+          and tenant_id = #{tenantId}
+    </update>
+
+    <!-- 发布限制按曾有业务单据处理，包含逻辑删除历史；不能按金额/状态缩小范围。表名均为服务端常量。 -->
+    <select id="countAnyBaseCurrencyLockScopeData" resultType="java.lang.Integer">
+        select if(
+        <foreach collection="tables" item="tableName" separator=" or ">
+            exists (select 1 from ${tableName} t where t.org_id = #{orgId} and t.tenant_id = #{tenantId})
+        </foreach>
+        , 1, 0)
+    </select>
+
+
+</mapper>

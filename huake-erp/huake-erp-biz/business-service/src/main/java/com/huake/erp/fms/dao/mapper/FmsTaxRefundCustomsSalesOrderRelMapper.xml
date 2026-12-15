@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundCustomsSalesOrderRelMapper">
+
+    <resultMap id="manualSalesOrderMap"
+               type="com.huake.erp.fms.customs.vo.resp.CustomsManualSalesOrderRespVo">
+        <id property="id" column="id"/>
+        <result property="no" column="sales_order_no"/>
+        <result property="sourceContractNo" column="source_contract_no"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="salesPreparedBy" column="sales_prepared_by"/>
+        <result property="salesPreparedName" column="sales_prepared_name"/>
+        <result property="documentStatus" column="document_status"/>
+        <result property="selected" column="selected"/>
+    </resultMap>
+
+    <select id="pageSalesOrders" resultMap="manualSalesOrderMap">
+        select sale.id,
+               sale.code sales_order_no,
+               sale.customer_id,
+               sale.customer_name,
+               sale.prepared_by sales_prepared_by,
+               sale.prepared_name sales_prepared_name,
+               sale.document_status,
+               case when rel.sales_order_id is null then false else true end selected
+        from biz_export_order_base sale
+        left join fms_tax_refund_customs_sales_order_rel rel
+               on rel.sales_order_id = sale.id
+              and rel.customs_declaration_id = #{req.customsId}
+              and rel.org_id = #{req.orgId}
+              and rel.delete_flag = 0
+        where sale.org_id = #{req.orgId}
+          and sale.delete_flag = 0
+        <if test="req.keyword != null and req.keyword != ''">
+          and (sale.code like concat('%', #{req.keyword}, '%')
+               or sale.customer_name like concat('%', #{req.keyword}, '%')
+               or sale.prepared_name like concat('%', #{req.keyword}, '%'))
+        </if>
+        <if test="req.userIdsPermission != null and req.userIdsPermission.size() > 0">
+          and (
+            sale.prepared_by in
+            <foreach collection="req.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            or sale.create_by in
+            <foreach collection="req.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+          )
+        </if>
+        order by selected desc, sale.create_time desc, sale.id desc
+    </select>
+
+    <select id="selectSalesOrdersByIds" resultMap="manualSalesOrderMap">
+        select sale.id,
+               sale.code sales_order_no,
+               sale.customer_id,
+               sale.customer_name,
+               sale.prepared_by sales_prepared_by,
+               sale.prepared_name sales_prepared_name,
+               sale.document_status,
+               true selected
+        from biz_export_order_base sale
+        where sale.org_id = #{orgId}
+          and sale.delete_flag = 0
+          and sale.id in
+        <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+            #{salesOrderId}
+        </foreach>
+        <if test="req.userIdsPermission != null and req.userIdsPermission.size() > 0">
+          and (
+            sale.prepared_by in
+            <foreach collection="req.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            or sale.create_by in
+            <foreach collection="req.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+          )
+        </if>
+        order by sale.create_time desc, sale.id desc
+    </select>
+
+    <select id="selectSalesOrdersByContractNos" resultMap="manualSalesOrderMap">
+        select sale.id,
+               sale.code sales_order_no,
+               sale.code source_contract_no,
+               sale.customer_id,
+               sale.customer_name,
+               sale.prepared_by sales_prepared_by,
+               sale.prepared_name sales_prepared_name,
+               sale.document_status,
+               false selected
+        from biz_export_order_base sale
+        where sale.org_id = #{orgId}
+          and sale.delete_flag = 0
+          and sale.code in
+        <foreach collection="contractNos" item="contractNo" open="(" separator="," close=")">
+            #{contractNo}
+        </foreach>
+        order by sale.create_time, sale.id
+    </select>
+
+    <select id="countSalesOrdersByContractNos" resultType="int">
+        select count(distinct sale.id)
+        from biz_export_order_base sale
+        where sale.org_id = #{orgId}
+          and sale.delete_flag = 0
+          and sale.code in
+        <foreach collection="contractNos" item="contractNo" open="(" separator="," close=")">
+            #{contractNo}
+        </foreach>
+        <if test="req.userIdsPermission != null and req.userIdsPermission.size() > 0">
+          and (
+            sale.prepared_by in
+            <foreach collection="req.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            or sale.create_by in
+            <foreach collection="req.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+          )
+        </if>
+    </select>
+
+    <select id="selectByDeclarationId"
+            resultType="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsSalesOrderRel">
+        select id, tenant_id, org_id, customs_declaration_id, sales_order_id,
+               sales_order_no, sort_no, source_type, source_contract_no,
+               customer_id, customer_name, sales_prepared_by, sales_prepared_name,
+               delete_flag,
+               create_by, create_time, update_by, update_time
+        from fms_tax_refund_customs_sales_order_rel
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+          and delete_flag = 0
+        order by sort_no, id
+    </select>
+
+    <select id="selectByDeclarationIds"
+            resultType="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsSalesOrderRel">
+        select id, tenant_id, org_id, customs_declaration_id, sales_order_id,
+               sales_order_no, sort_no, source_type, source_contract_no,
+               customer_id, customer_name, sales_prepared_by, sales_prepared_name,
+               delete_flag, create_by, create_time, update_by, update_time
+        from fms_tax_refund_customs_sales_order_rel
+        where org_id = #{orgId}
+          and delete_flag = 0
+          and sales_order_id is not null
+          and customs_declaration_id in
+        <foreach collection="declarationIds" item="declarationId" open="(" separator="," close=")">
+            #{declarationId}
+        </foreach>
+        order by customs_declaration_id, sort_no, id
+    </select>
+
+    <select id="countByDeclarationId" resultType="int">
+        select count(sales_order_id)
+        from fms_tax_refund_customs_sales_order_rel
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+          and delete_flag = 0
+    </select>
+
+    <select id="selectByDeclarationAndOrderIds"
+            resultType="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsSalesOrderRel">
+        select id, tenant_id, org_id, customs_declaration_id, sales_order_id,
+               sales_order_no, sort_no, source_type, source_contract_no,
+               customer_id, customer_name, sales_prepared_by, sales_prepared_name,
+               delete_flag,
+               create_by, create_time, update_by, update_time
+        from fms_tax_refund_customs_sales_order_rel
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+          and delete_flag = 0
+          and sales_order_id in
+        <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+            #{salesOrderId}
+        </foreach>
+    </select>
+
+    <delete id="deleteByRelationIds">
+        delete from fms_tax_refund_customs_sales_order_rel
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+          and delete_flag = 0
+          and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <delete id="physicalDeleteByDeclarationIds">
+        delete from fms_tax_refund_customs_sales_order_rel
+        where org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and customs_declaration_id in
+        <foreach collection="declarationIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <insert id="batchInsert">
+        insert into fms_tax_refund_customs_sales_order_rel
+        (id, tenant_id, org_id, customs_declaration_id, sales_order_id,
+         sales_order_no, sort_no, source_type, source_contract_no,
+         customer_id, customer_name, sales_prepared_by, sales_prepared_name, delete_flag,
+         create_by, create_time, update_by, update_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.tenantId}, #{item.orgId}, #{item.customsDeclarationId},
+             #{item.salesOrderId}, #{item.salesOrderNo}, #{item.sortNo}, #{item.sourceType},
+             #{item.sourceContractNo}, #{item.customerId}, #{item.customerName},
+             #{item.salesPreparedBy}, #{item.salesPreparedName},
+             #{item.deleteFlag}, #{item.createBy}, coalesce(#{item.createTime,jdbcType=TIMESTAMP}, current_timestamp),
+             #{item.updateBy}, coalesce(#{item.updateTime,jdbcType=TIMESTAMP}, current_timestamp))
+        </foreach>
+    </insert>
+
+    <!-- 【备案库资料同步触发点 4】反查：销售订单 -> 关联的电子报关单 ID
+         （来源附件变更时，按订单反查受影响的报关单号集合，供触发器逐票 rebuild） -->
+    <select id="selectDeclarationIdsBySalesOrderIds" resultType="java.lang.Long">
+        select distinct customs_declaration_id
+        from fms_tax_refund_customs_sales_order_rel
+        where org_id = #{orgId}
+          and delete_flag = 0
+          and sales_order_id in
+        <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+            #{salesOrderId}
+        </foreach>
+    </select>
+</mapper>

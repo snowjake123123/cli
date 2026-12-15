@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.RecruitTalentFileMapper">
+
+    <select id="findList" resultType="com.huake.erp.hr.vo.resp.recruit.RecruitTalentFilePageVo">
+        SELECT rtf.id,
+               rtf.code,
+               rtf.talent_level,
+               rtf.post_name,
+               rtf.name,
+               rtf.gender,
+               rtf.birth_date,
+               rtf.education,
+               rtf.phone,
+               rtf.email,
+               rtf.update_time,
+               rtf.create_by,
+               us.real_name as create_name,
+               rtf.create_time
+        FROM recruit_talent_file rtf
+        LEFT JOIN sys_user us ON rtf.create_by = us.user_id
+        <where>
+            <include refid="base_sql" />
+        </where>
+        ORDER BY
+            <if test="reqVo.sortField != null and reqVo.sortField != ''">
+                ${reqVo.sortField} ${reqVo.sortMark},
+            </if>
+            rtf.update_time DESC, rtf.create_time DESC, rtf.id DESC
+    </select>
+    <select id="postFunnel" resultType="com.huake.erp.model.base.vo.PostIdName">
+        SELECT DISTINCT
+               rtf.post_id AS postId,
+               rtf.post_name AS postName
+        FROM recruit_talent_file rtf
+        <where>
+            <include refid="base_sql" />
+        </where>
+        ORDER BY rtf.update_time DESC
+    </select>
+
+    <select id="creatorFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT
+            ifnull(su.user_id, 0) user_id,
+            ifnull(su.real_name, '空') real_name
+        FROM recruit_talent_file rtf
+        LEFT JOIN sys_user su ON rtf.create_by = su.user_id
+        <where>
+            <include refid="base_sql" />
+        </where>
+        order by su.user_id
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM recruit_talent_file rtf
+        <where>
+            rtf.id = #{reqVo.orderId}
+            and rtf.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and rtf.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="base_sql">
+        rtf.org_id = #{reqVo.orgId}
+        ${reqVo.params.dataScope}
+        <if test="reqVo.talentLevels != null and reqVo.talentLevels.size() > 0">
+            AND rtf.talent_level IN
+            <foreach collection="reqVo.talentLevels" item="lvl" open="(" close=")" separator=",">
+                #{lvl}
+            </foreach>
+        </if>
+        <if test="reqVo.genders != null and reqVo.genders.size() > 0">
+            AND (rtf.gender IN
+            <foreach collection="reqVo.genders" item="gender" open="(" close=")" separator=",">
+                #{gender}
+            </foreach>
+            <if test="reqVo.genders.contains(-99)">
+                or rtf.gender is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.educations != null and reqVo.educations.size() > 0">
+            AND (
+                rtf.education IN
+                <foreach collection="reqVo.educations" item="edu" open="(" close=")" separator=",">
+                    #{edu}
+                </foreach>
+                <if test="reqVo.educations.contains(0)">
+                    OR rtf.education IS NULL
+                </if>
+            )
+        </if>
+        <if test="reqVo.postIds != null and reqVo.postIds.size() > 0">
+            AND (
+            rtf.post_id IN
+            <foreach collection="reqVo.postIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            -- 处理0值，对应查询post_id为null的情况
+            <if test="reqVo.postIds.contains(0L)">
+                or rtf.post_id IS NULL
+            </if>
+            )
+        </if>
+        <if test="reqVo.createBys != null and reqVo.createBys.size() > 0">
+            AND rtf.create_by IN
+            <foreach collection="reqVo.createBys" item="createBy" open="(" close=")" separator=",">
+                #{createBy}
+            </foreach>
+        </if>
+        <if test="reqVo.startTime != null">
+            AND rtf.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.startTime != null">
+            AND rtf.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (rtf.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rtf.name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rtf.post_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rtf.id IN (SELECT
+            rtlr.talent_id
+            FROM recruit_talent_label_relation rtlr
+            INNER JOIN recruit_label_manage rlm ON rtlr.label_id = rlm.id
+            WHERE rlm.delete_flag = 0
+            AND rlm.type = 2
+            AND rlm.org_id = #{reqVo.orgId}
+            AND rlm.description LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            )
+        </if>
+        and rtf.delete_flag = 0
+    </sql>
+</mapper>

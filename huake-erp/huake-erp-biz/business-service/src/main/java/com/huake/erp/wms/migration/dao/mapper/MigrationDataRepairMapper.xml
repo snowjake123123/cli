@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationDataRepairMapper">
+    <!-- 迁移电商行锚修正（TX-174）：订单 SKU 行经同订单同 SPU 快照对齐订单产品行、
+         经同 SKU 快照对齐出库单 SKU 行；出库单/产品行/SKU 行解析失败的行由服务层
+         裁定跳过并上报，不在 SQL 内收口。 -->
+
+    <select id="selectEcommerceAnchorRows"
+            resultType="com.huake.erp.wms.migration.model.MigrationEcommerceAnchorRow">
+        SELECT o.order_id AS orderId,
+               o.order_code AS orderCode,
+               o.order_type AS orderType,
+               o.org_id AS orgId,
+               o.tenant_id AS tenantId,
+               p.id AS productLineId,
+               s.id AS skuLineId,
+               snap.sku_pd_id AS skuPdId,
+               b.bill_id AS eckBillId,
+               k.id AS eckSkuLineId
+        FROM biz_ecommerce_order_base o
+        INNER JOIN biz_ecommerce_order_product_sku s
+                ON s.order_id = o.order_id
+        LEFT JOIN biz_ecommerce_order_product p
+               ON p.order_id = o.order_id
+              AND p.spu_snapshot_id = s.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot snap
+               ON snap.sku_snapshot_id = s.sku_snapshot_id
+        LEFT JOIN biz_ecommerce_outbound_base b
+               ON b.source_bill_id = o.order_id
+              AND b.source_bill_type = o.order_type
+              AND b.delete_flag = 0
+        LEFT JOIN biz_ecommerce_outbound_product_sku k
+               ON k.outbound_id = b.bill_id
+              AND k.sku_snapshot_id = s.sku_snapshot_id
+        WHERE o.order_type IN (135, 136)
+          AND o.delete_flag = 0
+        ORDER BY o.order_id, s.id, b.bill_id
+    </select>
+</mapper>

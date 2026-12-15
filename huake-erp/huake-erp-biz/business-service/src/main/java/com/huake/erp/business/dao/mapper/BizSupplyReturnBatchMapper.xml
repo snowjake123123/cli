@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSupplyReturnBatchMapper">
+
+    <!-- 查询退货单的批次明细 -->
+    <select id="listByBill" resultType="com.huake.erp.business.entity.BizSupplyReturnBatch">
+        SELECT b.id,
+               b.bill_id,
+               b.bill_type,
+               b.product_id,
+               b.source_order_id,
+               b.inbound_bill_type,
+               b.inbound_bill_id,
+               b.inbound_bill_code,
+               b.inbound_bill_product_id,
+               b.sku_snapshot_id,
+               b.sku_pd_id,
+               b.pd_id,
+               b.warehouse_type,
+               b.system_batch_no,
+               b.external_batch_no,
+               b.inbound_qty,
+               b.returned_qty,
+               b.returnable_qty,
+               b.return_qty,
+               b.remark,
+               b.org_id,
+               b.tenant_id
+        FROM biz_supply_return_batch b
+        WHERE b.bill_id = #{billId}
+          AND b.org_id = #{orgId}
+        ORDER BY b.warehouse_type, b.inbound_bill_id, b.system_batch_no
+    </select>
+
+    <!-- 按采购/生产订单聚合历史已退数量(全部SKU,已完成/执行中单据) -->
+    <select id="listReturnedBySource"
+            resultType="com.huake.erp.business.entity.BizSupplyReturnBatch">
+        SELECT b.inbound_bill_type,
+               b.inbound_bill_id,
+               b.inbound_bill_code,
+               b.inbound_bill_product_id,
+               b.warehouse_type,
+               b.system_batch_no,
+               b.external_batch_no,
+               b.sku_pd_id,
+               b.source_order_id,
+               SUM(IFNULL(b.return_qty, 0)) AS returned_qty
+        FROM biz_supply_return_batch b
+                 INNER JOIN biz_supply_return supply_return ON supply_return.id = b.bill_id
+        WHERE supply_return.delete_flag = 0
+          AND supply_return.bill_status IN (2, 3)
+          AND supply_return.bill_type = #{billType}
+          AND b.bill_type = #{billType}
+          AND b.source_order_id = #{sourceOrderId}
+          AND b.org_id = #{orgId}
+          AND supply_return.org_id = #{orgId}
+        GROUP BY b.inbound_bill_type,
+                 b.inbound_bill_id,
+                 b.inbound_bill_code,
+                 b.inbound_bill_product_id,
+                 b.warehouse_type,
+                 b.system_batch_no,
+                 b.external_batch_no,
+                 b.sku_pd_id,
+                 b.source_order_id
+    </select>
+
+    <!-- 物理删除退货单的批次明细 -->
+    <delete id="deleteByBill">
+        DELETE FROM biz_supply_return_batch
+        WHERE bill_id = #{billId}
+          AND org_id = #{orgId}
+    </delete>
+
+    <delete id="deleteByIds">
+        DELETE FROM biz_supply_return_batch
+        WHERE org_id = #{orgId}
+          AND id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <!-- 查询采购订单下已完成采购入库单的产品行 -->
+    <select id="listPurchaseEntryProductsBySource"
+            resultType="com.huake.erp.business.entity.BizSupplyReturnBatch">
+        SELECT 11                                                         AS inbound_bill_type,
+               web.source_bill_id                                          AS source_order_id,
+               web.source_bill_code                                        AS source_order_code,
+               web.entry_id                                               AS inbound_bill_id,
+               web.bill_code                                              AS inbound_bill_code,
+               web.prepared_by                                            AS inbound_bill_creator_id,
+               web.entry_type                                             AS warehouse_type,
+               wep.id                                                     AS inbound_bill_product_id,
+               wep.sku_snapshot_id                                        AS sku_snapshot_id,
+               bpsk.sku_pd_id                                             AS sku_pd_id,
+               bpss.pd_id                                                 AS pd_id,
+               wep.warehouse_entry_count                                  AS inbound_qty
+        FROM wms_entry_base web
+                 INNER JOIN wms_entry_product wep ON wep.order_id = web.entry_id
+                 LEFT JOIN biz_product_sku_snapshot bpsk ON bpsk.sku_snapshot_id = wep.sku_snapshot_id
+                 LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wep.spu_snapshot_id
+        WHERE web.delete_flag = 0
+          AND web.bill_status = 3
+          AND web.source_bill_type = 3
+          AND web.source_bill_id = #{sourceOrderId}
+          AND web.org_id = #{orgId}
+          AND bpsk.org_id = #{orgId}
+          AND bpss.org_id = #{orgId}
+          AND wep.warehouse_entry_count > 0
+        ORDER BY web.entry_id, wep.id
+    </select>
+
+    <select id="listByBills" resultType="com.huake.erp.business.entity.BizSupplyReturnBatch">
+        SELECT b.*
+        FROM biz_supply_return_batch b
+        WHERE b.org_id = #{orgId}
+        AND b.bill_id IN
+        <foreach collection="billIds" item="billId" open="(" close=")" separator=",">
+            #{billId}
+        </foreach>
+        ORDER BY b.bill_id, b.product_id, b.warehouse_type, b.inbound_bill_id, b.system_batch_no
+    </select>
+
+    <!-- 查询生产任务下已完成生产入库单的产品行 -->
+    <select id="listProductionEntryProductsBySource"
+            resultType="com.huake.erp.business.entity.BizSupplyReturnBatch">
+        SELECT 108                                AS inbound_bill_type,
+               production_entry.source_bill_id   AS source_order_id,
+               production_entry.source_bill_code AS source_order_code,
+               production_entry.entry_id         AS inbound_bill_id,
+               production_entry.bill_code        AS inbound_bill_code,
+               production_entry.prepared_by      AS inbound_bill_creator_id,
+               1                                  AS warehouse_type,
+               entry_product.id                   AS inbound_bill_product_id,
+               entry_product.sku_snapshot_id      AS sku_snapshot_id,
+               sku_snapshot.sku_pd_id             AS sku_pd_id,
+               spu_snapshot.pd_id                 AS pd_id,
+               entry_product.entry_count          AS inbound_qty
+        FROM pm_production_entry production_entry
+                 INNER JOIN pm_production_entry_product entry_product
+                            ON entry_product.order_id = production_entry.entry_id
+                 LEFT JOIN biz_product_sku_snapshot sku_snapshot
+                           ON sku_snapshot.sku_snapshot_id = entry_product.sku_snapshot_id
+                 LEFT JOIN biz_product_spu_snapshot spu_snapshot
+                           ON spu_snapshot.spu_snapshot_id = entry_product.spu_snapshot_id
+        WHERE production_entry.delete_flag = 0
+          AND production_entry.bill_status = 3
+          AND production_entry.entry_type = 1
+          AND production_entry.source_bill_type = 7
+          AND production_entry.source_bill_id = #{sourceOrderId}
+          AND production_entry.org_id = #{orgId}
+          AND sku_snapshot.org_id = #{orgId}
+          AND spu_snapshot.org_id = #{orgId}
+          AND entry_product.entry_count &gt; 0
+        ORDER BY production_entry.entry_id, entry_product.id
+    </select>
+</mapper>

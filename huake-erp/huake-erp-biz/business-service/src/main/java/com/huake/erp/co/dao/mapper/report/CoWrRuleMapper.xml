@@ -1,0 +1,158 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.report.CoWrRuleMapper">
+
+    <!-- 规则分页查询：只查列表需要的列，派生字段（reportTypeName/deadlineShow）由 Service 补齐 -->
+    <select id="page" resultType="com.huake.erp.co.vo.resp.report.CoWrRulePageRespVo">
+        select r.rule_id,
+        r.rule_name,
+        r.report_type,
+        r.status,
+        r.rule_version,
+        r.create_name,
+        r.create_time,
+        (select group_concat(s.target_name) from co_wr_rule_scope s
+        where s.rule_id = r.rule_id and s.delete_flag = 0 and s.scope_type = 1) as deptNames,
+        (select group_concat(s.target_name) from co_wr_rule_scope s
+        where s.rule_id = r.rule_id and s.delete_flag = 0 and s.scope_type = 2) as postNames,
+        (select group_concat(s.target_name) from co_wr_rule_scope s
+        where s.rule_id = r.rule_id and s.delete_flag = 0 and s.scope_type = 3) as roleNames,
+        (select group_concat(s.target_name) from co_wr_rule_scope s
+        where s.rule_id = r.rule_id and s.delete_flag = 0 and s.scope_type = 4) as userNames,
+        <!-- 提交截止文案：周期结束前/当天/后 N 天 HH:mm -->
+        case when coalesce(r.deadline_offset_days, 0) = 0
+             then concat('周期结束当天 ', time_format(r.deadline_time, '%H:%i'))
+             when r.deadline_offset_days &lt; 0
+             then concat('周期结束前 ', abs(r.deadline_offset_days), ' 天 ', time_format(r.deadline_time, '%H:%i'))
+             else concat('周期结束后 ', r.deadline_offset_days, ' 天 ', time_format(r.deadline_time, '%H:%i'))
+        end as deadlineShow
+        from co_wr_rule r
+        <where>
+            <include refid="filterWhere"/>
+        </where>
+        <choose>
+            <when test="reqVo.sortType != null and reqVo.sortType == 'asc'">
+                order by r.create_time asc
+            </when>
+            <otherwise>
+                order by r.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 创建人动态漏斗 -->
+    <select id="funnel" resultType="com.huake.erp.co.vo.resp.report.CoWrFunnelItemVo">
+        select
+        case when r.create_name is null or r.create_name = '' then '空' else r.create_name end as `name`,
+        case when r.create_name is null or r.create_name = '' then -99 else ifnull(r.create_by, -99) end as `value`
+        from co_wr_rule r
+        <where>
+            <include refid="filterWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and (case when r.create_name is null or r.create_name = '' then '空' else r.create_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        group by `value`, `name`
+        order by
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                case when `value` in
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" close=")" separator=",">
+                    #{sortId}
+                </foreach>
+                then 1 else 10000 end,
+            </when>
+            <otherwise>
+            </otherwise>
+        </choose>
+        `name` asc
+    </select>
+
+    <!-- 规则列表筛选条件（分页与漏斗共用） -->
+    <sql id="filterWhere">
+        r.delete_flag = 0
+        <!-- 数据权限：由 @DataScope 切面按当前角色/菜单数据权限注入，口径与系统其他模块一致 -->
+        ${reqVo.params.dataScope}
+        <if test="reqVo.orgId != null">
+            and r.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.reportType != null">
+            and r.report_type = #{reqVo.reportType}
+        </if>
+        <if test="reqVo.reportTypes != null and reqVo.reportTypes.size() > 0">
+            and r.report_type in
+            <foreach collection="reqVo.reportTypes" item="rt" open="(" close=")" separator=",">
+                #{rt}
+            </foreach>
+        </if>
+        <if test="reqVo.status != null">
+            and r.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            and r.status in
+            <foreach collection="reqVo.statuses" item="st" open="(" close=")" separator=",">
+                #{st}
+            </foreach>
+        </if>
+        <if test="reqVo.createByIds != null and reqVo.createByIds.size() > 0">
+            and (r.create_by in
+            <foreach collection="reqVo.createByIds" item="cid" open="(" close=")" separator=",">
+                #{cid}
+            </foreach>
+            <if test="reqVo.createByIds.contains(-99L)">
+                or r.create_by is null or r.create_name is null or r.create_name = ''
+            </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (r.rule_name like concat('%', #{reqVo.keyword}, '%')
+            or exists (select 1 from co_wr_rule_scope ks
+            where ks.rule_id = r.rule_id and ks.delete_flag = 0
+            and ks.target_name like concat('%', #{reqVo.keyword}, '%')))
+        </if>
+        <if test="reqVo.scopeTargetIds != null and reqVo.scopeTargetIds.size() > 0">
+            and exists (select 1 from co_wr_rule_scope es
+            where es.rule_id = r.rule_id and es.delete_flag = 0 and es.target_id in
+            <foreach collection="reqVo.scopeTargetIds" item="targetId" open="(" close=")" separator=",">
+                #{targetId}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <!-- 命中判定候选集：仅启用规则 -->
+    <select id="selectEnabledRule" resultType="com.huake.erp.co.entity.report.CoWrRule">
+        select rule_id, org_id, rule_name, report_type, deadline_offset_days, deadline_time, auto_archive_days,
+        submit_modes, allow_file_types, primary_file_max_mb, attach_max_mb, flow_model_id, flow_model_name,
+        remind_nodes, overdue_interval_hours,
+        overdue_max_times, status, rule_version, version, create_name, create_by, create_time, update_by, update_time
+        from co_wr_rule
+        where delete_flag = 0
+        and org_id = #{orgId}
+        and report_type = #{reportType}
+        and status = 1
+    </select>
+
+    <!-- 物理清理同唯一键的历史已删除规则：逻辑删除 delete_flag 置 1 前先清理，避免撞 uk_ten_org_type_name -->
+    <delete id="physicalDeleteDeletedDuplicates">
+        delete from co_wr_rule
+        where delete_flag = 1
+          and org_id = #{orgId}
+          and report_type = #{reportType}
+          and rule_name = #{ruleName}
+          and tenant_id &lt;=&gt; #{tenantId}
+    </delete>
+
+    <!-- 同一报告类型下规则名称重复校验 -->
+    <select id="countByRuleName" resultType="java.lang.Long">
+        select count(1)
+        from co_wr_rule
+        where delete_flag = 0
+        and org_id = #{orgId}
+        and report_type = #{reportType}
+        and rule_name = #{ruleName}
+        <if test="excludeRuleId != null">
+            and rule_id != #{excludeRuleId}
+        </if>
+    </select>
+</mapper>

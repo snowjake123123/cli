@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomSyncTaskMapper">
+
+    <sql id="syncTaskColumns">
+        sync_task_id
+        , org_bind_id, task_type, task_status, sync_cursor, total_count,
+        success_count, fail_count, retry_count, error_code, error_message, start_time,
+        finish_time, delete_flag, tenant_id, create_by, create_time, update_by, update_time
+    </sql>
+
+    <!-- syncTaskId与tenant_id均由创建任务的服务端代码传入。 -->
+    <select id="selectByIdForWorker" resultType="com.huake.erp.wecom.entity.WecomSyncTask">
+        SELECT
+        <include refid="syncTaskColumns"/>
+        FROM wecom_sync_task
+        WHERE sync_task_id = #{syncTaskId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectPendingOrRunning" resultType="com.huake.erp.wecom.entity.WecomSyncTask">
+        SELECT
+        <include refid="syncTaskColumns"/>
+        FROM wecom_sync_task
+        WHERE org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+        <choose>
+            <when test="taskType != null">
+                AND task_type = #{taskType}
+            </when>
+            <otherwise>
+                AND task_type IN (1, 2, 3, 4)
+            </otherwise>
+        </choose>
+          AND task_status IN (#{pendingStatus}, #{runningStatus})
+          AND delete_flag = 0
+        ORDER BY create_time DESC
+        LIMIT 1
+    </select>
+
+    <!-- 按创建顺序读取最近一次任务；终态任务同样返回，供前端停止轮询。 -->
+    <select id="selectLatestByOrgBind" resultType="com.huake.erp.wecom.entity.WecomSyncTask">
+        SELECT
+        <include refid="syncTaskColumns"/>
+        FROM wecom_sync_task
+        WHERE org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY create_time DESC, sync_task_id DESC
+        LIMIT 1
+    </select>
+
+    <insert id="insertSyncTask">
+        INSERT INTO wecom_sync_task
+        (sync_task_id, org_bind_id, task_type, task_status, sync_cursor,
+         total_count, success_count, fail_count, retry_count, error_code,
+         error_message, start_time, finish_time, delete_flag, tenant_id,
+         create_by, create_time, update_by, update_time)
+        VALUES (#{task.syncTaskId}, #{task.orgBindId}, #{task.taskType}, #{task.taskStatus},
+                #{task.syncCursor}, #{task.totalCount}, #{task.successCount}, #{task.failCount},
+                #{task.retryCount}, #{task.errorCode}, #{task.errorMessage}, #{task.startTime},
+                #{task.finishTime}, #{task.deleteFlag}, #{task.tenantId}, #{task.createBy},
+                #{task.createTime}, #{task.updateBy}, #{task.updateTime})
+    </insert>
+
+    <update id="markRunning">
+        UPDATE wecom_sync_task
+        SET task_status = #{runningStatus},
+            start_time  = #{startTime},
+            update_by   = #{updateBy},
+            update_time = #{startTime}
+        WHERE sync_task_id = #{syncTaskId}
+          AND tenant_id = #{tenantId}
+          AND task_status = #{pendingStatus}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markSuccess">
+        UPDATE wecom_sync_task
+        SET task_status   = #{successStatus},
+            success_count = #{successCount},
+            error_code    = NULL,
+            error_message = NULL,
+            finish_time   = #{finishTime},
+            update_by     = #{updateBy},
+            update_time   = #{finishTime}
+        WHERE sync_task_id = #{syncTaskId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markCompleted">
+        UPDATE wecom_sync_task
+        SET task_status   = #{task.taskStatus},
+            total_count   = #{task.totalCount},
+            success_count = #{task.successCount},
+            fail_count    = #{task.failCount},
+            error_code    = #{task.errorCode},
+            error_message = #{task.errorMessage},
+            finish_time   = #{task.finishTime},
+            update_by     = #{task.updateBy},
+            update_time   = #{task.finishTime}
+        WHERE sync_task_id = #{task.syncTaskId}
+          AND tenant_id = #{task.tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markFailed">
+        UPDATE wecom_sync_task
+        SET task_status   = #{failedStatus},
+            error_code    = #{errorCode},
+            error_message = #{errorMessage},
+            finish_time   = #{finishTime},
+            update_by     = #{updateBy},
+            update_time   = #{finishTime}
+        WHERE sync_task_id = #{syncTaskId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+
+</mapper>

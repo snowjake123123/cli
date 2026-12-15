@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysRoleFieldMapper">
+
+    <resultMap id="sysFieldSimpleVo" type="com.huake.erp.model.system.vo.resp.SysFieldSimpleVo">
+        <id column="field_id" property="fieldId"/>
+        <result column="field_code" property="fieldCode"/>
+        <result column="field_name" property="fieldName"/>
+        <result column="field_type" property="fieldType"/>
+        <result column="is_required" property="isRequired"/>
+        <result column="is_show" property="isShow"/>
+        <result column="is_edit" property="isEdit"/>
+    </resultMap>
+
+    <resultMap id="sysFieldSchemeModuleVo" type="com.huake.erp.model.system.vo.resp.SysFieldSchemeModuleVo">
+        <id column="mdl_id" property="mdlId"/>
+        <result column="mdl_code" property="mdlCode"/>
+        <result column="mdl_name" property="mdlName"/>
+        <result column="is_package" property="isPackage"/>
+        <collection property="fieldList" resultMap="sysFieldSimpleVo"/>
+    </resultMap>
+
+    <resultMap id="listRoleFieldMap" type="com.huake.erp.model.system.vo.resp.SysFieldSchemeVo">
+        <id column="id" property="id"/>
+        <result column="scheme_type" property="schemeType"/>
+        <result column="bill_id" property="billId"/>
+        <result column="scheme_code" property="schemeCode"/>
+        <result column="scheme_name" property="schemeName"/>
+        <result column="menu_id" property="menuId"/>
+        <collection property="moduleList" resultMap="sysFieldSchemeModuleVo"/>
+    </resultMap>
+
+    <!--查询角色的字段权限配置-->
+    <select id="listRoleField" resultMap="listRoleFieldMap">
+        SELECT t.id,
+               t.scheme_type,
+               t.bill_id,
+               t.scheme_code,
+               t.scheme_name,
+               t.menu_id,
+               t.mdl_id,
+               t.mdl_code,
+               t.mdl_name,
+               t.field_id,
+               t.field_code,
+               t.field_name,
+               t.field_type,
+               t.is_show,
+               t.is_edit
+        FROM (SELECT scheme.id,
+                     scheme.scheme_type,
+                     scheme.bill_id,
+                     scheme.scheme_code,
+                     scheme.scheme_name,
+                     scheme.menu_id,
+                     scheme.create_time,
+                     bm.id                                         AS mdl_id,
+                     bm.mdl_code,
+                     bm.mdl_name,
+                     bm.sort                                       AS bm_sort,
+                     b_f.id                                        AS field_id,
+                     b_f.field_code,
+                     b_f.field_name,
+                     f.sort                                        AS f_sort,
+                     IF(o_f.field_type is null, 1, o_f.field_type) as field_type,
+                     IF(r_f.field_id is null, if(dh.id IS NULL, 1, 0), r_f.is_display)                AS is_show,
+                     IF(r_ef.field_id is null, 0, 1)               AS is_edit
+              FROM sys_rule_field_scheme scheme
+                       INNER JOIN sys_rule_bill_module bm ON bm.bill_id = scheme.bill_id
+                       INNER JOIN sys_rule_bill_field b_f ON b_f.mdl_id = bm.id
+                       INNER JOIN sys_rule_field f ON f.scheme_id = scheme.id AND f.field_id = b_f.id
+                       LEFT JOIN sys_org_field o_f
+                                 ON o_f.field_id = b_f.id AND o_f.org_id = #{orgId}
+                       LEFT JOIN sys_org_scheme_field s_f ON s_f.scheme_id = scheme.id AND s_f.field_id = b_f.id AND s_f.org_id = #{orgId}
+                       LEFT JOIN sys_rule_field_default_hiddle dh ON dh.scheme_id = scheme.id AND dh.field_id = b_f.id
+                       LEFT JOIN sys_role_field r_f ON r_f.scheme_id = scheme.id
+                  AND r_f.field_id = b_f.id
+                  AND r_f.org_id = #{orgId}
+                  AND r_f.role_id = #{roleId}
+                       LEFT JOIN sys_role_edit_field r_ef ON r_ef.field_id = b_f.id
+                  AND r_ef.org_id = #{orgId}
+                  AND r_ef.role_id = #{roleId}
+              WHERE scheme.menu_id = #{menuId}
+                AND f.is_enable_config = 1
+                AND b_f.is_enable_config = 1
+                AND f.tenant_enable = 1
+                AND IF(o_f.org_id is NULL, true, o_f.is_enable = 1)
+                AND IF(scheme.scheme_type = 2, TRUE, IF(s_f.id is NULL, true, s_f.is_show = 1))
+              GROUP BY scheme.id, bm.id, b_f.id) t
+        ORDER BY t.scheme_type,
+                 t.create_time,
+                 t.bm_sort,
+                 t.f_sort
+    </select>
+
+
+    <delete id="deleteByRole">
+        DELETE
+        FROM sys_role_field
+        WHERE role_id = #{roleId}
+    </delete>
+
+    <delete id="deleteByRoles">
+        DELETE FROM sys_role_field
+        WHERE
+        role_id IN
+        <foreach collection="roleIdList" separator="," item="roleId" open="(" close=")">
+            #{roleId}
+        </foreach>
+    </delete>
+
+    <select id="getBillByMenuId" resultType="com.huake.erp.model.system.entity.SysRuleBill">
+        WITH recursive region_temp AS (SELECT menu_id,
+                                              menu_name,
+                                              menu_type,
+                                              parent_id
+                                       FROM sys_menu
+                                       WHERE menu_id = #{menuId}
+                                         AND delete_flag = 0
+                                       UNION ALL
+                                       SELECT t.menu_id,
+                                              t.menu_name,
+                                              t.menu_type,
+                                              t.parent_id
+                                       FROM sys_menu t
+                                                INNER JOIN region_temp rt ON t.menu_id = rt.parent_id
+                                           AND t.menu_type IN (0, 1, 3)
+                                           AND delete_flag = 0)
+        SELECT b.*
+        FROM sys_rule_bill b
+                 INNER JOIN region_temp m ON b.menu_id = m.menu_id
+        WHERE m.menu_type IN (0, 1, 3)
+        ORDER BY m.menu_type DESC, m.menu_id DESC LIMIT 1
+    </select>
+
+    <select id="listWriteField" resultMap="sysFieldSchemeModuleVo">
+        SELECT t.mdl_id,
+               t.mdl_code,
+               t.mdl_name,
+               t.is_package,
+               t.field_id,
+               t.field_code,
+               t.field_name,
+               t.field_type,
+               t.is_required,
+               t.is_show
+        FROM (SELECT bm.id                                          AS mdl_id,
+                     bm.mdl_code,
+                     bm.mdl_name,
+                     bm.is_package,
+                     bm.sort                                        AS m_sort,
+                     b_f.id                                         AS field_id,
+                     b_f.field_code,
+                     b_f.field_name,
+                     b_f.sort                                       AS f_sort,
+                     1                                              AS field_type,
+                     IF
+                         (o_f.field_id IS NULL, 0, o_f.is_required) AS is_required,
+                     IF
+                         (o_f.field_id IS NULL, 1, o_f.is_enable)   AS is_show
+              FROM sys_rule_bill bill
+                       LEFT JOIN sys_rule_bill_module bm ON bm.bill_id = bill.id
+                       LEFT JOIN sys_rule_bill_field b_f ON b_f.mdl_id = bm.id
+                       LEFT JOIN sys_org_field o_f ON o_f.field_id = b_f.id
+                  AND o_f.org_id = #{orgId}
+              WHERE bill.id = #{billId}
+                AND IF
+                  (o_f.org_id IS NULL, TRUE, o_f.is_enable = 1)
+              ORDER BY bm.sort,
+                       b_f.sort) t
+        ORDER BY t.m_sort,
+                 t.f_sort
+    </select>
+
+    <select id="listReadField" resultMap="listRoleFieldMap">
+        SELECT
+        t.id,
+        t.scheme_type,
+        t.bill_id,
+        t.scheme_code,
+        t.scheme_name,
+        t.menu_id,
+        t.mdl_id,
+        t.mdl_code,
+        t.mdl_name,
+        t.is_package,
+        t.field_id,
+        t.field_code,
+        t.field_name,
+        t.field_type,
+        t.is_required,
+        1 AS is_show
+        FROM
+        (
+        SELECT
+        scheme.id,
+        scheme.scheme_type,
+        scheme.bill_id,
+        scheme.scheme_code,
+        scheme.scheme_name,
+        scheme.menu_id,
+        bm.id AS mdl_id,
+        bm.mdl_code,
+        bm.mdl_name,
+        bm.is_package,
+        b_f.id AS field_id,
+        b_f.field_code,
+        b_f.field_name,
+        IF( o_f.field_id IS NULL, 1, o_f.field_type ) AS field_type,
+        IF( o_f.field_id IS NULL, 0, o_f.is_required ) AS is_required,
+        IF(r_f.field_id is null, if(dh.id IS NULL, NULL, -99), IF(r_f.is_display = 1, NULL, -99)) AS role_id
+        FROM
+        sys_rule_field_scheme scheme
+        LEFT JOIN sys_rule_bill_module bm ON bm.bill_id = scheme.bill_id
+        LEFT JOIN sys_rule_bill_field b_f ON b_f.mdl_id = bm.id
+        LEFT JOIN sys_org_field o_f ON o_f.field_id = b_f.id
+        AND o_f.org_id = #{orgId}
+        LEFT JOIN sys_org_scheme_field s_f ON s_f.field_id = b_f.id
+        AND s_f.org_id = #{orgId}
+        LEFT JOIN sys_rule_field f ON f.scheme_id = scheme.id AND f.field_id = b_f.id
+        LEFT JOIN sys_role_field r_f ON r_f.scheme_id = scheme.id AND r_f.field_id = b_f.id  AND r_f.org_id = #{orgId}
+        <choose>
+            <when test="roleIdList != null and roleIdList.size() > 0">
+                AND r_f.role_id IN
+                <foreach collection="roleIdList" item="roleId" separator="," open="(" close=")">
+                    #{roleId}
+                </foreach>
+            </when>
+            <otherwise>
+                AND false
+            </otherwise>
+        </choose>
+        LEFT JOIN sys_rule_field_default_hiddle dh ON dh.field_id = b_f.id and dh.scheme_id = scheme.id
+        <if test="isGeneralManager">
+            and false
+        </if>
+        WHERE
+        scheme.menu_id = #{menuId}
+        <choose>
+            <when test="schemeCode != null and schemeCode != ''">
+                AND scheme.scheme_code = #{schemeCode}
+            </when>
+            <otherwise>
+                AND scheme.scheme_type = 2
+            </otherwise>
+        </choose>
+        AND f.is_enable_config = 1
+        AND IF( o_f.org_id IS NULL, TRUE, o_f.is_enable = 1 )
+        AND (s_f.id is null OR s_f.is_show = 1)
+        HAVING true
+        ORDER BY
+        s_f.sort,
+        f.sort,
+        bm.sort
+        ) t
+        GROUP BY
+        t.id,
+        t.mdl_id,
+        t.field_id
+        <if test="roleSize > 0">
+            HAVING
+            count( t.role_id ) &lt; #{roleSize}
+        </if>
+    </select>
+
+
+    <!--查询内置角色的字段权限配置-->
+    <select id="listFieldsByRoleIdAndMenuIds" resultMap="listRoleFieldMap">
+        SELECT
+        t.id,
+        t.scheme_type,
+        t.bill_id,
+        t.scheme_code,
+        t.scheme_name,
+        t.menu_id,
+        t.mdl_id,
+        t.mdl_code,
+        t.mdl_name,
+        t.field_id,
+        t.field_code,
+        t.field_name,
+        t.field_type,
+        t.is_show,
+        t.is_edit
+        FROM
+        (SELECT
+        scheme.id,
+        scheme.scheme_type,
+        scheme.bill_id,
+        scheme.scheme_code,
+        scheme.scheme_name,
+        scheme.menu_id,
+        scheme.create_time,
+        bm.id AS mdl_id,
+        bm.mdl_code,
+        bm.mdl_name,
+        bm.sort AS bm_sort,
+        b_f.id AS field_id,
+        b_f.field_code,
+        b_f.field_name,
+        f.sort AS f_sort,
+        1 as field_type,
+        IF(r_f.field_id is null, 1, 0) AS is_show,
+        IF(r_ef.field_id is null, 0, 1) AS is_edit
+        FROM
+        sys_rule_field_scheme scheme
+        INNER JOIN sys_rule_bill_module bm ON bm.bill_id = scheme.bill_id
+        INNER JOIN sys_rule_bill_field b_f ON b_f.mdl_id = bm.id
+        INNER JOIN sys_rule_field f ON f.scheme_id = scheme.id AND f.field_id = b_f.id
+        LEFT JOIN sys_role_field r_f ON r_f.scheme_id = scheme.id
+        AND r_f.field_id = b_f.id
+        AND r_f.role_id = #{roleId}
+        LEFT JOIN sys_role_edit_field r_ef ON r_ef.field_id = b_f.id
+        AND r_ef.role_id = #{roleId}
+        WHERE
+        scheme.menu_id in
+        <foreach collection="menuIds" item="menuId" separator="," open="(" close=")">
+            #{menuId}
+        </foreach>
+        AND f.is_enable_config = 1 AND f.tenant_enable = 1
+        GROUP BY scheme.id,bm.id,b_f.id) t
+        ORDER BY
+        t.scheme_type,
+        t.create_time,
+        t.bm_sort,
+        t.f_sort
+    </select>
+
+    <select id="selectHiddenFields" resultType="com.huake.erp.model.system.entity.SysRuleFieldDefaultHiddle">
+        select * from sys_rule_field_default_hiddle
+        <where>
+            scheme_id in
+            <foreach collection="schemeIds" item="schemeId" separator="," open="(" close=")">
+                #{schemeId}
+            </foreach>
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationCostSettlementMapper">
+
+    <delete id="deleteByReplayBatchId">
+        DELETE
+        FROM wms_inventory_cost_settlement
+        WHERE replay_batch_id = #{batchId}
+    </delete>
+
+    <insert id="insertBatch">
+        INSERT INTO wms_inventory_cost_settlement
+        (id, settlement_no, settlement_type, pd_id, sku_pd_id, warehouse_type,
+        cost_scope_type, related_order_type, related_order_id, related_order_line_id,
+        wms_inventory_movement_id, wms_inventory_movement_detail_id,
+        wms_outbound_inventory_detail_id, settlement_order_key, cost_fact_key,
+        inventory_fact_digest, inventory_effective_at, inventory_recorded_at,
+        cost_posting_at, accounting_period, posting_type, current_flag, replay_batch_id,
+        cost_method, selected_flag, quantity, original_business_amount,
+        inventory_cost_amount, cost_variance_amount, cost_difference_reason,
+        difference_modified_by, difference_modified_at, original_settlement_id,
+        result_payload, cost_result_version, status, retry_count, version, delete_flag,
+        create_time, update_by, create_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="records" item="item" separator=",">
+            (#{item.settlementId},
+            LEFT(CONCAT('MIG-', #{batchId}, '-', MD5(CONCAT(#{item.costFactKey}, ':', #{item.costMethod}))), 64),
+            COALESCE(#{item.settlementType}, 1), COALESCE(#{item.pdId}, 0),
+            COALESCE(#{item.skuPdId}, 0), COALESCE(#{item.warehouseType}, 0),
+            COALESCE(#{item.costScopeType}, 0), COALESCE(#{item.relatedOrderType}, 0),
+            COALESCE(#{item.relatedOrderId}, 0), COALESCE(#{item.relatedOrderLineId}, 0),
+            #{item.inventoryMovementId}, #{item.inventoryMovementDetailId},
+            COALESCE(#{item.outboundInventoryDetailId}, 0),
+            LEFT(COALESCE(#{item.settlementOrderKey}, CONCAT('MIG:', #{item.costFactKey})), 128),
+            #{item.costFactKey}, COALESCE(#{item.inventoryFactDigest}, #{item.resultDigest}),
+            #{item.inventoryEffectiveAt}, COALESCE(#{item.inventoryRecordedAt}, CURRENT_TIMESTAMP(3)),
+            CURRENT_TIMESTAMP(3), DATE_FORMAT(#{item.inventoryEffectiveAt}, '%Y-%m'), 1, 1,
+            #{batchId}, #{item.costMethod},
+            <!-- selected_flag 按组织选中的成本核算方式（COST_CAL_TYPE，true=FIFO/否则 MWAM）
+                 标记：硬编码 0 会让 fms 库存对账的成本聚合（仅统计 selected_flag=1）查不到
+                 迁移结算行，误报 INV_RECON_COST_QUANTITY_MISMATCH。 -->
+            CASE WHEN #{item.costMethod} = #{selectedCostMethod} THEN 1 ELSE 0 END, #{item.quantity},
+            COALESCE(#{item.originalBusinessAmount}, 0), #{item.inventoryCostAmount},
+            COALESCE(#{item.costVarianceAmount}, 0), #{item.costDifferenceReason},
+            #{item.differenceModifiedBy}, #{item.differenceModifiedAt}, COALESCE(#{item.originalSettlementId}, 0),
+            #{item.resultPayload}, COALESCE(#{item.costResultVersion}, 1), 2, 0, 0, 0,
+            CURRENT_TIMESTAMP(3), COALESCE(#{item.differenceModifiedBy}, #{operatorId}),
+            COALESCE(#{item.differenceModifiedBy}, #{operatorId}),
+            COALESCE(#{item.differenceModifiedAt}, CURRENT_TIMESTAMP(3)),
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(#{item.resultPayload}, '$.orgId')) AS UNSIGNED),
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(#{item.resultPayload}, '$.tenantId')) AS UNSIGNED))
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+        inventory_cost_amount = VALUES(inventory_cost_amount),
+        original_business_amount = VALUES(original_business_amount),
+        cost_variance_amount = VALUES(cost_variance_amount),
+        cost_difference_reason = VALUES(cost_difference_reason),
+        difference_modified_by = VALUES(difference_modified_by),
+        difference_modified_at = VALUES(difference_modified_at),
+        quantity = VALUES(quantity), result_payload = VALUES(result_payload),
+        selected_flag = VALUES(selected_flag),
+        update_time = VALUES(update_time), update_by = VALUES(update_by), version = version + 1
+    </insert>
+</mapper>

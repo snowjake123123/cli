@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.follower.dao.FollowerChangeMapper">
+
+    <!-- ==================== 临时表管理 ==================== -->
+
+    <!-- 创建临时表（先删后建，确保干净），使用MEMORY引擎 + HASH索引，等值查找O(1) -->
+    <update id="createTempFollowerPairsTable">
+        DROP TEMPORARY TABLE IF EXISTS tmp_follower_pairs;
+        CREATE TEMPORARY TABLE tmp_follower_pairs (
+            order_id BIGINT NOT NULL COMMENT '销售订单ID',
+            original_fid BIGINT COMMENT '原跟单员ID（NULL表示不匹配原跟单员）',
+            INDEX idx_order_id (order_id) USING HASH
+        ) ENGINE=MEMORY
+    </update>
+
+    <!-- 批量写入配对数据 -->
+    <insert id="batchInsertFollowerPairs">
+        INSERT INTO tmp_follower_pairs (order_id, original_fid) VALUES
+        <foreach collection="saleOrderItems" item="item" separator=",">
+            (#{item.saleOrderId}, #{item.originalFollowerId})
+        </foreach>
+    </insert>
+
+    <!-- 删除临时表 -->
+    <update id="dropTempFollowerPairsTable">
+        DROP TEMPORARY TABLE IF EXISTS tmp_follower_pairs
+    </update>
+
+    <!-- ==================== 会话级批量优化 ==================== -->
+
+    <!-- 开启批量优化：关闭 unique_checks 和 foreign_key_checks，减少索引/外键检查开销 -->
+    <update id="setBulkOptimizationsOn">
+        SET SESSION unique_checks = 0, SESSION foreign_key_checks = 0
+    </update>
+
+    <!-- 关闭批量优化：恢复 unique_checks 和 foreign_key_checks -->
+    <update id="setBulkOptimizationsOff">
+        SET SESSION unique_checks = 1, SESSION foreign_key_checks = 1
+    </update>
+
+    <!-- ==================== 1. 内销订单（始终更新） ==================== -->
+    <update id="updateDomesticOrderFollower">
+        UPDATE biz_domestic_order_base t
+        INNER JOIN tmp_follower_pairs tfp ON t.order_id = tfp.order_id
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.delete_flag = 0
+    </update>
+
+    <!-- ==================== 2. 出口订单（始终更新） ==================== -->
+    <update id="updateExportOrderFollower">
+        UPDATE biz_export_order_base t
+        INNER JOIN tmp_follower_pairs tfp ON t.id = tfp.order_id
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.delete_flag = 0
+    </update>
+
+    <!-- ==================== 3. 供货计划单（直接关联 source_order_id） ==================== -->
+    <update id="updateSupplyPlanFollower">
+        UPDATE biz_supply_plan_base t
+        INNER JOIN tmp_follower_pairs tfp ON t.source_order_id = tfp.order_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.source_order_type = #{sourceOrderType}
+          AND t.delete_flag = 0
+    </update>
+
+    <!-- ==================== 4. 采购订单（直接关联 sale_order_id） ==================== -->
+    <update id="updatePurchaseOrderFollower">
+        UPDATE biz_purchase_order_base t
+        INNER JOIN tmp_follower_pairs tfp ON t.sale_order_id = tfp.order_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.delete_flag = 0
+          AND t.is_sub_bill = 0
+    </update>
+
+    <!-- ==================== 5. 入库提醒单（通过采购订单关联） ==================== -->
+    <update id="updateInventoryReminderFollower">
+        UPDATE biz_inventory_reminder_order t
+        INNER JOIN biz_purchase_order_base bpo ON t.source_order_id = bpo.order_id AND bpo.delete_flag = 0
+        INNER JOIN tmp_follower_pairs tfp ON bpo.sale_order_id = tfp.order_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.delete_flag = 0
+    </update>
+
+    <!-- ==================== 6. 工厂发货单（通过采购订单关联） ==================== -->
+    <update id="updateFactoryInvoiceFollower">
+        UPDATE biz_factory_invoice_order t
+        INNER JOIN biz_purchase_order_base bpo ON t.source_order_id = bpo.order_id AND bpo.delete_flag = 0
+        INNER JOIN tmp_follower_pairs tfp ON bpo.sale_order_id = tfp.order_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.delete_flag = 0
+    </update>
+
+    <!-- ==================== 7. 采购入库单（直接关联 sale_order_id） ==================== -->
+    <update id="updateEntryFollower">
+        UPDATE wms_entry_base t
+        INNER JOIN tmp_follower_pairs tfp ON t.sale_order_id = tfp.order_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.delete_flag = 0
+    </update>
+
+    <!-- ==================== 8. 出运计划单（直接关联 sale_id） ==================== -->
+    <update id="updateInvoiceFollower">
+        UPDATE wms_invoice_base t
+        INNER JOIN tmp_follower_pairs tfp ON t.sale_id = tfp.order_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.sale_type = #{saleOrderType}
+          AND t.delete_flag = 0
+    </update>
+
+    <!-- ==================== 9. 报关单证（FIND_IN_SET，无法走索引） ==================== -->
+    <update id="updateDeclarationDocumentsFollower">
+        UPDATE wms_declaration_documents_base t
+        INNER JOIN tmp_follower_pairs tfp ON FIND_IN_SET(tfp.order_id, t.sale_ids) > 0
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+    </update>
+
+    <!-- ==================== 10. 拣配包装单（通过出运计划单关联） ==================== -->
+    <update id="updatePackingFollower">
+        UPDATE wms_packing_base t
+        INNER JOIN wms_invoice_base inv ON t.source_order_id = inv.invoice_id AND inv.sale_type = #{saleOrderType} AND inv.delete_flag = 0
+        INNER JOIN tmp_follower_pairs tfp ON inv.sale_id = tfp.order_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = tfp.original_fid OR (tfp.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+    </update>
+
+    <!-- ==================== 11. 销售出库单（通过出库单产品关联） ==================== -->
+    <update id="updateOutboundFollower">
+        UPDATE wms_outbound_delivery_base t
+        INNER JOIN (
+            SELECT DISTINCT odp.bill_id, tfp.original_fid
+            FROM wms_outbound_delivery_product odp
+            INNER JOIN tmp_follower_pairs tfp ON odp.sale_order_id = tfp.order_id
+            WHERE odp.sale_order_type = #{saleOrderType}
+        ) sub ON t.bill_id = sub.bill_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = sub.original_fid OR (sub.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+    </update>
+
+    <!-- ==================== 12. 物流结算单（通过出库单产品关联） ==================== -->
+    <update id="updateSettlementFollower">
+        UPDATE wms_settlement_base t
+        INNER JOIN (
+            SELECT DISTINCT odp.bill_id AS source_bill_id, tfp.original_fid
+            FROM wms_outbound_delivery_product odp
+            INNER JOIN tmp_follower_pairs tfp ON odp.sale_order_id = tfp.order_id
+            WHERE odp.sale_order_type = #{saleOrderType}
+        ) sub ON t.source_bill_id = sub.source_bill_id
+                <if test="matchOriginal">
+                    AND (t.follower_id = sub.original_fid OR (sub.original_fid IS NULL AND t.follower_id IS NULL))
+                </if>
+        SET t.follower_id = #{newFollowerId}
+        WHERE t.delete_flag = 0
+    </update>
+
+</mapper>

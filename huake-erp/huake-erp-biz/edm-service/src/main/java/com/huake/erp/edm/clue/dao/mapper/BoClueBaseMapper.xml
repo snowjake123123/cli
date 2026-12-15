@@ -1,0 +1,748 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.huake.erp.edm.clue.dao.BoClueBaseMapper">
+
+    <!-- 可根据自己的需求，是否要使用 -->
+    <resultMap type="com.huake.erp.bo.entity.BoClueBase" id="boClueBaseMap">
+        <result property="clueId" column="clue_id"/>
+        <result property="clueCode" column="clue_code"/>
+        <result property="clueType" column="clue_type"/>
+        <result property="stage" column="stage"/>
+        <result property="traceStatus" column="trace_status"/>
+        <result property="clueContent" column="clue_content"/>
+        <result property="lastTraceTime" column="last_trace_time"/>
+        <result property="clueLevel" column="clue_level"/>
+        <result property="sourceName" column="source_name"/>
+        <result property="sourceType" column="source_type"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="originalCustomerId" column="original_customer_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="customerCode" column="customer_code"/>
+        <result property="regionId" column="region_id"/>
+        <result property="regionName" column="region_name"/>
+        <result property="countryId" column="country_id"/>
+        <result property="countryName" column="country_name"/>
+        <result property="provinceId" column="province_id"/>
+        <result property="provinceName" column="province_name"/>
+        <result property="cityId" column="city_id"/>
+        <result property="cityName" column="city_name"/>
+        <result property="contactName" column="contact_name"/>
+        <result property="sex" column="sex"/>
+        <result property="duty" column="duty"/>
+        <result property="phone" column="phone"/>
+        <result property="email" column="email"/>
+        <result property="allotBy" column="allot_by"/>
+        <result property="allotName" column="allot_name"/>
+        <result property="ownerBy" column="owner_by"/>
+        <result property="ownerName" column="owner_name"/>
+        <result property="privateSource" column="private_source"/>
+        <result property="privateSourceTime" column="private_source_time"/>
+        <result property="deleteFlag" column="delete_flag"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createName" column="create_name"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="orgId" column="org_id"/>
+        <result property="tenantId" column="tenant_id"/>
+    </resultMap>
+
+    <sql id="Base_Page">
+        base.clue_id, base.clue_code, base.clue_content, base.contact_id, base.contact_name, base.sex, base.duty, base.phone,
+        base.email, base.customer_id, base.original_customer_id, base.customer_name, base.customer_code, base.owner_by, obsu.real_name as owner_name,
+        base.clue_type, base.stage, base.trace_status, base.clue_level, base.source_name, base.source_type, base.allot_by,
+        absu.real_name as allot_name, base.create_by, COALESCE(cbsu.real_name, base.create_name) as create_name, base.create_time, base.update_by,
+        base.update_time, bccr.create_time AS lastTraceTime, bccr.release_reply_content
+    </sql>
+
+    <select id="selectPageList" resultType="com.huake.erp.bo.vo.BoClueBaseVo">
+        SELECT
+        <include refid="Base_Page"/>
+        <if test="reqDto.sortReleaseTime != null and reqDto.sortReleaseTime != ''">
+            , crr.create_time AS releasedTime
+        </if>
+        FROM
+        bo_clue_base base
+        LEFT JOIN sys_user obsu ON base.owner_by = obsu.user_id
+        LEFT JOIN sys_user absu ON base.allot_by = absu.user_id
+        LEFT JOIN sys_user cbsu ON base.create_by = cbsu.user_id
+        LEFT JOIN ( SELECT clue_id, create_time, release_reply_content,
+        ROW_NUMBER() OVER (PARTITION BY clue_id ORDER BY create_time DESC) AS rn
+        FROM bo_clue_contact_records
+        WHERE org_id = #{reqDto.orgId} AND delete_flag = 0) bccr
+        ON base.clue_id = bccr.clue_id AND bccr.rn = 1
+        <if test="(reqDto.clueType != null and (reqDto.clueType == 2 or reqDto.clueType == 0)) and ((reqDto.sortReleaseTime != null and reqDto.sortReleaseTime != '') or reqDto.startTime != null or reqDto.endTime != null)">
+            LEFT JOIN ( SELECT clue_id, create_time,
+            ROW_NUMBER() OVER (PARTITION BY clue_id ORDER BY create_time DESC) AS rn2
+            FROM bo_clue_operate_record
+            WHERE operate_type = 3 AND org_id = #{reqDto.orgId} AND delete_flag = 0) crr
+            ON base.clue_id = crr.clue_id AND crr.rn2 = 1
+        </if>
+        LEFT JOIN crm_customer_base ccb ON base.customer_id = ccb.customer_id and ccb.delete_flag = 0 and ccb.recycle_type = 0
+        <where>
+            <include refid="page_common_where"/>
+            <include refid="page_select_where"/>
+            <include refid="page_time_range"/>
+            <include refid="page_keyword"/>
+            <include refid="customer_status_where"/>
+            <include refid="page_order"/>
+        </where>
+    </select>
+
+    <select id="selectClueList" resultType="com.huake.erp.bo.entity.BoClueBase">
+        SELECT
+        base.clue_id,
+        base.clue_type,
+        base.owner_by,
+        base.owner_name,
+        base.allot_by,
+        base.allot_name,
+        base.create_by,
+        base.create_name,
+        base.create_time,
+        base.update_by,
+        base.update_time
+        FROM
+        bo_clue_base base
+        <where>
+            <include refid="page_common_where"/>
+        </where>
+    </select>
+
+    <insert id="batchInsert">
+        INSERT INTO bo_clue_base (
+        clue_id, clue_code, clue_type, stage, trace_status, clue_content,
+        last_trace_time, clue_level, source_name, source_type, customer_id,
+        customer_name, customer_code, region_id, region_name, country_id,
+        country_name, province_id, province_name, city_id, city_name,
+        contact_id, contact_name, sex, duty, phone, email, allot_by,
+        allot_name, owner_by, owner_name, private_source, private_source_time,
+        delete_flag, create_by, create_name, create_time, update_by,
+        update_time, org_id, tenant_id
+        ) VALUES
+        <foreach collection="baseList" item="item" separator=",">
+            (
+            #{item.clueId}, #{item.clueCode}, #{item.clueType}, #{item.stage}, #{item.traceStatus}, #{item.clueContent},
+            #{item.lastTraceTime}, #{item.clueLevel}, #{item.sourceName}, #{item.sourceType}, #{item.customerId},
+            #{item.customerName}, #{item.customerCode}, #{item.regionId}, #{item.regionName}, #{item.countryId},
+            #{item.countryName}, #{item.provinceId}, #{item.provinceName}, #{item.cityId}, #{item.cityName},
+            #{item.contactId}, #{item.contactName}, #{item.sex}, #{item.duty}, #{item.phone}, #{item.email}, #{item.allotBy},
+            #{item.allotName}, #{item.ownerBy}, #{item.ownerName}, #{item.privateSource}, #{item.privateSourceTime},
+            #{item.deleteFlag}, #{item.createBy}, #{item.createName}, #{item.createTime}, #{item.updateBy},
+            #{item.updateTime}, #{item.orgId}, #{item.tenantId}
+            )
+        </foreach>
+    </insert>
+
+    <update id="releaseOpenClue">
+        UPDATE bo_clue_base SET
+        clue_type = 2, private_source = null, private_source_time = null,
+        owner_by = null, owner_name = null,
+        update_by = #{userId}, update_time = #{now}
+        WHERE
+        clue_id in
+        <foreach collection="clueIds" item="clueId" open="(" separator="," close=")">
+            #{clueId}
+        </foreach>
+        AND clue_type = 1
+        AND delete_flag = 0
+        AND org_id = #{orgId}
+        AND tenant_id = #{tenantId}
+    </update>
+
+    <select id="selectReceiveNoFollow" resultType="java.lang.Long">
+        SELECT base.clue_id
+        FROM bo_clue_base base
+                 LEFT JOIN bo_clue_contact_records contact ON base.clue_id = contact.clue_id
+            AND contact.create_by = base.owner_by
+            AND contact.create_time &gt;= base.private_source_time
+            AND contact.create_time &lt; CURDATE() + INTERVAL 1 DAY
+            AND contact.org_id = #{orgId}
+            AND contact.tenant_id = #{tenantId}
+            AND contact.delete_flag = 0
+        WHERE base.clue_type = 1
+          AND base.private_source IN (1, 2)
+          AND base.private_source_time
+            &lt; #{queryDate}
+          AND base.delete_flag = 0
+          AND base.org_id = #{orgId}
+          AND base.tenant_id = #{tenantId}
+          AND contact.id IS NULL
+    </select>
+    <sql id="page_select_where">
+        <if test="reqDto.stages != null and reqDto.stages.size() > 0">
+            and base.stage in
+            <foreach collection="reqDto.stages" item="stage" open="(" separator="," close=")">
+                #{stage}
+            </foreach>
+        </if>
+        <if test="reqDto.traceStatusList != null and reqDto.traceStatusList.size() > 0">
+            and base.trace_status in
+            <foreach collection="reqDto.traceStatusList" item="traceStatus" open="(" separator="," close=")">
+                #{traceStatus}
+            </foreach>
+        </if>
+        <if test="reqDto.clueLevels != null and reqDto.clueLevels.size() > 0">
+            and base.clue_level in
+            <foreach collection="reqDto.clueLevels" item="clueLevel" open="(" separator="," close=")">
+                #{clueLevel}
+            </foreach>
+        </if>
+        <if test="reqDto.allotBys!= null and reqDto.allotBys.size() > 0">
+            <choose>
+                <!-- 判断列表中是否包含空 null -->
+                <when test="reqDto.allotBys.contains(-2L)">
+                    <!-- 包含null时，添加额外的条件查询空值 -->
+                    and (base.allot_by in
+                    <foreach collection="reqDto.allotBys" item="allotBy" open="(" separator="," close=")">
+                        #{allotBy}
+                    </foreach>
+                    or base.allot_by is null)
+                </when>
+                <otherwise>
+                    and base.allot_by in
+                    <foreach collection="reqDto.allotBys" item="allotBy" open="(" separator="," close=")">
+                        #{allotBy}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqDto.ownerBys!= null and reqDto.ownerBys.size() > 0">
+            <choose>
+                <!-- 判断列表中是否包含空 null -->
+                <when test="reqDto.ownerBys.contains(-2L)">
+                    and (base.owner_by in
+                    <foreach collection="reqDto.ownerBys" item="ownerBy" open="(" separator="," close=")">
+                        #{ownerBy}
+                    </foreach>
+                    or base.owner_by is null)
+                </when>
+                <otherwise>
+                    and base.owner_by in
+                    <foreach collection="reqDto.ownerBys" item="ownerBy" open="(" separator="," close=")">
+                        #{ownerBy}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqDto.createBys != null and reqDto.createBys.size() > 0">
+            and base.create_by in
+            <foreach collection="reqDto.createBys" item="createBy" open="(" separator="," close=")">
+                #{createBy}
+            </foreach>
+        </if>
+        <if test="reqDto.sourceTypes != null and reqDto.sourceTypes.size() > 0">
+            <choose>
+                <!-- 判断列表中是否包含空字符串 -->
+                <when test="reqDto.sourceTypes.contains('')">
+                    <!-- 包含空字符串时，添加额外的条件查询空值 -->
+                    and (base.source_name in
+                    <foreach collection="reqDto.sourceTypes" item="sourceType" open="(" separator="," close=")">
+                        #{sourceType}
+                    </foreach>
+                    or base.source_name is null)
+                </when>
+                <otherwise>
+                    and base.source_name in
+                    <foreach collection="reqDto.sourceTypes" item="sourceType" open="(" separator="," close=")">
+                        #{sourceType}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+    <sql id="page_time_range">
+        <if test="reqDto.startTime != null or reqDto.endTime != null">
+            <choose>
+                <when test="reqDto.clueType != null and reqDto.clueType == 1">
+                    <if test="reqDto.startTime != null ">
+                        and bccr.create_time &gt;= #{reqDto.startTime}
+                    </if>
+                    <if test="reqDto.endTime != null ">
+                        and bccr.create_time &lt;= #{reqDto.endTime}
+                    </if>
+                </when>
+                <when test="reqDto.clueType != null and reqDto.clueType == 0">
+                    and (
+                    (base.clue_type = 1
+                    <if test="reqDto.startTime != null ">
+                        and bccr.create_time &gt;= #{reqDto.startTime}
+                    </if>
+                    <if test="reqDto.endTime != null ">
+                        and bccr.create_time &lt;= #{reqDto.endTime}
+                    </if>
+                    )
+                    or (base.clue_type = 2
+                    <if test="reqDto.startTime != null ">
+                        and crr.create_time &gt;= #{reqDto.startTime}
+                    </if>
+                    <if test="reqDto.endTime != null ">
+                        and crr.create_time &lt;= #{reqDto.endTime}
+                    </if>
+                    )
+                    )
+                </when>
+                <otherwise>
+                    <if test="reqDto.startTime != null ">
+                        and crr.create_time &gt;= #{reqDto.startTime}
+                    </if>
+                    <if test="reqDto.endTime != null ">
+                        and crr.create_time &lt;= #{reqDto.endTime}
+                    </if>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqDto.sourceTypes!= null and reqDto.sourceTypes.size() > 0">
+            <choose>
+                <!-- 判断列表中是否包含空字符串 -->
+                <when test="reqDto.sourceTypes.contains('')">
+                    <!-- 包含空字符串时，添加额外的条件查询空值 -->
+                    and (base.source_name in
+                    <foreach collection="reqDto.sourceTypes" item="sourceType" open="(" separator="," close=")">
+                        #{sourceType}
+                    </foreach>
+                    or base.source_name is null)
+                </when>
+                <otherwise>
+                    and base.source_name in
+                    <foreach collection="reqDto.sourceTypes" item="sourceType" open="(" separator="," close=")">
+                        #{sourceType}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+    <sql id="page_keyword">
+        <if test="reqDto.keyword != null and reqDto.keyword != ''">
+            AND (
+            base.clue_code LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR base.customer_name LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR ccb.customer_name LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR base.contact_name LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR base.phone LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR base.email LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            )
+        </if>
+    </sql>
+    <sql id="page_common_where">
+        and base.delete_flag = 0
+        and base.org_id = #{reqDto.orgId}
+        <choose>
+            <when test="reqDto.clueType != null and reqDto.clueType == 0">
+                <!-- 公海不受私海数据权限限制，私海仍按当前用户数据范围过滤。 -->
+                and (base.clue_type = 2
+                <choose>
+                    <when test="reqDto.params.dataScope != null and reqDto.params.dataScope != ''">
+                        or (base.clue_type = 1 ${reqDto.params.dataScope})
+                    </when>
+                    <otherwise>
+                        or base.clue_type = 1
+                    </otherwise>
+                </choose>
+                )
+            </when>
+            <otherwise>
+                <if test="reqDto.clueType != null">
+                    and base.clue_type = #{reqDto.clueType}
+                </if>
+                <if test="reqDto.params.dataScope != null and reqDto.params.dataScope != ''">
+                    ${reqDto.params.dataScope}
+                </if>
+            </otherwise>
+        </choose>
+        <if test="reqDto.clueIds != null and reqDto.clueIds.size() > 0">
+            and base.clue_id in
+            <foreach collection="reqDto.clueIds" item="clueId" open="(" separator="," close=")">
+                #{clueId}
+            </foreach>
+        </if>
+        <if test="reqDto.clueBusinessType != null and reqDto.clueBusinessType != 0 ">
+            and base.trace_status = #{reqDto.clueBusinessType}
+        </if>
+        <if test="reqDto.customerId != null">
+            and base.customer_id = #{reqDto.customerId}
+        </if>
+    </sql>
+    <sql id="customer_status_where">
+        <if test="(reqDto.customerStatusList != null and reqDto.customerStatusList.size() > 0) or (reqDto.noCustomer != null and reqDto.noCustomer == true)">
+            and (
+            <trim prefixOverrides="or">
+                <if test="reqDto.customerStatusList != null and reqDto.customerStatusList.size() > 0">
+                    ccb.customer_status in
+                    <foreach collection="reqDto.customerStatusList" item="customerStatus" open="(" separator=","
+                             close=")">
+                        #{customerStatus}
+                    </foreach>
+                </if>
+                <if test="reqDto.noCustomer != null and reqDto.noCustomer == true">
+                    or ccb.customer_id is null
+                </if>
+            </trim>
+            )
+        </if>
+    </sql>
+    <sql id="page_order">
+        <choose>
+            <when test="reqDto.sorts != null and reqDto.sorts.size > 0">
+                order by
+                <foreach collection="reqDto.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        base.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                        base.update_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'lastTraceTime'">
+                        CASE WHEN bccr.create_time IS NULL THEN 1 ELSE 0 END,
+                        COALESCE(bccr.create_time, '1970-01-01') ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by
+                <if test="reqDto.sortReleaseTime != null and reqDto.sortReleaseTime != ''">
+                    crr.create_time ${reqDto.sortReleaseTime},
+                </if>
+                base.update_time desc
+            </otherwise>
+        </choose>
+    </sql>
+    <select id="relationList" resultType="com.huake.erp.bo.vo.BoClueBasePageResVo">
+        SELECT base.clue_id, base.clue_code, base.clue_content, base.clue_type, base.stage, base.trace_status,
+        base.allot_by, absu.real_name as allot_name, base.owner_by, obsu.real_name as owner_name, base.create_by,
+        COALESCE(cbsu.real_name, base.create_name) as create_name, base.create_time, base.update_by, base.update_time
+        from bo_clue_base base
+        LEFT JOIN sys_user obsu ON base.owner_by = obsu.user_id
+        LEFT JOIN sys_user absu ON base.allot_by = absu.user_id
+        LEFT JOIN sys_user cbsu ON base.create_by = cbsu.user_id
+        left join crm_customer_base ccb on base.customer_id = ccb.customer_id and ccb.delete_flag = 0 and ccb.recycle_type = 0
+        <where>
+            <include refid="page_common_where"/>
+            <include refid="page_select_where"/>
+            <include refid="duplication_field"/>
+        </where>
+        <include refid="page_order"/>
+    </select>
+
+    <select id="relationFunnelOwner" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        CASE WHEN base.owner_by IS NULL THEN - 2 ELSE base.owner_by END AS id,
+        CASE WHEN base.owner_by IS NULL THEN '空' ELSE su.real_name END AS value
+        FROM
+        bo_clue_base base
+        LEFT JOIN sys_user su ON su.user_id = base.owner_by
+        left join crm_customer_base ccb on base.customer_id = ccb.customer_id and ccb.delete_flag = 0 and ccb.recycle_type = 0
+        <where>
+            <include refid="page_common_where"/>
+            <include refid="duplication_field"/>
+        </where>
+        GROUP BY base.owner_by
+        ORDER BY base.owner_by
+    </select>
+    <select id="relationFunnelAllot" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+        CASE WHEN base.allot_by IS NULL THEN - 2 ELSE base.allot_by END AS id,
+        CASE WHEN base.allot_by IS NULL THEN '空' ELSE su.real_name END AS value
+        from bo_clue_base base
+        LEFT JOIN sys_user su ON su.user_id = base.allot_by
+        left join crm_customer_base ccb on base.customer_id = ccb.customer_id and ccb.delete_flag = 0 and ccb.recycle_type = 0
+        <where>
+            <include refid="page_common_where"/>
+            <include refid="duplication_field"/>
+        </where>
+        GROUP BY base.allot_by
+        ORDER BY base.allot_by
+    </select>
+
+    <select id="relationClueCount" resultType="java.lang.Long">
+        SELECT count(distinct base.clue_id)
+        from bo_clue_base base
+        left join crm_customer_base ccb on base.customer_id = ccb.customer_id and ccb.delete_flag = 0 and ccb.recycle_type = 0
+        <where>
+            <include refid="page_common_where"/>
+            <include refid="duplication_field"/>
+        </where>
+    </select>
+    <select id="checkDuplicate" resultType="com.huake.erp.bo.entity.BoClueBase">
+        SELECT base.clue_id, ccb.customer_name, base.contact_name,base.email, base.phone from bo_clue_base base
+        left join crm_customer_base ccb on base.customer_id = ccb.customer_id and ccb.delete_flag = 0 and ccb.recycle_type = 0
+        <where>
+            base.delete_flag = 0
+            and base.org_id = #{orgId}
+            <include refid="duplication_field"/>
+            <if test="reqDto.duplicationTime != null">
+                and base.create_time &gt;= #{reqDto.duplicationTime}
+            </if>
+        </where>
+    </select>
+
+    <sql id="duplication_field">
+        <if test="reqDto.excludeClueIds != null and reqDto.excludeClueIds.size() > 0">
+            and base.clue_id not in
+            <foreach collection="reqDto.excludeClueIds" item="clueId" open="(" separator="," close=")">
+                #{clueId}
+            </foreach>
+        </if>
+        <if test="reqDto.duplicationFields != null and reqDto.duplicationFields.size() > 0">
+            <choose>
+                <!-- 情况1：同时存在customerName和contactName时，(A AND B) OR C OR D -->
+                <when test="reqDto.duplicationFields.customer_name != null">
+                    and ((
+                    (ccb.customer_name = #{reqDto.duplicationFields.customer_name}
+                    or base.customer_name = #{reqDto.duplicationFields.customer_name})
+                    <if test="reqDto.duplicationFields.contact_name != null">
+                        AND base.contact_name = #{reqDto.duplicationFields.contact_name}
+                    </if>
+                    )
+                    <if test="reqDto.duplicationFields.email != null">
+                        OR base.email = #{reqDto.duplicationFields.email}
+                    </if>
+                    <if test="reqDto.duplicationFields.phone != null">
+                        OR base.phone = #{reqDto.duplicationFields.phone}
+                    </if>
+                    )
+                </when>
+                <!-- 情况2：其他情况，B OR C OR D -->
+                <otherwise>
+                    and
+                    <foreach collection="reqDto.duplicationFields" index="key" item="value" open="(" separator=" or "
+                             close=")">
+                        base.${key} = #{value}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <update id="batchUpdateOwner">
+        UPDATE bo_clue_base SET
+        <if test="clueInfo.allotBy != null">
+            allot_by = #{clueInfo.allotBy},
+        </if>
+        <if test="clueInfo.allotName != null and clueInfo.allotName != ''">
+            allot_name = #{clueInfo.allotName},
+        </if>
+        <if test="clueInfo.ownerBy != null">
+            owner_by = #{clueInfo.ownerBy},
+        </if>
+        <if test="clueInfo.ownerName != null and clueInfo.ownerName != ''">
+            owner_name = #{clueInfo.ownerName},
+        </if>
+        <if test="clueInfo.clueType != null">
+            clue_type = #{clueInfo.clueType},
+        </if>
+        <if test="clueInfo.updateBy != null">
+            update_by = #{clueInfo.updateBy},
+        </if>
+        `private_source` = #{clueInfo.privateSource},
+        `private_source_time` = #{clueInfo.privateSourceTime},
+        update_time = now()
+        WHERE
+        clue_id in
+        <foreach collection="clueIds" item="clueId" open="(" separator="," close=")">
+            #{clueId}
+        </foreach>
+        AND delete_flag = 0
+        AND org_id = #{clueInfo.orgId}
+        AND tenant_id = #{clueInfo.tenantId}
+    </update>
+
+    <select id="getClueFunnelCreate" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+        CASE WHEN base.create_by IS NULL THEN - 2 ELSE base.create_by END AS id,
+        CASE WHEN base.create_by IS NULL THEN '空' ELSE COALESCE(su.real_name, base.create_name) END AS value
+        from bo_clue_base base
+        LEFT JOIN sys_user su ON su.user_id = base.create_by
+        <where>
+            <include refid="page_common_where"/>
+            and base.create_by is not null
+        </where>
+        group by base.create_by
+        ORDER BY base.create_by
+    </select>
+
+    <select id="getClueSourceType" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select IFNULL(base.source_name,'空') as value from bo_clue_base base
+        <where>
+            <include refid="page_common_where"/>
+        </where>
+        group by base.source_name
+        order by base.source_name is not null, base.source_name
+    </select>
+
+    <select id="getReleaseClueIds" resultType="com.huake.erp.bo.entity.BoClueBase">
+        select base.clue_id from bo_clue_base base
+        <where>
+            base.clue_type = 1
+            and base.delete_flag = 0
+            and base.org_id = #{orgId}
+            and base.tenant_id = #{tenantId}
+            <if test="privateSource != null and privateSource.size() > 0">
+                and base.private_source in
+                <foreach collection="privateSource" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="releaseType != null">
+                <choose>
+                    <when test="releaseType == 1">
+                        and base.create_time &lt; #{queryDate}
+                    </when>
+                    <when test="releaseType == 2">
+                        and base.private_source_time &lt; #{queryDate}
+                        and base.customer_id is null
+                    </when>
+                    <otherwise>
+                        and base.stage = 6
+                        and base.private_source_time &lt; #{queryDate}
+                    </otherwise>
+                </choose>
+            </if>
+        </where>
+    </select>
+    <select id="traceCount" resultType="java.util.Map">
+        select
+        base.trace_status as traceStatus, COUNT(distinct base.clue_id) AS count
+        from bo_clue_base base
+        <where>
+            and base.delete_flag = 0
+            and base.org_id = #{reqDto.orgId}
+            <if test="reqDto.clueType != null">
+                and base.clue_type = #{reqDto.clueType}
+            </if>
+            <if test="reqDto.params.dataScope != null and reqDto.params.dataScope != ''">
+                ${reqDto.params.dataScope}
+            </if>
+        </where>
+        group by base.trace_status
+    </select>
+    <select id="customerPage" resultType="com.huake.erp.bo.vo.BoClueBaseVo">
+        SELECT
+        <include refid="Base_Page"/>
+        , crr.create_time AS releasedTime
+        FROM
+        bo_clue_base base
+        LEFT JOIN sys_user obsu ON base.owner_by = obsu.user_id
+        LEFT JOIN sys_user absu ON base.allot_by = absu.user_id
+        LEFT JOIN sys_user cbsu ON base.create_by = cbsu.user_id
+        LEFT JOIN ( SELECT clue_id, create_time, release_reply_content,
+        ROW_NUMBER() OVER (PARTITION BY clue_id ORDER BY create_time DESC) AS rn FROM bo_clue_contact_records) bccr
+        ON base.clue_id = bccr.clue_id AND bccr.rn = 1
+        LEFT JOIN ( SELECT clue_id, create_time,
+        ROW_NUMBER() OVER (PARTITION BY clue_id ORDER BY create_time DESC) AS rn2 FROM bo_clue_operate_record where operate_type = 3) crr
+        ON base.clue_id = crr.clue_id and base.clue_type = 2 AND crr.rn2 = 1
+        <where>
+            <include refid="page_common_where"/>
+            <include refid="page_select_where"/>
+            <include refid="customer_page_time_range"/>
+            <include refid="customer_page_keyword"/>
+            <include refid="page_order"/>
+        </where>
+    </select>
+    <select id="customerFunnelOwner" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        CASE WHEN base.owner_by IS NULL THEN - 2 ELSE base.owner_by END AS id,
+        CASE WHEN base.owner_by IS NULL THEN '空' ELSE su.real_name END AS value
+        FROM
+        bo_clue_base base
+        LEFT JOIN sys_user su ON su.user_id = base.owner_by
+        <where>
+            <include refid="page_common_where"/>
+        </where>
+        group by base.owner_by
+        order by base.owner_by
+    </select>
+    <select id="customerFunnelSource" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select IFNULL(base.source_name,'空') as value from bo_clue_base base
+        <where>
+            <include refid="page_common_where"/>
+        </where>
+        group by base.source_name
+        order by base.source_name is not null, base.source_name
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT
+            count(*) > 0
+        FROM
+        bo_clue_base base
+        LEFT JOIN sys_user obsu ON base.owner_by = obsu.user_id
+        LEFT JOIN sys_user absu ON base.allot_by = absu.user_id
+        LEFT JOIN sys_user cbsu ON base.create_by = cbsu.user_id
+        LEFT JOIN crm_customer_base ccb ON base.customer_id = ccb.customer_id and ccb.delete_flag = 0 and ccb.recycle_type = 0
+        <where>
+            <include refid="page_common_where"/>
+            <include refid="page_select_where"/>
+            <include refid="page_time_range"/>
+            <include refid="page_keyword"/>
+            <include refid="customer_status_where"/>
+            <include refid="page_order"/>
+        </where>
+    </select>
+
+    <sql id="customer_page_time_range">
+        <if test="reqDto.startTime != null ">
+            and base.update_time &gt;= #{reqDto.startTime}
+        </if>
+        <if test="reqDto.endTime != null ">
+            and base.update_time &lt;= #{reqDto.endTime}
+        </if>
+    </sql>
+
+    <sql id="customer_page_keyword">
+        <if test="reqDto.keyword != null and reqDto.keyword != ''">
+            AND (
+            base.clue_code LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR base.contact_name LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR obsu.real_name LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR cbsu.real_name LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            )
+        </if>
+    </sql>
+    <update id="batchDeleteFlag">
+        UPDATE bo_clue_base SET
+        delete_flag = #{clueInfo.deleteFlag},
+        update_time = now(),
+        update_by = #{clueInfo.updateBy}
+        WHERE
+        clue_id in
+        <foreach collection="clueIds" item="clueId" open="(" separator="," close=")">
+            #{clueId}
+        </foreach>
+        AND delete_flag = 0
+        AND org_id = #{clueInfo.orgId}
+        AND tenant_id = #{clueInfo.tenantId}
+    </update>
+    <update id="updateByPrimaryKeySelective">
+        UPDATE bo_clue_base
+        <set>
+            <if test="reqDto.stage != null">
+                stage = #{reqDto.stage},
+            </if>
+            <if test="reqDto.traceStatus != null">
+                trace_status = #{reqDto.traceStatus},
+            </if>
+            <if test="reqDto.lastTraceTime != null">
+                last_trace_time = #{reqDto.lastTraceTime},
+            </if>
+            <if test="reqDto.customerId != null">
+                customer_id = #{reqDto.customerId},
+            </if>
+            <if test="reqDto.customerCode != null">
+                customer_code = #{reqDto.customerCode},
+            </if>
+            <if test="reqDto.customerName != null">
+                customer_name = #{reqDto.customerName},
+            </if>
+            <if test="reqDto.contactId != null">
+                contact_id = #{reqDto.contactId},
+            </if>
+            update_time = now(),
+            update_by = #{reqDto.updateBy}
+        </set>
+        <where>
+            clue_id = #{reqDto.clueId}
+            and org_id = #{reqDto.orgId}
+        </where>
+    </update>
+</mapper>

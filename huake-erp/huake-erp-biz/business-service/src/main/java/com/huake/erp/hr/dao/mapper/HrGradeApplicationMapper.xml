@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.HrGradeApplicationMapper">
+
+    <sql id="page_base_where">
+        t.org_id = #{reqVo.orgId}
+        <if test="reqVo.startDate != null">
+            AND t.create_time &gt;= #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            AND t.create_time &lt;= #{reqVo.endDate}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (t.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR t.application_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <include refid="allPermissionSql"/>
+    </sql>
+
+    <sql id="allPermissionSql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            t.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or t.user_id in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <select id="getPage" resultType="com.huake.erp.hr.vo.resp.HrGradeApplicationRespVo">
+        SELECT distinct
+            t.id,
+            t.application_code,
+            t.archive_id,
+            t.employee_id,
+            t.employee_name,
+            t.user_id as employeeUserId,
+            t.employee_code,
+            t.employee_status,
+            t.entry_date,
+            t.service_years,
+            t.application_type,
+            CONCAT(t.current_level_full_mark,'-',t.current_level_name) AS currentLevel,
+            CONCAT(t.target_level_full_mark,'-',t.target_level_name) AS targetLevel,
+            t.evaluation_cycle,
+            t.flow_status,
+            t.submit_date,
+            t.create_time,
+            t.create_by,
+            u1.real_name AS create_name,
+            t.dept_id,
+            dept.dept_name,
+            t.post_id,
+            post.post_name,
+            pra.todo_user AS todo_user
+        FROM hr_grade_application t
+        LEFT JOIN sys_dept dept ON t.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN sys_post post ON t.post_id = post.post_id AND post.delete_flag = 0
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN (
+        SELECT form_id, GROUP_CONCAT(user_name SEPARATOR ',') AS todo_user
+        FROM pcs_ru_assignee
+        WHERE approve_result = 0
+        GROUP BY form_id
+        ) pra ON pra.form_id = t.id
+        <where>
+            <include refid="page_base_where"/>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="t.flow_status"/>
+                <property name="collection" value="reqVo.flowStatuses"/>
+            </include>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="t.dept_id"/>
+                <property name="collection" value="reqVo.deptIds"/>
+            </include>
+            <if test="reqVo.applicationTypes != null and reqVo.applicationTypes.size() > 0">
+                AND t.application_type IN
+                <foreach collection="reqVo.applicationTypes" item="applicationType" open="(" separator="," close=")">
+                    #{applicationType}
+                </foreach>
+            </if>
+            <if test="reqVo.evaluationCycles != null and reqVo.evaluationCycles.size() > 0">
+                AND t.evaluation_cycle IN
+                <foreach collection="reqVo.evaluationCycles" item="evaluationCycle" open="(" separator="," close=")">
+                    #{evaluationCycle}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelCreateBys != null and reqVo.funnelCreateBys.size() > 0">
+                AND t.create_by IN
+                <foreach collection="reqVo.funnelCreateBys" item="funnelCreateBy" open="(" separator="," close=")">
+                    #{funnelCreateBy}
+                </foreach>
+            </if>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        t.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                        t.update_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY CASE flow_status
+                WHEN 4 THEN 1
+                WHEN 0 THEN 2
+                WHEN 1 THEN 3
+                WHEN 2 THEN 4
+                WHEN 7 THEN 5
+                WHEN 6 THEN 6
+                ELSE 99
+                END ASC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getDetail" resultType="com.huake.erp.hr.vo.resp.HrGradeApplicationDetailRespVo">
+        SELECT
+            t.id,
+            t.application_code,
+            t.archive_id,
+            t.employee_id,
+            t.employee_name,
+            t.employee_code,
+            t.user_id as employeeUserId,
+            t.entry_date,
+            t.service_years,
+            t.direct_manager_id,
+            t.sub_manager_id,
+            t.employee_status,
+            t.application_type,
+            t.current_level_id,
+            t.current_level_full_mark,
+            t.current_level_name,
+            t.target_level_id,
+            t.target_level_full_mark,
+            t.target_level_name,
+            t.evaluation_cycle,
+            t.window_days,
+            t.require_adjust,
+            t.flow_status,
+            t.instance_id,
+            t.submit_date,
+            t.application_reason,
+            t.create_by,
+            t.create_time,
+            u1.real_name AS create_name,
+            t.dept_id,
+            dept.dept_name,
+            t.post_id,
+            post.post_name
+        FROM hr_grade_application t
+        LEFT JOIN sys_dept dept ON t.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN sys_post post ON t.post_id = post.post_id AND post.delete_flag = 0
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        WHERE t.id = #{id} AND t.org_id = #{orgId}
+    </select>
+
+    <select id="funnelCreateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            t.create_by AS id,
+            su.real_name AS `value`
+        FROM hr_grade_application t
+        LEFT JOIN sys_user su ON t.create_by = su.user_id
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN su.user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                t.create_time DESC
+            </when>
+            <otherwise>
+                t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            t.dept_id AS id,
+            dept.dept_name AS `value`
+        FROM hr_grade_application t
+        INNER JOIN sys_dept dept ON t.dept_id = dept.dept_id AND dept.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND dept.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN t.dept_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                dept.dept_name ASC
+            </when>
+            <otherwise>
+                dept.dept_name ASC
+            </otherwise>
+        </choose>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_grade_application t
+        <where>
+            t.id = #{reqVo.orderId}
+            and t.org_id = #{reqVo.orgId}
+            <include refid="allPermissionSql"/>
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.form.dao.SysCustomFormCatalogMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.form.entity.SysCustomFormCatalog">
+        <id column="id" property="id"/>
+        <result column="catalog_name" property="catalogName"/>
+        <result column="catalog_name_en" property="catalogNameEn"/>
+        <result column="status" property="status"/>
+        <result column="is_sys" property="isSys"/>
+        <result column="sort_order" property="sortOrder"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormCatalogPageRespVo">
+        <id column="id" property="id"/>
+        <result column="catalog_name" property="catalogName"/>
+        <result column="catalog_name_en" property="catalogNameEn"/>
+        <result column="is_sys" property="isSys"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <resultMap id="DetailResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormCatalogDetailRespVo">
+        <result column="catalog_name" property="catalogName"/>
+        <result column="catalog_name_en" property="catalogNameEn"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <select id="selectNameList" resultMap="BaseResultMap">
+        select t.id,
+               t.catalog_name,
+               t.catalog_name_en,
+               t.status,
+               t.is_sys,
+               t.sort_order,
+               t.delete_flag,
+               t.tenant_id,
+               t.org_id,
+               t.create_by,
+               t.create_time,
+               t.update_by,
+               t.update_time
+        from (select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     c.status,
+                     1 as is_sys,
+                     c.sort_order,
+                     c.delete_flag,
+                     null as tenant_id,
+                     null as org_id,
+                     c.create_by,
+                     c.create_time,
+                     c.update_by,
+                     c.update_time
+              from s_sys_custom_form_catalog c
+              where c.delete_flag = 0
+              union all
+              select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     c.status,
+                     0 as is_sys,
+                     c.sort_order,
+                     c.delete_flag,
+                     c.tenant_id,
+                     c.org_id,
+                     c.create_by,
+                     c.create_time,
+                     c.update_by,
+                     c.update_time
+              from sys_custom_form_catalog c
+              where c.org_id = #{orgId}
+                and c.delete_flag = 0
+                and c.is_sys = 0) t
+        order by t.sort_order asc, t.id asc
+    </select>
+
+    <select id="page" resultMap="PageResultMap">
+        select t.id,
+               t.catalog_name,
+               t.catalog_name_en,
+               t.is_sys,
+               t.create_name,
+               t.create_time
+        from (select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     1 as is_sys,
+                     '管理员' as create_name,
+                     c.create_time,
+                     c.sort_order
+              from s_sys_custom_form_catalog c
+              where c.delete_flag = 0
+              union all
+              select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     0 as is_sys,
+                     ifnull(u.real_name, '') as create_name,
+                     c.create_time,
+                     c.sort_order
+              from sys_custom_form_catalog c
+                       left join sys_user u on u.user_id = c.create_by
+                  and u.delete_flag = 0
+              where c.org_id = #{orgId}
+                and c.delete_flag = 0
+                and c.is_sys = 0) t
+        <if test="req.isSys != null">
+            where t.is_sys = #{req.isSys}
+        </if>
+        order by t.sort_order asc, t.id asc
+    </select>
+
+    <select id="selectDetail" resultMap="DetailResultMap">
+        select t.catalog_name,
+               t.catalog_name_en,
+               t.create_by,
+               t.create_name,
+               t.create_time
+        from (select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     c.create_by,
+                     '管理员' as create_name,
+                     c.create_time,
+                     1 as is_sys
+              from s_sys_custom_form_catalog c
+              where c.id = #{id}
+                and c.delete_flag = 0
+              union all
+              select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     c.create_by,
+                     ifnull(u.real_name, '') as create_name,
+                     c.create_time,
+                     0 as is_sys
+              from sys_custom_form_catalog c
+                       left join sys_user u on u.user_id = c.create_by
+                  and u.delete_flag = 0
+              where c.id = #{id}
+                and c.org_id = #{orgId}
+                and c.delete_flag = 0
+                and c.is_sys = 0) t
+        order by t.is_sys desc
+        limit 1
+    </select>
+
+    <select id="selectAllByIds" resultMap="BaseResultMap">
+        select t.id,
+               t.catalog_name,
+               t.catalog_name_en,
+               t.status,
+               t.is_sys,
+               t.sort_order,
+               t.delete_flag,
+               t.tenant_id,
+               t.org_id,
+               t.create_by,
+               t.create_time,
+               t.update_by,
+               t.update_time
+        from (select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     c.status,
+                     1 as is_sys,
+                     c.sort_order,
+                     c.delete_flag,
+                     null as tenant_id,
+                     null as org_id,
+                     c.create_by,
+                     c.create_time,
+                     c.update_by,
+                     c.update_time
+              from s_sys_custom_form_catalog c
+              where c.delete_flag = 0
+                and c.id in
+                <foreach collection="ids" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+              union all
+              select c.id,
+                     c.catalog_name,
+                     c.catalog_name_en,
+                     c.status,
+                     0 as is_sys,
+                     c.sort_order,
+                     c.delete_flag,
+                     c.tenant_id,
+                     c.org_id,
+                     c.create_by,
+                     c.create_time,
+                     c.update_by,
+                     c.update_time
+              from sys_custom_form_catalog c
+              where c.org_id = #{orgId}
+                and c.delete_flag = 0
+                and c.is_sys = 0
+                and c.id in
+                <foreach collection="ids" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>) t
+        order by t.sort_order asc, t.id asc
+    </select>
+
+</mapper>

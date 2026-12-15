@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttOutMapper">
+
+    <!-- 联查结果映射：外出差异表提供外出类型与时长展示快照，申请公共表提供起止时间与业务状态 -->
+    <resultMap id="OutApplyMap" type="com.huake.erp.hr.vo.resp.attendance.HrAttSignInOutApplyRespVo">
+        <id column="apply_id" property="applyId"/>
+        <result column="bill_code" property="billCode"/>
+        <result column="out_type" property="outType"/>
+        <result column="out_type_name" property="outTypeName"/>
+        <result column="unit_minutes" property="unitMinutes"/>
+        <result column="duration_text" property="durationText"/>
+        <result column="duration_minutes" property="durationMinutes"/>
+        <result column="start_time" property="startTime"/>
+        <result column="end_time" property="endTime"/>
+        <result column="business_status" property="businessStatus"/>
+    </resultMap>
+
+    <!-- 联查外出申请公共表与外出差异表，一次取回签到详情展示所需的全部字段。
+         不按业务状态过滤：已取消的申请同样返回，由前端按 businessStatus 自行判断。
+         hr_att_out 无 delete_flag，逻辑删除条件只加在 hr_att_apply 侧。 -->
+    <select id="selectOutApplyById" resultMap="OutApplyMap">
+        SELECT a.id AS apply_id, a.bill_code, a.duration_minutes, a.start_time, a.end_time,
+               a.business_status,
+               o.out_type, o.out_type_name, o.unit_minutes, o.duration_text
+        FROM hr_att_out o
+        INNER JOIN hr_att_apply a ON a.id = o.apply_id
+        WHERE o.apply_id = #{applyId}
+          AND o.org_id = #{orgId}
+        LIMIT 1
+    </select>
+</mapper>

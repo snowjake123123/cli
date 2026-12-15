@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysPrintBillSetUpMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysPrintBillSetUp">
+        <id column="set_up_id" property="setUpId"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="bill_id" property="billId"/>
+        <result column="template_id" property="templateId"/>
+        <result column="user_id" property="userId"/>
+        <result column="template_language" property="templateLanguage"/>
+        <result column="print_paper" property="printPaper"/>
+        <result column="font_size" property="fontSize"/>
+        <result column="continue_print" property="continuePrint"/>
+        <result column="attachment_type" property="attachmentType"/>
+        <result column="org_id" property="orgId"/>
+        <result column="print_orientation" property="printOrientation"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id,
+        attachment_type,
+        template_id,
+        set_up_id, bill_id, user_id, template_language, print_paper, font_size, continue_print, org_id, print_orientation
+    </sql>
+
+    <select id="getSetUpTemplateList" resultType="com.huake.erp.model.system.vo.resp.SysPrintBillSetUpRespVo">
+        SELECT
+        spbsu.*,
+        spt.template_document_type
+        FROM
+        sys_print_template spt
+        JOIN ( SELECT spbsu.*, row_number ( ) over ( PARTITION BY template_id ORDER BY update_time DESC ) AS rowNum
+        FROM sys_print_bill_set_up spbsu ) spbsu ON spt.template_id = spbsu.template_id
+        <if test="templateDefaultIds != null and templateDefaultIds.size() > 0">
+            AND spbsu.template_id in
+            <foreach collection="templateDefaultIds" item="templateId" separator="," open="(" close=")">
+                #{templateId}
+            </foreach>
+        </if>
+        <if test="req.userId != null">
+            AND spbsu.user_id = #{req.userId}
+        </if>
+        <if test="req.billId != null">
+            AND spbsu.bill_id = #{req.billId}
+        </if>
+        <if test="req.deleteFlag != null">
+            AND spbsu.delete_flag = #{req.deleteFlag}
+            AND spt.delete_flag = #{req.deleteFlag}
+        </if>
+        WHERE
+        spbsu.rowNum = 1
+
+        UNION ALL
+        SELECT
+        spbsu.*,
+        mpt.template_document_type
+        FROM
+        m_print_template mpt
+        JOIN ( SELECT spbsu.*, row_number ( ) over ( PARTITION BY template_id ORDER BY update_time DESC ) AS rowNum
+        FROM sys_print_bill_set_up spbsu ) spbsu ON mpt.template_id = spbsu.template_id
+        <if test="templateDefaultIds != null and templateDefaultIds.size() > 0">
+            AND spbsu.template_id in
+            <foreach collection="templateDefaultIds" item="templateId" separator="," open="(" close=")">
+                #{templateId}
+            </foreach>
+        </if>
+        <if test="req.userId != null">
+            AND spbsu.user_id = #{req.userId}
+        </if>
+        <if test="req.billId != null">
+            AND spbsu.bill_id = #{req.billId}
+        </if>
+        <if test="req.deleteFlag != null">
+            AND mpt.delete_flag = #{req.deleteFlag}
+            AND spbsu.delete_flag = #{req.deleteFlag}
+        </if>
+        WHERE
+        spbsu.rowNum = 1
+
+    </select>
+
+    <update id="updateSetUpIdsBatch">
+        update sys_print_bill_set_up
+        set delete_flag = #{deleteFlag},
+            print_orientation = #{printOrientation}
+        where set_up_id in
+        <foreach collection="setUpIdIds" item="id" index="index" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+</mapper>

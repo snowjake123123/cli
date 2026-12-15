@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdBaseCategoryMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.PdBaseCategory">
+        <id column="id" property="id"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="category_id" property="categoryId"/>
+    </resultMap>
+
+    <sql id="pdBaseCategory">
+        id,pd_id,category_id,create_by,create_time,tenant_id
+    </sql>
+
+    <select id="pdInfoCount" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM pd_base_category pbc
+                 LEFT JOIN pd_info_spu pib ON pbc.pd_id = pib.pd_id
+        WHERE pbc.category_id = #{categoryId}
+          AND pib.delete_flag = 0
+          AND pib.pd_type &lt;&gt; 2
+    </select>
+
+    <select id="selectCategoryByPdId" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT pd_id as id, GROUP_CONCAT(category_cn_name) as value
+        FROM (SELECT pd_id,
+        category_cn_name
+        FROM pd_base_category
+        Left JOIN pd_category ON pd_base_category.category_id = pd_category.category_id
+        WHERE 1 = 1
+        <if test="pdIds != null and pdIds.size() > 0">
+            AND pd_id IN
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+        </if>
+        ) t
+        GROUP BY t.pd_id
+    </select>
+
+    <insert id="saveAll">
+        INSERT INTO pd_base_category (<include refid="pdBaseCategory"/>) VALUES
+        <foreach collection="categoryList" item="item" index="index" separator=",">
+            (#{item.id},
+            #{item.pdId},
+            #{item.categoryId},
+            #{item.createBy},
+            #{item.createTime},
+            #{item.tenantId}
+            )
+        </foreach>
+    </insert>
+</mapper>

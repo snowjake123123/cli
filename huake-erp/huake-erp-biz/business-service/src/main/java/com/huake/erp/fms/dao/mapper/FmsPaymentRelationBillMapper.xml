@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsPaymentRelationBillMapper">
+
+    <insert id="insertBatch">
+        insert into fms_payment_relation_bill (
+        id, bill_id, relation_id, relation_code, relation_by, relation_by_name, relation_amount, is_cancel, order_freeze_status, is_tax, tenant_id)
+        values
+        <foreach collection="relationBills" item="item" index="index" separator=",">
+            (#{item.id}, #{item.billId}, #{item.relationId}, #{item.relationCode}, #{item.relationBy}, #{item.relationByName},
+            #{item.relationAmount}, #{item.isCancel}, #{item.orderFreezeStatus}, #{item.tax}, #{item.tenantId})
+        </foreach>
+    </insert>
+    <select id="getPaymentRelationBillsByParentId" resultType="com.huake.erp.fms.entity.FmsPaymentRelationBill">
+        select pr.* from fms_payment_relation_bill pr join fms_payment_bill_base pb on pr.bill_id = pb.bill_id
+        where
+        pb.is_red_bill = 0
+        <if test="billStatusList != null and billStatusList.size() > 0">
+            and pb.bill_status in
+            <foreach collection="billStatusList" item="billStatus" open="(" close=")" separator=",">
+                #{billStatus}
+            </foreach>
+        </if>
+        and pr.is_cancel = 0
+        <if test="parentOrderIds != null and parentOrderIds.size() > 0">
+            and pr.relation_id in
+            <foreach collection="parentOrderIds" item="id" index="index" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+    </select>
+</mapper>

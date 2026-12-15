@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizPurInquiryProductSpuMapper">
+
+    <resultMap id="BaseSPUMap" type="com.huake.erp.business.entity.purchase.BizPurInquiryProductSpu">
+        <!--@Table biz_pur_inquiry_product_spu-->
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="inquiryId" column="inquiry_id" jdbcType="BIGINT"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+        <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+        <result property="pdCnModel" column="pd_cn_model" jdbcType="VARCHAR"/>
+        <result property="specsCnName" column="specs_cn_name" jdbcType="VARCHAR"/>
+        <result property="pdNumber" column="pd_number" jdbcType="VARCHAR"/>
+        <result property="meterUnitName" column="meter_unit_name" jdbcType="VARCHAR"/>
+        <result property="pdRemark" column="pd_remark" jdbcType="VARCHAR"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseSKUMap" type="com.huake.erp.business.entity.purchase.BizPurInquiryProductSku">
+        <!--@Table biz_pur_inquiry_product_sku-->
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="inquiryId" column="inquiry_id" jdbcType="BIGINT"/>
+        <result property="spuId" column="spu_id" jdbcType="BIGINT"/>
+        <result property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+        <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+        <result property="supplierId" column="supplier_id" jdbcType="BIGINT"/>
+        <result property="supplierCode" column="supplier_code" jdbcType="VARCHAR"/>
+        <result property="supplierName" column="supplier_name" jdbcType="VARCHAR"/>
+        <result property="unitPrice" column="unit_price" jdbcType="DECIMAL"/>
+        <result property="deliveryCycle" column="delivery_cycle" jdbcType="INTEGER"/>
+        <result property="totalPrice" column="total_price" jdbcType="DECIMAL"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+
+    <resultMap id="spuSkuMap" type="com.huake.erp.business.entity.purchase.BizPurInquiryProductSpu" extends="BaseSPUMap">
+        <collection property="pdSkuList" resultMap="BaseSKUMap"/>
+    </resultMap>
+
+    <sql id="spu-column">
+        id
+        , inquiry_id, pd_id, pd_code, pd_cn_name, pd_cn_model, specs_cn_name, pd_number, meter_unit_name, pd_remark, tenant_id
+    </sql>
+
+    <sql id="sku-column">
+        id
+        ,
+        inquiry_id,
+        spu_id,
+        sku_pd_id,
+        sku_pd_code,
+        supplier_id,
+        supplier_code,
+        supplier_name,
+        unit_price,
+        delivery_cycle,
+        total_price,
+        tenant_id
+    </sql>
+
+
+    <insert id="saveSkuBatch" keyProperty="id" useGeneratedKeys="true">
+        insert into biz_pur_inquiry_product_sku(id,
+                                                inquiry_id,
+                                                spu_id,
+                                                sku_pd_id,
+                                                sku_pd_code,
+                                                supplier_id,
+                                                supplier_code,
+                                                supplier_name,
+                                                unit_price,
+                                                delivery_cycle,
+                                                total_price,
+                                                tenant_id,
+                                                sale_guidance_price,
+                                                gross_margin,
+        is_sync,
+        pd_remark)
+        values
+        <foreach collection="skus" item="entity" separator=",">
+            (#{entity.id}, #{entity.inquiryId}, #{entity.spuId}, #{entity.skuPdId}, #{entity.skuPdCode},
+            #{entity.supplierId}, #{entity.supplierCode}, #{entity.supplierName}, #{entity.unitPrice},
+            #{entity.deliveryCycle},
+            #{entity.totalPrice}, #{entity.tenantId}, #{entity.saleGuidancePrice}, #{entity.grossMargin}, #{entity.isSync}, #{entity.pdRemark})
+        </foreach>
+    </insert>
+
+    <update id="updateSkuBatch">
+        <foreach collection="updateSkus" item="entity" separator=";">
+            update biz_pur_inquiry_product_sku
+            set
+            inquiry_id = #{entity.inquiryId},
+            spu_id = #{entity.spuId},
+            sku_pd_id = #{entity.skuPdId},
+            sku_pd_code = #{entity.skuPdCode},
+            supplier_id = #{entity.supplierId},
+            supplier_code = #{entity.supplierCode},
+            supplier_name = #{entity.supplierName},
+            unit_price = #{entity.unitPrice},
+            delivery_cycle = #{entity.deliveryCycle},
+            total_price = #{entity.totalPrice},
+            tenant_id = #{entity.tenantId},
+            sale_guidance_price = #{entity.saleGuidancePrice},
+            gross_margin = #{entity.grossMargin},
+            is_sync = #{entity.isSync},
+            pd_remark = #{entity.pdRemark}
+            where id = #{entity.id}
+        </foreach>
+    </update>
+
+
+    <delete id="deleteProductSpuByInquiryId" parameterType="java.lang.Long">
+        delete
+        from biz_pur_inquiry_product_spu
+        where inquiry_id = #{id}
+    </delete>
+
+    <delete id="deleteProductSpuByIds">
+        DELETE
+        FROM biz_pur_inquiry_product_spu
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <delete id="deleteProductSkuByInquiryId" parameterType="java.lang.Long">
+        delete
+        from biz_pur_inquiry_product_sku
+        where inquiry_id = #{id}
+    </delete>
+
+    <delete id="deleteProductSkuBySkuIds">
+        DELETE
+        FROM biz_pur_inquiry_product_sku
+        WHERE id IN
+        <foreach collection="skuIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+    <delete id="deleteInquiryProductSkuBatch">
+        DELETE
+        FROM biz_pur_inquiry_product_sku
+        WHERE id IN
+        <foreach collection="deleteSkuIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <select id="selectPdList" resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSku">
+        select
+        sku.id,
+        sku.inquiry_id,
+        sku.spu_id,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        sku.supplier_id,
+        sku.supplier_code,
+        sku.supplier_name,
+        sku.unit_price,
+        sku.delivery_cycle,
+        sku.total_price,
+        sku.tenant_id,
+        sku.sale_guidance_price,
+        sku.gross_margin,
+        sku.is_sync,
+        sku.pd_remark
+        from biz_pur_inquiry_product_sku sku
+        left join biz_pur_inquiry_product_spu spu on sku.spu_id = spu.id
+        where sku.inquiry_id = #{inquiryId}
+        <if test="spuIds != null and spuIds.size() > 0">
+            AND sku.spu_id IN
+            <foreach collection="spuIds" item="spuId" open="(" close=")" separator=",">
+                #{spuId}
+            </foreach>
+        </if>
+    </select>
+
+    <select id="queryAllBySameProductAndSaleInquiryId"
+            resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSpu">
+        SELECT DISTINCT
+        *
+        FROM biz_pur_inquiry_product_spu
+        WHERE sale_inquiry_id = #{saleInquiryId}
+        AND
+        (
+        <foreach collection="sameProducts" item="product" open="(" close=")" separator="OR">
+            <if test="product.pdCnName != null">
+                pd_cn_name = #{product.pdCnName}
+            </if>
+            <if test="product.pdCnName == null">
+                pd_cn_name IS NULL
+            </if>
+            <if test="product.pdCnModel != null">
+                AND pd_cn_model = #{product.pdCnModel}
+            </if>
+            <if test="product.pdCnModel == null">
+                AND pd_cn_model IS NULL
+            </if>
+            <if test="product.specsCnName != null">
+                AND specs_cn_name = #{product.specsCnName}
+            </if>
+            <if test="product.specsCnName == null">
+                AND specs_cn_name IS NULL
+            </if>
+        </foreach>
+        )
+    </select>
+    <select id="queryAllBySamePdIdsAndSaleInquiryId"
+            resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSpu">
+        SELECT DISTINCT
+        *
+        FROM biz_pur_inquiry_product_spu
+        WHERE sale_inquiry_id = #{id}
+        AND pd_id IN
+        <foreach collection="samePdIds" item="pdId" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="queryAllBySaleInquiryId"
+            resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSpu">
+        SELECT *
+        FROM biz_pur_inquiry_product_spu
+        WHERE sale_inquiry_id = #{id}
+    </select>
+
+    <select id="queryAllBySaleInquiryPdIdsAndSaleInquiryId"
+            resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSpu">
+        SELECT
+        *
+        FROM biz_pur_inquiry_product_spu
+        WHERE sale_inquiry_id = #{id}
+        AND sale_inquiry_product_id IN
+        <foreach collection="saleInquiryProductIds" item="pdId" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+    </select>
+
+    <select id="listByPurInquiryProductSpuIds"
+            resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSpu">
+        SELECT
+        *
+        FROM biz_pur_inquiry_product_spu
+        WHERE id IN
+        <foreach collection="purInquiryProductIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="listSkuBySpuIds" resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSku">
+        SELECT
+        *
+        FROM biz_pur_inquiry_product_sku
+        WHERE spu_id IN
+        <foreach collection="spuIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectInquiryProductSkuInfo" resultType="com.huake.erp.business.entity.purchase.BizPurInquiryProductSku">
+        SELECT
+        *
+        FROM biz_pur_inquiry_product_sku
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+</mapper>

@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmChatMapper">
+
+    <sql id="Base_Column_List">
+        base.customer_id, base.customer_code, base.customer_name, base.contact_time,
+        base.deal_status, base.org_id, base.customer_status, base.customer_short_name, base.create_time
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.crm.vo.resp.CrmChatPageRespVo">
+        select distinct *
+        from (
+            <trim suffixOverrides="union all">
+                <include refid="privateCustomerSql"/>
+                union all
+                <if test="record.userIds == null or record.userIds.size() ==0 or record.userIds.contains(-99L)">
+                    <include refid="openSeaSql"/>
+                </if>
+            </trim>
+        ) crm
+        <include refid="sort_sql" />
+    </select>
+
+    <select id="selectPrivateAndOpenUserId" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="cu.user_id"/>
+            <property name="fieldQuery" value="cu.user_id"/>
+            <property name="joinSql" value=" left join crm_charge_user cu on base.customer_id = cu.customer_id and cu.delete_flag = 0 "/>
+        </include>
+    </select>
+
+    <select id="selectOpenDeptId" resultType="java.lang.String">
+        select ifnull(relation.dept_id, '') from(
+            <include refid="openSeaSql"/>
+        ) base
+        left join crm_open_pool_dept_relation relation on base.customer_id = relation.customer_id
+    </select>
+
+<!--    <select id="countOtherCustomerCount" resultType="java.lang.Integer">
+        select count(*)
+            from (
+            <include refid="otherSql"/>
+        ) as base
+    </select>-->
+
+    <!--私海客户-->
+    <sql id="privateCustomerSql">
+        select
+        <include refid="Base_Column_List"/>,
+        '' as team_name
+        from crm_customer_base base
+        <where>
+            <if test="record.userIds != null and record.userIds.size() > 0">
+                and exists(
+                select 1
+                from crm_charge_user us
+                <where>
+                    and us.customer_id = base.customer_id
+                    and us.user_id in
+                    <foreach collection="record.userIds" item="userId" open="(" close=")" separator=",">
+                        #{userId}
+                    </foreach>
+                    and us.delete_flag = 0
+                </where>
+                )
+            </if>
+            <if test="record.deptIds != null and record.deptIds.size() > 0">
+                and exists(
+                select 1
+                from crm_charge_user us
+                left join sys_user_dept ud on ud.user_id = us.user_id
+                <where>
+                    and us.customer_id = base.customer_id
+                    and ud.dept_id in
+                    <foreach collection="record.deptIds" item="deptId" open="(" close=")" separator=",">
+                        #{deptId}
+                    </foreach>
+                    and us.delete_flag = 0
+                </where>
+                )
+            </if>
+            <if test="record.params.dataScope != null and record.params.dataScope != ''">
+                and exists(
+                select 1
+                from crm_charge_user us
+                <where>
+                    and us.customer_id = base.customer_id
+                    ${record.params.dataScope}
+                    and us.delete_flag = 0
+                </where>
+                )
+            </if>
+            <include refid="common_sql"/>
+            and base.customer_status = 0
+        </where>
+    </sql>
+
+    <!-- 公海客户查询 -->
+    <sql id="openSeaSql">
+        select
+        <include refid="Base_Column_List"/>,
+        group_concat(distinct sd.dept_name) as team_name
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        left join crm_charge_user ccu on ccu.customer_id = cop.customer_id and ccu.delete_flag = 1 and ccu.is_last_person_charge = 1
+        left join crm_open_pool_dept_relation copdr on copdr.customer_id = base.customer_id
+        left join sys_dept sd on sd.dept_id = copdr.dept_id
+        <where>
+            <include refid="common_sql"/>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="copdr.dept_id"/>
+                <property name="collection" value="record.deptIds"/>
+            </include>
+            and base.customer_status = 1
+        </where>
+        group by base.customer_id
+    </sql>
+
+    <!--基础搜索条件-->
+    <sql id="common_sql">
+        <if test="record.orgId != null">
+            and base.org_id = #{record.orgId}
+        </if>
+        <if test="record.tenantId != null">
+            and base.tenant_id = #{record.tenantId}
+        </if>
+        <if test="record.customerStatuses != null and record.customerStatuses.size() > 0">
+            and base.customer_status in
+            <foreach collection="record.customerStatuses" item="customerStatus" open="(" close=")" separator=",">
+                #{customerStatus}
+            </foreach>
+        </if>
+        and base.delete_flag = 0 and base.recycle_type = 0
+    </sql>
+
+    <sql id="sort_sql">
+        order by
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.fixed_sort">
+            <property name="column" value="crm.customer_id"/>
+            <property name="collection" value="record.customerIdSort"/>
+        </include>
+        crm.contact_time desc, crm.customer_id desc
+    </sql>
+
+    <sql id="funnelAggregation">
+        select base.aggregation_value from (
+            select
+                ifnull(${fieldName}, '' ) AS aggregation_value,
+                max(base.create_time) as create_time,
+                max(base.contact_time) as contact_time,
+                max(base.customer_id) as customer_id
+                <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.special_file_sql"/>
+            from (
+            <trim suffixOverrides="union all">
+                <include refid="privateCustomerSql"/>
+                union all
+                <include refid="openSeaSql"/>
+            </trim>
+            ) base
+            ${joinSql}
+            <where>
+                <if test="record.funnelKeyword != null and record.funnelKeyword != '' and fuzzyMatch != null and fuzzyMatch">
+                    and ${fieldQuery} like concat('%', #{record.funnelKeyword}, '%')
+                </if>
+            </where>
+            GROUP BY IFNULL(${fieldName}, '')
+        ) as base
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.special_file_sort_sql"/>
+    </sql>
+
+</mapper>

@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttGroupMapper">
+    <resultMap id="version_view" type="com.huake.erp.hr.entity.attendance.HrAttGroup" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="rest_day_start_time" property="restDayStartTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalTimeTypeHandler"/>
+        <result column="effective_time" property="effectiveTime" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+    </resultMap>
+
+    <!-- 分页查询字段：列表页展示、筛选回显与行操作所需（PRD 3.2.2.1：不展示版本与生效信息） -->
+    <sql id="record_columns">
+        g.id, g.group_name, g.version_no, v.id AS group_version_id, v.group_version_no,
+        v.effective_business_date, v.att_type, v.leader_user_id, leader.real_name AS leader_name,
+        v.need_punch_scope_mode, v.no_punch_scope_mode,
+        COALESCE(member_counts.need_punch_count, 0) AS need_punch_count,
+        COALESCE(member_counts.no_punch_count, 0) AS no_punch_count, v.punch_mode,
+        v.gps_punch_flag, v.wifi_punch_flag,
+        v.remark, g.create_time, g.update_time, g.update_by,
+        u.real_name AS update_name
+    </sql>
+
+    <!-- 列表人数按版本成员汇总，同时校验当前任职状态与员工关联账号状态。 -->
+    <sql id="active_member_counts_join">
+        LEFT JOIN (
+            SELECT si.org_id, si.group_version_id,
+                COUNT(DISTINCT CASE WHEN si.scope_usage = 1 THEN si.employee_id END) AS need_punch_count,
+                COUNT(DISTINCT CASE WHEN si.scope_usage = 2 THEN si.employee_id END) AS no_punch_count
+            FROM hr_att_group_scope_item si
+            INNER JOIN hr_employee_file_job job ON job.employee_id = si.employee_id AND job.org_id = si.org_id
+                AND (job.employee_status IS NULL OR job.employee_status IN (1, 2, 4, 5))
+            INNER JOIN hr_employee_file_base e ON e.id = si.employee_id AND e.org_id = si.org_id
+            INNER JOIN sys_user su ON su.user_id = e.user_id AND su.org_id = e.org_id
+                AND su.delete_flag = 0 AND su.user_status = 0
+            WHERE si.org_id = #{reqVo.orgId}
+            GROUP BY si.org_id, si.group_version_id
+        ) member_counts ON member_counts.group_version_id = v.id AND member_counts.org_id = v.org_id
+    </sql>
+
+    <!-- 分页基础条件：最新行 + 组织过滤 + keyword 模糊（复用 PageVO.keyword；租户条件由拦截器统一处理） -->
+    <sql id="page_base_where">
+        g.org_id = #{reqVo.orgId}
+        AND g.delete_flag = 0
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (g.group_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR leader.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 漏斗多选过滤：负责人为动态漏斗，考勤类型/考勤方式为静态漏斗（前端固定选项）；
+         需要打卡/无需打卡/更新时间为排序列不参与漏斗。仅分页查询使用，漏斗查询不得包含 -->
+    <sql id="funnel_where">
+        <if test="reqVo.leaderUserIds != null and reqVo.leaderUserIds.size() > 0">
+            AND v.leader_user_id IN
+            <foreach collection="reqVo.leaderUserIds" item="leaderUserId" open="(" separator="," close=")">
+                #{leaderUserId}
+            </foreach>
+        </if>
+        <if test="reqVo.attTypes != null and reqVo.attTypes.size() > 0">
+            AND v.att_type IN
+            <foreach collection="reqVo.attTypes" item="attType" open="(" separator="," close=")">
+                #{attType}
+            </foreach>
+        </if>
+        <if test="reqVo.punchModes != null and reqVo.punchModes.size() > 0">
+            AND v.punch_mode IN
+            <foreach collection="reqVo.punchModes" item="punchMode" open="(" separator="," close=")">
+                #{punchMode}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 负责人及更新人姓名实时取sys_user，负责人不存在时保留组记录并返回空姓名。 -->
+    <select id="selectGroupPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttGroupPageRespVo">
+        SELECT <include refid="record_columns"/>
+        FROM hr_att_group g
+        <include refid="latest_version_join"/>
+        <include refid="active_member_counts_join"/>
+        LEFT JOIN sys_user leader ON leader.user_id = v.leader_user_id AND leader.org_id = g.org_id
+            AND leader.delete_flag = 0
+        LEFT JOIN sys_user u ON u.user_id = g.update_by
+        WHERE <include refid="page_base_where"/>
+        <include refid="funnel_where"/>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <!-- 列名白名单：仅允许排序列；非法列名退化为常量1，保证SQL合法不抛500 -->
+                    <choose>
+                        <when test="sort.sortKey == 'needPunchCount'">COALESCE(member_counts.need_punch_count, 0)</when>
+                        <when test="sort.sortKey == 'noPunchCount'">COALESCE(member_counts.no_punch_count, 0)</when>
+                        <when test="sort.sortKey == 'updateTime'">g.update_time</when>
+                        <when test="sort.sortKey == 'createTime'">g.create_time</when>
+                        <otherwise>1</otherwise>
+                    </choose>
+                    <!-- 方向按前端约定匹配 asc/desc；其他值退化为DESC -->
+                    <choose>
+                        <when test="sort.sortValue == 'asc'">ASC</when>
+                        <when test="sort.sortValue == 'desc'">DESC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>
+                </foreach>
+                , g.id DESC
+            </when>
+            <otherwise>
+                ORDER BY g.update_time DESC, g.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 动态漏斗-负责人 -->
+    <select id="funnelLeader" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+            v.leader_user_id AS id,
+            leader.real_name AS `value`
+        FROM hr_att_group g
+        <include refid="latest_version_join"/>
+        INNER JOIN sys_user leader ON leader.user_id = v.leader_user_id AND leader.org_id = g.org_id
+            AND leader.delete_flag = 0
+        WHERE <include refid="page_base_where"/>
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            AND leader.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        GROUP BY v.leader_user_id, leader.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN v.leader_user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END, MAX(g.update_time) DESC
+            </when>
+            <otherwise>
+                MAX(g.update_time) DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 按名称统计（唯一性校验，按业务组维度：身份行+影子行都参与唯一，排除本组身份行及其影子行）；
+        租户条件由拦截器统一处理 -->
+    <select id="countByName" resultType="int">
+        SELECT COUNT(1) FROM hr_att_group
+        WHERE org_id = #{orgId}
+          AND group_name = #{groupName}
+          AND delete_flag = 0
+          <if test="excludeSourceId != null">
+              AND id != #{excludeSourceId}
+          </if>
+    </select>
+
+
+
+    <!-- 组织在职员工总数（employee_status: 3已离职不算在职） -->
+    <select id="countAllActiveEmployees" resultType="int">
+        SELECT COUNT(DISTINCT e.id)
+        FROM hr_employee_file_base e
+        WHERE e.org_id = #{orgId}
+          AND EXISTS (SELECT 1 FROM hr_employee_file_job j
+                      WHERE j.employee_id = e.id AND j.employee_status != 3)
+    </select>
+
+    <!-- 按部门与人员集合统计去重在职员工数（范围明细人员存 userId，需经档案表转换） -->
+    <select id="countScopeEmployees" resultType="int">
+        SELECT COUNT(DISTINCT dp.employee_id)
+        FROM hr_employee_file_dept_post dp
+        INNER JOIN hr_employee_file_base b ON b.id = dp.employee_id
+        WHERE dp.org_id = #{orgId}
+          AND EXISTS (SELECT 1 FROM hr_employee_file_job j
+                      WHERE j.employee_id = dp.employee_id AND j.employee_status != 3)
+          AND (
+              <if test="deptIds != null and deptIds.size() > 0">
+                  dp.dept_id IN
+                  <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                      #{deptId}
+                  </foreach>
+              </if>
+              <if test="deptIds != null and deptIds.size() > 0 and userIds != null and userIds.size() > 0">
+                  OR
+              </if>
+              <if test="userIds != null and userIds.size() > 0">
+                  b.user_id IN
+                  <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                      #{userId}
+                  </foreach>
+              </if>
+          )
+    </select>
+
+    <!-- 指定版本成员范围与实时有效员工一次关联；主部门只判断存在，避免多条主部门放大结果。 -->
+    <select id="listGroupEmployees" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttGroupEmployeeRespVo">
+        SELECT DISTINCT hefb.id,
+               hefb.user_id,
+               hefb.employee_code,
+               hefb.employee_job_number,
+               hefb.employee_name,
+               hefj.employee_status,
+               hefj.entry_date,
+               hefj.employee_type
+        FROM (
+            SELECT DISTINCT employee_id, org_id
+            FROM hr_att_group_scope_item
+            WHERE org_id = #{orgId}
+              AND group_version_id = #{groupVersionId}
+              AND scope_usage = #{scopeUsage}
+        ) si
+        INNER JOIN hr_att_group_version v ON v.id = #{groupVersionId} AND v.org_id = si.org_id
+            AND v.delete_flag = 0 AND v.cancel_flag = 0
+        INNER JOIN hr_att_group g ON g.id = v.group_id AND g.org_id = v.org_id AND g.delete_flag = 0
+        INNER JOIN hr_employee_file_base hefb ON hefb.id = si.employee_id AND hefb.org_id = si.org_id
+        INNER JOIN hr_employee_file_job hefj ON hefj.employee_id = hefb.id AND hefj.org_id = hefb.org_id
+            AND (hefj.employee_status IS NULL OR hefj.employee_status IN (1, 2, 4, 5))
+        INNER JOIN sys_user su ON su.user_id = hefb.user_id AND su.org_id = hefb.org_id
+            AND su.delete_flag = 0 AND su.user_status = 0
+        WHERE EXISTS (
+            SELECT 1
+            FROM hr_employee_file_dept_post hefdp
+            INNER JOIN sys_dept sd ON sd.dept_id = hefdp.dept_id AND sd.org_id = hefdp.org_id
+                AND sd.delete_flag = 0 AND sd.dept_status = 0
+            WHERE hefdp.employee_id = hefb.id AND hefdp.org_id = hefb.org_id AND hefdp.is_main = 1
+        )
+        ORDER BY hefb.id ASC
+    </select>
+
+    <select id="listEmployeeMainDept" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttEmployeeMainDeptVo">
+        SELECT hefb.id AS userId,
+               hefb.employee_name AS realName,
+               su.user_status,
+               hefdp.dept_id,
+               sd.dept_name,
+               sd.dept_status
+        FROM hr_employee_file_base hefb
+                 INNER JOIN sys_user su ON su.user_id = hefb.user_id AND su.org_id = hefb.org_id
+                    AND su.delete_flag = 0 AND su.user_status = 0
+                 LEFT JOIN hr_employee_file_dept_post hefdp ON hefdp.employee_id = hefb.id and hefdp.is_main = 1
+                 INNER JOIN sys_dept sd ON sd.dept_id = hefdp.dept_id and sd.delete_flag = 0 and sd.dept_status = 0
+        WHERE hefb.org_id = #{orgId}
+          <if test="excludeSelf != null and excludeSelf">
+              AND hefb.user_id != #{userId}
+          </if>
+          AND EXISTS (SELECT 1 FROM hr_employee_file_job j
+                      WHERE j.employee_id = hefb.id AND j.org_id = hefb.org_id
+                        AND (j.employee_status IS NULL OR j.employee_status IN (1, 2, 4, 5)))
+        ORDER BY hefb.id ASC
+    </select>
+    <sql id="latest_version_join">JOIN hr_att_group_version v ON v.group_id = g.id AND v.org_id = g.org_id AND v.delete_flag = 0 AND v.cancel_flag = 0
+        AND NOT EXISTS (SELECT 1 FROM hr_att_group_version nv WHERE nv.group_id = v.group_id AND nv.org_id = v.org_id
+            AND nv.delete_flag = 0 AND nv.cancel_flag = 0 AND (nv.effective_business_date &gt; v.effective_business_date
+                OR (nv.effective_business_date = v.effective_business_date AND nv.group_version_no &gt; v.group_version_no)))</sql>
+    <sql id="version_view_columns">
+        g.id, g.group_name, g.version_no, g.org_id, g.tenant_id, g.delete_flag,
+        g.create_by, g.create_time, g.update_by, g.update_time,
+        v.id AS group_version_id, v.group_version_no, v.effective_business_date AS effective_time,
+        v.leader_user_id, leader.real_name AS leader_name, v.att_type, v.field_punch_flag, v.field_approval_flag, v.field_remark_flag, v.field_photo_flag, v.out_punch_mode, v.out_early_minutes, v.travel_punch_mode, v.leave_punch_mode, v.patch_allow_flag, v.patch_type, v.patch_limit_days, v.patch_times_per_month, v.entry_on_exempt_flag, v.dimission_off_exempt_flag, v.view_rule_flag, v.need_punch_scope_mode, v.no_punch_scope_mode, v.remark, v.timezone, v.auto_holiday_rest_flag, v.out_mid_shift_flag, v.out_early_absent_minutes, v.out_late_minutes, v.out_late_absent_minutes, v.travel_early_minutes, v.travel_early_absent_minutes, v.travel_late_minutes, v.travel_late_absent_minutes, v.leave_mid_shift_flag, v.leave_early_minutes, v.leave_early_absent_minutes, v.leave_late_minutes, v.leave_late_absent_minutes, v.rest_approval_flag, v.rest_day_start_time, v.rest_attendance_flag, v.patch_day_limit_flag, v.late_patch_limit_minutes, v.early_patch_limit_minutes, v.patch_times_limit_flag, v.entry_off_exempt_flag, v.dimission_on_exempt_flag, v.need_punch_count, v.no_punch_count, v.gps_punch_flag, v.wifi_punch_flag, v.punch_mode, v.quick_shift_version_id,
+        (SELECT sv.shift_id FROM hr_att_shift_version sv WHERE sv.id = v.quick_shift_version_id) AS quick_shift_id
+    </sql>
+    <select id="selectLatest" resultMap="version_view">
+        SELECT <include refid="version_view_columns"/> FROM hr_att_group g
+        <include refid="latest_version_join"/>
+        LEFT JOIN sys_user leader ON leader.user_id = v.leader_user_id AND leader.org_id = g.org_id
+            AND leader.delete_flag = 0
+        WHERE g.id = #{id} AND g.delete_flag = 0
+    </select>
+    <select id="selectLatestForOrg" resultMap="version_view">
+        SELECT <include refid="version_view_columns"/> FROM hr_att_group g
+        <include refid="latest_version_join"/>
+        LEFT JOIN sys_user leader ON leader.user_id = v.leader_user_id AND leader.org_id = g.org_id
+            AND leader.delete_flag = 0
+        WHERE g.org_id = #{orgId} AND g.delete_flag = 0
+    </select>
+    <select id="selectIdentities" resultMap="version_view">
+        SELECT id, group_name, version_no, org_id, tenant_id, delete_flag FROM hr_att_group
+        WHERE org_id = #{orgId} AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+</mapper>

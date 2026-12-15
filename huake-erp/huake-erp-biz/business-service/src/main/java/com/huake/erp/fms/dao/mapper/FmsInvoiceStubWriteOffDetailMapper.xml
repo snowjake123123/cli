@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInvoiceStubWriteOffDetailMapper">
+
+    <!-- 根据存根ID查询核销明细列表（仅有效） -->
+    <select id="listByStubId" resultType="com.huake.erp.fms.entity.FmsInvoiceStubWriteOffDetail">
+        select *
+        from fms_invoice_stub_write_off_detail
+        where invoice_stub_id = #{invoiceStubId}
+        <if test="status != null">
+            and status = #{status}
+        </if>
+        and offset_flag = 0
+        order by write_off_detail_id asc
+    </select>
+    <delete id="deleteByStubIds">
+        delete from fms_invoice_stub_write_off_detail where
+        invoice_stub_id in
+        <foreach collection="invoiceStubIds" item="stubId" open="(" separator="," close=")">
+            #{stubId}
+        </foreach>
+    </delete>
+
+    <!-- 批量新增核销明细 -->
+    <insert id="insertBatchAllColumn">
+        INSERT INTO fms_invoice_stub_write_off_detail (
+        write_off_detail_id,
+        invoice_stub_id,
+        source_invoice_type,
+        source_invoice_id,
+        source_invoice_code,
+        source_order_id,
+        source_order_code,
+        source_order_type,
+        source_prepared_by,
+        source_prepared_name,
+        source_amount,
+        currency_type,
+        write_off_amount,
+        write_off_date,
+        idempotent_key,
+        status,
+        org_id,
+        tenant_id
+        ) VALUES
+        <foreach collection="writeOffDetailsToSave" item="item" separator=",">
+            (
+            #{item.writeOffDetailId},
+            #{item.invoiceStubId},
+            #{item.sourceInvoiceType},
+            #{item.sourceInvoiceId},
+            #{item.sourceInvoiceCode},
+            #{item.sourceOrderId},
+            #{item.sourceOrderCode},
+            #{item.sourceOrderType},
+            #{item.sourcePreparedBy},
+            #{item.sourcePreparedName},
+            #{item.sourceAmount},
+            #{item.currencyType},
+            #{item.writeOffAmount},
+            #{item.writeOffDate},
+            #{item.idempotentKey},
+            #{item.status},
+            #{item.orgId},
+            #{item.tenantId}
+            )
+        </foreach>
+    </insert>
+
+    <select id="getRelInvoiceStubBySaleOrderId" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceStubViewVo">
+        SELECT  fis.invoice_stub_id,
+            fis.invoice_num,
+            fis.buyer_name,
+            fis.seller_name,
+            fis.total_amount,
+            SUM(IFNULL(fiswod.write_off_amount, 0)) AS current_write_off_amount
+        FROM fms_invoice_stub_write_off_detail fiswod
+                 LEFT JOIN fms_invoice_stub fis on fis.invoice_stub_id = fiswod.invoice_stub_id
+        <where>
+            fiswod.status = 1
+            AND fiswod.offset_flag = 0
+            AND fiswod.source_invoice_id = #{invoiceId}
+            and fiswod.source_invoice_type = #{invoiceOrderType}
+            and fiswod.source_order_id = #{saleOrderId}
+            and fiswod.source_order_type = #{saleOrderType}
+        </where>
+        GROUP BY fis.invoice_stub_id, fis.invoice_num, fis.buyer_name, fis.seller_name, fis.total_amount
+        HAVING current_write_off_amount > 0
+    </select>
+
+    <select id="getRelInvoiceStubForSaleTrace" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceStubViewVo">
+        SELECT
+            t.invoice_stub_id,
+            t.invoice_num,
+            t.buyer_name,
+            t.total_amount,
+            t.current_write_off_amount,
+            t.operator_name AS last_write_off_operator,
+            t.write_off_date AS last_write_off_date
+        FROM (
+            SELECT
+                fis.invoice_stub_id,
+                fis.invoice_num,
+                fis.buyer_name,
+                fis.total_amount,
+                SUM(IFNULL(fiswod.write_off_amount, 0)) OVER (PARTITION BY fis.invoice_stub_id) AS current_write_off_amount,
+                fiswod.operator_name,
+                fiswod.write_off_date,
+                -- 按发票存根分组，核销日期倒序，取最近一条
+                ROW_NUMBER() OVER (PARTITION BY fis.invoice_stub_id ORDER BY fiswod.write_off_date DESC, fiswod.write_off_detail_id DESC) AS rn
+            FROM fms_invoice_stub_write_off_detail fiswod
+            LEFT JOIN fms_invoice_stub fis ON fis.invoice_stub_id = fiswod.invoice_stub_id
+            <where> fiswod.status = 1
+                  AND fiswod.offset_flag = 0
+                AND fiswod.source_invoice_type = #{invoiceOrderType}
+                AND fiswod.source_order_id = #{saleOrderId}
+                AND fiswod.source_order_type = #{saleOrderType}
+            </where>
+        ) t
+        WHERE t.rn = 1
+        HAVING t.current_write_off_amount > 0;
+    </select>
+
+    <select id="getRelInvoiceStubForEdit" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceStubFlatDTO">
+            SELECT
+            fis.invoice_stub_id AS invoiceStubId,
+            fis.invoice_num AS invoiceNo,
+            fis.buyer_name AS buyerName,
+            fis.total_amount AS totalAmount,
+            fis.unwritten_off_amount AS unWriteOffAmount,
+
+            fiswod.write_off_detail_id AS writeOffDetailId,
+            fiswod.source_order_id AS sourceOrderId,
+            fiswod.source_order_code AS sourceOrderCode,
+            fiswod.write_off_amount AS writeOffAmount,
+            fiswod.operator_name AS writeOffUser,
+            fiswod.write_off_date AS writeOffTime
+
+            FROM fms_invoice_stub fis
+            INNER JOIN fms_invoice_stub_write_off_detail fiswod
+            ON fis.invoice_stub_id = fiswod.invoice_stub_id
+            <where>
+                <if test="orgId != null">
+                    fis.org_id = #{orgId}
+                </if>
+                AND fiswod.source_invoice_type = #{invoiceOrderType}
+                AND fiswod.status = 1
+                AND fiswod.offset_flag = 0
+                <if test="pairList != null and pairList.size()>0">
+                    AND
+                    <foreach collection="pairList" item="item" separator="OR" open="(" close=")">
+                        (fiswod.source_invoice_id = #{item.invoiceId}
+                        AND fiswod.source_order_id = #{item.saleOrderId}
+                        AND fiswod.source_order_type = #{item.saleOrderType})
+                    </foreach>
+                </if>
+            </where>
+    </select>
+
+    <select id="getRelInvoiceStubForEditForInput" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceStubFlatDTO">
+            SELECT
+            fis.invoice_stub_id AS invoiceStubId,
+            fis.invoice_num AS invoiceNo,
+            fis.seller_name AS sellerName,
+            fis.total_amount AS totalAmount,
+            fis.unwritten_off_amount AS unWriteOffAmount,
+
+            fiswod.write_off_detail_id AS writeOffDetailId,
+            fiswod.source_order_id AS sourceOrderId,
+            fiswod.source_order_code AS sourceOrderCode,
+            fiswod.source_order_type AS sourceOrderType,
+            fiswod.write_off_amount AS writeOffAmount,
+            fiswod.operator_name AS writeOffUser,
+            fiswod.write_off_date AS writeOffTime
+
+            FROM fms_invoice_stub fis
+            INNER JOIN fms_invoice_stub_write_off_detail fiswod
+            ON fis.invoice_stub_id = fiswod.invoice_stub_id
+            <where>
+                <if test="orgId != null">
+                    fis.org_id = #{orgId}
+                </if>
+                AND fiswod.source_invoice_type = #{invoiceOrderType}
+                AND fiswod.status = 1
+                AND fiswod.offset_flag = 0
+                <if test="pairList != null and pairList.size()>0">
+                    AND
+                    <foreach collection="pairList" item="item" separator="OR" open="(" close=")">
+                        (fiswod.source_invoice_id = #{item.invoiceId}
+                        AND fiswod.source_order_id = #{item.relOrderId}
+                        AND fiswod.source_order_type = #{item.relOrderType})
+                    </foreach>
+                </if>
+            </where>
+    </select>
+
+    <!-- 采购订单跟踪-进项发票核销关联的发票存根（按存根聚合，核销人/核销时间取最近一次） -->
+    <select id="getRelInvoiceStubForPurchaseTrace" resultType="com.huake.erp.business.vo.resp.trace.BizPurchaseTraceInvoiceStubVo">
+        SELECT
+            t.invoice_stub_id,
+            t.invoice_num,
+            t.seller_name,
+            t.total_amount,
+            t.current_write_off_amount,
+            t.operator_name AS write_off_user,
+            t.write_off_date AS write_off_time
+        FROM (
+            SELECT
+                fis.invoice_stub_id,
+                fis.invoice_num,
+                fis.seller_name,
+                fis.total_amount,
+                SUM(IFNULL(fiswod.write_off_amount, 0)) OVER (PARTITION BY fis.invoice_stub_id) AS current_write_off_amount,
+                fiswod.operator_name,
+                fiswod.write_off_date,
+                -- 按发票存根分组，核销日期倒序，取最近一条
+                ROW_NUMBER() OVER (PARTITION BY fis.invoice_stub_id ORDER BY fiswod.write_off_date DESC, fiswod.write_off_detail_id DESC) AS rn
+            FROM fms_invoice_stub_write_off_detail fiswod
+            LEFT JOIN fms_invoice_stub fis ON fis.invoice_stub_id = fiswod.invoice_stub_id
+            <where> fiswod.status = 1
+                  AND fiswod.offset_flag = 0
+                  AND fiswod.source_invoice_type = #{sourceInvoiceType}
+                  AND fiswod.source_order_type = #{orderType}
+                  AND fiswod.source_order_id IN
+                  <foreach collection="purchaseIds" item="purchaseId" open="(" separator="," close=")">
+                      #{purchaseId}
+                  </foreach>
+                <if test="orgId != null">
+                    AND fis.org_id = #{orgId}
+                </if>
+            </where>
+        ) t
+        WHERE t.rn = 1
+        HAVING t.current_write_off_amount &gt; 0;
+    </select>
+</mapper>

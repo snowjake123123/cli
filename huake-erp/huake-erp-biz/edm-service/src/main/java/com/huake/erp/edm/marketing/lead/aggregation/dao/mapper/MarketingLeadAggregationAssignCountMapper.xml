@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.marketing.lead.aggregation.dao.MarketingLeadAggregationAssignCountMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.marketing.lead.aggregation.entity.MarketingLeadAggregationAssignCount">
+        <id column="assign_count_id" property="assignCountId" jdbcType="BIGINT"/>
+        <result column="source_id" property="sourceId" jdbcType="BIGINT"/>
+        <result column="assign_type" property="assignType" jdbcType="INTEGER"/>
+        <result column="assign_count" property="assignCount" jdbcType="BIGINT"/>
+        <result column="org_id" property="orgId" jdbcType="BIGINT"/>
+        <result column="delete_flag" property="deleteFlag" jdbcType="INTEGER"/>
+        <result column="tenant_id" property="tenantId" jdbcType="BIGINT"/>
+        <result column="create_by" property="createBy" jdbcType="BIGINT"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="update_by" property="updateBy" jdbcType="BIGINT"/>
+        <result column="update_time" property="updateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAssignCount" resultType="java.lang.Long">
+        SELECT assign_count
+        FROM marketing_lead_aggregation_assign_count
+        WHERE source_id = #{sourceId}
+          AND assign_type = #{assignType}
+          AND org_id = #{orgId}
+        LIMIT 1
+    </select>
+
+    <insert id="incrementAssignCount">
+        <selectKey keyProperty="assignCount" resultType="java.lang.Long" order="AFTER">
+            SELECT LAST_INSERT_ID()
+        </selectKey>
+        INSERT INTO marketing_lead_aggregation_assign_count (
+            assign_count_id, source_id, assign_type, assign_count, org_id, delete_flag,
+            tenant_id, create_by, create_time, update_by, update_time
+        ) VALUES (
+            #{assignCountId}, #{sourceId}, #{assignType}, LAST_INSERT_ID(1),
+            #{orgId}, #{deleteFlag}, #{tenantId}, #{createBy},
+            #{createTime}, #{updateBy}, #{updateTime}
+        )
+        ON DUPLICATE KEY UPDATE
+            assign_count = LAST_INSERT_ID(assign_count + 1),
+            delete_flag = 0,
+            update_by = #{updateBy},
+            update_time = #{updateTime}
+    </insert>
+
+    <insert id="upsertAssignCountNoLess">
+        INSERT INTO marketing_lead_aggregation_assign_count (
+            assign_count_id, source_id, assign_type, assign_count, org_id, delete_flag,
+            tenant_id, create_by, create_time, update_by, update_time
+        ) VALUES (
+            #{assignCountId}, #{sourceId}, #{assignType}, #{assignCount},
+            #{orgId}, #{deleteFlag}, #{tenantId}, #{createBy},
+            #{createTime}, #{updateBy}, #{updateTime}
+        )
+        ON DUPLICATE KEY UPDATE
+            assign_count = GREATEST(assign_count, VALUES(assign_count)),
+            delete_flag = 0,
+            update_by = #{updateBy},
+            update_time = #{updateTime}
+    </insert>
+</mapper>

@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailFolderInfoMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailFolderInfo">
+        <id property="folderId" column="folder_id" jdbcType="BIGINT"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="folderName" column="folder_name" jdbcType="VARCHAR"/>
+        <result property="folderType" column="folder_type" jdbcType="TINYINT"/>
+        <result property="folderOrder" column="folder_order" jdbcType="INTEGER"/>
+        <result property="parentFolderId" column="parent_folder_id" jdbcType="BIGINT"/>
+        <result property="folderFullName" column="folder_full_name" jdbcType="VARCHAR"/>
+        <result property="lastSyncTime" column="last_sync_time" jdbcType="TIMESTAMP"/>
+        <result property="lastSyncUid" column="last_sync_uid" jdbcType="BIGINT"/>
+        <result property="folderStatus" column="folder_status" jdbcType="TINYINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.mail.vo.folder.MailFolderVo" extends="BaseResultMap">
+        <result property="accountNo" column="account_no" jdbcType="VARCHAR"/>
+        <result property="accountNickname" column="account_nickname" jdbcType="VARCHAR"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <!--完整查询SQL-->
+    <sql id="allColumn">
+        select f.folder_id,
+               f.account_id,
+               f.folder_name,
+               f.folder_type,
+               f.folder_order,
+               f.parent_folder_id,
+               f.folder_full_name,
+               f.last_sync_time,
+               f.last_sync_uid,
+               f.folder_status,
+               f.org_id,
+               f.delete_flag,
+               f.create_by,
+               u.real_name as create_name,
+               f.create_time,
+               f.update_by,
+               f.update_time,
+               f.tenant_id,
+               a.account_no,
+               a.account_nickname
+        from mail_folder_info f
+                 left join sys_user u on f.create_by = u.user_id
+                 left join mail_account a on f.account_id = a.account_id
+    </sql>
+
+    <insert id="batchInsert">
+        insert into mail_folder_info (folder_id, account_id, folder_name, folder_type, folder_order, parent_folder_id, folder_full_name, last_sync_time, last_sync_uid, folder_status,
+        org_id, delete_flag, create_by, create_time, update_by, update_time, tenant_id)
+        values
+        <foreach collection="folders" item="item" separator=",">
+            (#{item.folderId}, #{item.accountId}, #{item.folderName}, #{item.folderType}, #{item.folderOrder}, #{item.parentFolderId}, #{item.folderFullName}, #{item.lastSyncTime},
+            #{item.lastSyncUid},
+            #{item.folderStatus},
+            #{item.orgId}, #{item.deleteFlag}, #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <!--更新文件夹同步信息-->
+    <update id="updateSyncInfo">
+        update mail_folder_info
+        set last_sync_uid = #{lastSyncUid}
+        where folder_id = #{folderId}
+    </update>
+
+
+    <!--批量更新文件夹信息-->
+    <update id="updateBatchById">
+        <foreach collection="list" item="item" separator=";">
+            update mail_folder_info
+            set folder_name = #{item.folderName},
+            folder_type = #{item.folderType},
+            parent_folder_id = #{item.parentFolderId},
+            folder_full_name = #{item.folderFullName},
+            folder_order = #{item.folderOrder},
+            last_sync_time = #{item.lastSyncTime},
+            last_sync_uid = #{item.lastSyncUid},
+            folder_status = #{item.folderStatus},
+            update_by = #{item.updateBy},
+            update_time = #{item.updateTime}
+            where folder_id = #{item.folderId}
+        </foreach>
+    </update>
+
+
+    <update id="updateLastSyncUid">
+        <foreach collection="list" item="item" separator=";">
+            update mail_folder_info
+            set last_sync_uid = #{item.lastSyncUid},
+            last_sync_time = now()
+            where folder_id = #{item.folderId}
+        </foreach>
+    </update>
+
+    <!--批量更新文件夹同步时间-->
+    <update id="updateSyncTime">
+        update mail_folder_info
+        set last_sync_time = #{lastSyncTime}
+        where folder_id = #{folderId} and last_sync_time &lt; #{lastSyncTime}
+    </update>
+
+    <delete id="deleteByIds">
+        delete from mail_folder_info where folder_id in
+        <foreach collection="folderIds" item="folderId" open="(" close=")" separator=",">
+            #{folderId}
+        </foreach>
+    </delete>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        where f.folder_id = #{folderId}
+    </select>
+
+    <!--查询分页列表-->
+    <select id="getPage" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        <where>
+            f.delete_flag = 0 and f.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (f.folder_name like concat('%',#{condition.keyword},'%')
+                or a.account_no like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.accountId != null">
+                and f.account_id = #{condition.accountId}
+            </if>
+            <if test="condition.folderType != null">
+                and f.folder_type = #{condition.folderType}
+            </if>
+            <if test="condition.folderTypeList != null and condition.folderTypeList.size() > 0">
+                AND f.folder_type IN
+                <foreach collection="condition.folderTypeList" item="folderType" open="(" close=")" separator=",">
+                    #{folderType}
+                </foreach>
+            </if>
+            <if test="condition.folderStatus != null">
+                and f.folder_status = #{condition.folderStatus}
+            </if>
+            <if test="condition.folderStatusList != null and condition.folderStatusList.size() > 0">
+                AND f.folder_status IN
+                <foreach collection="condition.folderStatusList" item="folderStatus" open="(" close=")" separator=",">
+                    #{folderStatus}
+                </foreach>
+            </if>
+        </where>
+        order by f.folder_type, f.create_time desc
+    </select>
+
+    <!--查询列表-->
+    <select id="getList" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        <where>
+            f.delete_flag = 0 and f.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (f.folder_name like concat('%',#{condition.keyword},'%')
+                or a.account_no like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.accountId != null">
+                and f.account_id = #{condition.accountId}
+            </if>
+            <if test="condition.folderType != null">
+                and f.folder_type = #{condition.folderType}
+            </if>
+            <if test="condition.folderTypeList != null and condition.folderTypeList.size() > 0">
+                AND f.folder_type IN
+                <foreach collection="condition.folderTypeList" item="folderType" open="(" close=")" separator=",">
+                    #{folderType}
+                </foreach>
+            </if>
+            <if test="condition.folderStatus != null">
+                and f.folder_status = #{condition.folderStatus}
+            </if>
+            <if test="condition.folderStatusList != null and condition.folderStatusList.size() > 0">
+                AND f.folder_status IN
+                <foreach collection="condition.folderStatusList" item="folderStatus" open="(" close=")" separator=",">
+                    #{folderStatus}
+                </foreach>
+            </if>
+        </where>
+        order by f.folder_type, f.create_time desc
+    </select>
+
+    <!--通过文件夹id批量查询-->
+    <select id="queryByFolderIds" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        <where>
+            f.delete_flag = 0
+        </where>
+        <if test="folderIds != null and folderIds.size() > 0">
+            AND f.folder_id IN
+            <foreach collection="folderIds" item="folderId" open="(" close=")" separator=",">
+                #{folderId}
+            </foreach>
+        </if>
+        order by f.folder_type, f.create_time desc
+    </select>
+
+    <!--根据邮箱账户ID查询文件夹列表-->
+    <select id="getByAccountId" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        where f.delete_flag = 0 and f.account_id = #{accountId} and f.folder_status = 1
+        order by f.folder_type, f.create_time desc
+    </select>
+
+    <!--查询组织下所有未删除的文件夹-->
+    <select id="getAllFolderByOrgId" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        <where>
+            f.delete_flag = 0 and f.folder_status = 1
+            <if test="orgId != null">
+                and f.org_id = #{orgId}
+            </if>
+        </where>
+        order by f.folder_type, f.create_time desc
+    </select>
+
+    <select id="getFolderInfoByAccountId" resultType="com.huake.erp.mail.entity.MailFolderInfo">
+        select *
+        from mail_folder_info
+        where account_id = #{accountId}
+          and delete_flag = 0
+    </select>
+
+    <select id="getLastSyncUid" resultType="java.lang.Long">
+        select last_sync_uid
+        from mail_folder_info
+        where folder_id = #{folderId}
+    </select>
+
+</mapper>

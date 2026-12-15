@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutboundDeliveryProductMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsOutboundDeliveryProduct">
+        <id column="outbound_delivery_product_id" property="outboundDeliveryProductId"/>
+        <result column="bill_id" property="billId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="pd_code" property="pdCode"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="pd_en_name" property="pdEnName"/>
+        <result column="pd_cn_model" property="pdCnModel"/>
+        <result column="pd_en_model" property="pdEnModel"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="specs_en_name" property="specsEnName"/>
+        <result column="order_num" property="orderNum"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result column="send_num" property="sendNum"/>
+        <result column="packing_num" property="packingNum"/>
+        <result column="sale_order_id" property="saleOrderId"/>
+        <result column="sale_order_code" property="saleOrderCode"/>
+        <result column="sale_order_type" property="saleOrderType"/>
+        <result column="package_Snapshot_Id" property="packageSnapshotId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <sql id="outbound_prd_sql">
+        wodp.outbound_delivery_product_id,
+        wodp.bill_id,
+        wodp.spu_snapshot_id,
+        wodp.package_snapshot_id,
+        wodp.order_num,
+        wodp.send_num,
+        wodp.packing_num,
+        wodp.sale_order_id,
+        wodp.sale_order_code,
+        wodp.sale_order_type,
+        wodp.sale_prepared_by,
+        wodp.sale_prepared_name,
+        wodp.tenant_id
+    </sql>
+
+    <sql id="snapshot_prd_sql">
+        bpss.spu_snapshot_id,
+        bpss.snapshot_order_id,
+        bpss.snapshot_order_type,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.meter_unit_name,
+        bpss.meter_unit_en_name,
+        bpss.meter_unit_symbol,
+        bpss.brand_id,
+        bpss.brand_name_cn,
+        bpss.brand_name_en,
+        bpss.country_id,
+        bpss.place_origin,
+        bpss.sell_by_date,
+        bpss.sell_date_unit,
+        bpss.pd_remark,
+        bpss.create_time,
+        bpss.org_id,
+        bpss.tenant_id
+    </sql>
+
+
+    <select id="listByBillIds" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryProduct">
+        select
+        <include refid="outbound_prd_sql"/>,
+        <include refid="snapshot_prd_sql"/>,
+        bpps.package_count,
+        bpps.package_unit
+        from wms_outbound_delivery_product wodp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        LEFT JOIN biz_product_pack_snapshot bpps on wodp.package_snapshot_id = bpps.pd_package_snapshot_id
+        where wodp.bill_id in
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+    </select>
+    <select id="selectByProductId" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryProduct">
+        select
+        <include refid="outbound_prd_sql"/>,
+        <include refid="snapshot_prd_sql"/>,
+        bpps.package_count,
+        bpps.package_unit
+        from wms_outbound_delivery_product wodp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        LEFT JOIN biz_product_pack_snapshot bpps on wodp.package_snapshot_id = bpps.pd_package_snapshot_id
+        where wodp.outbound_delivery_product_id = #{productId}
+    </select>
+
+    <select id="getSaleOrderIdsByOutboundDate" resultType="com.huake.erp.model.base.vo.DownListTypeVo">
+        SELECT DISTINCT
+            wodp.sale_order_id AS id,
+            wodp.sale_order_type AS type
+        FROM wms_outbound_delivery_base wodb
+                 INNER JOIN wms_outbound_delivery_product wodp
+                            ON wodp.bill_id = wodb.bill_id
+        WHERE wodb.bill_status = 3
+          AND wodb.delete_flag = 0
+          AND wodb.org_id = #{orgId}
+          AND wodb.actual_shipping_date &gt;= #{startTime}
+          AND wodb.actual_shipping_date &lt;= #{endTime}
+    </select>
+
+    <select id="getOutBoundSkuProductSendNum" resultType="com.huake.erp.wms.vo.resp.WmsOutboundDeliverySkuSendNumRespVo">
+        SELECT wodps.outbound_delivery_product_sku_id, wodps.send_num, bpss.sku_pd_id
+        FROM wms_outbound_delivery_product_sku wodps
+            INNER JOIN biz_product_sku_snapshot bpss on wodps.sku_snapshot_id = bpss.sku_snapshot_id
+            INNER JOIN wms_outbound_delivery_product wodp on wodps.outbound_delivery_product_id = wodp.outbound_delivery_product_id
+            INNER JOIN wms_outbound_delivery_base wodb on wodb.bill_id = wodp.bill_id
+        <where>
+            wodb.bill_status = 3 and wodb.delete_flag = 0
+            <if test="outBoundSheetIds != null and outBoundSheetIds.size() > 0" >
+                and wodb.bill_id in
+                <foreach item="outBoundSheetId" collection="outBoundSheetIds" separator="," open=" (" close=")">
+                    #{outBoundSheetId}
+                </foreach>
+            </if>
+            <if test="skuPdIds != null and skuPdIds.size() > 0" >
+                and bpss.sku_pd_id in
+                <foreach collection="skuPdIds"  item="skuPdId"  separator="," open=" (" close=")">
+                    #{skuPdId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+</mapper>

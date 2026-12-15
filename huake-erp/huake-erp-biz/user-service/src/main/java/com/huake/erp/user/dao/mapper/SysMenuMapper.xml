@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysMenuMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysMenu">
+        <id property="menuId" column="menu_id" jdbcType="BIGINT"/>
+        <result property="menuName" column="menu_name" jdbcType="VARCHAR"/>
+        <result property="parentId" column="parent_id" jdbcType="BIGINT"/>
+        <result property="parentIds" column="parent_ids" jdbcType="VARCHAR"/>
+        <result property="btnFlag" column="btn_flag" jdbcType="VARCHAR"/>
+        <result property="menuType" column="menu_type" jdbcType="INTEGER"/>
+        <result property="orderNum" column="order_num" jdbcType="INTEGER"/>
+        <result property="requestPath" column="request_path" jdbcType="VARCHAR"/>
+        <result property="isFrame" column="is_frame" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="permission" column="permission" jdbcType="VARCHAR"/>
+        <result property="isDynamicDataScope" column="is_dynamic_data_scope" jdbcType="BIT"/>
+        <result column="is_field_config" property="isFieldConfig" jdbcType="BIT"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="VARCHAR"/>
+        <result property="updateTime" column="update_time" jdbcType="INTEGER"/>
+    </resultMap>
+    <resultMap id="treeMap" type="com.huake.erp.model.base.model.node.TreeNode">
+        <id column="id" property="id"/>
+        <result column="parent_id" property="parentId"/>
+        <result column="title" property="title"/>
+        <result column="type" property="type"/>
+        <result column="itemCount" property="itemCount"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        menu_id
+        ,
+       menu_name,
+       parent_id,
+       parent_ids,
+       btn_flag,
+       menu_type,
+       order_num,
+       request_path,
+       is_frame,
+       delete_flag,
+       permission,
+       remarks,
+       create_by,
+       create_time,
+       update_by,
+       update_time
+    </sql>
+
+    <!--逻辑删除菜单-->
+    <update id="updateMenuStatus">
+        update sys_menu set delete_flag = 1
+        <where>
+            <choose>
+                <when test="idList != null and idList.size > 0">
+                    menu_id in
+                    <foreach collection="idList" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+    <!--菜单列表-->
+    <select id="selectMenuList" resultMap="BaseResultMap">
+        select m.menu_id,
+               m.menu_name,
+               m.parent_id,
+               m.order_num,
+               m.btn_flag,
+               m.menu_type,
+               m.is_frame,
+               m.permission,
+               m.is_dynamic_data_scope,
+               m.delete_flag,
+               m.create_by,
+               m.create_time,
+               m.remarks,
+               m.request_path,
+               u.real_name as create_name
+        from sys_menu m
+                 left join sys_user u on u.user_id = m.create_by
+        where m.delete_flag = 0
+        order by parent_id, order_num
+    </select>
+
+    <select id="findAllListForScheme" resultMap="BaseResultMap">
+        SELECT DISTINCT t.*
+        FROM (SELECT DISTINCT m1.*
+              FROM sys_menu m1
+                       INNER JOIN sys_menu m2 ON FIND_IN_SET(m1.menu_id, m2.parent_ids)
+              WHERE m2.menu_type != 2
+        AND m2.is_field_config = 1
+              UNION ALL
+              SELECT
+                  *
+              FROM
+                  sys_menu
+              WHERE
+                  menu_type != 2
+                AND is_field_config = 1) t
+        ORDER BY t.parent_id, t.order_num
+    </select>
+
+    <select id="findListForSchemeByUser" resultMap="BaseResultMap">
+        WITH recursive t1 AS (
+        SELECT
+        menu.*
+        FROM
+        sys_menu menu
+        inner join sys_role_menu rm on menu.menu_id = rm.menu_id
+        <where>
+            <if test="menuIds != null and menuIds.size() > 0">
+                and menu.menu_id in
+                <foreach collection="menuIds" item="menuId" open="(" separator="," close=")">
+                    #{menuId}
+                </foreach>
+            </if>
+            and menu.menu_type != 2
+            and menu.is_field_config = 1
+            and menu.delete_flag = 0
+        </where>
+        union all
+        select
+        m1.*
+        from
+        sys_menu m1
+        inner join t1
+        where m1.menu_id = t1.parent_id
+        )
+        select distinct * from t1
+    </select>
+
+    <!--校验菜单名是否存在-->
+    <!--当设定版本时候则根据系统版本进行取值-->
+    <select id="menuTree" resultMap="treeMap">
+        select menu_id as id, parent_id, menu_name as title, menu_type as type
+        from sys_menu m
+        order by m.parent_id, m.order_num
+    </select>
+
+    <!--查询用户角色授权内的菜单树-->
+    <select id="checkMenuNameUnique" resultType="com.huake.erp.user.entity.SysMenu">
+        select
+        <include refid="Base_Column_List"/>
+        from sys_menu
+        where delete_flag = 0 and menu_name=#{menuName} and parent_id = #{parentId} limit 1
+    </select>
+
+    <sql id="tenantPvMenuSql">
+        select m.menu_id,
+                        m.menu_id                        as real_id,
+                        m.menu_name,
+                        m.parent_id,
+                        m.parent_ids,
+                        m.order_num,
+                        m.btn_flag,
+                        m.btn_type,
+                        m.menu_type,
+                        m.is_frame,
+                        m.is_hidden,
+                        m.permission,
+                        m.is_dynamic_data_scope,
+                        IF(fsc.scheme_num is null, 0, 1) AS is_has_field_scheme,
+                        m.is_view_system_created_bill,
+                        m.delete_flag,
+                        m.create_by,
+                        m.create_time,
+                        m.remarks,
+                        m.request_path,
+                        u.real_name                      as create_name
+        from sys_menu m
+                 left join sys_user u on u.user_id = m.create_by
+                 left join sys_pv_menu spm on m.menu_id = spm.menu_id
+                 left join sys_tenant_expansion ste on spm.pv_id = ste.pv_id
+                 left join sys_tenant st on st.tenant_id = ste.tenant_id
+                 left join
+             (SELECT menu_id,
+                     count(id) AS scheme_num
+              FROM sys_rule_field_scheme
+              GROUP BY menu_id) AS fsc on fsc.menu_id = m.menu_id
+        where m.delete_flag = 0
+          and st.tenant_id = #{tenantId}
+    </sql>
+
+    <select id="getTenantMenuList" resultType="com.huake.erp.user.vo.resp.SysMenuPageVo">
+        select distinct tt.menu_id,
+                        tt.real_id,
+                        tt.menu_name,
+                        tt.parent_id,
+                        tt.parent_ids,
+                        tt.order_num,
+                        tt.btn_flag,
+                        tt.btn_type,
+                        tt.menu_type,
+                        tt.is_frame,
+                        tt.is_hidden                     AS isHidden,
+                        tt.permission,
+                        tt.is_dynamic_data_scope,
+                        tt.is_has_field_scheme,
+                        tt.is_view_system_created_bill,
+                        tt.delete_flag,
+                        tt.create_by,
+                        tt.create_time,
+                        tt.remarks,
+                        tt.request_path,
+                        tt.create_name
+            from (
+        <include refid="tenantPvMenuSql"/>
+        union all
+        <include refid="tenantMenuSql"/>) tt
+        order by tt.parent_id, tt.order_num
+    </select>
+
+    <sql id="tenantMenuSql">
+        select m.menu_id,
+                        m.menu_id                        as real_id,
+                        m.menu_name,
+                        m.parent_id,
+                        m.parent_ids,
+                        m.order_num,
+                        m.btn_flag,
+                        m.btn_type,
+                        m.menu_type,
+                        m.is_frame,
+                        m.is_hidden,
+                        m.permission,
+                        m.is_dynamic_data_scope,
+                        IF(fsc.scheme_num is null, 0, 1) AS is_has_field_scheme,
+                        m.is_view_system_created_bill,
+                        m.delete_flag,
+                        m.create_by,
+                        m.create_time,
+                        m.remarks,
+                        m.request_path,
+                        u.real_name                      as create_name
+        from sys_menu m
+                 left join sys_user u on u.user_id = m.create_by
+                 left join sys_tenant_menu stm on m.menu_id = stm.menu_id
+                 left join sys_tenant st on st.tenant_id = stm.tenant_id
+                 left join (SELECT menu_id, count(id) AS scheme_num FROM sys_rule_field_scheme GROUP BY menu_id) AS fsc on fsc.menu_id = m.menu_id
+        where m.delete_flag = 0
+          and st.tenant_id = #{tenantId}
+    </sql>
+
+
+    <select id="getPvMenuList" resultType="java.lang.Long">
+        select m.menu_id
+        from sys_menu m
+                 left join sys_pv_menu spm on m.menu_id = spm.menu_id
+        where m.delete_flag = 0
+          and spm.pv_id = #{pvId}
+    </select>
+    <select id="getAppointMenuList" resultType="java.lang.Long">
+        select m.menu_id
+        from sys_menu m
+        <where>
+            <if test="permissionPrefixs !=null and permissionPrefixs.size() >0">
+                <foreach collection="permissionPrefixs" item="permissionPrefix" separator="or">
+                    m.permission like concat(#{permissionPrefix}, '%')
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getAppointMenuListExcluded" resultType="java.lang.Long">
+        select m.menu_id
+        from sys_menu m
+        <where>
+            <if test="permissionPrefixs != null and permissionPrefixs.size() > 0">
+                <foreach collection="permissionPrefixs" item="permissionPrefix" open="(" separator="or" close=")">
+                    m.permission like concat(#{permissionPrefix}, '%')
+                </foreach>
+            </if>
+            <if test="excludedPermissions != null and excludedPermissions.size() > 0">
+                and m.permission not in
+                <foreach collection="excludedPermissions" item="excludedPerm" open="(" separator="," close=")">
+                    #{excludedPerm}
+                </foreach>
+            </if>
+            and (m.btn_type = 1 or m.btn_type is null)
+        </where>
+    </select>
+    <select id="getUserPermissionStr" resultType="java.lang.String">
+        SELECT GROUP_CONCAT(DISTINCT sm.permission SEPARATOR ',')
+        FROM sys_menu sm
+                 LEFT JOIN sys_role_menu srm on srm.menu_id = sm.menu_id
+                 LEFT JOIN sys_user_role sur on sur.role_id = srm.role_id
+                 left JOIN sys_role sr on sr.role_id = sur.role_id
+            and sr.org_id = #{orgId} and sr.tenant_id = #{tenantId}
+        where sur.user_id = #{userId}
+          and sm.permission like CONCAT(#{per}, '%');
+    </select>
+    <select id="getUserPermissionStrByParentId" resultType="java.lang.String">
+        SELECT GROUP_CONCAT(DISTINCT sm.permission SEPARATOR ',')
+        FROM sys_menu sm
+        LEFT JOIN sys_role_menu srm on srm.menu_id = sm.menu_id
+        LEFT JOIN sys_user_role sur on sur.role_id = srm.role_id
+        left JOIN sys_role sr on sr.role_id =sur.role_id
+        and sr.org_id= #{orgId} and sr.tenant_id= #{tenantId}
+        where sur.user_id = #{userId} and sm.parent_id in (SELECT menu_id FROM sys_menu
+        <where>
+            <if test="parentIds !=null and parentIds.size() >0">
+                <foreach collection="parentIds" item="parentId" separator="," close=")" open="parent_id in (">
+                    #{parentId}
+                </foreach>
+            </if>
+        </where>
+        );
+    </select>
+
+    <!--查询租户对应版本的所有菜单-->
+    <select id="findTenantMenus" resultType="com.huake.erp.user.entity.SysMenu">
+        select distinct sm.*
+        from (SELECT menu_id
+              FROM sys_tenant_expansion expansion
+                       inner join sys_pv_menu pm on expansion.pv_id = pm.pv_id
+              where expansion.tenant_id = #{tenantId}
+              union
+              select menu_id
+              from sys_tenant_menu smt
+              where smt.tenant_id = #{tenantId}) pm
+                 inner join sys_menu sm on sm.menu_id = pm.menu_id
+        order by sm.order_num
+    </select>
+    <select id="getUserPermissionList" resultType="java.lang.String">
+        SELECT DISTINCT sm.permission
+        FROM sys_menu sm
+                 LEFT JOIN sys_role_menu srm on srm.menu_id = sm.menu_id
+                 LEFT JOIN sys_user_role sur on sur.role_id = srm.role_id
+                 left JOIN sys_role sr on sr.role_id = sur.role_id
+            and sr.org_id = #{orgId} and sr.tenant_id = #{tenantId}
+        where sur.user_id = #{userId}
+          and sm.permission like CONCAT(#{per}, '%');
+    </select>
+    <select id="getUserPermissionListByParentId" resultType="java.lang.String">
+        SELECT DISTINCT sm.permission
+        FROM sys_menu sm
+        LEFT JOIN sys_role_menu srm on srm.menu_id = sm.menu_id
+        LEFT JOIN sys_user_role sur on sur.role_id = srm.role_id
+        left JOIN sys_role sr on sr.role_id =sur.role_id
+        and sr.org_id= #{orgId} and sr.tenant_id= #{tenantId}
+        where sur.user_id = #{userId} and sm.parent_id in (SELECT menu_id FROM sys_menu
+        <where>
+            <if test="parentIds !=null and parentIds.size() >0">
+                <foreach collection="parentIds" item="parentId" separator="," close=")" open="parent_id in (">
+                    #{parentId}
+                </foreach>
+            </if>
+        </where>
+        );
+    </select>
+
+</mapper>

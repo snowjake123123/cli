@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttPatchMapper">
+
+    <sql id="patchable_nodes_base_where">
+        n.tenant_id = #{tenantId}
+        AND n.org_id = #{orgId}
+        AND n.user_id = #{userId}
+        AND n.attendance_date = #{targetDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+        AND n.valid_flag = 1
+        <!-- 无需打卡节点无异常可补 -->
+        AND n.exempt_flag = 0
+        <!-- 管理员已调整的节点按 PRD 3.5 不得被补卡覆盖 -->
+        AND (n.evidence_type IS NULL OR n.evidence_type != 1)
+        <!-- 结果未定即窗口尚未结束，尚非异常，不参与补卡 -->
+        AND n.node_result IS NOT NULL
+        <!-- 只排除仍在审批中的外勤，驳回或退回的外勤不占用补卡节点。 -->
+        AND NOT EXISTS (
+            SELECT 1
+            FROM hr_att_punch_event fe
+            JOIN hr_att_field_punch_apply fa ON fa.punch_event_id = fe.id
+                AND fa.tenant_id = fe.tenant_id AND fa.org_id = fe.org_id
+            WHERE fe.tenant_id = n.tenant_id
+              AND fe.org_id = n.org_id
+              AND fe.user_id = n.user_id
+              AND fe.attendance_date = n.attendance_date
+              AND (fe.target_node_id = n.id OR (fe.target_node_id IS NULL
+                   AND fe.event_type = n.node_direction AND fe.target_node_scene = n.node_scene
+                   AND fe.target_scheduled_time &lt;=&gt; n.scheduled_time))
+              AND fe.valid_status = 1
+              AND fe.count_result_flag = 0
+              AND fa.approval_status = 0
+        )
+    </sql>
+
+    <resultMap id="patchableNode" type="com.huake.erp.hr.vo.resp.attendance.HrAttPatchNodeRespVo" autoMapping="true">
+        <id property="nodeId" column="node_id"/>
+        <result property="shouldTime" column="should_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="actualTime" column="actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="listPatchableNodes" resultMap="patchableNode">
+        SELECT n.id AS node_id,
+               n.node_scene,
+               n.group_version_id,
+               n.node_direction,
+               n.scheduled_time AS should_time,
+               n.node_result,
+               n.actual_time,
+               n.late_minutes,
+               n.early_minutes
+        FROM hr_att_day_node n
+        <!-- LEFT JOIN 而非两次查询：等值条件全部落在 uk_ten_org_user_date_node_active 上，
+             换取一次往返；同时把「nodeId 必须等于 day_node.id」固化在 SQL 里 -->
+        LEFT JOIN hr_att_patch_reservation r
+               ON r.tenant_id = n.tenant_id
+              AND r.org_id = n.org_id
+              AND r.user_id = n.user_id
+              AND r.target_date = n.attendance_date
+              AND r.node_id = n.id
+              AND r.active_flag = 1
+               <if test="excludeApplyId != null">AND r.apply_id != #{excludeApplyId}</if>
+        WHERE <include refid="patchable_nodes_base_where"/>
+        <!-- 同一节点已有审批中或已通过且仍有效的补卡时不允许重复提交 -->
+        AND r.id IS NULL
+        ORDER BY n.scheduled_time IS NULL, n.scheduled_time, n.node_direction, n.node_key, n.id
+    </select>
+    <resultMap id="approvingTarget" type="com.huake.erp.hr.entity.attendance.HrAttPatch">
+        <result column="apply_id" property="applyId"/>
+        <result column="target_date" property="targetDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result column="node_id" property="nodeId"/>
+        <result column="node_direction" property="nodeDirection"/>
+    </resultMap>
+    <select id="listApprovingTargets" resultMap="approvingTarget">
+        SELECT p.apply_id, p.target_date, p.node_id, p.node_direction
+        FROM hr_att_patch p
+        JOIN hr_att_apply a ON a.org_id = p.org_id AND a.id = p.apply_id
+        WHERE a.org_id = #{orgId} AND a.user_id = #{userId} AND a.source = 1
+          AND a.apply_type = 5 AND a.business_status = 2
+          AND p.target_date IN <foreach collection="dates" item="day" open="(" separator="," close=")">#{day}</foreach>
+        ORDER BY p.target_date, p.apply_id
+    </select>
+
+    <resultMap id="pendingCancellation" type="com.huake.erp.hr.entity.attendance.HrAttApply">
+        <id column="id" property="id"/>
+        <result column="bill_code" property="billCode"/>
+        <result column="apply_type" property="applyType"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="user_id" property="userId"/>
+        <result column="start_time" property="startTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="end_time" property="endTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="listPendingCancellations" resultMap="pendingCancellation">
+        SELECT a.id, a.bill_code, a.apply_type, a.org_id, a.tenant_id, a.user_id, a.start_time, a.end_time
+        FROM hr_att_apply a
+        WHERE a.org_id = #{orgId} AND a.user_id = #{userId} AND a.source = 1 AND a.apply_type IN (1, 2, 3, 4)
+          AND a.start_time &lt; #{end,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+          AND a.end_time &gt; #{start,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+          AND ((a.business_status = 3 AND a.cancel_flow_status IN (0, 1))
+               OR (a.business_status = 5 AND EXISTS (
+                    SELECT 1 FROM hr_att_apply_event e
+                    WHERE e.org_id = a.org_id AND e.apply_id = a.id AND e.event_type = 3 AND e.event_status != 3
+               )))
+        ORDER BY a.id
+    </select>
+</mapper>

@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmConsigneeAddressMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.entity.CrmConsigneeAddress">
+        <!--@Table crm_consignee_address-->
+        <id property="addressId" column="address_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="customerId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="addressType" column="address_type" jdbcType="VARCHAR"/>
+        <result property="contactName" column="contact_name" jdbcType="VARCHAR"/>
+        <result property="telephone" column="telephone" jdbcType="VARCHAR"/>
+        <result property="mobilePhone" column="mobile_phone" jdbcType="VARCHAR"/>
+        <result property="detailAddress" column="detail_address" jdbcType="VARCHAR"/>
+        <result property="shippingMark" column="shipping_mark" jdbcType="VARCHAR"/>
+        <result property="postCode" column="post_code" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="addressStatus" column="address_status" jdbcType="INTEGER"/>
+        <result property="isDefault" column="is_default" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.crm.vo.resp.CrmConsigneeAddressPageVo">
+        <!--@Table crm_consignee_address-->
+        <id property="addressId" column="address_id" jdbcType="BIGINT"/>
+        <result property="customerId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="addressType" column="address_type" jdbcType="VARCHAR"/>
+        <result property="addressTypeDetail" column="dict_label" jdbcType="VARCHAR"/>
+        <result property="contactName" column="contact_name" jdbcType="VARCHAR"/>
+        <result property="telephone" column="telephone" jdbcType="VARCHAR"/>
+        <result property="mobilePhone" column="mobile_phone" jdbcType="VARCHAR"/>
+        <result property="detailAddress" column="detail_address" jdbcType="VARCHAR"/>
+        <result property="shippingMark" column="shipping_mark" jdbcType="VARCHAR"/>
+        <result property="postCode" column="post_code" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="addressStatus" column="address_status" jdbcType="INTEGER"/>
+        <result property="isDefault" column="is_default" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <resultMap id="OrderAddressResultMap" type="com.huake.erp.crm.vo.resp.CrmConsigneeOrderAddressVo"
+               extends="BaseResultMapVo">
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <sql id="selectAddressVo">
+        select ca.address_id,
+               ca.customer_id,
+               ca.address_type,
+               ca.contact_name,
+               ca.telephone,
+               ca.mobile_phone,
+               ca.detail_address,
+               ca.shipping_mark,
+               ca.post_code,
+               ca.remarks,
+               ca.address_status,
+               ca.is_default,
+               d.dict_label,
+               ca.create_by,
+               ca.create_time,
+               u.real_name
+        from crm_consignee_address ca
+                 left join sys_user u on u.user_id = ca.create_by
+                 left join sys_dict_data d on ca.address_type = d.dict_value
+    </sql>
+    <insert id="insertBatch">
+        insert into crm_consignee_address (address_id,
+        customer_id,
+        address_type,
+        contact_name,
+        telephone,
+        mobile_phone,
+        detail_address,
+        post_code,
+        remarks,
+        address_status,
+        is_default,
+        delete_flag,
+        create_by,
+        create_time,
+        tenant_id,
+        shipping_mark)
+        values
+        <foreach collection="addressList" item="address" separator=",">
+            (
+            #{address.addressId},
+            #{address.customerId},
+            #{address.addressType},
+            #{address.contactName},
+            #{address.telephone},
+            #{address.mobilePhone},
+            #{address.detailAddress},
+            #{address.postCode},
+            #{address.remarks},
+            #{address.addressStatus},
+            #{address.isDefault},
+            #{address.deleteFlag},
+            #{address.createBy},
+            #{address.createTime},
+            #{address.tenantId},
+            #{address.shippingMark})
+        </foreach>
+    </insert>
+    <!--查询单个-->
+    <select id="getConsigneeAddressOne" resultMap="BaseResultMapVo">
+        <include refid="selectAddressVo"/>
+        <where>ca.address_id = #{addressId}
+            and d.dict_type = 'crm_consignee_address_type'
+        </where>
+    </select>
+    <!--查询单个客户的收件列表-->
+    <select id="getCrmConsigneeAddressListByCustomerId" resultMap="BaseResultMapVo">
+        <include refid="selectAddressVo"/>
+        <where>customer_id = #{customerId}
+            and d.dict_type = 'crm_consignee_address_type'
+            and ca.delete_flag = 0
+        </where>
+        order by ca.address_id
+    </select>
+
+    <!--列表-->
+    <select id="getCrmConsigneeAddressList" resultMap="BaseResultMapVo">
+        <include refid="selectAddressVo"/>
+        <where>ca.delete_flag=0 and d.dict_type = 'crm_consignee_address_type'
+            <if test="consigneeAddress.contactName != null and consigneeAddress.contactName != ''">
+                and ca.contact_name like concat('%',#{consigneeAddress.contactName},'%')
+            </if>
+            <if test="consigneeAddress.telephone != null and consigneeAddress.telephone != ''">
+                and ca.telephone = #{consigneeAddress.telephone}
+            </if>
+            <if test="consigneeAddress.mobilePhone != null and consigneeAddress.mobilePhone != ''">
+                and ca.mobile_phone = #{consigneeAddress.mobilePhone}
+            </if>
+            <if test="consigneeAddress.addressStatus != null and consigneeAddress.addressStatus!=''">
+                and ca.address_status = #{consigneeAddress.addressStatus}
+            </if>
+            <if test="consigneeAddress.createName != null and consigneeAddress.createName!=''">
+                and u.real_name like concat('%',#{consigneeAddress.createName},'%')
+            </if>
+        </where>
+        order by ca.address_id
+    </select>
+    <select id="getConsigneeOrderAddressByCustomerId" resultMap="OrderAddressResultMap">
+        SELECT base.customer_name, address.shipping_mark, address.contact_name, address.mobile_phone,
+        address.detail_address, address.post_code,
+        address.is_default,address.address_type
+        FROM
+        crm_customer_base base, crm_consignee_address address
+        <where>
+            base.customer_id = address.customer_id
+            and base.customer_id = #{customerId}
+            and base.delete_flag = 0 and address.delete_flag = 0 and address.address_status = 0
+        </where>
+        order by address.is_default, address.address_id desc
+    </select>
+    <select id="getCrmConsigneeAddressListByCustomerIds" resultMap="BaseResultMap">
+        <include refid="selectAddressVo"/>
+        <where>
+            <if test="customerIds != null and customerIds.size() > 0">
+                ca.customer_id in
+                <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                    #{customerId}
+                </foreach>
+            </if>
+            and d.dict_type = 'crm_consignee_address_type'
+            and ca.delete_flag = 0
+        </where>
+        order by ca.address_id
+    </select>
+    <update id="enableOrDiseble">
+        update crm_consignee_address set address_status = #{status}
+        <where>
+            <choose>
+                <when test="idList != null and idList.size > 0">
+                    address_id in
+                    <foreach collection="idList" item="addressId" open="(" separator="," close=")">
+                        #{addressId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+    <update id="delete">
+        update crm_consignee_address set delete_flag = 1
+        <where>
+            <choose>
+                <when test="idList != null and idList.size > 0">
+                    address_id in
+                    <foreach collection="idList" item="addressId" open="(" separator="," close=")">
+                        #{addressId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+</mapper>
+

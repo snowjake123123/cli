@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationPickingOriginRepairMapper">
+    <!-- 旧表无逻辑删除字段；按拣配单所属组织及库存原根组织共同限域，不把NULL/跨租户SKU当作有效候选。 -->
+    <select id="origins" resultType="map">
+        WITH bindings AS (
+        SELECT b.bind_id,b.frz_id,b.inv_id,b.operate_count,b.operate_time,b.un_bind_time,b.is_enabled,
+        f.ibd_id,f.operate_count freeze_quantity,f.operate_time freeze_at,
+        i.operate_count inbound_quantity,i.operate_time inbound_at,
+        br.order_type execution_type,br.order_id execution_id,
+        fr.order_type business_type,fr.order_id business_id,
+        v.pd_id,v.sku_pd_id,v.warehouse_id,v.position_id
+        FROM wms_inv_bd_record b
+        JOIN wms_inv_frz_record f ON f.frz_id=b.frz_id AND f.tenant_id=b.tenant_id AND f.inv_id=b.inv_id
+        JOIN wms_inv_ibd_record i ON i.ibd_id=f.ibd_id AND i.tenant_id=f.tenant_id AND i.inv_id=f.inv_id
+        JOIN wms_inv_base v ON v.inv_id=b.inv_id AND v.tenant_id=b.tenant_id AND v.org_id=#{q.orgId}
+        JOIN wms_inv_relation_order br ON br.relation_id=b.relation_id AND br.tenant_id=b.tenant_id AND
+        br.org_id=#{q.orgId}
+        JOIN wms_inv_relation_order fr ON fr.relation_id=f.relation_id AND fr.tenant_id=f.tenant_id AND
+        fr.org_id=#{q.orgId}
+        WHERE b.tenant_id=#{q.tenantId}
+        )
+        SELECT p.tenant_id tenantId,p.org_id orgId,p.packing_id packingId,pp.packing_product_id packingLineId,
+        ps.packing_product_sku_id packingSkuId,p.bill_status packingStatus,p.after_sales_order_id afterSalesId,
+        DATE_FORMAT(FROM_UNIXTIME(p.create_time/1000),'%Y-%m-%dT%H:%i:%s.%f') packingAt,
+        p.source_order_id executionId,pp.sale_order_type businessType,pp.sale_order_id businessId,
+        sp.pd_id pdId,ss.sku_pd_id skuPdId,ps.non_direct_delivery_num packingQuantity,
+        b.bind_id bindId,b.frz_id freezeId,b.ibd_id inboundId,b.inv_id inventoryRoot,
+        b.operate_count bindQuantity,DATE_FORMAT(b.operate_time,'%Y-%m-%dT%H:%i:%s.%f') bindAt,
+        DATE_FORMAT(b.un_bind_time,'%Y-%m-%dT%H:%i:%s.%f') unbindAt,b.is_enabled bindEnabled,
+        b.freeze_quantity freezeQuantity,DATE_FORMAT(b.freeze_at,'%Y-%m-%dT%H:%i:%s.%f') freezeAt,
+        b.inbound_quantity inboundQuantity,DATE_FORMAT(b.inbound_at,'%Y-%m-%dT%H:%i:%s.%f') inboundAt,
+        b.execution_type executionType,b.warehouse_id warehouseId,b.position_id positionId
+        FROM wms_packing_base p JOIN wms_packing_product pp ON pp.packing_id=p.packing_id AND pp.tenant_id=p.tenant_id
+        JOIN wms_packing_product_sku ps ON ps.packing_product_id=pp.packing_product_id
+        JOIN biz_product_sku_snapshot ss ON ss.sku_snapshot_id=ps.sku_snapshot_id AND ss.tenant_id=p.tenant_id
+        JOIN biz_product_spu_snapshot sp ON sp.spu_snapshot_id=pp.spu_snapshot_id AND sp.tenant_id=p.tenant_id
+        LEFT JOIN bindings b ON b.execution_id=p.source_order_id AND b.execution_type=18
+        AND b.business_type=pp.sale_order_type AND b.business_id=pp.sale_order_id
+        AND b.pd_id=sp.pd_id AND b.sku_pd_id=ss.sku_pd_id
+        AND b.operate_time&lt;=FROM_UNIXTIME(p.create_time/1000)
+        AND (b.un_bind_time IS NULL OR b.un_bind_time&gt;=FROM_UNIXTIME(p.create_time/1000))
+        WHERE p.tenant_id=#{q.tenantId} AND p.org_id=#{q.orgId}
+        AND p.packing_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY p.packing_id,pp.packing_product_id,ps.packing_product_sku_id,b.bind_id
+    </select>
+    <!-- 原单产品行和SKU行是不同层级；完整传递候选，不用MIN或DISTINCT掩盖多值。 -->
+    <select id="ecommerceLines" resultType="map">
+        SELECT 'ECOMMERCE_LINE' originKind,o.tenant_id tenantId,o.org_id orgId,o.order_id businessId,
+            o.order_type businessType,p.id productLineId,s.id skuLineId,snap.sku_pd_id skuPdId,sp.pd_id pdId,
+            b.bill_id executionId,137 executionType,k.id executionLineId
+        FROM biz_ecommerce_order_product_sku s
+        JOIN biz_ecommerce_order_base o ON o.order_id=s.order_id AND o.tenant_id=s.tenant_id
+            AND o.tenant_id=#{q.tenantId} AND o.org_id=#{q.orgId} AND o.delete_flag=0 AND o.order_type IN(135,136)
+        JOIN biz_ecommerce_order_product p ON p.order_id=o.order_id AND p.tenant_id=o.tenant_id
+            AND p.spu_snapshot_id=s.spu_snapshot_id
+        JOIN biz_product_sku_snapshot snap ON snap.sku_snapshot_id=s.sku_snapshot_id
+            AND snap.tenant_id=o.tenant_id AND snap.org_id=o.org_id
+        JOIN biz_product_spu_snapshot sp ON sp.spu_snapshot_id=p.spu_snapshot_id
+            AND sp.tenant_id=o.tenant_id AND sp.org_id=o.org_id
+        LEFT JOIN biz_ecommerce_outbound_base b ON b.source_bill_id=o.order_id AND b.source_bill_type=o.order_type
+            AND b.tenant_id=o.tenant_id AND b.org_id=o.org_id AND b.delete_flag=0
+        LEFT JOIN biz_ecommerce_outbound_product_sku k ON k.outbound_id=b.bill_id AND k.tenant_id=b.tenant_id
+            AND k.sku_snapshot_id=s.sku_snapshot_id
+        WHERE s.id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY s.id,p.id,b.bill_id,k.id
+    </select>
+    <!-- 范围来自WMS当前完整组；显式CAST保留雪花ID精度，不能经浮点UNION降精度。 -->
+    <sql id="archiveScope">
+        <foreach collection="scope" item="item" separator=" UNION ALL ">
+            SELECT CAST(#{item.id} AS SIGNED) movement_detail_id,
+                CAST(#{item.movement_id} AS SIGNED) movement_id,
+                CAST(#{item.picking_id} AS SIGNED) picking_id,
+                CAST(#{item.request_id} AS SIGNED) request_id,
+                CAST(#{item.operation_id} AS CHAR(160)) operation_id,
+                CAST(#{item.packing_id} AS SIGNED) packing_id,
+                CAST(#{item.pd_id} AS SIGNED) pd_id,CAST(#{item.sku_pd_id} AS SIGNED) sku_pd_id
+        </foreach>
+    </sql>
+    <!-- 删除旧出库头即使已无产品、SKU或OBD，也必须LEFT保留；不由不存在的子行推断正常头。 -->
+    <select id="outboundOrigins" resultType="java.util.LinkedHashMap">
+        WITH scope AS (<include refid="archiveScope"/>), identities AS (
+            SELECT DISTINCT packing_id,pd_id,sku_pd_id FROM scope WHERE packing_id&gt;0
+        ), outbound_records AS (
+            SELECT o.obd_id,o.inv_id,o.frz_id,o.ibd_id,o.relation_id,o.operate_count,o.record_status,
+                o.rush_back_time,v.pd_id,v.sku_pd_id
+            FROM wms_inv_obd_record o JOIN wms_inv_base v ON v.inv_id=o.inv_id AND v.tenant_id=o.tenant_id
+                AND v.org_id=#{q.orgId}
+            WHERE o.tenant_id=#{q.tenantId}
+        )
+        SELECT 'OUTBOUND_ARCHIVE' originKind,p.tenant_id tenantId,p.org_id orgId,
+            p.packing_id packingId,pp.packing_product_id packingLineId,ps.packing_product_sku_id packingSkuId,
+            sp.pd_id pdId,ss.sku_pd_id skuPdId,ps.non_direct_delivery_num packingQuantity,
+            ob.bill_id outboundId,ob.bill_code outboundCode,ob.bill_status outboundStatus,
+            ob.delete_flag outboundDeleted,ob.document_status outboundDocumentStatus,
+            os.send_num outboundQuantity,os.normal_quantity outboundNormalQuantity,
+            os.giveaway_quantity outboundGiveawayQuantity,op.outbound_delivery_product_id outboundProductId,
+            os.outbound_delivery_product_sku_id outboundSkuId,o.obd_id outboundRecordId,
+            o.operate_count outboundRecordQuantity,o.record_status outboundRecordStatus,
+            CASE WHEN o.obd_id IS NULL THEN NULL WHEN o.rush_back_time IS NULL THEN 0 ELSE 1 END reversalFlag,
+            b.bind_id bindId,o.frz_id freezeId,o.ibd_id inboundId,o.inv_id inventoryRoot,r.relation_id relationId,
+        IF(p.packing_id IS NULL,NULL,JSON_OBJECT(
+        'packing_id',p.packing_id,'bill_code',p.bill_code,'bill_date',p.bill_date,
+        'bill_status',p.bill_status,'check_status',p.check_status,'source_order_id',p.source_order_id,
+        'source_order_code',p.source_order_code,'purchase_type_name',p.purchase_type_name,'source_prepared_by',p.source_prepared_by,
+        'source_prepared_name',p.source_prepared_name,'mark_source_order_id',p.mark_source_order_id,'mark_source_order_type',p.mark_source_order_type,
+        'remark',p.remark,'is_factory_direct',CAST(p.is_factory_direct AS UNSIGNED),'create_by',p.create_by,
+        'create_time',p.create_time,'update_by',p.update_by,'update_time',p.update_time,
+        'org_id',p.org_id,'tenant_id',p.tenant_id,'order_freeze_status',CAST(p.order_freeze_status AS UNSIGNED),
+        'after_sales_order_id',p.after_sales_order_id,'follower_id',p.follower_id,'prepared_by',p.prepared_by,
+        'prepared_name',p.prepared_name,'pick_operation_id',p.pick_operation_id)) packingRow,
+        IF(pp.packing_product_id IS NULL,NULL,JSON_OBJECT(
+        'packing_product_id',pp.packing_product_id,'packing_id',pp.packing_id,'package_snapshot_id',pp.package_snapshot_id,
+        'spu_snapshot_id',pp.spu_snapshot_id,'order_num',pp.order_num,'meter_unit_name',pp.meter_unit_name,
+        'send_num',pp.send_num,'direct_delivery_num',pp.direct_delivery_num,'non_direct_delivery_num',pp.non_direct_delivery_num,
+        'qualified_num',pp.qualified_num,'packing_num',pp.packing_num,'sale_order_id',pp.sale_order_id,
+        'sale_order_code',pp.sale_order_code,'sale_order_type',pp.sale_order_type,'packing_status',pp.packing_status,
+        'out_warehouse_type',pp.out_warehouse_type,'proportion',pp.proportion,'tenant_id',pp.tenant_id,
+        'outbound_unit_price',pp.outbound_unit_price,'outbound_cost',pp.outbound_cost,'unit_price_FIFO',pp.unit_price_FIFO,
+        'unit_price_MWAM',pp.unit_price_MWAM,'cost_FIFO',pp.cost_FIFO,'cost_MWAM',pp.cost_MWAM,
+        'sale_prepared_name',pp.sale_prepared_name,'sale_prepared_by',pp.sale_prepared_by)) packingProductRow,
+        IF(ps.packing_product_sku_id IS NULL,NULL,JSON_OBJECT(
+        'packing_product_sku_id',ps.packing_product_sku_id,'packing_product_id',ps.packing_product_id,'sku_snapshot_id',ps.sku_snapshot_id,
+        'send_num',ps.send_num,'direct_delivery_num',ps.direct_delivery_num,'non_direct_delivery_num',ps.non_direct_delivery_num,
+        'normal_quantity',ps.normal_quantity,'giveaway_quantity',ps.giveaway_quantity,'outbound_unit_price',ps.outbound_unit_price,
+        'outbound_cost',ps.outbound_cost,'unit_price_FIFO',ps.unit_price_FIFO,'unit_price_MWAM',ps.unit_price_MWAM,
+        'cost_FIFO',ps.cost_FIFO,'cost_MWAM',ps.cost_MWAM)) packingSkuRow,
+        IF(ob.bill_id IS NULL,NULL,JSON_OBJECT(
+        'bill_id',ob.bill_id,'bill_code',ob.bill_code,'bill_date',ob.bill_date,
+        'order_id',ob.order_id,'order_type',ob.order_type,'source_bill_id',ob.source_bill_id,
+        'source_bill_type',ob.source_bill_type,'source_bill_code',ob.source_bill_code,'bill_status',ob.bill_status,
+        'order_freeze_status',CAST(ob.order_freeze_status AS UNSIGNED),'customer_id',ob.customer_id,'original_customer_id',ob.original_customer_id,
+        'customer_name',ob.customer_name,'plan_shipping_date',ob.plan_shipping_date,'addresser_id',ob.addresser_id,
+        'addresser_name',ob.addresser_name,'instance_id',ob.instance_id,'approval_status',ob.approval_status,
+        'is_declare_customs',CAST(ob.is_declare_customs AS UNSIGNED),'remarks',ob.remarks,'delete_flag',ob.delete_flag,
+        'create_by',ob.create_by,'create_time',ob.create_time,'update_by',ob.update_by,
+        'update_time',ob.update_time,'currency_id',ob.currency_id,'currency_name',ob.currency_name,
+        'total_order_amount',ob.total_order_amount,'base_currency_amount',ob.base_currency_amount,'org_id',ob.org_id,
+        'tenant_id',ob.tenant_id,'sale_code',ob.sale_code,'sale_prepared_name',ob.sale_prepared_name,
+        'is_factory_direct',CAST(ob.is_factory_direct AS UNSIGNED),'submit_date',ob.submit_date,'document_status',ob.document_status,
+        'follower_id',ob.follower_id,'prepared_by',ob.prepared_by,'prepared_name',ob.prepared_name,
+        'actual_shipping_date',ob.actual_shipping_date)) outboundRow,
+        IF(op.outbound_delivery_product_id IS NULL,NULL,JSON_OBJECT(
+        'outbound_delivery_product_id',op.outbound_delivery_product_id,'bill_id',op.bill_id,'spu_snapshot_id',op.spu_snapshot_id,
+        'package_snapshot_id',op.package_snapshot_id,'order_num',op.order_num,'send_num',op.send_num,
+        'packing_num',op.packing_num,'sale_order_id',op.sale_order_id,'sale_order_code',op.sale_order_code,
+        'sale_order_type',op.sale_order_type,'sale_prepared_by',op.sale_prepared_by,'sale_prepared_name',op.sale_prepared_name,
+        'tenant_id',op.tenant_id)) outboundProductRow,
+        IF(os.outbound_delivery_product_sku_id IS NULL,NULL,JSON_OBJECT(
+        'outbound_delivery_product_sku_id',os.outbound_delivery_product_sku_id,'outbound_delivery_product_id',os.outbound_delivery_product_id,'sku_snapshot_id',os.sku_snapshot_id,
+        'send_num',os.send_num,'normal_quantity',os.normal_quantity,'outbound_unit_price',os.outbound_unit_price,
+        'outbound_cost',os.outbound_cost,'unit_price_FIFO',os.unit_price_FIFO,'unit_price_MWAM',os.unit_price_MWAM,
+        'cost_FIFO',os.cost_FIFO,'cost_MWAM',os.cost_MWAM,'giveaway_unit_price',os.giveaway_unit_price,
+        'giveaway_quantity',os.giveaway_quantity,'giveaway_outbound_cost',os.giveaway_outbound_cost)) outboundSkuRow,
+        IF(raw_obd.obd_id IS NULL,NULL,JSON_OBJECT(
+        'obd_id',raw_obd.obd_id,'inv_id',raw_obd.inv_id,'frz_id',raw_obd.frz_id,
+        'ibd_id',raw_obd.ibd_id,'relation_id',raw_obd.relation_id,'operate_count',raw_obd.operate_count,
+        'operate_time',raw_obd.operate_time,'unit_price',raw_obd.unit_price,'cost',raw_obd.cost,
+        'remark',raw_obd.remark,'tenant_id',raw_obd.tenant_id,'remnant_avl_count',raw_obd.remnant_avl_count,
+        'remnant_inv_count',raw_obd.remnant_inv_count,'record_status',raw_obd.record_status,'sale_order_code',raw_obd.sale_order_code,
+        'rush_back_time',raw_obd.rush_back_time,'rush_back_remnant_avl_count',raw_obd.rush_back_remnant_avl_count,'rush_back_remnant_inv_count',raw_obd.rush_back_remnant_inv_count)) outboundRecordRow,
+        IF(r.relation_id IS NULL,NULL,JSON_OBJECT(
+        'relation_id',r.relation_id,'order_type',r.order_type,'order_id',r.order_id,
+        'order_code',r.order_code,'order_create_by',r.order_create_by,'org_id',r.org_id,
+        'tenant_id',r.tenant_id)) relationRow
+        FROM identities s JOIN wms_packing_base p ON p.packing_id=s.packing_id
+            AND p.tenant_id=#{q.tenantId} AND p.org_id=#{q.orgId}
+        JOIN wms_packing_product pp ON pp.packing_id=p.packing_id AND pp.tenant_id=p.tenant_id
+        JOIN wms_packing_product_sku ps ON ps.packing_product_id=pp.packing_product_id
+        JOIN biz_product_spu_snapshot sp ON sp.spu_snapshot_id=pp.spu_snapshot_id AND sp.tenant_id=p.tenant_id
+            AND sp.org_id=p.org_id AND sp.pd_id=s.pd_id
+        JOIN biz_product_sku_snapshot ss ON ss.sku_snapshot_id=ps.sku_snapshot_id AND ss.tenant_id=p.tenant_id
+            AND ss.org_id=p.org_id AND ss.sku_pd_id=s.sku_pd_id
+        LEFT JOIN wms_outbound_delivery_base ob ON ob.source_bill_type=19 AND ob.source_bill_id=p.packing_id
+            AND ob.tenant_id=p.tenant_id AND ob.org_id=p.org_id
+        LEFT JOIN wms_outbound_delivery_product op ON op.bill_id=ob.bill_id AND op.tenant_id=p.tenant_id
+            AND op.spu_snapshot_id=pp.spu_snapshot_id
+        LEFT JOIN wms_outbound_delivery_product_sku os ON os.outbound_delivery_product_id=op.outbound_delivery_product_id
+            AND os.sku_snapshot_id=ps.sku_snapshot_id
+        LEFT JOIN wms_inv_relation_order r ON r.order_id=ob.bill_id AND r.order_type=9
+            AND r.tenant_id=p.tenant_id AND r.org_id=p.org_id
+        LEFT JOIN outbound_records o ON o.relation_id=r.relation_id AND o.pd_id=sp.pd_id AND o.sku_pd_id=ss.sku_pd_id
+        LEFT JOIN wms_inv_obd_record raw_obd ON raw_obd.obd_id=o.obd_id AND raw_obd.tenant_id=p.tenant_id
+        LEFT JOIN wms_inv_bd_record b ON b.frz_id=o.frz_id AND b.inv_id=o.inv_id AND b.tenant_id=p.tenant_id
+            AND b.operate_time&lt;=FROM_UNIXTIME(p.create_time/1000)
+            AND (b.un_bind_time IS NULL OR b.un_bind_time&gt;=FROM_UNIXTIME(p.create_time/1000))
+        ORDER BY p.packing_id,pp.packing_product_id,ps.packing_product_sku_id,ob.bill_id,
+            op.outbound_delivery_product_id,os.outbound_delivery_product_sku_id,o.obd_id,b.bind_id
+    </select>
+    <!-- 含完成、失败、逻辑删除的引用都保留；成本分片按实际业务scope限域，不使用管控0/0身份。 -->
+    <select id="archiveReferences" resultType="java.util.LinkedHashMap">
+        <!-- 前缀只是完整LOCATE的必要条件；保留零/负明细身份，完整scope仍在源文档物化后逐行核实。 -->
+        WITH scope AS (<include refid="archiveScope"/>), archive_prefix_candidates AS (
+            SELECT LEFT(CAST(movement_detail_id AS CHAR),8) prefix FROM scope WHERE movement_detail_id IS NOT NULL
+            UNION ALL
+            SELECT LEFT(CAST(movement_id AS CHAR),8) prefix FROM scope WHERE movement_id&gt;0
+            UNION ALL
+            SELECT LEFT(CAST(picking_id AS CHAR),8) prefix FROM scope WHERE picking_id&gt;0
+            UNION ALL
+            SELECT LEFT(CAST(request_id AS CHAR),8) prefix FROM scope WHERE request_id&gt;0
+            UNION ALL
+            SELECT LEFT(operation_id,8) prefix FROM scope WHERE operation_id IS NOT NULL AND operation_id&lt;&gt;''
+        ), archive_prefixes AS (
+            /* 二进制身份只用于去重，防止大小写/尾空格不同的原前缀被合并；LOCATE仍使用原字符值。 */
+            SELECT DISTINCT prefix,CAST(prefix AS BINARY) prefix_identity FROM archive_prefix_candidates
+        ), archive_settlement_results AS (
+            SELECT t.id,t.tenant_id,t.org_id,t.result_payload
+            FROM wms_inventory_cost_settlement t
+            WHERE t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId} AND t.result_payload IS NOT NULL
+                AND EXISTS (SELECT 1 FROM archive_prefixes p WHERE LOCATE(p.prefix,t.result_payload)&gt;0)
+        ), archive_fragment_requests AS (
+            SELECT t.id,t.scope_tenant_id,t.scope_org_id,t.request_payload
+            FROM wms_migration_cost_fragment t
+            WHERE t.scope_tenant_id=#{q.tenantId} AND t.scope_org_id=#{q.orgId} AND t.request_payload IS NOT NULL
+                AND EXISTS (SELECT 1 FROM archive_prefixes p WHERE LOCATE(p.prefix,t.request_payload)&gt;0)
+        ), archive_fragment_results AS (
+            SELECT t.id,t.scope_tenant_id,t.scope_org_id,t.payload
+            FROM wms_migration_cost_fragment t
+            WHERE t.scope_tenant_id=#{q.tenantId} AND t.scope_org_id=#{q.orgId} AND t.payload IS NOT NULL
+                AND EXISTS (SELECT 1 FROM archive_prefixes p WHERE LOCATE(p.prefix,t.payload)&gt;0)
+        ), archive_saga_requests AS (
+            SELECT t.id,t.tenant_id,t.org_id,t.request_payload
+            FROM wms_saga_step t
+            WHERE t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId} AND t.request_payload IS NOT NULL
+                AND EXISTS (SELECT 1 FROM archive_prefixes p WHERE LOCATE(p.prefix,t.request_payload)&gt;0)
+        ), archive_saga_results AS (
+            SELECT t.id,t.tenant_id,t.org_id,t.result_payload
+            FROM wms_saga_step t
+            WHERE t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId} AND t.result_payload IS NOT NULL
+                AND EXISTS (SELECT 1 FROM archive_prefixes p WHERE LOCATE(p.prefix,t.result_payload)&gt;0)
+        ), archive_saga_handlers AS (
+            SELECT t.id,t.tenant_id,t.org_id,t.handler_payload
+            FROM wms_saga_step t
+            WHERE t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId} AND t.handler_payload IS NOT NULL
+                AND EXISTS (SELECT 1 FROM archive_prefixes p WHERE LOCATE(p.prefix,t.handler_payload)&gt;0)
+        ), archive_saga_states AS (
+            SELECT t.id,t.tenant_id,t.org_id,t.old_state_payload
+            FROM wms_saga_instance t
+            WHERE t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId} AND t.old_state_payload IS NOT NULL
+                AND EXISTS (SELECT 1 FROM archive_prefixes p WHERE LOCATE(p.prefix,t.old_state_payload)&gt;0)
+        )
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_cursor' sourceTable,
+            t.id sourceId,'last_wms_inventory_movement_id' referenceField,CAST(t.last_wms_inventory_movement_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_cursor t ON t.last_wms_inventory_movement_id=s.movement_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_cursor' sourceTable,
+            t.id sourceId,'last_wms_inventory_movement_detail_id' referenceField,CAST(t.last_wms_inventory_movement_detail_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_cursor t ON t.last_wms_inventory_movement_detail_id=s.movement_detail_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_detail_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_layer' sourceTable,
+            t.id sourceId,'source_wms_inventory_movement_id' referenceField,CAST(t.source_wms_inventory_movement_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_layer t ON t.source_wms_inventory_movement_id=s.movement_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_layer' sourceTable,
+            t.id sourceId,'source_wms_inventory_movement_detail_id' referenceField,CAST(t.source_wms_inventory_movement_detail_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_layer t ON t.source_wms_inventory_movement_detail_id=s.movement_detail_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_detail_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_replay_task' sourceTable,
+            t.id sourceId,'from_wms_inventory_movement_id' referenceField,CAST(t.from_wms_inventory_movement_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_replay_task t ON t.from_wms_inventory_movement_id=s.movement_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_replay_task' sourceTable,
+            t.id sourceId,'from_wms_inventory_movement_detail_id' referenceField,CAST(t.from_wms_inventory_movement_detail_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_replay_task t ON t.from_wms_inventory_movement_detail_id=s.movement_detail_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_detail_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_settlement' sourceTable,
+            t.id sourceId,'wms_inventory_movement_id' referenceField,CAST(t.wms_inventory_movement_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_settlement t ON t.wms_inventory_movement_id=s.movement_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_settlement' sourceTable,
+            t.id sourceId,'wms_inventory_movement_detail_id' referenceField,CAST(t.wms_inventory_movement_detail_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_inventory_cost_settlement t ON t.wms_inventory_movement_detail_id=s.movement_detail_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.movement_detail_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_saga_step' sourceTable,
+            t.id sourceId,'operation_id' referenceField,CAST(t.operation_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_saga_step t ON t.operation_id=s.operation_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.operation_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_packing_base' sourceTable,
+            t.packing_id sourceId,'pick_operation_id' referenceField,CAST(t.pick_operation_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_packing_base t ON t.pick_operation_id=s.operation_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.operation_id IS NOT NULL
+        UNION ALL
+        SELECT 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_packing_allocation_post_process' sourceTable,
+            t.id sourceId,'operation_id' referenceField,CAST(t.operation_id AS CHAR) referenceValue,0 referenceStructured
+        FROM scope s JOIN wms_packing_allocation_post_process t ON t.operation_id=s.operation_id
+            AND t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE s.operation_id IS NOT NULL
+        UNION ALL
+        SELECT /*+ NO_MERGE(t) */ 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_inventory_cost_settlement' sourceTable,
+            t.id sourceId,'result_payload' referenceField,CAST(t.result_payload AS CHAR) referenceValue,1 referenceStructured
+        FROM archive_settlement_results t STRAIGHT_JOIN scope s ON t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE t.result_payload IS NOT NULL AND (
+            LOCATE(CAST(s.movement_detail_id AS CHAR),t.result_payload)&gt;0
+            OR (s.movement_id&gt;0 AND LOCATE(CAST(s.movement_id AS CHAR),t.result_payload)&gt;0)
+            OR (s.picking_id&gt;0 AND LOCATE(CAST(s.picking_id AS CHAR),t.result_payload)&gt;0)
+            OR (s.request_id&gt;0 AND LOCATE(CAST(s.request_id AS CHAR),t.result_payload)&gt;0)
+            OR (s.operation_id IS NOT NULL AND s.operation_id&lt;&gt;'' AND LOCATE(s.operation_id,t.result_payload)&gt;0))
+        UNION ALL
+        SELECT /*+ NO_MERGE(t) */ 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_migration_cost_fragment' sourceTable,
+            t.id sourceId,'request_payload' referenceField,CAST(t.request_payload AS CHAR) referenceValue,1 referenceStructured
+        FROM archive_fragment_requests t STRAIGHT_JOIN scope s ON t.scope_tenant_id=#{q.tenantId} AND t.scope_org_id=#{q.orgId}
+        WHERE t.request_payload IS NOT NULL AND (
+            LOCATE(CAST(s.movement_detail_id AS CHAR),t.request_payload)&gt;0
+            OR (s.movement_id&gt;0 AND LOCATE(CAST(s.movement_id AS CHAR),t.request_payload)&gt;0)
+            OR (s.picking_id&gt;0 AND LOCATE(CAST(s.picking_id AS CHAR),t.request_payload)&gt;0)
+            OR (s.request_id&gt;0 AND LOCATE(CAST(s.request_id AS CHAR),t.request_payload)&gt;0)
+            OR (s.operation_id IS NOT NULL AND s.operation_id&lt;&gt;'' AND LOCATE(s.operation_id,t.request_payload)&gt;0))
+        UNION ALL
+        SELECT /*+ NO_MERGE(t) */ 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_migration_cost_fragment' sourceTable,
+            t.id sourceId,'payload' referenceField,CAST(t.payload AS CHAR) referenceValue,1 referenceStructured
+        FROM archive_fragment_results t STRAIGHT_JOIN scope s ON t.scope_tenant_id=#{q.tenantId} AND t.scope_org_id=#{q.orgId}
+        WHERE t.payload IS NOT NULL AND (
+            LOCATE(CAST(s.movement_detail_id AS CHAR),t.payload)&gt;0
+            OR (s.movement_id&gt;0 AND LOCATE(CAST(s.movement_id AS CHAR),t.payload)&gt;0)
+            OR (s.picking_id&gt;0 AND LOCATE(CAST(s.picking_id AS CHAR),t.payload)&gt;0)
+            OR (s.request_id&gt;0 AND LOCATE(CAST(s.request_id AS CHAR),t.payload)&gt;0)
+            OR (s.operation_id IS NOT NULL AND s.operation_id&lt;&gt;'' AND LOCATE(s.operation_id,t.payload)&gt;0))
+        UNION ALL
+        SELECT /*+ NO_MERGE(t) */ 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_saga_step' sourceTable,
+            t.id sourceId,'request_payload' referenceField,CAST(t.request_payload AS CHAR) referenceValue,1 referenceStructured
+        FROM archive_saga_requests t STRAIGHT_JOIN scope s ON t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE t.request_payload IS NOT NULL AND (
+            LOCATE(CAST(s.movement_detail_id AS CHAR),t.request_payload)&gt;0
+            OR (s.movement_id&gt;0 AND LOCATE(CAST(s.movement_id AS CHAR),t.request_payload)&gt;0)
+            OR (s.picking_id&gt;0 AND LOCATE(CAST(s.picking_id AS CHAR),t.request_payload)&gt;0)
+            OR (s.request_id&gt;0 AND LOCATE(CAST(s.request_id AS CHAR),t.request_payload)&gt;0)
+            OR (s.operation_id IS NOT NULL AND s.operation_id&lt;&gt;'' AND LOCATE(s.operation_id,t.request_payload)&gt;0))
+        UNION ALL
+        SELECT /*+ NO_MERGE(t) */ 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_saga_step' sourceTable,
+            t.id sourceId,'result_payload' referenceField,CAST(t.result_payload AS CHAR) referenceValue,1 referenceStructured
+        FROM archive_saga_results t STRAIGHT_JOIN scope s ON t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE t.result_payload IS NOT NULL AND (
+            LOCATE(CAST(s.movement_detail_id AS CHAR),t.result_payload)&gt;0
+            OR (s.movement_id&gt;0 AND LOCATE(CAST(s.movement_id AS CHAR),t.result_payload)&gt;0)
+            OR (s.picking_id&gt;0 AND LOCATE(CAST(s.picking_id AS CHAR),t.result_payload)&gt;0)
+            OR (s.request_id&gt;0 AND LOCATE(CAST(s.request_id AS CHAR),t.result_payload)&gt;0)
+            OR (s.operation_id IS NOT NULL AND s.operation_id&lt;&gt;'' AND LOCATE(s.operation_id,t.result_payload)&gt;0))
+        UNION ALL
+        SELECT /*+ NO_MERGE(t) */ 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_saga_step' sourceTable,
+            t.id sourceId,'handler_payload' referenceField,CAST(t.handler_payload AS CHAR) referenceValue,1 referenceStructured
+        FROM archive_saga_handlers t STRAIGHT_JOIN scope s ON t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE t.handler_payload IS NOT NULL AND (
+            LOCATE(CAST(s.movement_detail_id AS CHAR),t.handler_payload)&gt;0
+            OR (s.movement_id&gt;0 AND LOCATE(CAST(s.movement_id AS CHAR),t.handler_payload)&gt;0)
+            OR (s.picking_id&gt;0 AND LOCATE(CAST(s.picking_id AS CHAR),t.handler_payload)&gt;0)
+            OR (s.request_id&gt;0 AND LOCATE(CAST(s.request_id AS CHAR),t.handler_payload)&gt;0)
+            OR (s.operation_id IS NOT NULL AND s.operation_id&lt;&gt;'' AND LOCATE(s.operation_id,t.handler_payload)&gt;0))
+        UNION ALL
+        SELECT /*+ NO_MERGE(t) */ 'ARCHIVE_REFERENCE' originKind,s.movement_detail_id,'wms_saga_instance' sourceTable,
+            t.id sourceId,'old_state_payload' referenceField,CAST(t.old_state_payload AS CHAR) referenceValue,1 referenceStructured
+        FROM archive_saga_states t STRAIGHT_JOIN scope s ON t.tenant_id=#{q.tenantId} AND t.org_id=#{q.orgId}
+        WHERE t.old_state_payload IS NOT NULL AND (
+            LOCATE(CAST(s.movement_detail_id AS CHAR),t.old_state_payload)&gt;0
+            OR (s.movement_id&gt;0 AND LOCATE(CAST(s.movement_id AS CHAR),t.old_state_payload)&gt;0)
+            OR (s.picking_id&gt;0 AND LOCATE(CAST(s.picking_id AS CHAR),t.old_state_payload)&gt;0)
+            OR (s.request_id&gt;0 AND LOCATE(CAST(s.request_id AS CHAR),t.old_state_payload)&gt;0)
+            OR (s.operation_id IS NOT NULL AND s.operation_id&lt;&gt;'' AND LOCATE(s.operation_id,t.old_state_payload)&gt;0))
+        ORDER BY movement_detail_id,sourceTable,sourceId,referenceField
+    </select>
+</mapper>

@@ -1,0 +1,3354 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizPurchaseOrderBaseMapper">
+
+
+    <sql id="base_sel_sql">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            bpob.order_code like concat('%', #{reqVo.keyword}, '%')
+            or bpob.supplier_code like concat('%', #{reqVo.keyword}, '%')
+            or bpob.supplier_name like concat('%', #{reqVo.keyword}, '%')
+            or bpob.sale_order_code like concat('%', #{reqVo.keyword}, '%')
+            or bpob.sale_order_by like concat('%', #{reqVo.keyword}, '%')
+            or bpob.source_order_by like concat('%', #{reqVo.keyword}, '%')
+            or bpob.source_order_code like concat('%', #{reqVo.keyword}, '%')
+            or bpob.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or bpob.factory_num like concat('%', #{reqVo.keyword}, '%')
+            or EXISTS (
+            SELECT 1
+            FROM biz_inventory_reminder_order biro
+            <where>
+                <if test="reqVo.orgId != null">
+                    biro.org_id = #{reqVo.orgId}
+                </if>
+                and biro.source_order_id = bpob.order_id AND biro.logistics_num IS NOT NULL
+                AND biro.logistics_num LIKE concat('%', #{reqVo.keyword}, '%')
+            </where>
+            UNION ALL
+            SELECT 1
+            FROM biz_factory_invoice_order bfio
+            INNER JOIN biz_order_trans_plan_card botpc ON botpc.bill_id = bfio.notice_id
+            INNER JOIN biz_order_trans_plan botp ON botp.card_id = botpc.card_id AND botp.tracking_number IS NOT NULL
+            AND botp.tracking_number != ''
+            <where>
+                <if test="reqVo.orgId != null">
+                    bfio.org_id = #{reqVo.orgId}
+                </if>
+                and bfio.source_order_id = bpob.order_id AND botp.tracking_number LIKE concat('%', #{reqVo.keyword}, '%')
+            </where>
+            )
+            or exists (
+            select 1
+            FROM sys_user us
+            <where>
+                <if test="reqVo.orgId != null">
+                    us.org_id = #{reqVo.orgId}
+                </if>
+                and us.user_id in (bpob.create_by, bpob.cooperation_by, bcu.user_id) and us.real_name like concat('%', #{reqVo.keyword}, '%')
+            </where>
+            )
+            )
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.orderTime != null">
+            and DATE(bpob.order_date) = #{reqVo.advancedReqVo.orderTime}
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.orderCode != null and reqVo.advancedReqVo.orderCode != ''">
+            and bpob.order_code like concat('%', #{reqVo.advancedReqVo.orderCode}, '%')
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.createName != null and reqVo.advancedReqVo.createName != ''">
+            and bpob.prepared_name like concat('%', #{reqVo.advancedReqVo.createName}, '%')
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.supplierCode != null and reqVo.advancedReqVo.supplierCode != ''">
+            and bpob.supplier_code like concat('%', #{reqVo.advancedReqVo.supplierCode}, '%')
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.supplierName != null and reqVo.advancedReqVo.supplierName != ''">
+            and bpob.supplier_name like concat('%', #{reqVo.advancedReqVo.supplierName}, '%')
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.deliveryDate != null">
+            and bpot.delivery_date = #{reqVo.advancedReqVo.deliveryDate}
+        </if>
+        <if test="reqVo.startTime != null">
+            and bpob.order_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            and bpob.order_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.minAmount != null">
+            and bpob.total_order_amount &gt;= #{reqVo.advancedReqVo.minAmount}
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.maxAmount != null">
+            and bpob.total_order_amount &gt;= #{reqVo.advancedReqVo.maxAmount}
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.purchaseType != null">
+            and bpob.purchase_type = #{reqVo.advancedReqVo.purchaseType}
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.sourceOrderCode != null and reqVo.advancedReqVo.sourceOrderCode != ''">
+            and bpob.source_order_code = #{reqVo.advancedReqVo.sourceOrderCode}
+        </if>
+        <if test="reqVo.advancedReqVo != null and reqVo.advancedReqVo.sourceOrderBy != null and reqVo.advancedReqVo.sourceOrderBy != ''">
+            and bpob.source_order_by like concat('%', #{reqVo.advancedReqVo.sourceOrderBy}, '%')
+        </if>
+    </sql>
+    <sql id="queryParam">
+        <include refid="base_sel_sql"/>
+        <if test="reqVo.purchaseTypes != null and reqVo.purchaseTypes.size() > 0">
+            and bpob.purchase_type in
+            <foreach collection="reqVo.purchaseTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            and (bpob.dept_id in
+            <foreach collection="reqVo.deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+            <if test="reqVo.deptIds.contains(-99L)">
+                or bpob.dept_id is null
+            </if>)
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and bpob.prepared_by in
+            <foreach collection="reqVo.preparedByList" item="preparedBy" open="(" close=")" separator=",">
+                #{preparedBy}
+            </foreach>
+        </if>
+        <if test="reqVo.followerIds != null and reqVo.followerIds.size() != 0">
+            AND (bpob.follower_id in
+            <foreach collection="reqVo.followerIds" item="followerId" index="index" open="(" close=")" separator=",">
+                #{followerId}
+            </foreach>
+            <if test="reqVo.followerIds.contains(-99L)">
+                OR bpob.follower_id is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            and bpob.create_by in
+            <foreach collection="reqVo.createByList" item="createBy" open="(" close=")" separator=",">
+                #{createBy}
+            </foreach>
+        </if>
+        <if test="reqVo.chargeUserIdList != null and reqVo.chargeUserIdList.size() > 0">
+            and (bcu.user_id in
+            <foreach collection="reqVo.chargeUserIdList" item="chargeUserId" open="(" close=")" separator=",">
+                #{chargeUserId}
+            </foreach>
+            <if test="reqVo.nullChargeUser != null and reqVo.nullChargeUser == true">
+                or bcu.user_id is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.cooperationByList != null and reqVo.cooperationByList.size() > 0">
+            and bpob.cooperation_by in
+            <foreach collection="reqVo.cooperationByList" item="cooperationBy" open="(" close=")" separator=",">
+                #{cooperationBy}
+            </foreach>
+        </if>
+        <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+            and bpob.order_id in
+            <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+            and bpob.order_status in
+            <foreach collection="reqVo.orderStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.requestStatus != null and reqVo.requestStatus.size() != 0">
+            and bpob.request_status in
+            <foreach collection="reqVo.requestStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.paymentStatus != null and reqVo.paymentStatus.size() != 0">
+            and bpob.payment_status in
+            <foreach collection="reqVo.paymentStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.entryStatus != null and reqVo.entryStatus.size() != 0">
+            and bpob.entry_status in
+            <foreach collection="reqVo.entryStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.invoiceStatus != null and reqVo.invoiceStatus.size() != 0">
+            and bpob.invoice_status in
+            <foreach collection="reqVo.invoiceStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.flowState != null and reqVo.flowState.size() > 0">
+            and bpob.flow_state in
+            <foreach collection="reqVo.flowState" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+
+    </sql>
+
+    <sql id="analysis_total">
+        SUM
+            (ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0))
+            AS purchasePdNum,
+        SUM(ifnull(p.base_currency_product_amount,0)) AS purchasePdAmount,
+        CASE WHEN SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) = 0 THEN 0 ELSE SUM(p.base_currency_product_amount) / SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0))
+        END
+        AS averagePurchasePrice
+        FROM biz_purchase_order_base b
+        INNER JOIN
+        biz_purchase_order_product p ON b.order_id = p.purchase_id
+        INNER join biz_product_spu_snapshot bspu on bspu.spu_snapshot_id = p.spu_snapshot_id
+        WHERE b.delete_flag = 0
+        AND b.purchase_type != 4
+        AND b.order_status in (-2,-1,2,3,4)
+        AND b.order_date IS NOT NULL
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <sql id="analysis_pdId_supplierId">
+        <if test="reqVo.pdIds != null and reqVo.pdIds.size()>0">
+            AND bspu.pd_id IN
+            <foreach collection="reqVo.pdIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.pdNames != null and reqVo.pdNames.size()>0">
+            AND( bspu.pd_cn_name IN
+            <foreach collection="reqVo.pdNames" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.pdNames.contains('')">
+                or (bspu.pd_cn_name is null or bspu.pd_cn_name = '')
+            </if>)
+        </if>
+        <if test="reqVo.supplierIds != null and reqVo.supplierIds.size()>0">
+            AND bpob.supplier_id IN
+            <foreach collection="reqVo.supplierIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.pdModelNames != null and reqVo.pdModelNames.size()>0">
+            AND( bspu.pd_cn_model IN
+            <foreach collection="reqVo.pdModelNames" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.pdModelNames.contains('')">
+                or (bspu.pd_cn_model is null or bspu.pd_cn_model = '')
+            </if>)
+        </if>
+    </sql>
+
+    <sql id="analysis_b_pdId_supplierId">
+        <if test="reqVo.pdIds != null and reqVo.pdIds.size()>0">
+            AND bspu.pd_id IN
+            <foreach collection="reqVo.pdIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.pdNames != null and reqVo.pdNames.size()>0">
+            AND( bspu.pd_cn_name IN
+            <foreach collection="reqVo.pdNames" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.pdNames.contains('')">
+                or (bspu.pd_cn_name is null or bspu.pd_cn_name = '')
+            </if>)
+        </if>
+        <if test="reqVo.supplierIds != null and reqVo.supplierIds.size()>0">
+            AND b.supplier_id IN
+            <foreach collection="reqVo.supplierIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.pdModelNames != null and reqVo.pdModelNames.size()>0">
+            AND( bspu.pd_cn_model IN
+            <foreach collection="reqVo.pdModelNames" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.pdModelNames.contains('')">
+                or (bspu.pd_cn_model is null or bspu.pd_cn_model = '')
+            </if>)
+        </if>
+    </sql>
+
+    <delete id="physicsDeleteBatchIds">
+        delete from biz_purchase_order_base
+        <where>
+            order_id IN
+            <foreach collection="purchaseIds" item="purchaseId" open="(" close=")" separator=",">
+                #{purchaseId}
+            </foreach>
+        </where>
+    </delete>
+
+    <!--查询采购订单子单列表-->
+    <select id="querySubOrderByParentOrderIds" resultType="com.huake.erp.business.vo.resp.BizPurchaseOrderPageVo">
+        SELECT DISTINCT
+        bpob.order_id,
+        bpob.version,
+        bpob.master_order_id,
+        bpob.order_code,
+        bpob.order_date,
+        bpob.purchase_type,
+        bpob.order_status,
+        bpob.request_status,
+        bpob.flow_state,
+        bpob.supplier_id,
+        bpob.supplier_name,
+        bpob.supplier_code,
+        bpob.currency_name,
+        bpot.delivery_date,
+        bpob.total_order_amount,
+        bpob.sale_order_code,
+        bpob.sale_order_by,
+        bpob.sale_order_type,
+        bpob.source_order_code,
+        bpob.source_order_by,
+        bpob.entry_status,
+        bpob.payment_status,
+        bpob.invoice_status,
+        bpob.remark,
+        bpob.create_by,
+        bpob.create_name,
+        bpob.update_time,
+        bpob.prepared_by,
+        bpob.prepared_name,
+        bpob.cooperation_by,
+        bpob.dept_id,
+        bpob.dept_name,
+        bpob.company_name,
+        bpob.follower_id
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        <where>
+            bpob.master_order_id in
+            <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                #{orderId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.BizPurchaseOrderListVo">
+        SELECT DISTINCT
+        bpob.order_id,
+        bpob.version,
+        bpob.master_order_id,
+        bpob.order_code,
+        bpob.order_date,
+        bpob.purchase_type,
+        bpob.order_status,
+        bpob.request_status,
+        bpob.flow_state,
+        bpob.supplier_id,
+        bpob.supplier_name,
+        bpob.factory_num,
+        bpob.supplier_code,
+        bpob.currency_name,
+        bpot.delivery_date,
+        bpob.contact_num,
+        bpob.total_order_amount,
+        bpob.sale_order_id,
+        bpob.sale_order_code,
+        bpob.sale_order_by,
+        bpob.sale_order_type,
+        bpob.source_order_code,
+        bpob.source_order_by,
+        bpob.pur_inquiry_id,
+        bpob.pur_sheet_code,
+        bpob.sale_inquiry_id,
+        bpob.sale_sheet_code,
+        bpob.entry_status,
+        bpob.payment_status,
+        bpob.invoice_status,
+        bpob.remark,
+        bpob.create_by,
+        bpob.create_name,
+        bpob.create_time,
+        bpob.update_time,
+        bpob.order_freeze_status,
+        bpob.prepared_by,
+        bpob.prepared_name,
+        bpob.cooperation_by,
+        bpob.dept_id,
+        bpob.dept_name,
+        bpob.company_name,
+        bpob.is_key_point_mark,
+        pra.todo_user AS todo_user,
+        bpob.follower_id
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN (
+        SELECT form_id, GROUP_CONCAT(user_name SEPARATOR ',') AS todo_user
+        FROM pcs_ru_assignee
+        WHERE approve_result = 0
+        GROUP BY form_id
+        ) pra ON pra.form_id = bpob.order_id
+        <where>
+            <if test="reqVo.orgId != null">
+                AND bpob.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            <include refid="queryParam"/>
+            AND bpob.delete_flag = 0
+            AND bpob.is_sub_bill = false
+        </where>
+        ORDER BY
+        CASE WHEN bpob.order_status = 8 THEN 0 ELSE 1 END,
+        <if test="reqVo.orderDateSortMark == 1">
+            bpob.order_date,
+        </if>
+        <if test="reqVo.orderDateSortMark == 0">
+            bpob.order_date desc,
+        </if>
+        <if test="reqVo.deliveryDateSortMark == 1">
+            bpot.delivery_date,
+        </if>
+        <if test="reqVo.deliveryDateSortMark == 0">
+            bpot.delivery_date desc,
+        </if>
+        <if test="reqVo.createTimeMark == 1">
+            bpob.create_time asc,
+        </if>
+        <if test="reqVo.createTimeMark == 0">
+            bpob.create_time desc,
+        </if>
+        bpob.order_status, bpob.update_time desc, bpob.order_date
+    </select>
+    <select id="getDepts" resultType="com.huake.erp.user.entity.SysDept">
+        SELECT
+        DISTINCT ifnull(bpob.dept_id,-99) as dept_id, IF(bpob.dept_id is null, '空', ifnull(bpob.dept_name, '空')) as
+        dept_name
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN sys_user su on bpob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 on bpob.prepared_by = su1.user_id
+        <where>
+            bpob.org_id = #{reqVo.orgId}
+            <include refid="permission"/>
+            <include refid="base_sel_sql"/>
+            and bpob.delete_flag = 0
+            and bpob.is_sub_bill = false
+        </where>
+        GROUP BY bpob.dept_id
+        ORDER BY bpob.dept_id
+    </select>
+    <select id="getPreparedBy" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        DISTINCT bpob.prepared_by as user_id, IF(bpob.prepared_by = -1, '空', ifnull(su1.real_name, bpob.prepared_name))
+        as real_name
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN sys_user su on bpob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 on bpob.prepared_by = su1.user_id
+        <where>
+            bpob.org_id = #{reqVo.orgId}
+            <include refid="permission"/>
+            <include refid="base_sel_sql"/>
+            and bpob.delete_flag = 0
+            and bpob.is_sub_bill = false
+        </where>
+        GROUP BY bpob.prepared_by
+        ORDER BY bpob.prepared_by
+    </select>
+
+    <select id="getFounder" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct bpob.create_by as user_id, ifnull(su.real_name, bpob.create_name) as real_name
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN sys_user su on bpob.create_by = su.user_id
+        <where>
+            bpob.org_id = #{reqVo.orgId}
+            <include refid="permission"/>
+            <include refid="base_sel_sql"/>
+            and bpob.delete_flag = 0
+            and bpob.is_sub_bill = false
+        </where>
+        GROUP BY bpob.create_by
+        ORDER BY bpob.create_by
+    </select>
+
+    <select id="getCooperation" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct bpob.cooperation_by user_id, ifnull(su.real_name,'空') as real_name
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN sys_user su on bpob.cooperation_by = su.user_id
+        <where>
+            bpob.org_id = #{reqVo.orgId}
+            <include refid="permission"/>
+            <include refid="base_sel_sql"/>
+            and bpob.delete_flag = 0
+            AND bpob.is_sub_bill = false
+        </where>
+        GROUP BY bpob.cooperation_by
+        ORDER BY bpob.cooperation_by
+    </select>
+
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct IFNULL(bpob.follower_id, -99) user_id, suf.real_name as real_name
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN sys_user su on bpob.cooperation_by = su.user_id
+        LEFT JOIN sys_user suf on bpob.follower_id = suf.user_id
+        <where>
+            bpob.org_id = #{reqVo.orgId}
+            <include refid="permission"/>
+            <include refid="base_sel_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND suf.real_name like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+            and bpob.delete_flag = 0
+            AND bpob.is_sub_bill = false
+        </where>
+        GROUP BY bpob.follower_id
+        ORDER BY bpob.follower_id
+    </select>
+
+    <select id="getSupplierChargeUser" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct ifnull(bcu.user_id, -99) AS user_id, su.real_name as real_name
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN sys_user su on bcu.user_id = su.user_id and su.delete_flag = 0
+        <where>
+            bpob.org_id = #{reqVo.orgId}
+            <include refid="permission"/>
+            <include refid="base_sel_sql"/>
+            and bpob.delete_flag = 0
+            and bpob.is_sub_bill = false
+        </where>
+        GROUP BY bcu.user_id
+        ORDER BY bcu.user_id
+    </select>
+
+    <select id="listPurchaseGeneratePayment"
+            resultType="com.huake.erp.business.vo.resp.BizPurchaseGeneratePaymentRespVo">
+        SELECT bpob.order_id AS orderId,
+        bpob.order_code AS orderCode,
+        bpob.flow_state AS flowState,
+        bpob.order_status AS orderStatus,
+        bpob.request_status AS requestStatus,
+        bpob.supplier_id AS supplierId,
+        bpob.currency_id AS currencyId,
+        bpob.currency_name AS currencyName,
+        bpob.prepared_by,
+        bpob.prepared_name,
+        bpob.total_order_amount AS totalOrderAmount,
+        bpob.base_currency_amount as baseCurrencyAmount,
+        bpof.is_tax AS tax,
+        bpob.sale_order_id,
+        bpob.sale_order_code AS saleOrderCode,
+        bpob.sale_order_type AS saleOrderType
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_finance bpof ON bpob.order_id = bpof.purchase_id
+        WHERE bpob.delete_flag = 0
+        AND bpob.order_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="listPurchaseGeneratePaymentByMasterIds"
+            resultType="com.huake.erp.business.vo.resp.BizPurchaseGeneratePaymentRespVo">
+        SELECT bpob.order_id AS orderId,
+        bpob.order_code AS orderCode,
+        bpob.create_name AS createName,
+        bpob.flow_state AS flowState,
+        bpob.order_status AS orderStatus,
+        bpob.request_status AS requestStatus,
+        bpob.supplier_id AS supplierId,
+        bpob.currency_id AS currencyId,
+        bpob.currency_name AS currencyName,
+        bpob.total_order_amount AS totalOrderAmount,
+        bpob.base_currency_amount as baseCurrencyAmount,
+        bpob.prepared_by,
+        bpob.prepared_name,
+        bpof.is_tax AS tax,
+        bpob.sale_order_id,
+        bpob.sale_order_code AS saleOrderCode,
+        bpob.sale_order_type AS saleOrderType
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_finance bpof ON bpob.order_id = bpof.purchase_id
+        WHERE bpob.delete_flag = 0
+        AND bpob.master_order_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="listPurchaseBySelVo" resultType="java.lang.Long">
+        SELECT DISTINCT
+        bpob.order_id
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        <where>
+            <if test="reqVo.orgId != null">
+                AND bpob.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission"/>
+            <include refid="queryParam"/>
+            bpob.delete_flag = 0
+            AND bpob.is_sub_bill = false
+        </where>
+        ORDER BY
+        <if test="reqVo.orderDateSortMark == 1">
+            bpob.order_date,
+        </if>
+        <if test="reqVo.orderDateSortMark == 0">
+            bpob.order_date desc,
+        </if>
+        <if test="reqVo.deliveryDateSortMark == 1">
+            bpot.delivery_date,
+        </if>
+        <if test="reqVo.deliveryDateSortMark == 0">
+            bpot.delivery_date desc,
+        </if>
+        bpob.update_time desc
+    </select>
+    <select id="findPurchasePdInfosBySaleIds"
+            resultType="com.huake.erp.wms.vo.req.WmsOutboundSaleSupplyInfoVo">
+        SELECT
+        bpss.pd_id,
+        bpob.source_order_id saleOrderId,
+        bpob.order_id supplyOrderId,
+        bpob.order_code supplyOrderCode,
+        bpob.purchase_type supplyOrderType,
+        3 as orderType,
+        bpob.create_name supplyPreparedName
+        from biz_purchase_order_product bpop
+        left join biz_purchase_order_base bpob on bpop.purchase_id = bpob.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        where bpob.delete_flag = 0 and bpob.entry_status in (1,2) and is_sub_bill = false
+        <if test="saleIds != null and saleIds.size()>0">
+            and bpob.source_order_id in
+            <foreach collection="saleIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="pdIds != null and pdIds.size()>0">
+            and bpss.pd_id in
+            <foreach collection="pdIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+    </select>
+    <select id="getBpIdByOrderId" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT supplier_id   AS id,
+               supplier_name AS `value`
+        FROM biz_purchase_order_base
+        WHERE order_id = #{moduleId}
+    </select>
+    <select id="getRelationSupplierName" resultType="java.lang.String">
+        SELECT supplier_name
+        FROM biz_purchase_order_base
+        WHERE order_id = #{id}
+    </select>
+
+    <select id="listSupplierIdsByPurchaseIds" resultType="java.lang.Long">
+        SELECT
+        supplier_id
+        FROM biz_purchase_order_base
+        WHERE order_id IN
+        <foreach collection="relationIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <update id="clearSubmitDate">
+        update biz_purchase_order_base
+        set submit_date = null, submit_date_rate = null
+        where order_id = #{orderId}
+    </update>
+
+    <update id="updateBatchStatus">
+        <foreach collection="cancelFlowRelList" item="info" separator=";">
+            UPDATE biz_purchase_order_base
+            SET order_status = #{info.sourceOrderStatus}
+            WHERE order_id = #{info.sourceOrderId}
+        </foreach>
+    </update>
+
+    <select id="selectSupplierBySaleIds"
+            resultType="com.huake.erp.business.vo.resp.BizPurchaseInfosForSaleProfitDTO">
+        SELECT bpob.order_id,
+        bpob.sale_order_id,
+        bpob.sale_order_type,
+        bpob.order_code,
+        bpob.currency_name,
+        COALESCE(bpob.submit_date, bpob.create_time) as submit_date,
+        bpob.submit_date_rate,
+        bpob.prepared_by,
+        bpob.prepared_name,
+        bpss.pd_id,
+        bpop.purchase_num,
+        bpop.giveaway_num,
+        bpop.unit_price,
+        bpop.sale_num,
+        bpop.order_price,
+        bpop.base_currency_product_amount as actualStandardCurrencyAmount
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_product bpop on bpob.order_id = bpop.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        WHERE bpob.delete_flag = 0
+        and bpob.order_status in (-2, -1, 2, 3, 4, 8)
+        and bpob.sale_order_id in
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <select id="selectSupplierCostsBySaleIds"
+            resultType="com.huake.erp.business.vo.resp.BizPurchaseInfosForSaleProfitDTO">
+        SELECT bpob.order_id,
+        bpob.sale_order_id,
+        bpob.sale_order_type,
+        bpob.order_code,
+        bc.currency_name,
+        bc.create_time as submit_date,
+        bpob.submit_date_rate,
+        bpob.prepared_by,
+        bpob.prepared_name,
+        bc.cost_amount as orderPrice,
+        bc.base_currency_cost_amount as actualStandardCurrencyAmount
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_cost bc on bc.bill_id = bpob.order_id
+        WHERE bpob.delete_flag = 0
+        and bpob.order_status in (-2, -1, 2, 3, 4, 8)
+        and bc.bill_type = 3
+        and bpob.sale_order_id in
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <select id="getPurchaseEntriesBySourceOrderIds"
+            resultType="com.huake.erp.business.vo.resp.trace.BizPurchaseEntryTraceVo">
+        WITH purchase_data AS (
+        SELECT
+        bpob.order_id,
+        bpob.order_code,
+        bpob.order_status,
+        bpob.order_date,
+        bpob.prepared_name as create_name,
+        bpss.pd_id,
+        bpsk.sku_pd_id,
+        bpop.purchase_num,
+        bpop.delivery_cycle,
+        bpob.tenant_id
+        FROM biz_purchase_order_base bpob
+        INNER JOIN biz_purchase_order_product bpop ON bpob.order_id = bpop.purchase_id
+        INNER JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        INNER JOIN biz_product_sku_snapshot bpsk ON bpsk.sku_snapshot_id = bpop.sku_snapshot_id
+        <where>
+            bpob.source_order_id IN
+                <foreach collection="sourceOrderIds" item="sourceOrderId" open="(" close=")" separator=",">
+                    #{sourceOrderId}
+                </foreach>
+            and bpob.delete_flag = 0
+        </where>
+        ),
+        entry_data AS (
+        SELECT
+        web.source_bill_id,
+        web.entry_id,
+        web.bill_code,
+        web.bill_status,
+        web.bill_date,
+        web.entry_date,
+        web.inspection_status,
+        entry_sku.sku_pd_id,
+        wep.warehouse_entry_count,
+        web.prepared_name,
+        web.tenant_id
+        FROM wms_entry_base web
+        INNER JOIN wms_entry_product wep ON web.entry_id = wep.order_id
+        INNER JOIN biz_product_sku_snapshot entry_sku ON entry_sku.sku_snapshot_id = wep.sku_snapshot_id
+        <where>
+            web.source_bill_type != 41
+            AND web.delete_flag = 0
+        </where>
+        )
+        SELECT
+        pd.order_id,
+        pd.order_code,
+        pd.order_status,
+        pd.order_date,
+        pd.create_name,
+        pd.pd_id,
+        pd.sku_pd_id,
+        pd.purchase_num,
+        pd.create_name,
+        pd.delivery_cycle,
+        ed.entry_id,
+        ed.bill_code,
+        ed.bill_status,
+        ed.prepared_name,
+        ed.bill_date,
+        ed.entry_date,
+        CASE
+        WHEN ed.bill_status = 3 THEN ed.warehouse_entry_count
+        ELSE 0
+        END AS warehouse_entry_count,
+        ed.inspection_status
+        FROM purchase_data pd
+        -- 同一 SKU 的历史入库单可能保留旧快照，按来源采购单和 SKU 标识关联。
+        LEFT JOIN entry_data ed ON pd.order_id = ed.source_bill_id AND pd.sku_pd_id = ed.sku_pd_id
+        ORDER BY ed.bill_code
+    </select>
+    <select id="getPurchaseAnalysisOrderData" resultType="com.huake.erp.business.entity.BizPurchaseOrderBase">
+        SELECT bpob.order_id,
+        bpob.purchase_type,
+        bpob.currency_id,
+        bpob.currency_name,
+        bpob.total_order_amount,
+        bpob.base_currency_amount,
+        bpob.create_time
+        FROM biz_purchase_order_base bpob
+        WHERE bpob.delete_flag = 0
+        AND bpob.purchase_type != 4
+        AND bpob.order_status in (-2,-1,2,3,4,8)
+        AND bpob.prepared_by != -1
+        AND bpob.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null and reqVo.endTime != null">
+            AND bpob.create_time &gt;= #{reqVo.startTime}
+            AND bpob.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+            AND bpob.prepared_by IN
+            <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.trendQueryTime != null and reqVo.trendQueryTime != ''">
+            AND YEAR(bpob.create_time) = #{reqVo.trendQueryTime}
+        </if>
+    </select>
+
+    <select id="listOrderTypeDetail"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseAnalysisOrderTypeDetailRespVo">
+        SELECT t1.prepared_by as create_by,
+        t1.prepared_name as create_name,
+        t1.exportTypeNum,
+        t1.totalExportPurchases,
+        t1.averageExportPurchasePrice,
+        t1.domesticTypeNum,
+        t1.totalDomesticPurchases,
+        t1.averageDomesticPurchasePrice,
+        t1.inventoryTypeNum,
+        t1.totalInventoryPurchases,
+        t1.averageInventoryPurchasePrice,
+        t1.otherTypeNum,
+        t1.totalOtherPurchases,
+        t1.averageOtherPurchasePrice,
+        t1.totalOrder,
+        t1.totalOrderAmount,
+        t1.averageOrderPrice
+        FROM (SELECT prepared_by,
+        prepared_name,
+        COUNT(CASE WHEN purchase_type = 0 THEN order_id END) AS exportTypeNum,
+        SUM(IF(purchase_type = 0, total_order_amount, 0)) AS totalExportPurchases,
+        IF(COUNT(CASE WHEN purchase_type = 0 THEN order_id END) = 0, NULL,
+        SUM(IF(purchase_type = 0, total_order_amount, 0)) /
+        COUNT(CASE WHEN purchase_type = 0 THEN order_id END)) AS averageExportPurchasePrice,
+        COUNT(CASE WHEN purchase_type = 1 THEN order_id END) AS domesticTypeNum,
+        SUM(IF(purchase_type = 1, total_order_amount, 0)) AS totalDomesticPurchases,
+        IF(COUNT(CASE WHEN purchase_type = 1 THEN order_id END) = 0, NULL,
+        SUM(IF(purchase_type = 1, total_order_amount, 0)) /
+        COUNT(CASE WHEN purchase_type = 1 THEN order_id END)) AS averageDomesticPurchasePrice,
+        COUNT(CASE WHEN purchase_type = 2 THEN order_id END) AS inventoryTypeNum,
+        SUM(IF(purchase_type = 2, total_order_amount, 0)) AS totalInventoryPurchases,
+        IF(COUNT(CASE WHEN purchase_type = 2 THEN order_id END) = 0, NULL,
+        SUM(IF(purchase_type = 2, total_order_amount, 0)) /
+        COUNT(CASE WHEN purchase_type = 2 THEN order_id END)) AS averageInventoryPurchasePrice,
+        COUNT(CASE WHEN purchase_type = 3 THEN order_id END) AS otherTypeNum,
+        SUM(IF(purchase_type = 3, total_order_amount, 0)) AS totalOtherPurchases,
+        IF(COUNT(CASE WHEN purchase_type = 3 THEN order_id END) = 0, NULL,
+        SUM(IF(purchase_type = 3, total_order_amount, 0)) /
+        COUNT(CASE WHEN purchase_type = 3 THEN order_id END)) AS averageOtherPurchasePrice,
+        COUNT(order_id) AS totalOrder,
+        SUM(total_order_amount) AS totalOrderAmount,
+        IF(COUNT(order_id) = 0, NULL, SUM(total_order_amount) / COUNT(order_id)) AS averageOrderPrice
+        FROM (SELECT bpob.prepared_by,
+        bpob.prepared_name,
+        bpob.purchase_type,
+        bpob.order_id,
+        bpob.base_currency_amount AS total_order_amount
+        FROM biz_purchase_order_base bpob
+        WHERE bpob.delete_flag = 0
+        AND bpob.purchase_type != 4
+        AND bpob.order_status IN (-2, -1, 2, 3, 4, 8)
+        AND bpob.prepared_by != -1
+        AND bpob.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null and reqVo.endTime != null">
+            AND bpob.create_time &gt;= #{reqVo.startTime}
+            AND bpob.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+            AND bpob.prepared_by IN
+            <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.createNames != null and reqVo.createNames.size() > 0">
+            AND bpob.prepared_name IN
+            <foreach collection="reqVo.createNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        ) base_data
+        GROUP BY prepared_by) t1
+        LEFT JOIN sys_user_dept sud ON t1.prepared_by = sud.user_id
+        LEFT JOIN sys_dept sd ON sud.dept_id = sd.dept_id AND sd.org_id = #{reqVo.orgId}
+        <where>
+            <if test="reqVo.funnelDeptIds != null and reqVo.funnelDeptIds.size() > 0">
+                AND sd.dept_id IN
+                <foreach collection="reqVo.funnelDeptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY t1.prepared_by
+        ORDER BY
+        <if test="reqVo.sortField != null and reqVo.sortField != ''">
+            t1.${reqVo.sortField} ${reqVo.sortMark},
+        </if>
+        t1.prepared_by DESC
+    </select>
+
+    <select id="funnelCreateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT distinct bpob.prepared_by AS id,
+        su.real_name AS value
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN sys_user su
+        on bpob.prepared_by = su.user_id
+        WHERE bpob.delete_flag = 0
+        AND bpob.purchase_type != 4
+        AND bpob.order_status != 1
+        AND bpob.prepared_by != -1
+        AND bpob.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null and reqVo.endTime != null">
+            AND bpob.create_time &gt;= #{reqVo.startTime}
+            AND bpob.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+            AND bpob.prepared_by IN
+            <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+    </select>
+
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT distinct sd.dept_id AS id,
+                        sd.dept_name AS value
+        FROM biz_purchase_order_base bpob
+            LEFT JOIN sys_user_dept sud
+        ON bpob.prepared_by = sud.user_id
+            LEFT JOIN sys_dept sd ON sud.dept_id = sd.dept_id
+        WHERE bpob.delete_flag = 0
+          AND bpob.purchase_type != 4
+          AND bpob.order_status != 1
+          AND bpob.prepared_by != -1
+          AND bpob.org_id = #{orgId}
+          AND sd.org_id = #{orgId}
+    </select>
+
+    <select id="querySalesOrderDirectInfo" resultType="com.huake.erp.common.vo.BizSaleDirectShipmentsVo">
+        SELECT bdob.order_id AS id,
+        bdob.is_factory_direct
+        FROM biz_domestic_order_base bdob
+        <where>
+            <if test="saleIds != null and saleIds.size()>0">
+                bdob.order_id IN
+                <foreach collection="saleIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        UNION ALL
+        SELECT beob.id AS id,
+        beob.is_factory_direct
+        FROM biz_export_order_base beob
+        <where>
+            <if test="saleIds != null and saleIds.size()>0">
+                beob.id IN
+                <foreach collection="saleIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="getPurchaseReconciliationOrderData"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseReconciliationDetailRespVo">
+        SELECT bpob.order_id,
+        bpob.order_date,
+        bpob.order_code,
+        bpob.supplier_name,
+        bpob.order_status,
+        bpob.base_currency_amount,
+        bpob.prepared_by as create_by,
+        bpob.prepared_name as create_name,
+        bpob.payment_status,
+        bpob.entry_status,
+        bpob.invoice_status,
+        bpob.submit_date,
+        bpob.submit_date_rate,
+        bpob.currency_name
+        FROM biz_purchase_order_base bpob
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.order_status in (-2, -1, 2, 3, 4, 8)
+            AND bpob.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <if test="reqVo.startTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="reqVo.orderStatuses != null and reqVo.orderStatuses.size() > 0">
+                AND bpob.order_status IN
+                <foreach collection="reqVo.orderStatuses" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.createNames != null and reqVo.createNames.size() > 0">
+                AND bpob.prepared_name IN
+                <foreach collection="reqVo.createNames" item="name" open="(" close=")" separator=",">
+                    #{name}
+                </foreach>
+            </if>
+            <if test="reqVo.paymentStatuses != null and reqVo.paymentStatuses.size() > 0">
+                AND bpob.payment_status IN
+                <foreach collection="reqVo.paymentStatuses" item="name" open="(" close=")" separator=",">
+                    #{name}
+                </foreach>
+            </if>
+            <if test="reqVo.entryStatuses != null and reqVo.entryStatuses.size() > 0">
+                AND bpob.entry_status IN
+                <foreach collection="reqVo.entryStatuses" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.invoiceStatuses != null and reqVo.invoiceStatuses.size() > 0">
+                AND bpob.invoice_status IN
+                <foreach collection="reqVo.invoiceStatuses" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bpob.order_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bpob.supplier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bpob.create_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bpob.prepared_by IN(
+                SELECT sud.user_id
+                FROM sys_user_dept sud
+                INNER JOIN sys_dept sd ON sd.dept_id = sud.dept_id
+                WHERE sd.dept_status = 0 AND sd.delete_flag = 0 AND sd.dept_name LIKE CONCAT('%', #{reqVo.keyword},
+                '%'))
+                )
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.sortField != null and reqVo.sortField != ''">
+            bpob.${reqVo.sortField} ${reqVo.sortFlag},
+        </if>
+        bpob.order_date DESC
+    </select>
+    <select id="getPurchaseReconciliationOrderCreator" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT bpob.prepared_by as id,
+                        IFNULL(su.real_name, bpob.prepared_name) AS `value`
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN sys_user su on su.user_id = bpob.prepared_by
+        WHERE bpob.delete_flag = 0
+          AND bpob.purchase_type != 4
+          AND bpob.order_status in (-2, -1, 2, 3, 4, 8)
+          AND bpob.org_id = #{orgId} ${reqVo.params.dataScope}
+        ORDER BY bpob.prepared_by DESC
+    </select>
+    <select id="getPurchaseReconciliationOrderDeptInfo" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        SELECT DISTINCT sd.dept_id,
+                        sd.dept_name
+        FROM biz_purchase_order_base bpob
+                 INNER JOIN sys_user_dept sud ON bpob.prepared_by = sud.user_id
+                 INNER JOIN sys_dept sd ON sd.dept_id = sud.dept_id and bpob.org_id = sd.org_id and bpob.tenant_id = sd.tenant_id
+        WHERE bpob.delete_flag = 0
+          AND bpob.purchase_type IN (0, 1, 2, 3)
+          AND bpob.order_status in (-2, -1, 2, 3, 4, 8)
+          AND bpob.org_id = #{orgId} ${reqVo.params.dataScope}
+        ORDER BY sd.dept_id DESC
+    </select>
+    <select id="reportList" resultType="com.huake.erp.report.vo.resp.purchase.PurchaseSupplierProcurementRespVo">
+        WITH total_stats AS (SELECT bpss.pd_code,
+        p2.tenant_id,
+        SUM(ifnull(p2.purchase_num,0)+ ifnull(p2.giveaway_num,0)) AS total_purchase_num,
+        SUM(p2.base_currency_product_amount) AS total_order_price
+        FROM biz_purchase_order_product p2
+        JOIN biz_purchase_order_base b2 ON p2.purchase_id = b2.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = p2.spu_snapshot_id
+        WHERE b2.delete_flag = 0
+        AND b2.purchase_type IN (0,1,2,3)
+        AND b2.order_status IN (-2,-1,2,3,4)
+        AND b2.order_date IS NOT NULL
+        AND b2.create_time IS NOT NULL
+        <if test="reqVo.orgId != null">
+            and b2.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.startTime != null">
+            and b2.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.startTime != null">
+            and b2.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.trendYear != null">
+            AND bpob.create_time &gt;= CONCAT(#{reqVo.trendYear}, '-01-01 00:00:00')
+            AND bpob.create_time &lt; CONCAT(#{reqVo.trendYear} + 1, '-01-01 00:00:00')
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND
+            (
+            b2.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+            or bpss.pd_cn_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+            or bpss.pd_en_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+            )
+        </if>
+        <if test="reqVo.pdIds != null and reqVo.pdIds.size()>0">
+            AND bpss.pd_id IN
+            <foreach collection="reqVo.pdIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.pdNames != null and reqVo.pdNames.size()>0">
+            AND( bpss.pd_cn_name IN
+            <foreach collection="reqVo.pdNames" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.pdNames.contains('')">
+                or (bpss.pd_cn_name is null or bpss.pd_cn_name = '')
+            </if>)
+        </if>
+        <if test="reqVo.supplierIds != null and reqVo.supplierIds.size()>0">
+            AND b2.supplier_id IN
+            <foreach collection="reqVo.supplierIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.pdModelNames != null and reqVo.pdModelNames.size()>0">
+            AND( bpss.pd_cn_model IN
+            <foreach collection="reqVo.pdModelNames" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.pdModelNames.contains('')">
+                or (bpss.pd_cn_model is null or bpss.pd_cn_model = '')
+            </if>)
+        </if>
+        GROUP BY bpss.pd_code)
+        SELECT bpob.supplier_id,
+        bpob.supplier_code,
+        bpob.supplier_name,
+        bspu.pd_id,
+        bspu.pd_code,
+        bspu.pd_cn_name,
+        bspu.pd_cn_model,
+        bspu.pd_en_name,
+        SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) AS purchasePdNum,
+        SUM(p.base_currency_product_amount) AS purchasePdAmount,
+        CASE
+        WHEN SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) = 0 THEN
+        0
+        ELSE SUM(p.base_currency_product_amount) / SUM(ifnull(p.purchase_num,0)+
+        ifnull(p.giveaway_num,0))
+        END AS averagePurchasePrice,
+        CASE
+        WHEN ts.total_purchase_num = 0 THEN
+        0
+        ELSE SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) / ts.total_purchase_num * 100
+        END AS pdNumProportion,
+        CASE
+        WHEN ts.total_order_price = 0 THEN
+        0
+        ELSE SUM(p.base_currency_product_amount) / ts.total_order_price * 100
+        END AS pdAmountProportion
+        FROM biz_purchase_order_base bpob
+        JOIN biz_purchase_order_product p ON bpob.order_id = p.purchase_id
+        left join biz_product_spu_snapshot bspu on bspu.spu_snapshot_id = p.spu_snapshot_id
+        CROSS JOIN total_stats ts ON ts.pd_code = bspu.pd_code
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.order_status in (-2,-1,2,3,4)
+            AND bpob.order_date IS NOT NULL
+            AND bpob.create_time IS NOT NULL
+            ${reqVo.params.dataScope}
+            <if test="reqVo.orgId != null">
+                and bpob.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.startTime != null">
+                and bpob.create_time &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.startTime != null">
+                and bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.trendYear != null">
+                AND YEAR(bpob.create_time) = #{reqVo.trendYear}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                bpob.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <include refid="analysis_pdId_supplierId"/>
+        </where>
+        GROUP BY bpob.supplier_id, bspu.pd_code
+        ORDER BY
+        <choose>
+            <when test="reqVo.sortList != null and reqVo.sortList.size() > 0">
+                <foreach collection="reqVo.sortList" item="sortItem" separator=",">
+                    <choose>
+                        <when test="sortItem.sortName == 'purchasePdNum'">
+                            SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) ${sortItem.sortMark}
+                        </when>
+                        <when test="sortItem.sortName == 'pdNumProportion'">
+                            (CASE WHEN ts.total_purchase_num = 0 THEN 0 ELSE SUM(ifnull(p.purchase_num,0)+
+                            ifnull(p.giveaway_num,0)) /
+                            ts.total_purchase_num
+                            END ) ${sortItem.sortMark}
+                        </when>
+                        <when test="sortItem.sortName == 'purchasePdAmount'">
+                            SUM(p.base_currency_product_amount) ${sortItem.sortMark}
+                        </when>
+                        <when test="sortItem.sortName == 'pdAmountProportion'">
+                            (CASE WHEN ts.total_order_price = 0 THEN 0 ELSE SUM(p.base_currency_product_amount) /
+                            ts.total_order_price
+                            END ) ${sortItem.sortMark}
+                        </when>
+                        <when test="sortItem.sortName == 'averagePurchasePrice'">
+                            (CASE WHEN SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) = 0 THEN 0 ELSE
+                            SUM(p.base_currency_product_amount) /
+                            SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) END
+                            ) ${sortItem.sortMark}
+                        </when>
+                        <otherwise>
+                            SUM(p.purchase_num + p.giveaway_num) DESC
+                        </otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                SUM(ifnull(p.purchase_num,0)+ ifnull(p.giveaway_num,0)) DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 供货商汇总列表（父级） -->
+
+    <!-- 供货商产品明细列表（子级） -->
+
+
+    <select id="supplierList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT b.supplier_id AS id,
+        bsab.supplier_name AS value
+        FROM biz_purchase_order_base b
+        JOIN
+        biz_purchase_order_product p ON b.order_id = p.purchase_id
+        INNER join biz_product_spu_snapshot bspu on bspu.spu_snapshot_id = p.spu_snapshot_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = b.supplier_id
+        WHERE
+        b.org_id = #{reqVo.orgId} and b.delete_flag = 0
+        AND b.purchase_type != 4
+        AND b.order_status in (-2,-1,2,3,4)
+        AND b.create_time IS NOT NULL
+        ${reqVo.params.dataScope}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND
+            (
+            b.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+            )
+        </if>
+        <if test="reqVo.startTime != null">
+            and b.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.startTime != null">
+            and b.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.trendYear != null">
+            AND YEAR(b.create_time) = #{reqVo.trendYear}
+        </if>
+        <include refid="analysis_pdId_supplierId"/>
+        GROUP BY b.supplier_id
+        ORDER BY b.supplier_id
+    </select>
+
+    <select id="groupPdModelList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT bpss.pd_id as id,
+        CASE
+        WHEN bpss.pd_cn_model = '' THEN '空'
+        ELSE bpss.pd_cn_model
+        END AS `value`
+        FROM biz_purchase_order_base b
+        JOIN biz_purchase_order_product p ON b.order_id = p.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = p.spu_snapshot_id
+        WHERE b.delete_flag = 0
+        AND b.purchase_type != 4
+        AND bpss.pd_cn_model IS NOT NULL
+        AND b.order_status in (-2,-1,2,3,4)
+        ${reqVo.params.dataScope}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND
+            (
+            bpss.pd_cn_model LIKE CONCAT('%',#{reqVo.keyword},'%')
+            )
+        </if>
+        <if test="reqVo.orgId != null">
+            AND b.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.startTime != null">
+            and b.create_time >= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.startTime != null">
+            and b.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.trendYear != null">
+            AND YEAR(b.create_time) = #{reqVo.trendYear}
+        </if>
+        AND b.create_time IS NOT NULL
+        GROUP BY bpss.pd_cn_model
+        ORDER BY bpss.pd_cn_model
+    </select>
+
+    <select id="groupPdNameList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT bpss.pd_id as id,
+        bpss.pd_cn_name AS
+        VALUE,
+        bpss.pd_code AS CODE
+        FROM biz_purchase_order_base b
+        JOIN biz_purchase_order_product p ON b.order_id = p.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = p.spu_snapshot_id
+        WHERE b.delete_flag = 0
+        AND b.purchase_type != 4
+        AND (bpss.pd_cn_name IS NOT NULL AND TRIM(bpss.pd_cn_name) != '')
+        AND b.order_status in (-2,-1,2,3,4)
+        ${reqVo.params.dataScope}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND
+            (
+            bpss.pd_en_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+            )
+        </if>
+        <if test="reqVo.orgId != null">
+            AND b.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.startTime != null">
+            and b.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.startTime != null">
+            and b.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.trendYear != null">
+            AND YEAR(b.create_time) = #{reqVo.trendYear}
+        </if>
+        AND b.create_time IS NOT NULL
+        GROUP BY bpss.pd_cn_name
+        ORDER BY bpss.pd_cn_name
+    </select>
+
+    <select id="groupOrdersByMonthList"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseSupplierAnalysisRespVo">
+        SELECT bpob.supplier_id,
+        bpob.supplier_code,
+        bpob.supplier_name,
+        YEAR(bpob.order_date) AS year,
+        MONTH(bpob.order_date) AS month,
+        COUNT(DISTINCT p.id) AS product_count,
+        SUM(ifnull(p.purchase_num, 0) + ifnull(p.giveaway_num, 0)) AS purchasePdNum,
+        SUM(p.base_currency_product_amount) AS purchasePdAmount,
+        CASE
+        WHEN SUM(ifnull(p.purchase_num, 0) + ifnull(p.giveaway_num, 0)) = 0 THEN 0
+        ELSE SUM(p.base_currency_product_amount) / SUM(ifnull(p.purchase_num, 0) + ifnull(p.giveaway_num, 0))
+        END AS average_price,
+        CASE
+        WHEN SUM(ifnull(p.purchase_num, 0) + ifnull(p.giveaway_num, 0)) = 0 THEN 0
+        ELSE SUM(p.base_currency_product_amount) / SUM(ifnull(p.purchase_num, 0) + ifnull(p.giveaway_num, 0))
+        END AS averagePurchasePrice
+        FROM biz_purchase_order_base bpob
+        JOIN biz_purchase_order_product p ON bpob.order_id = p.purchase_id
+        INNER join biz_product_spu_snapshot bspu on bspu.spu_snapshot_id = p.spu_snapshot_id
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        <where>
+            <if test="reqVo.orgId != null">
+                AND bpob.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission"/>
+            AND bpob.purchase_type != 4
+            AND bpob.order_status in (-2,-1,2,3,4)
+            AND bpob.order_date IS NOT NULL
+            AND bpob.delete_flag = 0
+            AND YEAR(bpob.order_date) IN (#{reqVo.trendYear}, #{reqVo.trendYear} - 1)
+            AND bpob.order_date IS NOT NULL
+            ${reqVo.params.dataScope}
+            <include refid="analysis_pdId_supplierId"/>
+        </where>
+        GROUP BY bpob.supplier_id,
+        YEAR(bpob.order_date),
+        MONTH(bpob.order_date)
+        ORDER BY bpob.supplier_id,
+        YEAR(bpob.order_date),
+        MONTH(bpob.order_date);
+    </select>
+
+    <select id="getPurchaseExecutionAnalysisOrderData" resultType="com.huake.erp.business.entity.BizPurchaseOrderBase">
+        SELECT bpob.order_id,
+        bpob.purchase_type,
+        bpob.currency_id,
+        bpob.currency_name,
+        bpob.base_currency_amount,
+        bpob.payment_status,
+        bpob.create_time
+        FROM biz_purchase_order_base bpob
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.order_status in (-2,-1,2,3,4)
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <sql id="pd_category_level">
+        WITH RECURSIVE region_temp AS (SELECT category_id,
+                                              category_cn_name,
+                                              parent_id,
+                                              1 AS level
+                                       FROM pd_category
+                                       WHERE parent_id = 0
+                                         AND org_id = #{reqVo.orgId}
+                                       UNION ALL
+                                       SELECT c.category_id,
+                                              c.category_cn_name,
+                                              c.parent_id,
+                                              ch.level + 1 AS level
+                                       FROM pd_category c
+                                                INNER JOIN region_temp ch ON c.parent_id = ch.category_id
+                                       WHERE org_id = #{reqVo.orgId})
+    </sql>
+
+    <select id="getPurchaseExecutionByPdCategory"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchasePdCategoryPercentRespVo">
+        <include refid="pd_category_level"/>
+        SELECT
+        pdCategory,
+        <if test="reqVo.categoryQueryType != null">
+            <choose>
+                <when test="reqVo.categoryQueryType == 1">
+                    orderAmount,
+                    ROUND((orderAmount / NULLIF(SUM(orderAmount) OVER(), 0)) * 100, 2 ) AS orderAmountPercent
+                </when>
+                <otherwise>
+                    orderNum,
+                    ROUND((orderNum / NULLIF(SUM(orderNum) OVER(), 0)) * 100, 2 ) AS orderNumPercent
+                </otherwise>
+            </choose>
+        </if>
+        FROM (
+        SELECT
+        IFNULL(r.category_cn_name,'未分组') as pdCategory,
+        <if test="reqVo.categoryQueryType != null">
+            <choose>
+                <when test="reqVo.categoryQueryType == 1">
+                    SUM(IFNULL(bpop.base_currency_product_amount, 0)) as orderAmount
+                </when>
+                <otherwise>
+                    SUM(IFNULL(bpop.purchase_num, 0) + IFNULL(bpop.giveaway_num, 0)) as orderNum
+                </otherwise>
+            </choose>
+        </if>
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_product bpop on bpob.order_id = bpop.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        LEFT JOIN pd_base_category pbc on pbc.pd_id = bpss.pd_id
+        LEFT JOIN region_temp r on r.category_id = pbc.category_id
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.order_status in (-2,-1,2,3,4)
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            AND r.level = #{reqVo.categoryLevel}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY pdCategory
+        ) AS sub_query
+    </select>
+
+    <select id="getPurchaseExecutionByOrderStatus"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseOrderStatusPercentRespRespVo">
+        SELECT
+        orderStatus,
+        <if test="reqVo.orderQueryType != null">
+            <choose>
+                <when test="reqVo.orderQueryType == 1">
+                    orderAmount,
+                    ROUND((orderAmount / NULLIF(SUM(orderAmount) OVER(), 0)) * 100, 2 ) AS orderAmountPercent
+                </when>
+                <otherwise>
+                    orderNum,
+                    ROUND((orderNum / NULLIF(SUM(orderNum) OVER(), 0)) * 100, 2 ) AS orderNumPercent
+                </otherwise>
+            </choose>
+        </if>
+        FROM (
+        SELECT
+        bpob.order_status as orderStatus,
+        <if test="reqVo.orderQueryType != null">
+            <choose>
+                <when test="reqVo.orderQueryType == 1">
+                    SUM(IFNULL(bpob.base_currency_amount, 0)) AS orderAmount
+                </when>
+                <otherwise>
+                    IFNULL(COUNT(bpob.order_id), 0) AS orderNum
+                </otherwise>
+            </choose>
+        </if>
+        FROM biz_purchase_order_base bpob
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY bpob.order_status
+        ) AS sub_query
+    </select>
+
+    <select id="getPurchaseExecutionByPayStatus"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchasePayStatusPercentRespRespVo">
+        SELECT
+        payStatus,
+        <if test="reqVo.payQueryType != null">
+            <choose>
+                <when test="reqVo.payQueryType == 1">
+                    orderAmount,
+                    IFNULL(ROUND((orderAmount / NULLIF(SUM(orderAmount) OVER(), 0)) * 100, 2), 0) AS orderAmountPercent
+                </when>
+                <otherwise>
+                    orderNum,
+                    ROUND((orderNum / NULLIF(SUM(orderNum) OVER(), 0)) * 100, 2 ) AS orderNumPercent
+                </otherwise>
+            </choose>
+        </if>
+        FROM (
+        SELECT
+        bpob.payment_status as payStatus,
+        <if test="reqVo.payQueryType != null">
+            <choose>
+                <when test="reqVo.payQueryType == 1">
+                    SUM(IFNULL(bpob.base_currency_amount, 0)) AS orderAmount
+                </when>
+                <otherwise>
+                    IFNULL(COUNT(bpob.order_id), 0) AS orderNum
+                </otherwise>
+            </choose>
+        </if>
+        FROM biz_purchase_order_base bpob
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.order_status IN (-2, -1, 2, 3, 4, 8)
+            AND bpob.purchase_type != 4
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY bpob.payment_status
+        ) AS sub_query
+    </select>
+
+
+    <select id="getAllPurchasePdCategory" resultType="java.lang.String">
+        SELECT
+        distinct IFNULL(pc.category_cn_name,'未分组') as pdCategory
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_product bpop on bpob.order_id = bpop.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        LEFT JOIN pd_base_category pbc on pbc.pd_id = bpss.pd_id
+        LEFT JOIN pd_category pc on pc.category_id = pbc.category_id
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.order_status in (-2,-1,2,3,4)
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <resultMap id="PdCategoryDetail" type="com.huake.erp.report.vo.resp.purchase.PurchasePdCategoryDetailRespVo">
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <collection property="pdCategoryPercentList"
+                    ofType="com.huake.erp.report.vo.resp.purchase.PurchasePdCategoryPercentRespVo">
+            <result column="pdCategory" property="pdCategory"/>
+            <result column="orderNum" property="orderNum"/>
+            <result column="orderAmount" property="orderAmount"/>
+        </collection>
+    </resultMap>
+    <select id="getPurchasePdCategoryDetail" resultMap="PdCategoryDetail">
+        SELECT
+        bpob.prepared_by as create_by,
+        su.real_name as create_name,
+        IFNULL(pc.category_cn_name,'未分组') AS pdCategory,
+        count(bpob.order_id) AS orderNum,
+        SUM(bpop.base_currency_product_amount) AS orderAmount
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_product bpop on bpob.order_id = bpop.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        LEFT JOIN pd_base_category pbc on pbc.pd_id = bpss.pd_id
+        LEFT JOIN pd_category pc on pc.category_id = pbc.category_id
+        LEFT JOIN sys_user su on bpob.prepared_by = su.user_id
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.order_status in (-2,-1,2,3,4)
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY bpob.prepared_by, pdCategory
+    </select>
+    <select id="getPurchaseOrderStatusDetail"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseOrderStatusDetailRespRespVo">
+        SELECT t1.create_by,
+        t1.create_name,
+        SUM(IF(order_status = 1, base_currency_amount, 0)) AS unCompletedAmount,
+        ROUND((SUM(IF(order_status = 1, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2 ) AS
+        unCompletedAmountPercent,
+        COUNT(CASE WHEN order_status = 1 THEN order_id END) AS unCompletedNum,
+        ROUND((COUNT(CASE WHEN order_status = 1 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        unCompletedNumPercent,
+        SUM(IF(order_status = 2, base_currency_amount, 0)) AS executeAmount,
+        ROUND((SUM(IF(order_status = 2, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2 ) AS
+        executeAmountPercent,
+        COUNT(CASE WHEN order_status = 2 THEN order_id END) AS executeNum,
+        ROUND((COUNT(CASE WHEN order_status = 2 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        executeNumPercent,
+        SUM(IF(order_status = 3, base_currency_amount, 0)) AS completedAmount,
+        ROUND((SUM(IF(order_status = 3, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2 ) AS
+        completedAmountPercent,
+        COUNT(CASE WHEN order_status = 3 THEN order_id END) AS completedNum,
+        ROUND((COUNT(CASE WHEN order_status = 3 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        completedNumPercent,
+        SUM(IF(order_status = 5, base_currency_amount, 0)) AS cancelledAmount,
+        ROUND((SUM(IF(order_status = 5, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2 ) AS
+        cancelledAmountPercent,
+        COUNT(CASE WHEN order_status = 5 THEN order_id END) AS cancelledNum,
+        ROUND((COUNT(CASE WHEN order_status = 5 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        cancelledNumPercent,
+        SUM(IF(order_status = 4, base_currency_amount, 0)) AS closedAmount,
+        ROUND((SUM(IF(order_status = 4, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2 ) AS
+        closedAmountPercent,
+        COUNT(CASE WHEN order_status = 4 THEN order_id END) AS closedNum,
+        ROUND((COUNT(CASE WHEN order_status = 4 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        closedNumPercent,
+        SUM(IF(order_status = -1, base_currency_amount, 0)) AS toCancelAmount,
+        ROUND((SUM(IF(order_status = -1, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2 ) AS
+        toCancelAmountPercent,
+        COUNT(CASE WHEN order_status = -1 THEN order_id END) AS toCancelNum,
+        ROUND((COUNT(CASE WHEN order_status = -1 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        toCancelNumPercent,
+        SUM(IF(order_status = -2, base_currency_amount, 0)) AS toCloseAmount,
+        ROUND((SUM(IF(order_status = -2, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2 ) AS
+        toCloseAmountPercent,
+        COUNT(CASE WHEN order_status = -2 THEN order_id END) AS toCloseNum,
+        ROUND((COUNT(CASE WHEN order_status = -2 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        toCloseNumPercent,
+        COUNT(CASE WHEN payment_status = 4 THEN order_id END) AS noPaymentNum,
+        IFNULL(ROUND((COUNT(CASE WHEN payment_status = 4 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2), 0)
+        AS noPaymentNumPercent
+        FROM (
+        SELECT
+        bpob.order_id,
+        bpob.prepared_by as create_by,
+        su.real_name as create_name,
+        bpob.order_status,
+        bpob.payment_status,
+        bpob.base_currency_amount,
+        SUM(bpob.base_currency_amount) OVER() as totalAmount,
+        COUNT(bpob.order_id) OVER() as totalNum
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN sys_user su on bpob.prepared_by = su.user_id
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.purchase_type != 4
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        ) AS t1
+        GROUP BY t1.create_by
+        ORDER BY
+        <if test="reqVo.sortCategory != null and reqVo.sortField != null and reqVo.sortField != ''">
+            ${reqVo.sortField} ${reqVo.sortMark},
+        </if>
+        t1.create_by DESC
+    </select>
+    <select id="getPurchasePayStatusDetail"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchasePayStatusDetailRespRespVo">
+        SELECT t1.create_by,
+        t1.create_name,
+        SUM(IF(payment_status = 1, base_currency_amount, 0)) AS paidAmount,
+        IFNULL(ROUND((SUM(IF(payment_status = 1, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2), 0) AS
+        paidAmountPercent,
+        COUNT(CASE WHEN payment_status = 1 THEN order_id END) AS paidNum,
+        ROUND((COUNT(CASE WHEN payment_status = 1 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        paidNumPercent,
+        SUM(IF(payment_status = 2, base_currency_amount, 0)) AS partPayAmount,
+        IFNULL(ROUND((SUM(IF(payment_status = 2, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2), 0) AS
+        partPayAmountPercent,
+        COUNT(CASE WHEN payment_status = 2 THEN order_id END) AS partPayNum,
+        ROUND((COUNT(CASE WHEN payment_status = 2 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        partPayNumPercent,
+        SUM(IF(payment_status = 3, base_currency_amount, 0)) AS unPayAmount,
+        IFNULL(ROUND((SUM(IF(payment_status = 3, base_currency_amount, 0)) / NULLIF(totalAmount, 0)) * 100, 2), 0) AS
+        unPayAmountPercent,
+        COUNT(CASE WHEN payment_status = 3 THEN order_id END) AS unPayNum,
+        ROUND((COUNT(CASE WHEN payment_status = 3 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2 ) AS
+        unPayNumPercent,
+        COUNT(CASE WHEN payment_status = 4 THEN order_id END) AS noPaymentNum,
+        IFNULL(ROUND((COUNT(CASE WHEN payment_status = 4 THEN order_id END) / NULLIF(totalNum, 0)) * 100, 2), 0)
+        AS noPaymentNumPercent
+        FROM (
+        SELECT
+        bpob.order_id,
+        bpob.prepared_by as create_by,
+        su.real_name as create_name,
+        bpob.payment_status,
+        bpob.base_currency_amount,
+        SUM(bpob.base_currency_amount) OVER() as totalAmount,
+        COUNT(bpob.order_id) OVER() as totalNum
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN sys_user su on bpob.prepared_by = su.user_id
+        <where>
+            bpob.delete_flag = 0
+            AND bpob.order_status IN (-2, -1, 2, 3, 4, 8)
+            AND bpob.purchase_type != 4
+            AND bpob.prepared_by != -1
+            AND bpob.org_id = #{reqVo.orgId}
+            <if test="reqVo.startTime != null and reqVo.endTime != null">
+                AND bpob.create_time &gt;= #{reqVo.startTime}
+                AND bpob.create_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+                AND bpob.prepared_by IN
+                <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        ) AS t1
+        GROUP BY t1.create_by
+        ORDER BY
+        <if test="reqVo.sortField != null and reqVo.sortField != ''">
+            ${reqVo.sortField} ${reqVo.sortMark},
+        </if>
+        t1.create_by DESC
+    </select>
+
+    <select id="queryFactoryShipmentsByOrderIds" resultType="com.huake.erp.model.base.vo.DoubleLongVO">
+        SELECT DISTINCT
+        bpob.order_id AS firstId,
+        bfio.notice_id AS secondId
+        FROM biz_purchase_order_base bpob
+        INNER JOIN biz_factory_invoice_order bfio ON bfio.source_order_id = bpob.order_id
+        <where>
+            bpob.order_id IN
+            <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="queryInventoryReminderByOrderIds" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        bpob.order_id AS id,
+        biro.logistics_num as value
+        FROM biz_purchase_order_base bpob
+        INNER JOIN biz_inventory_reminder_order biro ON biro.source_order_id = bpob.order_id
+        WHERE bpob.order_id IN
+        <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="getPurchaseOrderAnalysisReportTotal"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseOrderAnalysisReportTotalRespVO">
+        SELECT
+        t1.exportPurchaseOrderTotalCount,
+        t1.exportPurchaseTotalAmount,
+        t1.inSalePurchaseOrderTotalCount,
+        t1.inSalePurchaseTotalAmount,
+        t1.inventoryPurchaseOrderTotalCount,
+        t1.inventoryPurchaseTotalAmount,
+        t1.otherPurchaseOrderTotalCount,
+        t1.otherPurchaseTotalAmount,
+        t1.purchaseOrderTotalCount,
+        t1.purchaseTotalAmount,
+        t1.mergePurchaseOrderTotalCount,
+        t1.mergePurchaseTotalAmount
+        FROM (SELECT
+        COUNT(CASE WHEN purchase_type = 0 AND is_sub_bill = false THEN order_id END) AS exportPurchaseOrderTotalCount, -- 出口采购单数（未合并子单）
+        SUM(IF(purchase_type = 0 AND is_sub_bill = false, total_order_amount, 0)) AS exportPurchaseTotalAmount, -- 出口采购总额（未合并子单）
+        COUNT(CASE WHEN purchase_type = 1 AND is_sub_bill = false THEN order_id END) AS inSalePurchaseOrderTotalCount, -- 内销采购单数（未合并子单）
+        SUM(IF(purchase_type = 1 AND is_sub_bill = false, total_order_amount, 0)) AS inSalePurchaseTotalAmount, -- 内销采购总额（未合并子单）
+        COUNT(CASE WHEN purchase_type = 2 AND is_sub_bill = false THEN order_id END) AS inventoryPurchaseOrderTotalCount, -- 库存采购数量（未合并子单）
+        SUM(IF(purchase_type = 2 AND is_sub_bill = false, total_order_amount, 0)) AS inventoryPurchaseTotalAmount, -- 库存采购总额（未合并子单）
+        COUNT(CASE WHEN purchase_type = 3 AND is_sub_bill = false THEN order_id END) AS otherPurchaseOrderTotalCount, -- 其他采购数量（未合并子单）
+        SUM(IF(purchase_type = 3 AND is_sub_bill = false, total_order_amount, 0)) AS otherPurchaseTotalAmount, -- 其他采购总额（未合并子单）
+        COUNT(CASE WHEN is_sub_bill = false THEN order_id END) AS purchaseOrderTotalCount, -- 订单总数（未合并子单 + 合并母单，与采购订单列表口径一致）
+        SUM(IF(is_sub_bill = false, total_order_amount, 0)) AS purchaseTotalAmount, -- 订单总额（未合并子单 + 合并母单）
+        COUNT(CASE WHEN purchase_type = 4 THEN order_id END) AS mergePurchaseOrderTotalCount, -- 合并采购单数
+        SUM(IF(purchase_type = 4, total_order_amount, 0)) AS mergePurchaseTotalAmount -- 合并采购总额
+        FROM (SELECT DISTINCT
+        bpob.purchase_type,
+        bpob.order_id,
+        bpob.is_sub_bill,
+        bpob.base_currency_amount AS total_order_amount
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN sys_user_dept sud ON bpob.prepared_by = sud.user_id
+        LEFT JOIN sys_dept sd ON sud.dept_id = sd.dept_id AND sd.org_id = #{reqVo.orgId}
+        WHERE bpob.delete_flag = 0
+        AND bpob.order_status IN (-2, -1, 2, 3, 4, 8)
+        AND bpob.prepared_by != -1
+        AND bpob.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null and reqVo.endTime != null">
+            AND bpob.create_time &gt;= #{reqVo.startTime}
+            AND bpob.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.funnelDeptIds != null and reqVo.funnelDeptIds.size() > 0">
+            AND sd.dept_id IN
+            <foreach collection="reqVo.funnelDeptIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+            AND bpob.prepared_by IN
+            <foreach collection="reqVo.createIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.createNames != null and reqVo.createNames.size() > 0">
+            AND bpob.prepared_name IN
+            <foreach collection="reqVo.createNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        ) base_data) t1
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        <where>
+            <if test="reqVo.orderId != null">
+                AND bpob.order_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND bpob.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission"/>
+            and bpob.delete_flag = 0
+        </where>
+    </select>
+
+
+    <!--数据范围权限-->
+    <sql id="permission">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            bcu.user_id in
+            <foreach collection="reqVo.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                #{userId}
+            </foreach>
+            or
+            (
+            bpob.create_by in
+            <foreach collection="reqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            and bpob.create_by != -1
+            )
+            or
+            bpob.prepared_by in
+            <foreach collection="reqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            <if test="reqVo.userId != null">
+                or bpob.cooperation_by = #{reqVo.userId}
+            </if>
+            or
+            bpob.follower_id in
+            <foreach collection="reqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <select id="choiceBill" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT bpob.order_id AS billId,
+        bpob.order_code AS billCode,
+        3 AS billType,
+        bpob.order_status AS billStatus,
+        bpob.supplier_id AS commonId,
+        bpob.supplier_name AS commonName,
+        bpob.currency_id AS currencyId,
+        bpob.currency_name AS currencyName,
+        bpob.total_order_amount AS amount,
+        bpob.base_currency_amount AS BaseCurrencyAmount,
+        bpob.prepared_by AS preparedBy,
+        bpob.prepared_name AS preparedName,
+        bpob.cooperation_by AS cooperationBy,
+        su.real_name AS cooperationName,
+        bpof.is_tax AS tax,
+        bpob.sale_order_id  AS saleOrderId,
+        bpob.sale_order_code AS saleOrderCode,
+        bpob.sale_order_type AS saleOrderType
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_finance bpof ON bpof.purchase_id = bpob.order_id
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN sys_user su ON su.user_id = bpob.cooperation_by
+        <where>
+            bpob.order_status IN (2, 3, 4, -2)
+            AND bpob.delete_flag = 0
+            AND bpob.sale_order_type != -1
+            AND bpob.org_id = #{reqVO.orgId}
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (
+                bpob.order_code LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bpob.supplier_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bpob.prepared_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR su.real_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                )
+            </if>
+            <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+                and (
+                bcu.user_id in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+                or
+                (
+                bpob.create_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                and bpob.create_by != -1
+                )
+                or
+                bpob.prepared_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                <if test="reqVO.currentUserId != null">
+                    or bpob.cooperation_by = #{reqVO.currentUserId}
+                </if>
+                )
+            </if>
+        </where>
+        ORDER BY bpob.create_time DESC, bpob.order_id DESC
+    </select>
+
+    <!-- 查询当前用户权限范围内采购订单关联的来源销售订单id（用于付款申请选单扩充可见范围） -->
+    <select id="listPermittedSourceSaleOrderIds" resultType="java.lang.Long">
+        SELECT DISTINCT bpob.sale_order_id
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        WHERE bpob.delete_flag = 0
+        AND bpob.org_id = #{reqVO.orgId}
+        AND bpob.sale_order_type = #{saleOrderType}
+        AND bpob.sale_order_id IS NOT NULL
+        <!-- 无权限范围限制（如组织总经理）时主查询本身不过滤，无需扩充，返回空即可 -->
+        <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+            AND (
+            bcu.user_id in
+            <foreach collection="reqVO.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                #{userId}
+            </foreach>
+            or
+            (
+            bpob.create_by in
+            <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            and bpob.create_by != -1
+            )
+            or
+            bpob.prepared_by in
+            <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            <if test="reqVO.currentUserId != null">
+                or bpob.cooperation_by = #{reqVO.currentUserId}
+            </if>
+            )
+        </if>
+        <if test="reqVO.userIdsPermission == null or reqVO.userIdsPermission.size() == 0">
+            AND 1 = 0
+        </if>
+    </select>
+
+    <sql id="list_by_bill_type_column">
+        bpob.order_id,
+        bpob.master_order_id,
+        bpob.order_code,
+        bpob.order_date,
+        bpob.purchase_type,
+        bpob.order_status,
+        bpob.request_status,
+        bpob.flow_state,
+        bpob.supplier_id,
+        bpob.supplier_name,
+        bpob.supplier_code,
+        bpob.currency_name,
+        bpot.delivery_date,
+        bpob.contact_num,
+        bpob.total_order_amount,
+        bpob.sale_order_id,
+        bpob.sale_order_code,
+        bpob.sale_order_by,
+        bpob.sale_order_type,
+        bpob.source_order_code,
+        bpob.source_order_by,
+        bpob.entry_status,
+        bpob.payment_status,
+        bpob.invoice_status,
+        bpob.remark,
+        bpob.create_by,
+        bpob.create_name,
+        bpob.create_time,
+        bpob.update_time,
+        bpob.order_freeze_status,
+        bpob.prepared_by,
+        bpob.prepared_name,
+        bpob.cooperation_by,
+        bpob.dept_id,
+        bpob.dept_name,
+        bpob.company_name,
+        bpob.is_key_point_mark,
+        bpob.follower_id
+    </sql>
+
+    <select id="findListByBillType" resultType="com.huake.erp.business.vo.resp.BizPurchaseOrderListVo">
+        SELECT DISTINCT
+        *
+        FROM (
+        <if test="reqVo.billType != null and reqVo.billType.size() > 0">
+            <if test="reqVo.billType.contains(1)">
+                SELECT DISTINCT
+                <include refid="list_by_bill_type_column"/>
+                FROM biz_purchase_order_base bpob
+                LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+                LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+                <where>
+                    AND bpob.sale_order_type = -1
+                    <if test="reqVo.orgId != null">
+                        AND bpob.org_id = #{reqVo.orgId}
+                    </if>
+                    <!-- 数据范围过滤 -->
+                    <include refid="permission"/>
+                    <include refid="queryParam"/>
+                    AND bpob.delete_flag = 0
+                    AND bpob.is_sub_bill = false
+                </where>
+            </if>
+            <if test="reqVo.billType.contains(1) and reqVo.billType.contains(2)">
+                UNION ALL
+            </if>
+            <if test="reqVo.billType.contains(2)">
+                SELECT DISTINCT
+                <include refid="list_by_bill_type_column"/>
+                FROM biz_purchase_order_base bpob
+                LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+                LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+                LEFT JOIN biz_export_order_base beob ON bpob.sale_order_id = beob.id
+                LEFT JOIN biz_domestic_order_base bdob ON bpob.sale_order_id = bdob.order_id
+                <where>
+                    AND (beob.is_factory_direct = true
+                    OR
+                    bdob.is_factory_direct = true)
+                    <if test="reqVo.orgId != null">
+                        AND bpob.org_id = #{reqVo.orgId}
+                    </if>
+                    <!-- 数据范围过滤 -->
+                    <include refid="permission"/>
+                    <include refid="queryParam"/>
+                    AND bpob.delete_flag = 0
+                    AND bpob.is_sub_bill = false
+                </where>
+            </if>
+            <if test="(reqVo.billType.contains(1) or reqVo.billType.contains(2)) and reqVo.billType.contains(3)">
+                UNION ALL
+            </if>
+            <if test="reqVo.billType.contains(3)">
+                SELECT DISTINCT
+                <include refid="list_by_bill_type_column"/>
+                FROM biz_purchase_order_base bpob
+                LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+                LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+                <where>
+                    AND bpob.is_key_point_mark = true
+                    <if test="reqVo.orgId != null">
+                        AND bpob.org_id = #{reqVo.orgId}
+                    </if>
+                    <!-- 数据范围过滤 -->
+                    <include refid="permission"/>
+                    <include refid="queryParam"/>
+                    AND bpob.delete_flag = 0
+                    AND bpob.is_sub_bill = false
+                </where>
+            </if>
+            <if test="(reqVo.billType.contains(1) or reqVo.billType.contains(2) or reqVo.billType.contains(3)) and reqVo.billType.contains(4)">
+                UNION ALL
+            </if>
+            <if test="reqVo.billType.contains(4)">
+                SELECT DISTINCT
+                <include refid="list_by_bill_type_column"/>
+                FROM biz_purchase_order_base bpob
+                LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+                LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+                LEFT JOIN biz_export_order_base beob ON bpob.sale_order_id = beob.id
+                LEFT JOIN biz_domestic_order_base bdob ON bpob.sale_order_id = bdob.order_id
+                <where>
+                    <!-- 不属于类型1 -->
+                    (bpob.sale_order_type != -1 OR bpob.sale_order_type IS NULL)
+
+                    <!-- 不属于类型3 -->
+                    AND (bpob.is_key_point_mark = false OR bpob.is_key_point_mark IS NULL)
+
+                    <!-- 不属于类型2：出口单和内贸单都不存在，或存在但都不是直发 -->
+                    AND (
+                    (beob.id IS NULL OR beob.is_factory_direct = false OR beob.is_factory_direct IS NULL)
+                    AND
+                    (bdob.order_id IS NULL OR bdob.is_factory_direct = false OR bdob.is_factory_direct IS NULL)
+                    )
+                    <if test="reqVo.orgId != null">
+                        AND bpob.org_id = #{reqVo.orgId}
+                    </if>
+                    <!-- 数据范围过滤 -->
+                    <include refid="permission"/>
+                    <include refid="queryParam"/>
+                    AND bpob.delete_flag = 0
+                    AND bpob.is_sub_bill = false
+                </where>
+            </if>
+        </if>
+        ) t1
+        ORDER BY
+        CASE WHEN t1.order_status = 8 THEN 0 ELSE 1 END,
+        <if test="reqVo.orderDateSortMark == 1">
+            t1.order_date,
+        </if>
+        <if test="reqVo.orderDateSortMark == 0">
+            t1.order_date desc,
+        </if>
+        <if test="reqVo.deliveryDateSortMark == 1">
+            t1.delivery_date,
+        </if>
+        <if test="reqVo.deliveryDateSortMark == 0">
+            t1.delivery_date desc,
+        </if>
+        <if test="reqVo.createTimeMark == 1">
+            t1.create_time asc,
+        </if>
+        <if test="reqVo.createTimeMark == 0">
+            t1.create_time desc,
+        </if>
+        t1.order_status, t1.update_time desc, t1.order_date
+    </select>
+
+    <select id="choiceBillOtherReceipt" resultType="com.huake.erp.fms.vo.resp.FmsOtherReceiptChoiceBillRespVo">
+        SELECT DISTINCT bpob.order_id AS orderId,
+        bpob.order_code AS orderCode,
+        3 AS orderType,
+        bpob.supplier_id AS commonId,
+        bpob.supplier_name AS commonName,
+        bpob.currency_id AS currencyId,
+        bpob.currency_name AS currencyName,
+        bpob.total_order_amount AS amount,
+        bpob.prepared_by AS preparedBy,
+        bpob.prepared_name AS preparedName,
+        bpob.cooperation_by AS cooperationBy,
+        su.real_name AS cooperationName
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_finance bpof ON bpof.purchase_id = bpob.order_id
+        LEFT JOIN bp_charge_user bcu ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN sys_user su ON su.user_id = bpob.cooperation_by
+        <where>
+            bpob.order_status IN
+            <foreach collection="reqVO.billStatusList" item="billStatus" index="index" separator="," open="(" close=")">
+                #{billStatus}
+            </foreach>
+            AND bpob.delete_flag = 0
+            AND bpob.is_sub_bill = false
+            AND bpob.org_id = #{reqVO.orgId}
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (
+                bpob.order_code LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bpob.supplier_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bpob.prepared_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR su.real_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                )
+            </if>
+            <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+                and (
+                bcu.user_id in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+                or
+                (
+                bpob.create_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                and bpob.create_by != -1
+                )
+                or
+                bpob.prepared_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                <if test="reqVO.currentUserId != null">
+                    or bpob.cooperation_by = #{reqVO.currentUserId}
+                </if>
+                )
+            </if>
+        </where>
+        ORDER BY bpob.create_time DESC, bpob.order_id DESC
+    </select>
+
+    <select id="selectPurchaseOrderCreatorForInputInvoice" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT  DISTINCT IFNULL(bpob.prepared_by, -99)            AS userId,
+            IFNULL(su.real_name, bpob.prepared_name) AS realName
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN sys_user su on su.user_id = bpob.prepared_by
+        LEFT JOIN bp_charge_user bcu
+        ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        <where>
+            bpob.order_status IN (2, 3, 4) AND bpob.base_currency_amount > 0
+            <if test="reqVo.orgId != null">
+                AND bpob.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            AND bpob.delete_flag = 0
+            <!-- 查询普通单和子单，合并采购的母单不展示，由其子单代替 -->
+            AND (
+            bpob.is_sub_bill = true
+            OR bpob.sale_order_type != -1
+            OR bpob.sale_order_type IS NULL
+            )
+            AND bpob.supplier_id = #{reqVo.businessPartnerId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bpob.order_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR bpob.prepared_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <!-- 一个来源单只能对应一张进项发票，已被占用的源单不再展示 -->
+            AND NOT EXISTS (
+                SELECT 1 FROM fms_input_invoice fii
+                WHERE fii.delete_flag = 0
+                  AND fii.rel_order_id = bpob.order_id
+                  AND fii.rel_order_type = 3
+            )
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN bpob.prepared_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end,
+        bpob.prepared_by ASC
+    </select>
+
+    <select id="selectPurchaseOrderForInputInvoice" resultType="com.huake.erp.fms.vo.resp.FmsInputRelOrderPageRespVo">
+        SELECT DISTINCT bpob.order_id             AS relOrderId,
+        bpob.order_code           AS relOrderCode,
+        3                         AS relOrderType,
+        bpob.version              AS relOrderVersion,
+        bpob.submit_date_rate     AS relSubmitDateRate,
+        bpob.prepared_by          AS relOrderCreateBy,
+        bpob.prepared_name        AS relOrderCreateName,
+        bpob.total_order_amount   AS relOrderAmount,
+        bpob.order_date           AS orderDate,
+        bpob.currency_name        AS relOrderCurrency,
+        bpob.base_currency_amount AS relBaseCurrencyAmount,
+        IFNULL(fii.un_invoiced_amount, bpob.base_currency_amount) AS unInvoicedAmount,
+        IFNULL(fii.invoiced_amount, 0) AS invoicedAmount
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu
+        ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN fms_input_invoice fii on fii.rel_order_id = bpob.order_id AND fii.rel_order_type = 3 AND fii.delete_flag = 0
+        <where>
+            bpob.order_status IN (2, 3, 4) AND bpob.base_currency_amount > 0
+            <if test="reqVo.orgId != null">
+                AND bpob.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            AND bpob.delete_flag = 0
+            <!-- 查询普通单和子单，合并采购的母单不展示，由其子单代替 -->
+            AND (
+            bpob.is_sub_bill = true
+            OR bpob.sale_order_type != -1
+            OR bpob.sale_order_type IS NULL
+            )
+            AND bpob.supplier_id = #{reqVo.businessPartnerId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bpob.order_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR bpob.prepared_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.creators != null and reqVo.creators.size() > 0">
+                AND bpob.prepared_by in
+                <foreach collection="reqVo.creators" item="creator" index="index" separator="," open="(" close=")">
+                    #{creator}
+                </foreach>
+            </if>
+            <!-- 一个来源单只能对应一张进项发票，已被占用的源单不再展示 -->
+            AND NOT EXISTS (
+            SELECT 1 FROM fms_input_invoice fii
+            WHERE fii.delete_flag = 0
+            AND fii.rel_order_id = bpob.order_id
+            AND fii.rel_order_type = 3
+            )
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        <choose>
+                            <!--单据状态 bill_status-->
+                            <when test="sort.sortKey == 'relBaseCurrencyAmount'">
+                                relBaseCurrencyAmount ${sort.sortValue}
+                            </when>
+                            <!--收票状态 invoice_status-->
+                            <when test="sort.sortKey == 'invoicedAmount'">
+                                invoicedAmount ${sort.sortValue}
+                            </when>
+                            <!--源单类型 source_order_type-->
+                            <when test="sort.sortKey == 'unInvoicedAmount'">
+                                unInvoicedAmount ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'orderDate'">
+                                orderDate ${sort.sortValue}
+                            </when>
+                        </choose>
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY
+                bpob.order_status, bpob.update_time desc, bpob.order_date
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getSourceSaleOrderDeclareCustom" resultType="com.huake.erp.model.base.vo.DownListTypeVo">
+        SELECT   bpob.order_id as id,
+                 beot.is_declare_customs as isTrue
+        FROM  biz_purchase_order_base bpob
+                  LEFT JOIN biz_export_order_trade beot on beot.export_od_id = bpob.sale_order_id and bpob.sale_order_type = 13
+        WHERE bpob.order_id in
+        <foreach collection="purchaseIds" item="purchaseId" index="index" open="(" close=")" separator=",">
+            #{purchaseId}
+        </foreach>
+    </select>
+
+    <select id="selectPurchaseOrderForInvoiceNotification" resultType="com.huake.erp.fms.vo.resp.FmsPurchaseListRespVo">
+        SELECT  bpob.order_id             AS relOrderId,
+        bpob.order_code           AS relOrderCode,
+        3                         AS relOrderType,
+        bpob.version              AS relOrderVersion,
+        bpob.submit_date_rate     AS relSubmitDateRate,
+        bpob.prepared_by          AS relOrderCreateBy,
+        bpob.prepared_name        AS relOrderCreateName,
+        bpob.total_order_amount   AS relOrderAmount,
+        bpob.currency_name        AS relOrderCurrency,
+        bpob.base_currency_amount AS relBaseCurrencyAmount,
+        bpob.order_date           AS orderDate,
+        IFNULL(fii.un_invoiced_amount, bpob.base_currency_amount) AS unInvoicedAmount,
+        IFNULL(fii.invoiced_amount, 0) AS invoicedAmount,
+        beot.is_declare_customs   AS isDeclareCustoms
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN bp_charge_user bcu
+        ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN fms_input_invoice fii on fii.rel_order_id = bpob.order_id and fii.rel_order_type = 3 AND fii.delete_flag = 0
+        LEFT JOIN biz_export_order_trade beot on beot.export_od_id = bpob.sale_order_id and bpob.sale_order_type = 13
+        <where>bpob.invoice_status in (1, 2)
+            AND bpob.order_status in (2, 3, 4)
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            AND bpob.delete_flag = 0
+            <!-- 子单 -->
+            AND ( bpob.is_sub_bill = true
+            OR bpob.sale_order_type != -1
+            OR bpob.sale_order_type IS NULL
+            )
+            AND bpob.org_id = #{reqVo.orgId}
+            AND bpob.supplier_id = #{reqVo.businessPartnerId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bpob.order_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR bpob.prepared_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.creators != null and reqVo.creators.size() > 0">
+                AND bpob.prepared_by in
+                <foreach collection="reqVo.creators" item="creator" index="index" separator="," open="(" close=")">
+                    #{creator}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY bpob.order_id
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        <choose>
+                            <!--单据状态 bill_status-->
+                            <when test="sort.sortKey == 'relBaseCurrencyAmount'">
+                                relBaseCurrencyAmount ${sort.sortValue}
+                            </when>
+                            <!--收票状态 invoice_status-->
+                            <when test="sort.sortKey == 'invoicedAmount'">
+                                invoicedAmount ${sort.sortValue}
+                            </when>
+                            <!--源单类型 source_order_type-->
+                            <when test="sort.sortKey == 'unInvoicedAmount'">
+                                unInvoicedAmount ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'orderDate'">
+                                orderDate ${sort.sortValue}
+                            </when>
+                        </choose>
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY
+                bpob.order_status, bpob.update_time desc, bpob.order_date
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <select id="selectPurchaseOrderCreatorForInvoiceNotification" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(bpob.prepared_by, -99)            AS userId,
+                        IFNULL(su.real_name, bpob.prepared_name) AS realName
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN sys_user su on su.user_id = bpob.prepared_by
+        LEFT JOIN bp_charge_user bcu
+        ON bpob.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        <where>bpob.invoice_status in (1, 2)
+            AND bpob.order_status in (2, 3)
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            AND bpob.delete_flag = 0
+            <!-- 子单 -->
+            AND ( bpob.is_sub_bill = true
+            OR bpob.sale_order_type != -1
+            OR bpob.sale_order_type IS NULL
+            )
+            AND bpob.org_id = #{reqVo.orgId}
+            AND bpob.supplier_id = #{reqVo.businessPartnerId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bpob.order_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR bpob.prepared_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN bpob.prepared_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end,
+        bpob.prepared_by ASC
+    </select>
+
+    <!-- GGXM-4782：有效采购主单先独立取数，产品行不能放大主单金额和单数。
+         CTE逐级传递并分组tenant_id，供现有租户拦截器改写使用，业务SQL不另写租户过滤。 -->
+    <sql id="supplier_report_purchase_ctes">
+        purchase_headers AS (
+        SELECT bpob.tenant_id, bpob.order_id, bpob.supplier_id, bpob.order_code, bpob.order_date,
+        bpob.base_currency_amount, bpob.total_order_amount, bpob.currency_id, bpob.currency_name,
+        bpob.order_status, bpob.flow_state, bpob.entry_status, bpob.payment_status, bpob.invoice_status
+        FROM biz_purchase_order_base bpob
+        WHERE bpob.delete_flag = 0 AND bpob.purchase_type != 4
+        AND bpob.order_status IN (-2, -1, 2, 3, 4)
+        AND bpob.create_time IS NOT NULL AND bpob.order_date IS NOT NULL
+        AND bpob.org_id = #{reqVo.orgId}
+        AND bpob.order_date BETWEEN #{reqVo.startTime} AND #{reqVo.endTime}
+        ${reqVo.params.purchaseScope}
+        <include refid="supplier_report_supplier_filter">
+            <property name="supplierColumn" value="bpob.supplier_id"/>
+        </include>
+        AND EXISTS (SELECT 1 FROM biz_purchase_order_product product WHERE product.purchase_id = bpob.order_id)
+        ),
+        purchase_lines AS (
+        SELECT h.tenant_id, h.supplier_id, p.id, snapshot.pd_code,
+        IFNULL(p.purchase_num, 0) + IFNULL(p.giveaway_num, 0) AS purchase_num,
+        p.base_currency_product_amount AS product_amount
+        FROM purchase_headers h
+        INNER JOIN biz_purchase_order_product p ON p.purchase_id = h.order_id
+        LEFT JOIN biz_product_spu_snapshot snapshot ON snapshot.spu_snapshot_id = p.spu_snapshot_id
+        ),
+        purchase_kinds AS (
+        SELECT tenant_id, supplier_id, pd_code, SUM(purchase_num) AS purchase_num,
+        IFNULL(SUM(product_amount), 0) AS product_amount
+        FROM purchase_lines
+        GROUP BY tenant_id, supplier_id, pd_code
+        ),
+        purchase_stats AS (
+        SELECT tenant_id, supplier_id, IFNULL(SUM(base_currency_amount), 0) AS order_total,
+        COUNT(DISTINCT order_id) AS order_count,
+        ROUND(IFNULL(SUM(base_currency_amount), 0) / NULLIF(COUNT(DISTINCT order_id), 0), 2) AS order_average
+        FROM purchase_headers
+        GROUP BY tenant_id, supplier_id
+        ),
+        purchase_product_stats AS (
+        SELECT tenant_id, supplier_id, SUM(purchase_num) AS purchase_num, SUM(product_amount) AS product_amount,
+        COUNT(*) AS product_kinds
+        FROM purchase_kinds
+        GROUP BY tenant_id, supplier_id
+        )
+    </sql>
+
+    <!-- 筛选供货商只影响分子和对应明细，售后问题率分母不引用此片段。 -->
+    <sql id="supplier_report_supplier_filter">
+        <if test="reqVo.supplierId != null">
+            AND ${supplierColumn} = #{reqVo.supplierId}
+        </if>
+        <if test="reqVo.supplierIds != null and reqVo.supplierIds.size() > 0">
+            AND ${supplierColumn} IN
+            <foreach collection="reqVo.supplierIds" item="supplierId" open="(" close=")" separator=",">
+                #{supplierId}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 售后基础单据不限制供货商，作为相同日期、组织、创建人权限的完整问题率分母。 -->
+    <sql id="supplier_report_after_sales_ctes">
+        after_sales_headers AS (
+        SELECT aso.tenant_id, aso.id, aso.bill_code, aso.bill_date, aso.bill_status, aso.source_bill_type,
+        aso.source_bill_id
+        FROM biz_after_sales_order aso
+        WHERE aso.delete_flag = 0 AND aso.org_id = #{reqVo.orgId}
+        AND aso.bill_date BETWEEN #{reqVo.startTime} AND #{reqVo.endTime}
+        <!-- 保留原售后列表的创建人数据范围及工程师本人可见条件。 -->
+        <if test="reqVo.params.afterSalesScope != null and reqVo.params.afterSalesScope != ''">
+            <trim prefix="AND (" prefixOverrides="AND |and " suffix=")">
+                ${reqVo.params.afterSalesScope}
+                OR aso.engineer_ids LIKE CONCAT('%', #{reqVo.userId}, '%')
+            </trim>
+        </if>
+        ),
+        after_sales_rows AS (
+        SELECT h.tenant_id, h.id AS bill_id, sku.id, sku.bill_product_spu_id, sku.after_sales_reason,
+        sku_snapshot.supplier_id, sku_snapshot.sku_pd_id, sku_snapshot.sku_pd_code
+        FROM after_sales_headers h
+        INNER JOIN biz_after_sales_order_product_sku sku ON sku.bill_id = h.id
+        INNER JOIN biz_product_sku_snapshot sku_snapshot ON sku_snapshot.sku_snapshot_id = sku.sku_snapshot_id
+        WHERE 1 = 1
+        <include refid="supplier_report_supplier_filter">
+            <property name="supplierColumn" value="sku_snapshot.supplier_id"/>
+        </include>
+        ),
+        after_sales_stats AS (
+        <!-- 明细保留SKU行；卡片、主表和概览按售后单ID去重，不能累加各供货商单数。 -->
+        SELECT tenant_id, supplier_id, COUNT(DISTINCT bill_id) AS bill_count
+        FROM after_sales_rows
+        GROUP BY tenant_id, supplier_id
+        )
+    </sql>
+
+    <!-- 与采购询价产品查询setAuth一致：总经理、参与人或参与人上级可看全部产品。 -->
+    <sql id="supplier_report_inquiry_all_products">
+        (
+        <choose>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.contains(0L)">
+                TRUE
+            </when>
+            <otherwise>
+                (
+                t.source = 3
+                OR EXISTS (
+                SELECT 1 FROM biz_inq_inquiry_person person
+                WHERE person.pur_inquiry_id = t.inquiry_id
+                AND (person.user_id = #{query.userId}
+                <if test="query.userIdsPermission != null and query.userIdsPermission.size() > 0">
+                    OR person.user_id IN
+                    <foreach collection="query.userIdsPermission" item="userId" open="(" close=")" separator=",">
+                        #{userId}
+                    </foreach>
+                </if>
+                )
+                )
+                )
+            </otherwise>
+        </choose>
+        )
+    </sql>
+
+    <sql id="supplier_report_inquiry_conditions">
+        t.delete_flag = 0 AND t.org_id = #{reqVo.orgId}
+        AND t.sheet_time BETWEEN #{reqVo.startTime} AND #{reqVo.endTime}
+        AND parent.is_inquired = 1 AND parent.is_quoted != 2
+        <!-- 新增询价单沿用采购询价团队权限，并以制单人权限控制 source=3；
+             普通询价仍复用原负责人、报价人、参与人权限主体。 -->
+        AND (
+        (t.source = 3 AND
+        <choose>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.contains(0L)">true</when>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.size() > 0">t.prepared_by IN
+                <foreach item="id" collection="query.userIdsPermission" separator="," open="(" close=")">#{id}</foreach>
+            </when>
+            <otherwise>false</otherwise>
+        </choose>
+        )
+        OR (IFNULL(t.source, 0) != 3 AND (
+        <include refid="com.huake.erp.business.dao.inq.InqPurInquirySheetMapper.permission_sql_body"/>
+        ))
+        )
+        <include refid="supplier_report_supplier_filter">
+            <property name="supplierColumn" value="q.supplier_id"/>
+        </include>
+        <!-- 可见主单不等于可见全部产品，非全量角色只看自己负责或报价的原产品。 -->
+        AND (
+        <include refid="supplier_report_inquiry_all_products"/>
+        OR EXISTS (
+        SELECT 1 FROM biz_inq_pur_inquiry_duty_relation duty
+        WHERE duty.inquiry_id = t.inquiry_id AND duty.pd_info_id = parent.inquiry_product_id
+        AND duty.user_id = #{query.userId}
+        )
+        OR EXISTS (
+        SELECT 1 FROM biz_inq_pur_inquiry_product_quotation own_quote
+        WHERE own_quote.inquiry_id = t.inquiry_id AND own_quote.pd_info_id = parent.inquiry_product_id
+        AND own_quote.spu_pd_type = 0 AND own_quote.purchase_quoter_id = #{query.userId}
+        )
+        )
+        <!-- 原参数为false时隔离报价；允许看他人报价也仍须满足上面的产品权限。 -->
+        <if test="reqVo.params.restrictQuotation">
+            AND (
+            <include refid="supplier_report_inquiry_all_products"/>
+            OR q.purchase_quoter_id = #{query.userId})
+        </if>
+    </sql>
+
+    <!-- 普通/推荐报价按类型关联；已建档按pd_id读取当前档案，未建档读取询价产品卡片。
+         档案缺失保留空值，不回退卡片或按名称、编码猜测；数量、单位及金额仍取报价记录。 -->
+    <sql id="supplier_report_inquiry_ctes">
+        inquiry_rows AS (
+        SELECT t.tenant_id, q.id, q.supplier_id, t.inquiry_id, t.sheet_code, t.sheet_time,
+        parent.inquiry_product_id, q.pd_info_id, q.spu_pd_type, parent.pd_id, q.sku_pd_id, q.sku_pd_code,
+        CASE WHEN parent.pd_id IS NULL OR parent.pd_id = 0 THEN parent.pd_code ELSE product.pd_code END AS pd_code,
+        CASE WHEN parent.pd_id IS NULL OR parent.pd_id = 0 THEN parent.pd_cn_name ELSE product.pd_cn_name END AS
+        pd_name,
+        CASE WHEN parent.pd_id IS NULL OR parent.pd_id = 0 THEN parent.specs_cn_name ELSE product.specs_cn_name END AS
+        specs_cn_name,
+        q.pd_number, q.meter_unit_name, q.sale_guidance_price AS inquiry_amount
+        FROM biz_inq_pur_inquiry_sheet t
+        INNER JOIN biz_inq_sale_inquiry_product_spu parent ON parent.pur_inquiry_id = t.inquiry_id
+        INNER JOIN biz_inq_pur_inquiry_product_quotation q
+        ON q.inquiry_id = t.inquiry_id AND q.pd_info_id = parent.inquiry_product_id AND q.spu_pd_type = 0
+        LEFT JOIN pd_info_spu product ON product.pd_id = parent.pd_id
+        AND product.org_id = #{reqVo.orgId} AND product.delete_flag = 0
+        WHERE
+        <include refid="supplier_report_inquiry_conditions"/>
+        UNION ALL
+        SELECT t.tenant_id, q.id, q.supplier_id, t.inquiry_id, t.sheet_code, t.sheet_time,
+        parent.inquiry_product_id, q.pd_info_id, q.spu_pd_type, recommend.pd_id, q.sku_pd_id, q.sku_pd_code,
+        CASE WHEN recommend.pd_id IS NULL OR recommend.pd_id = 0 THEN recommend.pd_code ELSE product.pd_code END AS
+        pd_code,
+        CASE WHEN recommend.pd_id IS NULL OR recommend.pd_id = 0 THEN recommend.pd_cn_name ELSE product.pd_cn_name END
+        AS pd_name,
+        CASE WHEN recommend.pd_id IS NULL OR recommend.pd_id = 0 THEN recommend.specs_cn_name ELSE product.specs_cn_name
+        END AS specs_cn_name,
+        q.pd_number, q.meter_unit_name, q.sale_guidance_price AS inquiry_amount
+        FROM biz_inq_pur_inquiry_sheet t
+        INNER JOIN biz_inq_sale_inquiry_product_spu parent ON parent.pur_inquiry_id = t.inquiry_id
+        INNER JOIN biz_inq_pur_inquiry_product_spu_recommend recommend
+        ON recommend.inquiry_id = t.inquiry_id AND recommend.inquiry_product_id = parent.inquiry_product_id
+        INNER JOIN biz_inq_pur_inquiry_product_quotation q
+        ON q.inquiry_id = t.inquiry_id AND q.pd_info_id = recommend.id AND q.spu_pd_type = 1
+        LEFT JOIN pd_info_spu product ON product.pd_id = recommend.pd_id
+        AND product.org_id = #{reqVo.orgId} AND product.delete_flag = 0
+        WHERE
+        <include refid="supplier_report_inquiry_conditions"/>
+        ),
+        inquiry_kinds AS (
+        SELECT tenant_id, supplier_id, pd_code, IFNULL(SUM(inquiry_amount), 0) AS inquiry_amount
+        FROM inquiry_rows
+        <!-- 用户确认：未建档、无编码产品不计种类；频次、金额及逐条报价明细仍保留。 -->
+        WHERE pd_code IS NOT NULL AND TRIM(pd_code) != ''
+        GROUP BY tenant_id, supplier_id, pd_code
+        ),
+        inquiry_stats AS (
+        <!-- 频次按采购询价单去重，金额逐条累计销售指导价，不乘数量。 -->
+        SELECT tenant_id, supplier_id, COUNT(DISTINCT inquiry_id) AS inquiry_frequency,
+        IFNULL(SUM(inquiry_amount), 0) AS inquiry_total
+        FROM inquiry_rows
+        GROUP BY tenant_id, supplier_id
+        ),
+        inquiry_kind_stats AS (
+        SELECT tenant_id, supplier_id, COUNT(*) AS product_kinds
+        FROM inquiry_kinds
+        GROUP BY tenant_id, supplier_id
+        )
+    </sql>
+
+    <!-- 正式路径：询价直接转销售订单，或先转销售报价再通过source_order_id转订单。
+         报价只作为中间单据，不计入成交；销售订单以(类型,ID)识别，不要求成交日在询价日期内。 -->
+    <sql id="supplier_report_conversion_ctes">
+        inquiry_relations AS (
+            SELECT DISTINCT row_data.tenant_id, row_data.id AS quotation_id, row_data.supplier_id,
+                   relation.bill_type, relation.bill_id
+            FROM inquiry_rows row_data
+            INNER JOIN biz_inq_sale_inquiry_relation relation
+                ON relation.inquiry_product_quotation_id = row_data.id AND relation.org_id =
+        #{reqVo.orgId}
+        INNER
+        JOIN
+        biz_inq_sale_inquiry
+        sale_inquiry
+        ON
+        sale_inquiry
+        .
+        inquiry_id
+        =
+        relation
+        .
+        inquiry_id
+        AND
+        sale_inquiry
+        .
+        pur_inquiry_id
+        =
+        row_data
+        .
+        inquiry_id
+        AND
+        sale_inquiry
+        .
+        org_id
+        =
+        #{reqVo.orgId}
+        AND
+        sale_inquiry
+        .
+        delete_flag
+        =
+        0
+        ),
+        converted_orders
+        AS
+        (
+        SELECT
+        r
+        .
+        tenant_id,
+        r
+        .
+        quotation_id,
+        r
+        .
+        supplier_id,
+        12
+        AS
+        order_type,
+        sale
+        .
+        order_id
+        AS
+        order_id,
+        sale
+        .
+        order_code
+        AS
+        order_no
+        FROM
+        inquiry_relations
+        r
+        INNER
+        JOIN
+        biz_domestic_order_base
+        sale
+        ON
+        sale
+        .
+        order_id
+        =
+        r
+        .
+        bill_id
+        AND
+        sale
+        .
+        org_id
+        =
+        #{reqVo.orgId}
+        AND
+        sale
+        .
+        delete_flag
+        =
+        0
+        WHERE
+        r
+        .
+        bill_type
+        =
+        12
+        UNION
+        SELECT
+        r
+        .
+        tenant_id,
+        r
+        .
+        quotation_id,
+        r
+        .
+        supplier_id,
+        13
+        AS
+        order_type,
+        sale
+        .
+        id
+        AS
+        order_id,
+        sale
+        .
+        code
+        AS
+        order_no
+        FROM
+        inquiry_relations
+        r
+        INNER
+        JOIN
+        biz_export_order_base
+        sale
+        ON
+        sale
+        .
+        id
+        =
+        r
+        .
+        bill_id
+        AND
+        sale
+        .
+        org_id
+        =
+        #{reqVo.orgId}
+        AND
+        sale
+        .
+        delete_flag
+        =
+        0
+        WHERE
+        r
+        .
+        bill_type
+        =
+        13
+        UNION
+        SELECT
+        r
+        .
+        tenant_id,
+        r
+        .
+        quotation_id,
+        r
+        .
+        supplier_id,
+        12
+        AS
+        order_type,
+        sale
+        .
+        order_id
+        AS
+        order_id,
+        sale
+        .
+        order_code
+        AS
+        order_no
+        FROM
+        inquiry_relations
+        r
+        INNER
+        JOIN
+        biz_domestic_order_base
+        sale
+        ON
+        sale
+        .
+        source_order_id
+        =
+        r
+        .
+        bill_id
+        AND
+        sale
+        .
+        org_id
+        =
+        #{reqVo.orgId}
+        AND
+        sale
+        .
+        delete_flag
+        =
+        0
+        WHERE
+        r
+        .
+        bill_type
+        =
+        2
+        UNION
+        SELECT
+        r
+        .
+        tenant_id,
+        r
+        .
+        quotation_id,
+        r
+        .
+        supplier_id,
+        13
+        AS
+        order_type,
+        sale
+        .
+        id
+        AS
+        order_id,
+        sale
+        .
+        code
+        AS
+        order_no
+        FROM
+        inquiry_relations
+        r
+        INNER
+        JOIN
+        biz_export_order_base
+        sale
+        ON
+        sale
+        .
+        source_order_id
+        =
+        r
+        .
+        bill_id
+        AND
+        sale
+        .
+        org_id
+        =
+        #{reqVo.orgId}
+        AND
+        sale
+        .
+        delete_flag
+        =
+        0
+        WHERE
+        r
+        .
+        bill_type
+        =
+        2
+        ),
+        conversion_stats
+        AS
+        (
+        SELECT
+        tenant_id,
+        supplier_id,
+        COUNT
+        (
+        DISTINCT
+        order_type,
+        order_id
+        )
+        AS
+        order_count
+        FROM
+        converted_orders
+        GROUP
+        BY
+        tenant_id,
+        supplier_id
+        )
+    </sql>
+
+    <sql id="supplier_report_summary_ctes">
+        <include refid="supplier_report_purchase_ctes"/>,
+        <include refid="supplier_report_after_sales_ctes"/>,
+        <include refid="supplier_report_inquiry_ctes"/>,
+        <include refid="supplier_report_conversion_ctes"/>
+    </sql>
+
+    <sql id="supplier_report_summary_select">
+        SELECT purchase.supplier_id                                                                     AS supplierId,
+               supplier.supplier_code                                                                   AS supplierCode,
+               supplier.supplier_name                                                                   AS supplierName,
+               purchase.order_total                                                                     AS purchaseOrderTotal,
+               purchase.order_count                                                                     AS purchaseOrderCount,
+               purchase.order_average                                                                   AS averageOrderAmount,
+               IFNULL(product.purchase_num, 0)                                                          AS purchasePdNum,
+               IFNULL(product.product_amount, 0)                                                        AS purchasePdAmount,
+               IFNULL(product.product_kinds, 0)                                                         AS purchaseProductKinds,
+               IFNULL(inquiry.inquiry_frequency, 0)                                                     AS inquiryProductFrequency,
+               IFNULL(inquiry.inquiry_total, 0)                                                         AS inquiryProductTotal,
+               IFNULL(ROUND(conversion.order_count / NULLIF(inquiry.inquiry_frequency, 0) * 100, 2),
+                      0)                                                                                AS conversionRate,
+               IFNULL(inquiry_kind.product_kinds, 0)                                                    AS inquiryProductKinds,
+               IFNULL(after_sales.bill_count, 0)                                                        AS salesAfterSalesOrderCount,
+               IFNULL(ROUND(after_sales.bill_count / NULLIF((SELECT COUNT(*) FROM after_sales_headers), 0) * 100, 2), 0)
+                                                                                                        AS salesAfterSalesIssueRate
+        FROM purchase_stats purchase
+                 LEFT JOIN bp_supplier_archives_base supplier ON supplier.supplier_id = purchase.supplier_id
+            AND supplier.org_id = #{reqVo.orgId} AND supplier.delete_flag = 0
+                 LEFT JOIN purchase_product_stats product ON product.supplier_id = purchase.supplier_id
+                 LEFT JOIN inquiry_stats inquiry ON inquiry.supplier_id = purchase.supplier_id
+                 LEFT JOIN inquiry_kind_stats inquiry_kind ON inquiry_kind.supplier_id = purchase.supplier_id
+                 LEFT JOIN conversion_stats conversion ON conversion.supplier_id = purchase.supplier_id
+                 LEFT JOIN after_sales_stats after_sales ON after_sales.supplier_id = purchase.supplier_id
+    </sql>
+
+    <!-- 保留现有sortList协议；字段及方向由Service校验语法，追加唯一键保证跨页稳定。 -->
+    <sql id="supplier_report_sort">
+        ORDER BY
+        <choose>
+            <when test="reqVo.sortList != null and reqVo.sortList.size() > 0">
+                <foreach collection="reqVo.sortList" item="sort" separator=",">
+                    ${sort.sortName} ${sort.sortMark}
+                </foreach>
+            </when>
+            <otherwise>${defaultOrder}</otherwise>
+        </choose>
+        ,
+        ${stableOrder}
+    </sql>
+
+    <select id="supplierSummaryList" resultType="com.huake.erp.report.vo.resp.purchase.SupplierSummaryRespVo">
+        WITH
+        <include refid="supplier_report_summary_ctes"/>
+        <include refid="supplier_report_summary_select"/>
+        <include refid="supplier_report_sort">
+            <property name="defaultOrder" value="purchasePdNum DESC"/>
+            <property name="stableOrder" value="supplierId ASC"/>
+        </include>
+    </select>
+
+    <select id="supplierOverview" resultType="com.huake.erp.report.vo.resp.purchase.SupplierOverviewRespVo">
+        WITH
+        <include refid="supplier_report_summary_ctes"/>
+        <include refid="supplier_report_summary_select"/>
+    </select>
+
+    <select id="getSupplierAnalysisTotal"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseSupplierAnalysisTotalRespVo">
+        WITH<include refid="supplier_report_purchase_ctes"/>,
+        <include refid="supplier_report_after_sales_ctes"/>
+        SELECT IFNULL(SUM(base_currency_amount), 0) AS purchaseOrderTotal,
+        COUNT(DISTINCT order_id) AS purchaseOrderCount,
+        ROUND(IFNULL(SUM(base_currency_amount), 0) / NULLIF(COUNT(DISTINCT order_id), 0), 2) AS averageOrderAmount,
+        (SELECT COUNT(DISTINCT bill_id) FROM after_sales_rows) AS salesAfterSalesOrderCount
+        FROM purchase_headers
+    </select>
+
+    <select id="supplierOrderDetail" resultType="com.huake.erp.report.vo.resp.purchase.SupplierOrderDetailRespVo">
+        WITH
+        <include refid="supplier_report_purchase_ctes"/>
+        SELECT order_id AS orderId, order_code AS orderCode, order_date AS orderDate,
+        total_order_amount AS totalOrderAmount, currency_id AS currencyId, currency_name AS currencyName,
+        base_currency_amount AS baseCurrencyAmount, order_status AS orderStatus, flow_state AS flowState,
+        entry_status AS entryStatus, payment_status AS paymentStatus, invoice_status AS invoiceStatus
+        FROM purchase_headers
+        <where>
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() > 0">
+                order_status IN
+                <foreach collection="reqVo.orderStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.flowState != null and reqVo.flowState.size() > 0">
+                AND flow_state IN
+                <foreach collection="reqVo.flowState" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.entryStatus != null and reqVo.entryStatus.size() > 0">
+                AND entry_status IN
+                <foreach collection="reqVo.entryStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.paymentStatus != null and reqVo.paymentStatus.size() > 0">
+                AND payment_status IN
+                <foreach collection="reqVo.paymentStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.invoiceStatus != null and reqVo.invoiceStatus.size() > 0">
+                AND invoice_status IN
+                <foreach collection="reqVo.invoiceStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+        </where>
+        <include refid="supplier_report_sort">
+            <property name="defaultOrder" value="orderDate DESC"/>
+            <property name="stableOrder" value="orderId DESC"/>
+        </include>
+    </select>
+
+    <select id="supplierProductDetailList"
+            resultType="com.huake.erp.report.vo.resp.purchase.SupplierProductDetailRespVo">
+        WITH
+        <include refid="supplier_report_purchase_ctes"/>
+        <!-- 用户确认：种类按历史产品编码归并，名称、规格取当前产品档案；档案缺失保持空值。 -->
+        SELECT kind.supplier_id AS supplierId, product.pd_id AS pdId, kind.pd_code AS pdCode,
+        product.pd_cn_name AS pdName,
+        product.specs_cn_name AS specsCnName, kind.purchase_num AS purchasePdNum,
+        kind.product_amount AS purchasePdAmount
+        FROM purchase_kinds kind
+        LEFT JOIN pd_info_spu product ON product.pd_code = kind.pd_code
+        AND product.org_id = #{reqVo.orgId} AND product.delete_flag = 0
+        <include refid="supplier_report_sort">
+            <property name="defaultOrder" value="purchasePdNum DESC"/>
+            <property name="stableOrder" value="pdCode ASC"/>
+        </include>
+    </select>
+
+    <select id="supplierInquiryDetail" resultType="com.huake.erp.report.vo.resp.purchase.SupplierInquiryDetailRespVo">
+        WITH<include refid="supplier_report_inquiry_ctes"/>,<include refid="supplier_report_conversion_ctes"/>,
+        converted_numbers AS (
+        SELECT DISTINCT tenant_id, quotation_id, order_no FROM converted_orders WHERE order_no IS NOT NULL
+        ),
+        converted_lists AS (
+        <!-- JSON聚合保留所有可核验订单，不使用会截断的GROUP_CONCAT或LIMIT 1。 -->
+        SELECT tenant_id, quotation_id, JSON_ARRAYAGG(order_no) AS order_nos
+        FROM converted_numbers GROUP BY tenant_id, quotation_id
+        ),
+        converted_order_details AS (
+        <!-- 编号展示仍按编号去重；单据身份按类型和ID保留，不能因同号或跨类型同ID丢失关联。 -->
+        SELECT tenant_id, quotation_id,
+        JSON_ARRAYAGG(JSON_OBJECT('orderId', CAST(order_id AS CHAR), 'orderType', order_type,
+        'orderCode', order_no)) AS orders
+        FROM converted_orders GROUP BY tenant_id, quotation_id
+        )
+        SELECT row_data.id, row_data.inquiry_product_id AS inquiryProductId, row_data.pd_info_id AS pdInfoId,
+        row_data.spu_pd_type AS spuPdType, row_data.pd_id AS pdId,
+        row_data.sku_pd_id AS skuPdId, row_data.sku_pd_code AS skuPdCode,
+        row_data.inquiry_id AS inquiryId, row_data.sheet_code AS sheetCode,
+        row_data.sheet_time AS sheetTime, row_data.pd_code AS pdCode, row_data.pd_name AS pdName,
+        row_data.specs_cn_name AS specsCnName, row_data.pd_number AS pdNumber,
+        row_data.meter_unit_name AS meterUnitName, row_data.inquiry_amount AS inquiryAmount,
+        IFNULL(converted.order_nos, JSON_ARRAY()) AS convertedSalesOrderNosJson,
+        IFNULL(order_details.orders, JSON_ARRAY()) AS convertedSalesOrdersJson
+        FROM inquiry_rows row_data
+        LEFT JOIN converted_lists converted ON converted.quotation_id = row_data.id
+        LEFT JOIN converted_order_details order_details ON order_details.quotation_id = row_data.id
+        <include refid="supplier_report_sort">
+            <property name="defaultOrder" value="sheetTime DESC"/>
+            <property name="stableOrder" value="id DESC"/>
+        </include>
+    </select>
+
+    <select id="supplierInquiryProductDetail"
+            resultType="com.huake.erp.report.vo.resp.purchase.SupplierInquiryKindRespVo">
+        WITH
+        <include refid="supplier_report_inquiry_ctes"/>
+        SELECT product.pd_id AS pdId, kind.pd_code AS pdCode, product.pd_cn_name AS pdName,
+        product.specs_cn_name AS specsCnName,
+        kind.inquiry_amount AS inquiryAmount
+        FROM inquiry_kinds kind
+        LEFT JOIN pd_info_spu product ON product.pd_code = kind.pd_code
+        AND product.org_id = #{reqVo.orgId} AND product.delete_flag = 0
+        <include refid="supplier_report_sort">
+            <property name="defaultOrder" value="inquiryAmount DESC"/>
+            <property name="stableOrder" value="pdCode ASC"/>
+        </include>
+    </select>
+
+    <select id="supplierAfterSalesDetail"
+            resultType="com.huake.erp.report.vo.resp.purchase.SupplierAfterSalesDetailRespVo">
+        WITH
+        <include refid="supplier_report_after_sales_ctes"/>
+        SELECT row_data.id, h.id AS billId, h.bill_code AS billCode, h.bill_date AS billDate,
+        h.source_bill_type AS sourceBillType, h.source_bill_id AS sourceBillId,
+        CASE h.source_bill_type WHEN 12 THEN domestic_order.order_code WHEN 13 THEN export_order.code END AS
+        salesOrderNo,
+        row_data.bill_product_spu_id AS billProductSpuId, product.pd_id AS pdId, product.pd_code AS pdCode,
+        row_data.sku_pd_id AS skuPdId, row_data.sku_pd_code AS skuPdCode,
+        product.pd_cn_name AS pdName, product.specs_cn_name AS specsCnName,
+        row_data.after_sales_reason AS afterSalesReason, h.bill_status AS billStatus
+        FROM after_sales_rows row_data
+        INNER JOIN after_sales_headers h ON h.id = row_data.bill_id
+        LEFT JOIN biz_after_sales_order_product_spu spu ON spu.id = row_data.bill_product_spu_id AND spu.bill_id = h.id
+        LEFT JOIN biz_product_spu_snapshot product ON product.spu_snapshot_id = spu.spu_snapshot_id
+        LEFT JOIN biz_domestic_order_base domestic_order ON h.source_bill_type = 12 AND domestic_order.order_id =
+        h.source_bill_id
+        AND domestic_order.org_id = #{reqVo.orgId} AND domestic_order.delete_flag = 0
+        LEFT JOIN biz_export_order_base export_order ON h.source_bill_type = 13 AND export_order.id = h.source_bill_id
+        AND export_order.org_id = #{reqVo.orgId} AND export_order.delete_flag = 0
+        <where>
+            <if test="reqVo.billStatus != null and reqVo.billStatus.size() > 0">
+                h.bill_status IN
+                <foreach collection="reqVo.billStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+        </where>
+        <include refid="supplier_report_sort">
+            <property name="defaultOrder" value="billDate DESC"/>
+            <property name="stableOrder" value="id DESC"/>
+        </include>
+    </select>
+
+    <select id="supplierBusinessContacts" resultType="java.lang.String">
+        SELECT contact_name
+        FROM sys_contact
+        WHERE module_id = #{reqVo.supplierId}
+          AND org_id = #{reqVo.orgId}
+          AND delete_flag = 0
+          AND contact_status = 0
+          AND is_default = 0
+        ORDER BY contact_id
+    </select>
+
+</mapper>

@@ -1,0 +1,672 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmCustomerBaseFunnelMapper">
+
+    <!--获取我的客户数量-->
+    <select id="countMyCustomer" resultType="java.lang.Integer">
+        select
+        count(*)
+        from
+        crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        <where>
+            <include refid="screen_sql"/>
+        </where>
+    </select>
+
+    <!--查找客户来源-->
+    <select id="selectCustomerSource" resultType="java.lang.String">
+        select
+        distinct base.customer_source_name
+        from
+        crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        <where>
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+    <!--查找监管客户来源-->
+    <select id="selectCustomerMonitorSource" resultType="java.lang.String">
+        <include refid="monitor_base_sql">
+            <property name="column" value=" base.customer_source_name "/>
+        </include>
+    </select>
+
+    <!--查找客户来源-->
+    <select id="selectOpenPoolCustomerSource" resultType="java.lang.String">
+        select
+            distinct base.customer_source_name
+        from
+        crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <select id="selectBlackListCustomerSource" resultType="java.lang.String">
+        select
+            distinct base.customer_source_name
+        from
+        crm_blacklist op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.customer_status = 3
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+
+    <!--根据条件获取用户id-->
+    <select id="selectUserId" resultType="java.lang.Long">
+        select
+        distinct cu.user_id
+        from
+        crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        <where>
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+
+    <!--根据条件获取用户id 需要查询私海客户 以及公海客户分管人信息-->
+    <select id="selectMonitorUser" resultType="java.lang.Long">
+        select
+            distinct *
+        from (
+            select cu.user_id
+            from crm_charge_user cu
+            join crm_customer_base base
+            <where>
+                and cu.customer_id = base.customer_id
+                and base.org_id = #{record.orgId}
+                and exists(
+                    select 1
+                    from crm_charge_user us
+                    <where>
+                        cu.customer_id = us.customer_id
+                        ${record.params.dataScope}
+                        and us.delete_flag = 0
+                    </where>
+                )
+                and base.recycle_type = 0
+                and base.customer_status = 0
+                and base.delete_flag = 0
+                and cu.delete_flag = 0
+                and base.has_supervise
+            </where>
+            union all
+            select cu.user_id
+            from crm_charge_user cu
+            join crm_customer_base base
+            <where>
+                and cu.customer_id = base.customer_id
+                and base.org_id = #{record.orgId}
+                <include refid="open_pool_permission_sql" />
+                and cu.delete_flag = 1
+                and cu.is_last_person_charge
+                and base.recycle_type = 0
+                and base.customer_status = 1
+                and base.delete_flag = 0
+                and base.has_supervise
+            </where>
+        )us
+    </select>
+
+    <!--根据条件获取用户id-->
+    <select id="selectOpenPoolUserId" resultType="java.lang.Long">
+        select
+            distinct cu.user_id
+        from crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        join crm_open_pool op on op.customer_id = base.customer_id
+        <where>
+            <include refid="open_screen_sql"/>
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.deal_status is not null
+        </where>
+    </select>
+
+    <!--客户成交状态获取-->
+    <select id="selectDealStatus" resultType="java.lang.String">
+        select
+            distinct base.deal_status
+        from crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        <where>
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+    <!--客户成交状态获取-->
+    <select id="selectCustomerMonitorDealStatus" resultType="java.lang.String">
+        select
+        distinct base.deal_status
+        from crm_customer_base base
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+
+    <!--客户成交状态获取-->
+    <select id="selectOpenPoolDealStatus" resultType="java.lang.String">
+        select
+            distinct base.deal_status
+        from crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.deal_status is not null
+        </where>
+    </select>
+    <!--客户成交状态获取-->
+    <select id="selectBlackListDealStatus" resultType="java.lang.String">
+        select
+            distinct base.deal_status
+        from crm_blacklist op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.customer_status = 3
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.deal_status is not null
+        </where>
+    </select>
+
+    <!--获取客户跟进状态-->
+    <select id="selectTraceStatus" resultType="java.lang.String">
+        select
+            distinct base.trace_status_name
+        from crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        <where>
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+    <!--获取监管客户跟进状态-->
+    <select id="selectCustomerMonitorTraceStatus" resultType="java.lang.String">
+        select
+            distinct base.trace_status_name
+        from crm_customer_base base
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <!--获取客户跟进状态-->
+    <select id="selectOpenPoolTraceStatus" resultType="java.lang.String">
+        select
+            distinct base.trace_status_name
+        from crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.trace_status_name is not null
+        </where>
+    </select>
+    <!--获取客户跟进状态-->
+    <select id="selectBlackListTraceStatus" resultType="java.lang.String">
+        select
+            distinct base.trace_status_name
+        from crm_blacklist op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.customer_status = 3
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.trace_status_name is not null
+        </where>
+    </select>
+
+    <select id="selectCustomerConflictTraceStatus" resultType="java.lang.String">
+        select
+            distinct base.trace_status_name
+        from crm_customer_base base
+        <where>
+            base.org_id = #{record.orgId}
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.trace_status_name is not null
+            <if test="record.startDate != null">
+                and base.create_time >= #{record.startDate}
+            </if>
+            <if test="record.endDate != null">
+                and base.create_time <![CDATA[ <= ]]> #{record.endDate}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                    base.customer_code like concat('%',#{record.keyword},'%')
+                    or REPLACE(base.customer_name ,' ','') like concat('%', #{record.customerNameRemoveSpace},'%')
+                    or base.customer_short_name like concat('%',#{record.keyword},'%')
+                    or exists(
+                        select 1
+                        from sys_contact contact
+                        left join contact_type_filed_value contacttype on contacttype.contact_id = contact.contact_id
+                        <where>
+                            and contact.module_id = base.customer_id
+                            and contact.delete_flag = 0
+                            and (
+                                contact.contact_name like concat('%',#{record.keyword},'%')
+                                or contact.common_mail like concat('%',#{record.keyword},'%')
+                                or contact.alternative_mail like concat('%',#{record.keyword},'%')
+                                or (
+                                    contacttype.contact_type_code in ('LANDLINE_PHONE', 'PHONE', 'WHATSAPP', 'TRADE_MANAGER', 'QQ')
+                                    and contacttype.value like concat('%',#{record.keyword},'%')
+                                )
+                            )
+                        </where>
+                    )
+                or exists(
+                    select 1
+                    from crm_customer_detail detail
+                    <where>
+                        base.customer_id = detail.customer_id
+                        and (
+                        detail.website like concat('%',#{record.keyword},'%')
+                        or detail.telephone like concat('%',#{record.keyword},'%')
+                        or detail.certificates_no like concat('%',#{record.keyword},'%')
+                        or detail.remarks like concat('%',#{record.keyword},'%')
+                        )
+                    </where>
+                    )
+                )
+            </if>
+        </where>
+    </select>
+
+    <select id="selectCustomerCollectTraceStatus" resultType="java.lang.String">
+        select
+            distinct base.trace_status_name
+        FROM crm_customer_base base
+        INNER JOIN crm_customer_favorites ccf ON base.customer_id = ccf.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.trace_status_name is not null
+            <if test="record.type != null and record.type == 1">
+                AND ccf.user_id = #{record.currentUserId}
+            </if>
+            <if test="record.type != null and record.type == 2">
+                ${record.params.dataScope}
+            </if>
+        </where>
+    </select>
+
+    <!--获取客户等级-->
+    <select id="selectLevel" resultType="java.lang.Integer">
+        select
+        distinct base.customer_level
+        from
+        crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+    <!--获取监管客户等级-->
+    <select id="selectCustomerMonitorLevel" resultType="java.lang.Integer">
+        select
+            distinct base.customer_level
+        from crm_customer_base base
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <!--获取客户等级-->
+    <select id="selectOpenPoolLevel" resultType="java.lang.Integer">
+        select
+            distinct base.customer_level
+        from
+        crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+    <!--获取客户等级-->
+    <select id="selectBlackListLevel" resultType="java.lang.Integer">
+        select
+        distinct base.customer_level
+        from
+        crm_blacklist op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.customer_status = 3
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <!--获取客户类型-->
+    <select id="selectCustomerType" resultType="java.lang.String">
+        select
+            distinct base.customer_type_name
+        from
+        crm_charge_user cu
+        join crm_customer_base base  on cu.customer_id = base.customer_id
+        <where>
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+    <!--获取监管客户类型-->
+    <select id="selectCustomerMonitorCustomerType" resultType="java.lang.String">
+        <include refid="monitor_base_sql">
+            <property name="column" value=" base.customer_type_name "/>
+        </include>
+    </select>
+
+    <!--获取客户类型-->
+    <select id="selectOpenPoolCustomerType" resultType="java.lang.String">
+        select
+            distinct base.customer_type_name
+        from
+        crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+    <!--获取客户类型-->
+    <select id="selectBlackListCustomerType" resultType="java.lang.String">
+        select
+            distinct base.customer_type_name
+        from
+        crm_blacklist op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.customer_status = 3
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <!--获取客户业务类型-->
+    <select id="selectBusinessType" resultType="java.lang.String">
+        select
+            distinct base.${record.funnelField}
+        from
+        crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+    <!--获取监管客户业务类型-->
+    <select id="selectCustomerMonitorBusinessType" resultType="java.lang.String">
+        select
+        distinct base.${record.funnelField}
+        from crm_customer_base base
+        join crm_charge_user us on base.customer_id = us.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            ${record.params.dataScope}
+            and base.has_supervise
+            and base.customer_status = 0 and base.recycle_type = 0 and base.delete_flag = 0
+        </where>
+        union
+        select  distinct base.${record.funnelField}
+        from crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_permission_sql" />
+            and base.has_supervise and base.customer_status = 1
+            and base.delete_flag = 0 and base.recycle_type = 0 and op.delete_flag = 0
+        </where>
+    </select>
+
+    <!--获取客户业务类型-->
+    <select id="selectOpenPoolBusinessType" resultType="java.lang.String">
+        select
+            distinct base.${record.funnelField}
+        from
+        crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.${record.funnelField} is not null
+        </where>
+    </select>
+    <!--获取客户业务类型-->
+    <select id="selectBlackListBusinessType" resultType="java.lang.String">
+        select
+            distinct base.${record.funnelField}
+        from
+        crm_blacklist op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.customer_status = 3
+            and base.delete_flag = 0 and base.recycle_type = 0
+            and base.${record.funnelField} is not null
+        </where>
+    </select>
+
+    <!--获取客户业务类型-->
+    <select id="selectCustomerTagName" resultType="java.lang.String">
+        select
+        distinct tag.customer_tag_name
+        from
+        crm_charge_user cu join crm_customer_base base on cu.customer_id = base.customer_id
+        left join crm_customer_tag tag on base.customer_id = tag.customer_id
+        <where>
+            <include refid="screen_sql"/>
+            <include refid="range_sql"/>
+        </where>
+    </select>
+
+    <!--获取监管客户业务类型-->
+    <select id="selectCustomerMonitorCustomerTagName" resultType="java.lang.String">
+        select
+        distinct tag.customer_tag_name
+        from
+        crm_charge_user cu
+        join crm_customer_base base on cu.customer_id = base.customer_id
+        left join crm_customer_tag tag on base.customer_id = tag.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <!--获取客户业务类型-->
+    <select id="selectOpenPoolCustomerTagName" resultType="java.lang.String">
+        select
+        distinct tag.customer_tag_name
+        from
+        crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        left join crm_customer_tag tag on base.customer_id = tag.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_range_sql"/>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+    <!--获取客户业务类型-->
+    <select id="selectBlackCustomerTagName" resultType="java.lang.String">
+        select
+        distinct tag.customer_tag_name
+        from
+        crm_blacklist op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        left join crm_customer_tag tag on base.customer_id = tag.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            and base.customer_status = 3
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <!--查询我能看到的客户信息  关于用户的需要特殊处理-->
+    <sql id="screen_sql">
+        and cu.customer_id in
+        (
+            select
+                distinct base.customer_id
+            from crm_customer_base base
+            inner join (
+                select
+                user_id, customer_id
+                from crm_charge_user us
+                <where>
+                    ${record.params.dataScope}
+                    <if test="record.userId != null">
+                        and us.user_id = #{record.userId}
+                    </if>
+                    <if test="record.range != null and record.range == 2">
+                        and us.is_followed_up
+                    </if>
+                    and us.delete_flag = 0
+                </where>
+            ) us on base.customer_id = us.customer_id
+            <where>
+                base.recycle_type = 0
+                <if test="record.newCustomerDate != null">
+                    and base.create_time &gt;= #{record.newCustomerDate}
+                </if>
+            </where>
+        )
+        and base.org_id = #{record.orgId}
+        and base.recycle_type = 0
+        and base.customer_status = 0
+        and base.delete_flag = 0
+    </sql>
+
+    <sql id="open_screen_sql">
+        and cu.customer_id = base.customer_id
+        and cu.customer_id in
+        (
+        select
+        distinct base.customer_id
+        from crm_customer_base base
+        inner join (
+        select
+        user_id, customer_id
+        from crm_charge_user us
+        <where>
+            ${record.params.dataScope}
+            <if test="record.userId != null">
+                and us.user_id = #{record.userId}
+            </if>
+            <if test="record.range != null and record.range == 2">
+                and us.is_followed_up
+            </if>
+            and us.delete_flag = 0
+        </where>
+        ) us on base.customer_id = us.customer_id
+        )
+        and base.org_id = #{record.orgId}
+    </sql>
+
+    <!--范围sql过滤调整-->
+    <sql id="range_sql">
+        <if test="record.range != null">
+            <choose>
+                <when test="record.range == 3">
+                    and base.customer_identity = 0
+                </when>
+                <when test="record.range == 4">
+                    and base.has_supervise = 1
+                </when>
+                <when test="record.range == 5">
+                    and base.trace_status_name = '重点客户'
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+    <!--范围sql过滤调整-->
+    <sql id="open_pool_range_sql">
+        <if test="record.range != null">
+            <choose>
+                <when test="record.range == 6">
+                    and base.customer_status = 1
+                    <include refid="open_pool_permission_sql" />
+                </when>
+                <when test="record.range == 7">
+                    and base.customer_status = 2
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+    <!--监管客户基础sql调整-->
+    <sql id="monitor_base_sql">
+        select
+        distinct ${column}
+        from crm_customer_base base
+        join crm_charge_user us on base.customer_id = us.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            ${record.params.dataScope}
+            and base.has_supervise
+            and base.customer_status = 0 and base.recycle_type = 0 and base.delete_flag = 0
+        </where>
+        union
+        select  distinct ${column}
+        from crm_open_pool op
+        join crm_customer_base base on op.customer_id = base.customer_id
+        <where>
+            base.org_id = #{record.orgId}
+            <include refid="open_pool_permission_sql" />
+            and base.has_supervise and base.customer_status = 1
+            and base.delete_flag = 0 and base.recycle_type = 0 and op.delete_flag = 0
+        </where>
+    </sql>
+
+    <!--公海客户权限筛选-->
+    <sql id="open_pool_permission_sql">
+        <if test="record.deptIdsPermission != null and record.deptIdsPermission.size() > 0">
+            and exists(
+            select
+            1
+            from crm_open_pool_dept_relation relation
+            <where>
+                relation.customer_id = base.customer_id
+                and relation.dept_id in
+                <foreach collection="record.deptIdsPermission" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </where>
+            )
+        </if>
+    </sql>
+</mapper>

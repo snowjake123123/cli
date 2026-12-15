@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoTaskTemplateVisibleMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoTaskTemplateVisible">
+        <id column="id" property="id"/>
+        <result column="template_id" property="templateId"/>
+        <result column="visible_type" property="visibleType"/>
+        <result column="user_id" property="userId"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+    <insert id="saveBatchSql">
+        INSERT INTO co_task_template_visible(id, template_id, visible_type, user_id, org_id, tenant_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id},#{item.templateId},#{item.visibleType},#{item.userId},#{item.orgId},#{item.tenantId})
+        </foreach>
+    </insert>
+    <delete id="deleteByTemplateIds">
+        delete from co_task_template_visible where template_id in
+        <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">
+            #{templateId}
+        </foreach>
+        and org_id = #{orgId}
+    </delete>
+    <select id="selectListByTemplateIds" resultType="com.huake.erp.co.entity.CoTaskTemplateVisible">
+        SELECT tv.*,
+        CASE
+        WHEN tv.visible_type = 0 THEN user.real_name
+        WHEN tv.visible_type = 1 THEN post.post_name
+        WHEN tv.visible_type = 2 THEN dept.dept_name
+        END AS userName
+        FROM co_task_template_visible tv
+        left join sys_user user on tv.user_id = user.user_id and tv.visible_type = 0
+        left join sys_post post on tv.user_id = post.post_id and tv.visible_type = 1
+        left join sys_dept dept on tv.user_id = dept.dept_id and tv.visible_type = 2
+        <where>
+            tv.template_id in
+            <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">
+                #{templateId}
+            </foreach>
+            and tv.org_id = #{orgId}
+        </where>
+    </select>
+
+</mapper>

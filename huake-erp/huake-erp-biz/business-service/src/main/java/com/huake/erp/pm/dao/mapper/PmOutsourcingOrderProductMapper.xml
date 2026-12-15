@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmOutsourcingOrderProductMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.pm.entity.PmOutsourcingOrderProduct">
+        <id column="product_id" property="productId"/>
+        <result column="spu_snapshot_id" property="spuSnapshotId" />
+        <result column="sku_snapshot_id" property="skuSnapshotId" />
+        <result column="order_id" property="orderId"/>
+        <result column="bom_id" property="bomId" />
+        <result column="bom_code" property="bomCode" />
+        <result column="bom_version" property="bomVersion" />
+        <result column="sale_num" property="saleNum" />
+        <result column="replenishment_quantity" property="replenishmentQuantity" />
+        <result column="production_num" property="productionNum" />
+        <result column="material_cost" property="materialCost" />
+        <result column="cost" property="cost"/>
+        <result column="warehouse_cost" property="warehouseCost"/>
+        <result column="receipt_quantity" property="receiptQuantity"/>
+        <result column="remark" property="remark"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        product_id, spu_snapshot_id, sku_snapshot_id, order_id, bom_id, bom_code, bom_version, sale_num, replenishment_quantity, production_num, material_cost, cost, warehouse_cost, receipt_quantity, remark
+    </sql>
+    <select id="getProductByOrderId" resultType="com.huake.erp.pm.entity.PmOutsourcingOrderProduct">
+        SELECT bpop.*,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.meter_unit_name,
+               bpss.meter_unit_en_name,
+               bpss.brand_id,
+               bpss.brand_name_cn,
+               bpss.brand_name_en,
+               bpss.country_id,
+               bpss.place_origin,
+               bpss.sell_date_unit,
+               bpss.sell_by_date,
+               bpss.pd_remark,
+               bpsk.sku_pd_id,
+               bpsk.sku_pd_code,
+               bpsk.supplier_id,
+               bpsk.supplier_name,
+               bpsk.supplier_type,
+               bpsk.supply_grade,
+               bpsk.replenish_specs,
+               bpsk.manufacturer_no,
+               bpsk.production_cycle,
+        bpsk.sku_pd_remark
+        FROM pm_outsourcing_order_product bpop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id and bpss.spu_snapshot_id
+        = bpsk.spu_snapshot_id
+        <where>
+            bpop.order_id = #{orderId}
+        </where>
+
+
+    </select>
+    <select id="queryEntryInCountBySupplyPlanId" resultType="com.huake.erp.pm.entity.PmOutsourcingOrderProduct">
+        SELECT
+        pd_id,
+        sku_pd_id,
+        -- 取本产品的实际入库数量时，若超量入库，则取生产数量
+        if( ifnull(sale_num, 0) > receipt_quantity,receipt_quantity, ifnull(sale_num, 0)) AS receipt_quantity
+        FROM
+        (SELECT
+        bpss.pd_id,
+        bpsk.sku_pd_id,
+        poop.sale_num,
+        ifnull(poop.receipt_quantity,0) receipt_quantity
+        FROM pm_outsourcing_order poo
+        LEFT JOIN pm_outsourcing_order_product poop ON poo.order_id = poop.order_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = poop.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bpsk ON bpsk.sku_snapshot_id = poop.sku_snapshot_id
+        WHERE poo.delete_flag = 0 AND poo.entry_status IN (1,2)
+        <if test="supplyPlanId != null">
+            AND poo.source_order_id = #{supplyPlanId}
+        </if>
+        <if test="skuIds != null and skuIds.size()>0">
+            AND bpsk.sku_pd_id IN
+            <foreach collection="skuIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        ) AS ps
+    </select>
+
+</mapper>

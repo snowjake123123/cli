@@ -1,0 +1,529 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationCostRepairTaskMapper">
+    <!-- 从真实出库原OBD出发；候选状态、删除标志和重复均交由证明器核对，不按成功状态过滤。 -->
+    <select id="pendingTransfers" resultType="java.util.LinkedHashMap">
+        SELECT o.obd_id obdId,o.ibd_id originalIbdId,o.operate_count quantity,o.operate_time outboundAt,
+          o.record_status outboundRecordStatus,o.rush_back_time outboundRushBackTime,
+          o.tenant_id tenantId,ob.org_id orgId,ob.pd_id pdId,ob.sku_pd_id skuPdId,
+          ob.warehouse_id outboundWarehouseId,ob.position_id outboundPositionId,
+          tx.order_id outboundBillId,tx.order_status outboundStatus,tx.delete_flag outboundDeleteFlag,
+          tx.out_warehouse_id sourceWarehouseId,tx.in_warehouse_id destinationWarehouseId,
+          <!-- 旧仓别为tinyint(1)，显式数值投影避免JDBC布尔化并丢失2/3/4等真实仓别。 -->
+          CAST(sw.warehouse_type AS SIGNED) warehouseType,CAST(dw.warehouse_type AS SIGNED) destinationWarehouseType,
+          sw.delete_flag sourceWarehouseDeleteFlag,dw.delete_flag destinationWarehouseDeleteFlag,
+          dout.id outboundLineId,dout.transfer_count outboundLineQuantity,
+          ti.order_id inboundBillId,ti.source_order_id inboundSourceBillId,ti.order_status inboundStatus,
+          ti.delete_flag inboundDeleteFlag,di.id inboundLineId,di.source_transfer_detail_id sourceDetailId,
+          i.ibd_id inboundIbdId,i.record_status inboundRecordStatus
+        FROM wms_inv_obd_record o
+        JOIN wms_inv_base ob ON ob.inv_id=o.inv_id AND ob.tenant_id=o.tenant_id
+        JOIN wms_inv_relation_order ore ON ore.relation_id=o.relation_id AND ore.tenant_id=o.tenant_id
+          AND ore.org_id=ob.org_id AND ore.order_type=20
+        LEFT JOIN wms_transfer_out_order tx ON tx.order_id=ore.order_id AND tx.tenant_id=o.tenant_id AND tx.org_id=ob.org_id
+        LEFT JOIN wms_transfer_out_product_detail dout ON dout.order_id=tx.order_id AND dout.tenant_id=o.tenant_id
+          AND dout.org_id=ob.org_id AND dout.pd_id=ob.pd_id AND dout.sku_pd_id=ob.sku_pd_id
+          AND dout.warehouse_id=ob.warehouse_id AND dout.position_id=ob.position_id
+        LEFT JOIN sys_warehouse sw ON sw.warehouse_id=tx.out_warehouse_id AND sw.tenant_id=o.tenant_id AND sw.org_id=ob.org_id
+        LEFT JOIN sys_warehouse dw ON dw.warehouse_id=tx.in_warehouse_id AND dw.tenant_id=o.tenant_id AND dw.org_id=ob.org_id
+        LEFT JOIN wms_transfer_in_order ti ON ti.source_order_id=tx.order_id AND ti.tenant_id=o.tenant_id AND ti.org_id=ob.org_id
+        LEFT JOIN wms_transfer_in_product_detail di ON di.order_id=ti.order_id AND di.tenant_id=o.tenant_id
+          AND di.org_id=ob.org_id AND di.pd_id=ob.pd_id AND di.sku_pd_id=ob.sku_pd_id
+        LEFT JOIN wms_inv_relation_order ir ON ir.order_id=ti.order_id AND ir.order_type=21
+          AND ir.tenant_id=o.tenant_id AND ir.org_id=ob.org_id
+        LEFT JOIN wms_inv_ibd_record i ON i.relation_id=ir.relation_id AND i.tenant_id=o.tenant_id
+        WHERE o.tenant_id=#{task.tenantId} AND ob.org_id=#{task.orgId} AND o.obd_id IN
+        <foreach collection="obdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY o.obd_id,dout.id,ti.order_id,di.id,i.ibd_id
+    </select>
+    <select id="transferPairs" resultType="java.util.LinkedHashMap">
+        SELECT i.ibd_id ibdId,i.operate_count quantity,i.record_status inboundRecordStatus,
+          i.rush_back_time inboundRushBackTime,i.tenant_id tenantId,ib.org_id orgId,ib.pd_id pdId,ib.sku_pd_id skuPdId,
+          ib.warehouse_id inboundWarehouseId,ib.position_id inboundPositionId,
+          ti.order_id inboundBillId,ti.source_order_id outboundBillId,ore.order_id sourceOutboundBillId,ti.order_status inboundStatus,
+          tx.order_status outboundStatus,di.id inboundLineId,di.transfer_count inboundLineQuantity,
+          di.source_transfer_detail_id sourceDetailId,dout.id outboundLineId,dout.transfer_count outboundLineQuantity,
+          o.obd_id obdId,o.ibd_id originalIbdId,o.operate_count outboundQuantity,o.record_status outboundRecordStatus,
+          o.rush_back_time outboundRushBackTime,o.operate_time outboundAt,i.operate_time inboundAt,
+          ob.warehouse_id outboundWarehouseId,ob.position_id outboundPositionId
+        FROM wms_inv_ibd_record i JOIN wms_inv_base ib ON ib.inv_id=i.inv_id AND ib.tenant_id=i.tenant_id
+        JOIN wms_inv_relation_order ir ON ir.relation_id=i.relation_id AND ir.tenant_id=i.tenant_id
+          AND ir.org_id=ib.org_id AND ir.order_type=21
+        JOIN wms_transfer_in_order ti ON ti.order_id=ir.order_id AND ti.tenant_id=i.tenant_id
+          AND ti.org_id=ib.org_id AND ti.delete_flag=0
+        JOIN wms_transfer_out_order tx ON tx.order_id=ti.source_order_id AND tx.tenant_id=i.tenant_id
+          AND tx.org_id=ib.org_id AND tx.delete_flag=0
+        JOIN wms_transfer_in_product_detail di ON di.order_id=ti.order_id AND di.tenant_id=i.tenant_id
+          AND di.org_id=ib.org_id AND di.pd_id=ib.pd_id AND di.sku_pd_id=ib.sku_pd_id
+          AND di.warehouse_id=ib.warehouse_id AND di.position_id=ib.position_id
+        JOIN wms_inv_relation_order ore ON ore.order_id=tx.order_id AND ore.order_type=20
+          AND ore.tenant_id=i.tenant_id AND ore.org_id=ib.org_id
+        JOIN wms_inv_obd_record o ON o.relation_id=ore.relation_id AND o.tenant_id=i.tenant_id
+        JOIN wms_inv_base ob ON ob.inv_id=o.inv_id AND ob.tenant_id=o.tenant_id AND ob.org_id=ib.org_id
+          AND ob.pd_id=ib.pd_id AND ob.sku_pd_id=ib.sku_pd_id
+        JOIN wms_transfer_out_product_detail dout ON dout.order_id=tx.order_id AND dout.tenant_id=i.tenant_id
+          AND dout.org_id=ib.org_id AND dout.pd_id=ob.pd_id AND dout.sku_pd_id=ob.sku_pd_id
+          AND dout.warehouse_id=ob.warehouse_id AND dout.position_id=ob.position_id
+          AND dout.id=di.source_transfer_detail_id
+        WHERE i.tenant_id=#{task.tenantId} AND ib.org_id=#{task.orgId} AND i.ibd_id IN
+        <foreach collection="ibdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY i.ibd_id,o.obd_id,di.id,dout.id
+    </select>
+    <select id="layers" resultType="java.util.LinkedHashMap">
+        SELECT id,pd_id AS pdId,sku_pd_id AS skuPdId,warehouse_type AS warehouseType,cost_scope_type AS
+        costScopeType,related_order_type AS orderType,related_order_id AS orderId,related_order_line_id AS
+        orderLineId,cost_method AS costMethod,source_key AS sourceKey,layer_no AS layerNo,legacy_ibd_id AS
+        legacyIbdId,original_qty AS originalQuantity,original_amount AS originalAmount,
+        remaining_qty AS quantity,remaining_amount AS amount,version,currency,effective_at AS
+        effectiveAt,status,source_wms_inventory_movement_id AS movementId,source_wms_inventory_movement_detail_id AS
+        movementDetailId FROM wms_inventory_cost_layer WHERE tenant_id=#{task.tenantId} AND org_id=#{task.orgId} AND
+        delete_flag=0 AND sku_pd_id IN <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}
+    </foreach> ORDER BY effective_at,id
+    </select>
+    <select id="pools" resultType="java.util.LinkedHashMap">
+        SELECT id,pd_id AS pdId,sku_pd_id AS skuPdId,warehouse_type AS warehouseType,cost_scope_type AS
+        costScopeType,related_order_type AS orderType,related_order_id AS orderId,related_order_line_id AS
+        orderLineId,cost_method AS costMethod,costed_qty AS quantity,total_amount AS amount,average_unit_cost AS averageUnitCost,version,currency FROM
+        wms_inventory_cost_pool WHERE tenant_id=#{task.tenantId} AND org_id=#{task.orgId} AND delete_flag=0 AND
+        sku_pd_id IN <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach> ORDER BY
+        id
+    </select>
+    <select id="layerValuations" resultType="java.util.LinkedHashMap">
+        SELECT id,unit_cost unitCost FROM wms_inventory_cost_layer
+        WHERE tenant_id=#{task.tenantId} AND org_id=#{task.orgId} AND delete_flag=0 AND sku_pd_id IN
+        <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY id
+    </select>
+    <select id="deletedPools" resultType="java.util.LinkedHashMap">
+        SELECT id,pd_id pdId,sku_pd_id skuPdId,warehouse_type warehouseType,cost_scope_type costScopeType,
+          related_order_type orderType,related_order_id orderId,related_order_line_id orderLineId,cost_method costMethod,version
+        FROM wms_inventory_cost_pool
+        WHERE tenant_id=#{task.tenantId} AND org_id=#{task.orgId} AND delete_flag=1 AND sku_pd_id IN
+        <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY id
+    </select>
+    <!-- 同一SKU允许保留多代历史账；批次桥接仅用于核实真实出库所属代，不累计旧代账本。 -->
+    <select id="settlements" resultType="java.util.LinkedHashMap">
+        SELECT s.id,s.pd_id AS pdId,s.sku_pd_id AS skuPdId,s.warehouse_type AS warehouseType,
+        s.cost_scope_type AS costScopeType,s.related_order_type AS orderType,s.related_order_id AS orderId,
+        s.related_order_line_id AS orderLineId,s.cost_method AS costMethod,s.quantity,
+        s.inventory_cost_amount AS amount,s.original_business_amount AS originalBusinessAmount,
+        s.cost_variance_amount AS costVarianceAmount,s.inventory_effective_at AS effectiveAt,
+        s.wms_outbound_inventory_detail_id AS outboundId,
+        s.wms_inventory_movement_id AS movementId,s.wms_inventory_movement_detail_id AS movementDetailId,
+        s.cost_fact_key AS factKey,s.settlement_order_key AS settlementOrderKey,s.result_payload AS payload,
+        s.version,s.cost_result_version AS costResultVersion,s.settlement_type AS settlementType,s.status,
+        s.original_settlement_id AS originalSettlementId,
+        s.replay_batch_id AS replayBatchId,b.wms_migration_batch_id AS sourceMigrationBatchId
+        FROM wms_inventory_cost_settlement s LEFT JOIN wms_migration_batch b ON b.id=s.replay_batch_id
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.current_flag=1
+        AND s.sku_pd_id IN
+        <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY s.id
+    </select>
+    <select id="evidencePage" resultType="java.util.LinkedHashMap">
+        SELECT s.id,s.tenant_id tenantId,s.org_id orgId,s.pd_id pdId,s.sku_pd_id skuPdId,s.warehouse_type warehouseType,
+        s.cost_scope_type costScopeType,s.related_order_type orderType,s.related_order_id orderId,
+        s.related_order_line_id orderLineId,s.cost_method costMethod,s.quantity,s.inventory_cost_amount amount,
+        s.wms_inventory_movement_id movementId,s.wms_inventory_movement_detail_id movementDetailId,
+        s.wms_outbound_inventory_detail_id outboundId,s.cost_fact_key factKey,s.result_payload payload,s.version,
+        s.cost_result_version costResultVersion,s.settlement_type settlementType,s.status,s.replay_batch_id
+        replayBatchId,
+        s.settlement_order_key settlementOrderKey,s.original_settlement_id originalSettlementId,
+        b.wms_migration_batch_id sourceMigrationBatchId
+        FROM wms_inventory_cost_settlement s LEFT JOIN wms_migration_batch b ON b.id=s.replay_batch_id
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.current_flag=1
+        AND s.cost_method=1 AND s.settlement_type IN(1,2) AND JSON_EXTRACT(s.result_payload,'$.migration')=true
+        AND s.id&gt;#{task.cursorId}
+        <if test="scope.skuPdIds != null and !scope.skuPdIds.isEmpty()">AND s.sku_pd_id IN
+            <foreach collection="scope.skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        <if test="scope.billIds != null and !scope.billIds.isEmpty()">AND s.related_order_id IN
+            <foreach collection="scope.billIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        ORDER BY s.id LIMIT 100
+    </select>
+    <insert id="insertLayers">
+        INSERT INTO wms_inventory_cost_layer
+        (id,layer_no,pd_id,sku_pd_id,warehouse_type,cost_scope_type,related_order_type,related_order_id,related_order_line_id,cost_method,source_type,source_key,legacy_ibd_id,source_wms_inventory_movement_id,source_wms_inventory_movement_detail_id,inbound_bill_type,inbound_bill_id,inbound_bill_line_id,inbound_bill_code,inbound_bill_creator_id,system_batch_no,external_batch_no,batch_source_type,source_effective_at,effective_at,original_qty,remaining_qty,original_amount,remaining_amount,unit_cost,currency,cost_version,status,version,delete_flag,create_time,update_by,create_by,update_time,org_id,tenant_id)
+        SELECT
+        c.newId,CONCAT('RPR-',c.newId),s.pd_id,s.sku_pd_id,s.warehouse_type,1,c.orderType,c.orderId,c.orderLineId,s.cost_method,s.source_type,c.sourceKey,s.legacy_ibd_id,s.source_wms_inventory_movement_id,s.source_wms_inventory_movement_detail_id,s.inbound_bill_type,s.inbound_bill_id,s.inbound_bill_line_id,s.inbound_bill_code,s.inbound_bill_creator_id,s.system_batch_no,s.external_batch_no,s.batch_source_type,s.source_effective_at,s.effective_at,c.quantity,c.quantity,c.amount,c.amount,c.amount
+        / c.quantity,s.currency,1,0,0,s.delete_flag,NOW(3),c.operatorId,c.operatorId,NOW(3),s.org_id,s.tenant_id FROM
+        wms_inventory_cost_layer s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.sourceId} AS sourceId,#{r.sourceVersion} AS sourceVersion,#{r.newId} AS newId,#{r.sourceKey} AS sourceKey,#{r.orderType} AS
+        orderType,#{r.orderId} AS orderId,#{r.orderLineId} AS orderLineId,#{r.quantity} AS quantity,#{r.amount} AS
+        amount,#{r.operatorId} AS operatorId</foreach>) c ON c.sourceId=s.id WHERE s.tenant_id=#{task.tenantId} AND
+        s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.sourceVersion
+    </insert>
+    <insert id="insertPools">
+        INSERT INTO wms_inventory_cost_pool
+        (id,pd_id,sku_pd_id,warehouse_type,cost_scope_type,related_order_type,related_order_id,related_order_line_id,cost_method,costed_qty,total_amount,average_unit_cost,currency,last_settlement_order_key,version,delete_flag,create_time,update_by,create_by,update_time,org_id,tenant_id)
+        SELECT
+        c.newId,s.pd_id,s.sku_pd_id,s.warehouse_type,1,c.orderType,c.orderId,c.orderLineId,s.cost_method,c.quantity,c.amount,IF(c.quantity=0,0,c.amount/c.quantity),s.currency,CONCAT('RPR-',c.newId),0,s.delete_flag,NOW(3),c.operatorId,c.operatorId,NOW(3),s.org_id,s.tenant_id
+        FROM wms_inventory_cost_pool s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.sourceId} AS sourceId,#{r.sourceVersion} AS sourceVersion,#{r.newId} AS newId,#{r.orderType} AS
+        orderType,#{r.orderId} AS orderId,#{r.orderLineId} AS orderLineId,#{r.quantity} AS quantity,#{r.amount} AS
+        amount,#{r.operatorId} AS operatorId</foreach>) c ON c.sourceId=s.id WHERE s.tenant_id=#{task.tenantId} AND
+        s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.sourceVersion
+    </insert>
+    <update id="updateLayers">
+        UPDATE wms_inventory_cost_layer s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.id} AS id,#{r.oldVersion} AS oldVersion,#{r.oldQuantity} AS oldQuantity,#{r.oldAmount} AS
+        oldAmount,#{r.newQuantity} AS newQuantity,#{r.newAmount} AS newAmount,#{r.operatorId} AS operatorId,
+        #{r.costScopeType} oldScope,#{r.orderType} oldOrderType,#{r.orderId} oldOrderId,#{r.orderLineId} oldOrderLineId,
+        #{r.newCostScopeType} newScope,#{r.newOrderType} newOrderType,#{r.newOrderId} newOrderId,#{r.newOrderLineId} newOrderLineId,
+        #{r.originalQuantity} originalQuantity,#{r.originalAmount} originalAmount,#{r.unitCost} unitCost</foreach>) c
+        ON c.id=s.id SET
+        s.cost_scope_type=IFNULL(c.newScope,s.cost_scope_type),s.related_order_type=IFNULL(c.newOrderType,s.related_order_type),
+        s.related_order_id=IFNULL(c.newOrderId,s.related_order_id),
+        s.related_order_line_id=IFNULL(c.newOrderLineId,s.related_order_line_id),
+        s.remaining_qty=c.newQuantity,s.remaining_amount=c.newAmount,s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3),s.status=IF(c.newQuantity=0,1,0)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.oldVersion AND
+        s.remaining_qty=c.oldQuantity AND s.remaining_amount=c.oldAmount
+        AND (c.newScope IS NULL OR s.cost_scope_type=c.oldScope AND s.related_order_type=c.oldOrderType
+          AND s.related_order_id=c.oldOrderId AND s.related_order_line_id=c.oldOrderLineId
+          AND s.original_qty=c.originalQuantity AND s.original_amount=c.originalAmount AND s.unit_cost=c.unitCost)
+    </update>
+    <update id="updatePools">
+        UPDATE wms_inventory_cost_pool s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.id} AS id,#{r.oldVersion} AS oldVersion,#{r.oldQuantity} AS oldQuantity,#{r.oldAmount} AS
+        oldAmount,#{r.newQuantity} AS newQuantity,#{r.newAmount} AS newAmount,#{r.operatorId} AS operatorId</foreach>) c
+        ON c.id=s.id SET
+        s.costed_qty=c.newQuantity,s.total_amount=c.newAmount,s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3),s.average_unit_cost=IF(c.newQuantity=0,0,c.newAmount/c.newQuantity)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.oldVersion AND
+        s.costed_qty=c.oldQuantity AND s.total_amount=c.oldAmount
+    </update>
+    <update id="updateEvidence">
+        UPDATE wms_inventory_cost_settlement s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.id} AS id,#{r.oldVersion} AS oldVersion,#{r.costResultVersion} AS costResultVersion,#{r.oldPayload} AS
+        oldPayload,#{r.newPayload} AS newPayload,#{r.operatorId} AS operatorId</foreach>) c ON c.id=s.id SET
+        s.result_payload=c.newPayload,s.update_by=c.operatorId,s.update_time=NOW(3) WHERE s.tenant_id=#{task.tenantId}
+        AND s.org_id=#{task.orgId} AND s.current_flag=1 AND s.delete_flag=0 AND s.version=c.oldVersion AND
+        s.cost_result_version=c.costResultVersion AND s.result_payload &lt;=&gt; CAST(c.oldPayload AS JSON)
+    </update>
+    <!-- 仅去重本页有效结转已经引用的回放批次；不按分片管理归属或业务scope裁掉异常证据。 -->
+    <sql id="frozenResultBatches">
+        SELECT DISTINCT page.replay_batch_id
+        FROM wms_inventory_cost_settlement page
+        WHERE page.tenant_id=#{task.tenantId} AND page.org_id=#{task.orgId}
+        AND page.delete_flag=0 AND page.current_flag=1 AND page.id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </sql>
+    <!-- 两个读取入口复用完整扫描，按批次普通索引定位，兼容MySQL 8.0.13。 -->
+    <sql id="frozenResultScan">
+        SELECT STRAIGHT_JOIN s.id settlementId,s.replay_batch_id replayBatchId,f.id fragmentId,
+        SHA2(f.payload,256)=f.payload_digest payloadValid,
+        JSON_EXTRACT(f.payload,CONCAT('$.records[',j.rowNo-1,']')) result
+        FROM (<include refid="frozenResultBatches"/>) page_batches
+        JOIN wms_migration_cost_fragment f ON f.migration_batch_id=page_batches.replay_batch_id
+        JOIN wms_migration_batch b ON b.id=f.migration_batch_id AND b.delete_flag=0
+        AND b.source_status=3 AND b.cost_result_digest IS NOT NULL
+        JOIN JSON_TABLE(f.payload,'$.records[*]' COLUMNS(settlementId BIGINT PATH '$.settlementId',
+        rowNo FOR ORDINALITY)) j ON j.settlementId IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        JOIN wms_inventory_cost_settlement s ON s.id=j.settlementId AND s.replay_batch_id=b.id
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId}
+        AND f.fragment_type=1 AND f.fragment_status IN(1,2) AND f.delete_flag=0
+        AND s.delete_flag=0 AND s.current_flag=1 AND s.id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY s.id,f.id
+    </sql>
+    <select id="frozenResults" resultType="java.util.LinkedHashMap">
+        <include refid="frozenResultScan"/>
+    </select>
+    <select id="indexedFrozenResults" resultType="java.util.LinkedHashMap">
+        <include refid="frozenResultScan"/>
+    </select>
+    <!-- 类型6消费整组数千条原结果：JSON_TABLE一次展开完整记录，避免逐条重解析同一分片。 -->
+    <select id="valuationFrozenResults" resultType="java.util.LinkedHashMap">
+        SELECT STRAIGHT_JOIN s.id settlementId,s.replay_batch_id replayBatchId,f.id fragmentId,
+        SHA2(f.payload,256)=f.payload_digest payloadValid,
+        j.result
+        FROM (<include refid="frozenResultBatches"/>) page_batches
+        JOIN wms_migration_cost_fragment f ON f.migration_batch_id=page_batches.replay_batch_id
+        JOIN wms_migration_batch b ON b.id=f.migration_batch_id AND b.delete_flag=0
+        AND b.source_status=3 AND b.cost_result_digest IS NOT NULL
+        JOIN JSON_TABLE(f.payload,'$.records[*]' COLUMNS(settlementId BIGINT PATH '$.settlementId',
+        result JSON PATH '$')) j ON j.settlementId IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        JOIN wms_inventory_cost_settlement s ON s.id=j.settlementId AND s.replay_batch_id=b.id
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId}
+        AND f.fragment_type=1 AND f.fragment_status IN(1,2) AND f.delete_flag=0
+        AND s.delete_flag=0 AND s.current_flag=1 AND s.id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY s.id,f.id
+    </select>
+    <select id="frozenFacts" resultType="java.util.LinkedHashMap">
+        SELECT
+        f.migration_batch_id replayBatchId,f.id fragmentId,j.costFactKey,j.inventoryMovementId,
+        j.inventoryMovementDetailId,j.pdId,j.skuPdId,j.quantity,j.changeDirection,j.actionType,j.warehouseType,
+        j.migrationSourceTable,j.migrationSourcePrimaryKey,j.migrationSourceSubKey
+        FROM wms_migration_cost_fragment f JOIN JSON_TABLE(f.payload,'$.records[*]' COLUMNS(costFactKey VARCHAR(192)
+        PATH '$.costFactKey',inventoryMovementId BIGINT PATH '$.inventoryMovementId',inventoryMovementDetailId BIGINT
+        PATH '$.inventoryMovementDetailId',pdId BIGINT PATH '$.pdId',skuPdId BIGINT PATH '$.skuPdId',quantity
+        DECIMAL(20,6) PATH '$.quantity',changeDirection VARCHAR(16) PATH '$.changeDirection',
+        actionType INT PATH '$.actionType',warehouseType INT PATH '$.warehouseType',
+        migrationSourceTable VARCHAR(128) PATH '$.migrationSourceTable',
+        migrationSourcePrimaryKey VARCHAR(256) PATH '$.migrationSourcePrimaryKey',
+        migrationSourceSubKey VARCHAR(256) PATH '$.migrationSourceSubKey')) j WHERE
+        f.scope_tenant_id=#{task.tenantId} AND f.scope_org_id=#{task.orgId} AND f.fragment_type=0 AND
+        f.fragment_status=2 AND f.delete_flag=0 AND j.skuPdId IN
+        <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+    <!-- 直接外键走索引；载荷引用每页只扫描一次，避免每个旧对象重复扫同组织全部结转。 -->
+    <select id="historicalReferences" resultType="java.util.LinkedHashMap">
+        SELECT requested.id targetId,refs.referenceId,refs.originalSettlementId,refs.referenceType
+        FROM (<foreach collection="ids" item="id" separator=" UNION ALL ">SELECT #{id} id</foreach>) requested
+        LEFT JOIN (
+        SELECT s.original_settlement_id targetId,s.id referenceId,s.original_settlement_id originalSettlementId,
+        'DIRECT' referenceType
+        FROM wms_inventory_cost_settlement s
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId}
+        AND s.current_flag=1 AND s.delete_flag=0 AND s.original_settlement_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        UNION
+        SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(s.result_payload,'$.originalSettlementId')) AS UNSIGNED) targetId,
+        s.id referenceId,s.original_settlement_id originalSettlementId,'PAYLOAD_ORIGINAL' referenceType
+        FROM wms_inventory_cost_settlement s
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId}
+        AND s.current_flag=1 AND s.delete_flag=0
+        AND JSON_UNQUOTE(JSON_EXTRACT(s.result_payload,'$.originalSettlementId')) IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">CAST(#{id} AS CHAR)</foreach>
+        UNION
+        SELECT j.sourceId targetId,s.id referenceId,s.original_settlement_id originalSettlementId,
+        'FIFO_SLICE' referenceType
+        FROM wms_inventory_cost_settlement s
+        <!-- 仅展开FIFO切片子树，避免携带其余大载荷；保留原匹配、UNION及排序语义。 -->
+        JOIN JSON_TABLE(JSON_EXTRACT(s.result_payload,'$.fifoLayers'),'$[*]'
+        COLUMNS(sourceId BIGINT PATH '$.layerSettlementId')) j
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId}
+        AND s.current_flag=1 AND s.delete_flag=0 AND j.sourceId IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ) refs ON refs.targetId=requested.id
+        ORDER BY requested.id,refs.referenceId
+    </select>
+    <update id="updateLayerSources">
+        UPDATE wms_inventory_cost_layer s JOIN (
+        <foreach collection="rows" item="r" separator=" UNION ALL ">
+            SELECT #{r.id} id,#{r.oldVersion} oldVersion,#{r.sourceKey} sourceKey,#{r.layerNo} layerNo,
+            #{r.pdId} pdId,#{r.skuPdId} skuPdId,#{r.warehouseType} warehouseType,#{r.costScopeType} costScopeType,
+            #{r.orderType} orderType,#{r.orderId} orderId,#{r.orderLineId} orderLineId,
+            #{r.originalQuantity} originalQuantity,#{r.originalAmount} originalAmount,
+            #{r.quantity} quantity,#{r.amount} amount,#{r.status} status,
+            #{r.movementId} movementId,#{r.movementDetailId} movementDetailId,#{r.operatorId} operatorId
+        </foreach>) c ON c.id=s.id
+        SET s.source_wms_inventory_movement_id=c.movementId,
+        s.source_wms_inventory_movement_detail_id=c.movementDetailId,s.version=s.version+1,
+        s.update_by=c.operatorId,s.update_time=NOW(3)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0
+        AND s.version=c.oldVersion AND s.source_wms_inventory_movement_id=0
+        AND s.source_wms_inventory_movement_detail_id=0 AND s.source_key=c.sourceKey AND s.layer_no=c.layerNo
+        AND s.pd_id=c.pdId AND s.sku_pd_id=c.skuPdId AND s.warehouse_type=c.warehouseType
+        AND s.cost_scope_type=c.costScopeType AND s.related_order_type=c.orderType
+        AND s.related_order_id=c.orderId AND s.related_order_line_id=c.orderLineId AND s.cost_method=1
+        AND s.original_qty=c.originalQuantity AND s.original_amount=c.originalAmount
+        AND s.remaining_qty=c.quantity AND s.remaining_amount=c.amount AND s.status=c.status
+    </update>
+    <update id="updateAlgorithmAmounts">
+        UPDATE wms_inventory_cost_settlement s JOIN (
+        <foreach collection="rows" item="r" separator=" UNION ALL ">
+          SELECT #{r.id} id,#{r.oldVersion} oldVersion,#{r.costResultVersion} resultVersion,
+          #{r.quantity} quantity,#{r.oldAmount} oldAmount,#{r.newAmount} newAmount,
+          #{r.originalBusinessAmount} businessAmount,#{r.costVarianceAmount} oldVariance,#{r.newVariance} newVariance,
+          #{r.oldPayload} oldPayload,#{r.newPayload} newPayload,#{r.operatorId} operatorId,
+          #{r.replayBatchId} batchId,#{r.factKey} factKey,#{r.costMethod} costMethod,
+          #{r.movementId} movementId,#{r.movementDetailId} movementDetailId,#{r.outboundId} outboundId,
+          #{r.costScopeType} oldScope,#{r.orderType} oldOrderType,#{r.orderId} oldOrderId,#{r.orderLineId} oldOrderLineId,
+          #{r.newCostScopeType} newScope,#{r.newOrderType} newOrderType,#{r.newOrderId} newOrderId,#{r.newOrderLineId} newOrderLineId
+        </foreach>) c ON s.id=c.id
+        SET s.inventory_cost_amount=c.newAmount,s.cost_variance_amount=c.newVariance,s.result_payload=c.newPayload,
+          s.cost_scope_type=IFNULL(c.newScope,s.cost_scope_type),s.related_order_type=IFNULL(c.newOrderType,s.related_order_type),
+          s.related_order_id=IFNULL(c.newOrderId,s.related_order_id),
+          s.related_order_line_id=IFNULL(c.newOrderLineId,s.related_order_line_id),
+          s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0
+          AND s.current_flag=1 AND s.status=2 AND s.version=c.oldVersion AND s.cost_result_version=c.resultVersion
+          AND s.quantity=c.quantity AND s.inventory_cost_amount=c.oldAmount
+          AND s.original_business_amount=c.businessAmount AND s.cost_variance_amount &lt;=&gt; c.oldVariance
+          AND s.result_payload &lt;=&gt; CAST(c.oldPayload AS JSON) AND s.replay_batch_id=c.batchId
+          AND s.cost_fact_key=c.factKey AND s.cost_method=c.costMethod
+          AND s.wms_inventory_movement_id=c.movementId AND s.wms_inventory_movement_detail_id=c.movementDetailId
+          AND s.wms_outbound_inventory_detail_id=c.outboundId AND s.cost_scope_type=c.oldScope
+          AND s.related_order_type=c.oldOrderType AND s.related_order_id=c.oldOrderId AND s.related_order_line_id=c.oldOrderLineId
+    </update>
+<select id="historicalOutboundSources" resultType="java.util.LinkedHashMap">
+SELECT o.obd_id obdId,o.ibd_id ibdId,o.frz_id frzId,f.ibd_id frozenIbdId,o.operate_count quantity,
+ o.tenant_id tenantId,b.org_id orgId,b.pd_id pdId,b.sku_pd_id skuPdId,o.cost amount,
+ b.warehouse_id warehouseId,f.tenant_id frozenTenantId,fb.org_id frozenOrgId,
+ fb.pd_id frozenPdId,fb.sku_pd_id frozenSkuPdId
+FROM wms_inv_obd_record o
+JOIN wms_inv_base b ON b.inv_id=o.inv_id AND b.tenant_id=o.tenant_id
+LEFT JOIN wms_inv_frz_record f ON f.frz_id=o.frz_id
+LEFT JOIN wms_inv_base fb ON fb.inv_id=f.inv_id AND fb.tenant_id=f.tenant_id
+WHERE o.tenant_id=#{task.tenantId} AND b.org_id=#{task.orgId} AND b.sku_pd_id IN
+<foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+ORDER BY o.obd_id,f.frz_id
+</select>
+    <!-- 保金额路径不赋值现有金额/单价列，旧财务SQL保留用于历史代码识别，不由补修执行器调用。 -->
+    <update id="updateSettlementScopes">
+        UPDATE wms_inventory_cost_settlement s JOIN (
+        <foreach collection="rows" item="r" separator=" UNION ALL ">
+          SELECT #{r.id} id,#{r.oldVersion} oldVersion,#{r.costResultVersion} resultVersion,
+          #{r.quantity} quantity,#{r.oldAmount} oldAmount,#{r.newAmount} newAmount,
+          #{r.originalBusinessAmount} businessAmount,#{r.costVarianceAmount} oldVariance,#{r.newVariance} newVariance,
+          #{r.oldPayload} oldPayload,#{r.newPayload} newPayload,#{r.operatorId} operatorId,
+          #{r.replayBatchId} batchId,#{r.factKey} factKey,#{r.costMethod} costMethod,
+          #{r.movementId} movementId,#{r.movementDetailId} movementDetailId,#{r.outboundId} outboundId,
+          #{r.costScopeType} oldScope,#{r.orderType} oldOrderType,#{r.orderId} oldOrderId,#{r.orderLineId} oldOrderLineId,
+          #{r.newCostScopeType} newScope,#{r.newOrderType} newOrderType,#{r.newOrderId} newOrderId,#{r.newOrderLineId} newOrderLineId
+        </foreach>) c ON s.id=c.id
+        SET s.result_payload=c.newPayload,
+          s.cost_scope_type=IFNULL(c.newScope,s.cost_scope_type),s.related_order_type=IFNULL(c.newOrderType,s.related_order_type),
+          s.related_order_id=IFNULL(c.newOrderId,s.related_order_id),
+          s.related_order_line_id=IFNULL(c.newOrderLineId,s.related_order_line_id),
+          s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0
+          AND c.oldAmount=c.newAmount AND c.oldVariance &lt;=&gt; c.newVariance
+          AND s.current_flag=1 AND s.status=2 AND s.version=c.oldVersion AND s.cost_result_version=c.resultVersion
+          AND s.quantity=c.quantity AND s.inventory_cost_amount=c.oldAmount
+          AND s.original_business_amount=c.businessAmount AND s.cost_variance_amount &lt;=&gt; c.oldVariance
+          AND s.result_payload &lt;=&gt; CAST(c.oldPayload AS JSON) AND s.replay_batch_id=c.batchId
+          AND s.cost_fact_key=c.factKey AND s.cost_method=c.costMethod
+          AND s.wms_inventory_movement_id=c.movementId AND s.wms_inventory_movement_detail_id=c.movementDetailId
+          AND s.wms_outbound_inventory_detail_id=c.outboundId AND s.cost_scope_type=c.oldScope
+          AND s.related_order_type=c.oldOrderType AND s.related_order_id=c.oldOrderId AND s.related_order_line_id=c.oldOrderLineId
+    </update>
+    <update id="updateLayerScopes">
+        UPDATE wms_inventory_cost_layer s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.id} AS id,#{r.oldVersion} AS oldVersion,#{r.oldQuantity} AS oldQuantity,#{r.oldAmount} AS
+        oldAmount,#{r.newQuantity} AS newQuantity,#{r.newAmount} AS newAmount,#{r.operatorId} AS operatorId,
+        #{r.costScopeType} oldScope,#{r.orderType} oldOrderType,#{r.orderId} oldOrderId,#{r.orderLineId} oldOrderLineId,
+        #{r.newCostScopeType} newScope,#{r.newOrderType} newOrderType,#{r.newOrderId} newOrderId,#{r.newOrderLineId} newOrderLineId,
+        #{r.originalQuantity} originalQuantity,#{r.originalAmount} originalAmount,#{r.unitCost} unitCost</foreach>) c
+        ON c.id=s.id SET
+        s.cost_scope_type=IFNULL(c.newScope,s.cost_scope_type),s.related_order_type=IFNULL(c.newOrderType,s.related_order_type),
+        s.related_order_id=IFNULL(c.newOrderId,s.related_order_id),
+        s.related_order_line_id=IFNULL(c.newOrderLineId,s.related_order_line_id),
+        s.remaining_qty=c.newQuantity,s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3),s.status=IF(c.newQuantity=0,1,0)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.oldVersion AND
+        s.remaining_qty=c.oldQuantity AND s.remaining_amount=c.oldAmount AND c.oldAmount=c.newAmount
+        AND s.original_qty=c.originalQuantity AND s.original_amount=c.originalAmount AND s.unit_cost=c.unitCost
+        AND (c.newScope IS NULL OR s.cost_scope_type=c.oldScope AND s.related_order_type=c.oldOrderType
+          AND s.related_order_id=c.oldOrderId AND s.related_order_line_id=c.oldOrderLineId
+          AND s.original_qty=c.originalQuantity AND s.original_amount=c.originalAmount AND s.unit_cost=c.unitCost)
+    </update>
+    <update id="updatePoolQuantities">
+        UPDATE wms_inventory_cost_pool s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.id} AS id,#{r.oldVersion} AS oldVersion,#{r.oldQuantity} AS oldQuantity,#{r.oldAmount} AS
+        oldAmount,#{r.newQuantity} AS newQuantity,#{r.newAmount} AS newAmount,#{r.operatorId} AS operatorId,#{r.averageUnitCost} oldUnitCost</foreach>) c
+        ON c.id=s.id SET
+        s.costed_qty=c.newQuantity,s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.oldVersion AND
+        s.costed_qty=c.oldQuantity AND s.total_amount=c.oldAmount AND c.oldAmount=c.newAmount
+        AND s.average_unit_cost=c.oldUnitCost AND (c.oldQuantity=c.newQuantity OR c.oldAmount=0 AND c.oldUnitCost=0)
+    </update>
+    <insert id="insertEmptyPools">
+        INSERT INTO wms_inventory_cost_pool
+        (id,pd_id,sku_pd_id,warehouse_type,cost_scope_type,related_order_type,related_order_id,related_order_line_id,cost_method,costed_qty,total_amount,average_unit_cost,currency,last_settlement_order_key,version,delete_flag,create_time,update_by,create_by,update_time,org_id,tenant_id)
+        SELECT
+        c.newId,s.pd_id,s.sku_pd_id,s.warehouse_type,1,c.orderType,c.orderId,c.orderLineId,s.cost_method,0,0,0,s.currency,CONCAT('RPR-',c.newId),0,s.delete_flag,NOW(3),c.operatorId,c.operatorId,NOW(3),s.org_id,s.tenant_id
+        FROM wms_inventory_cost_pool s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.sourceId} AS sourceId,#{r.sourceVersion} AS sourceVersion,#{r.newId} AS newId,#{r.orderType} AS
+        orderType,#{r.orderId} AS orderId,#{r.orderLineId} AS orderLineId,#{r.quantity} AS quantity,#{r.amount} AS
+        amount,#{r.operatorId} AS operatorId</foreach>) c ON c.sourceId=s.id WHERE s.tenant_id=#{task.tenantId} AND
+        s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.sourceVersion
+        AND c.quantity=0 AND c.amount=0 AND s.cost_scope_type=0
+    </insert>
+
+    <!-- CPROVEN确证金融路径：完整原像CAS，保留原业务金额、价差、入库层原始量额及单位成本。 -->
+    <!-- 批量金额、数量及单价显式统一高精度，避免PolarDB的UNION ALL混合整数/小数推断截断；不改变原像门禁。 -->
+    <update id="updateProvenAmounts">
+        UPDATE wms_inventory_cost_settlement s JOIN (
+        <foreach collection="rows" item="r" separator=" UNION ALL ">
+          SELECT #{r.id} id,#{r.oldVersion} oldVersion,#{r.costResultVersion} resultVersion,
+          CAST(#{r.quantity} AS DECIMAL(65,30)) quantity,CAST(#{r.oldAmount} AS DECIMAL(65,30)) oldAmount,CAST(#{r.newAmount} AS DECIMAL(65,30)) newAmount,
+          CAST(#{r.originalBusinessAmount} AS DECIMAL(65,30)) businessAmount,CAST(#{r.costVarianceAmount} AS DECIMAL(65,30)) oldVariance,CAST(#{r.newVariance} AS DECIMAL(65,30)) newVariance,
+          #{r.oldPayload} oldPayload,#{r.newPayload} newPayload,#{r.operatorId} operatorId,
+          #{r.replayBatchId} batchId,#{r.factKey} factKey,#{r.costMethod} costMethod,
+          #{r.movementId} movementId,#{r.movementDetailId} movementDetailId,#{r.outboundId} outboundId,
+          #{r.costScopeType} oldScope,#{r.orderType} oldOrderType,#{r.orderId} oldOrderId,#{r.orderLineId} oldOrderLineId,
+          #{r.newCostScopeType} newScope,#{r.newOrderType} newOrderType,#{r.newOrderId} newOrderId,#{r.newOrderLineId} newOrderLineId
+        ,
+          #{r.cas.pdId} casPdId,#{r.cas.skuPdId} casSkuPdId,#{r.cas.warehouseType} casWarehouseType,#{r.cas.costMethod} casCostMethod,#{r.cas.costScopeType} casCostScopeType,#{r.cas.orderType} casOrderType,#{r.cas.orderId} casOrderId,#{r.cas.orderLineId} casOrderLineId,#{r.cas.settlementType} casSettlementType,#{r.cas.originalSettlementId} casOriginalSettlementId,
+          #{r.cas.effectiveAt} casEffectiveAt,#{r.cas.settlementOrderKey} casSettlementOrderKey</foreach>) c ON s.id=c.id
+        SET s.inventory_cost_amount=c.newAmount,s.result_payload=c.newPayload,
+          s.cost_scope_type=IFNULL(c.newScope,s.cost_scope_type),s.related_order_type=IFNULL(c.newOrderType,s.related_order_type),
+          s.related_order_id=IFNULL(c.newOrderId,s.related_order_id),
+          s.related_order_line_id=IFNULL(c.newOrderLineId,s.related_order_line_id),
+          s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0
+          AND s.current_flag=1 AND s.status=2 AND s.version=c.oldVersion AND s.cost_result_version=c.resultVersion
+          AND s.quantity=c.quantity AND s.inventory_cost_amount=c.oldAmount
+          AND s.original_business_amount=c.businessAmount AND s.cost_variance_amount &lt;=&gt; c.oldVariance
+          AND s.result_payload &lt;=&gt; CAST(c.oldPayload AS JSON) AND s.replay_batch_id=c.batchId
+          AND s.cost_fact_key=c.factKey AND s.cost_method=c.costMethod
+          AND s.wms_inventory_movement_id=c.movementId AND s.wms_inventory_movement_detail_id=c.movementDetailId
+          AND s.wms_outbound_inventory_detail_id=c.outboundId AND s.cost_scope_type=c.oldScope
+          AND s.related_order_type=c.oldOrderType AND s.related_order_id=c.oldOrderId AND s.related_order_line_id=c.oldOrderLineId
+
+          AND s.pd_id=c.casPdId AND s.sku_pd_id=c.casSkuPdId AND s.warehouse_type=c.casWarehouseType AND s.cost_method=c.casCostMethod AND s.cost_scope_type=c.casCostScopeType AND s.related_order_type=c.casOrderType AND s.related_order_id=c.casOrderId AND s.related_order_line_id=c.casOrderLineId
+          AND s.settlement_type=c.casSettlementType AND c.newVariance &lt;=&gt; c.oldVariance
+          AND s.original_settlement_id &lt;=&gt; c.casOriginalSettlementId
+          AND s.inventory_effective_at=c.casEffectiveAt AND s.settlement_order_key=c.casSettlementOrderKey
+    </update>
+    <update id="updateProvenLayers">
+        UPDATE wms_inventory_cost_layer s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.id} AS id,#{r.oldVersion} AS oldVersion,CAST(#{r.oldQuantity} AS DECIMAL(65,30)) AS oldQuantity,CAST(#{r.oldAmount} AS DECIMAL(65,30)) AS
+        oldAmount,CAST(#{r.newQuantity} AS DECIMAL(65,30)) AS newQuantity,CAST(#{r.newAmount} AS DECIMAL(65,30)) AS newAmount,#{r.operatorId} AS operatorId,
+        #{r.costScopeType} oldScope,#{r.orderType} oldOrderType,#{r.orderId} oldOrderId,#{r.orderLineId} oldOrderLineId,
+        #{r.newCostScopeType} newScope,#{r.newOrderType} newOrderType,#{r.newOrderId} newOrderId,#{r.newOrderLineId} newOrderLineId,
+        CAST(#{r.originalQuantity} AS DECIMAL(65,30)) originalQuantity,CAST(#{r.originalAmount} AS DECIMAL(65,30)) originalAmount,CAST(#{r.unitCost} AS DECIMAL(65,30)) unitCost,
+          #{r.cas.pdId} casPdId,#{r.cas.skuPdId} casSkuPdId,#{r.cas.warehouseType} casWarehouseType,#{r.cas.costMethod} casCostMethod,#{r.cas.costScopeType} casCostScopeType,#{r.cas.orderType} casOrderType,#{r.cas.orderId} casOrderId,#{r.cas.orderLineId} casOrderLineId,#{r.cas.status} casStatus,#{r.cas.sourceKey} casSourceKey,#{r.cas.movementId} casMovementId,#{r.cas.movementDetailId} casMovementDetailId,#{r.cas.currency} casCurrency,
+          #{r.cas.layerNo} casLayerNo,#{r.cas.legacyIbdId} casLegacyIbdId,#{r.cas.effectiveAt} casEffectiveAt</foreach>) c
+        ON c.id=s.id SET
+        s.cost_scope_type=IFNULL(c.newScope,s.cost_scope_type),s.related_order_type=IFNULL(c.newOrderType,s.related_order_type),
+        s.related_order_id=IFNULL(c.newOrderId,s.related_order_id),
+        s.related_order_line_id=IFNULL(c.newOrderLineId,s.related_order_line_id),
+        s.remaining_qty=c.newQuantity,s.remaining_amount=c.newAmount,s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3),s.status=IF(c.newQuantity=0,1,0)
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.oldVersion AND
+        s.remaining_qty=c.oldQuantity AND s.remaining_amount=c.oldAmount
+        AND (c.newScope IS NULL OR s.cost_scope_type=c.oldScope AND s.related_order_type=c.oldOrderType
+          AND s.related_order_id=c.oldOrderId AND s.related_order_line_id=c.oldOrderLineId
+          AND s.original_qty=c.originalQuantity AND s.original_amount=c.originalAmount AND s.unit_cost=c.unitCost)
+
+          AND s.pd_id=c.casPdId AND s.sku_pd_id=c.casSkuPdId AND s.warehouse_type=c.casWarehouseType AND s.cost_method=c.casCostMethod AND s.cost_scope_type=c.casCostScopeType AND s.related_order_type=c.casOrderType AND s.related_order_id=c.casOrderId AND s.related_order_line_id=c.casOrderLineId
+          AND s.original_qty=c.originalQuantity AND s.original_amount=c.originalAmount AND s.unit_cost=c.unitCost
+          AND s.status=c.casStatus AND s.source_key=c.casSourceKey AND s.currency=c.casCurrency
+          AND s.layer_no=c.casLayerNo AND s.legacy_ibd_id=c.casLegacyIbdId AND s.effective_at=c.casEffectiveAt
+          AND s.source_wms_inventory_movement_id=c.casMovementId AND s.source_wms_inventory_movement_detail_id=c.casMovementDetailId
+    </update>
+    <update id="updateProvenPools">
+        UPDATE wms_inventory_cost_pool s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.id} AS id,#{r.oldVersion} AS oldVersion,CAST(#{r.oldQuantity} AS DECIMAL(65,30)) AS oldQuantity,CAST(#{r.oldAmount} AS DECIMAL(65,30)) AS
+        oldAmount,CAST(#{r.newQuantity} AS DECIMAL(65,30)) AS newQuantity,CAST(#{r.newAmount} AS DECIMAL(65,30)) AS newAmount,#{r.operatorId} AS operatorId,
+          #{r.cas.pdId} casPdId,#{r.cas.skuPdId} casSkuPdId,#{r.cas.warehouseType} casWarehouseType,#{r.cas.costMethod} casCostMethod,#{r.cas.costScopeType} casCostScopeType,#{r.cas.orderType} casOrderType,#{r.cas.orderId} casOrderId,#{r.cas.orderLineId} casOrderLineId,CAST(#{r.cas.averageUnitCost} AS DECIMAL(65,30)) casAverageUnitCost,#{r.cas.currency} casCurrency</foreach>) c
+        ON c.id=s.id SET
+        s.costed_qty=c.newQuantity,s.total_amount=c.newAmount,s.version=s.version+1,s.update_by=c.operatorId,s.update_time=NOW(3),s.average_unit_cost=IF(c.newQuantity=0,0,ROUND(c.newAmount/c.newQuantity,6))
+        WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.oldVersion AND
+        s.costed_qty=c.oldQuantity AND s.total_amount=c.oldAmount
+
+          AND s.pd_id=c.casPdId AND s.sku_pd_id=c.casSkuPdId AND s.warehouse_type=c.casWarehouseType AND s.cost_method=c.casCostMethod AND s.cost_scope_type=c.casCostScopeType AND s.related_order_type=c.casOrderType AND s.related_order_id=c.casOrderId AND s.related_order_line_id=c.casOrderLineId
+          AND s.average_unit_cost=c.casAverageUnitCost AND s.currency=c.casCurrency
+    </update>
+    <insert id="insertProvenPools">
+        INSERT INTO wms_inventory_cost_pool
+        (id,pd_id,sku_pd_id,warehouse_type,cost_scope_type,related_order_type,related_order_id,related_order_line_id,cost_method,costed_qty,total_amount,average_unit_cost,currency,last_settlement_order_key,version,delete_flag,create_time,update_by,create_by,update_time,org_id,tenant_id)
+        SELECT
+        c.newId,s.pd_id,s.sku_pd_id,s.warehouse_type,1,c.orderType,c.orderId,c.orderLineId,s.cost_method,c.quantity,c.amount,IF(c.quantity=0,0,ROUND(c.amount/c.quantity,6)),s.currency,CONCAT('RPR-',c.newId),0,s.delete_flag,NOW(3),c.operatorId,c.operatorId,NOW(3),s.org_id,s.tenant_id
+        FROM wms_inventory_cost_pool s JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.sourceId} AS sourceId,#{r.sourceVersion} AS sourceVersion,#{r.newId} AS newId,#{r.orderType} AS
+        orderType,#{r.orderId} AS orderId,#{r.orderLineId} AS orderLineId,CAST(#{r.quantity} AS DECIMAL(65,30)) AS quantity,CAST(#{r.amount} AS DECIMAL(65,30)) AS
+        amount,#{r.operatorId} AS operatorId,
+          #{r.cas.pdId} casPdId,#{r.cas.skuPdId} casSkuPdId,#{r.cas.warehouseType} casWarehouseType,#{r.cas.costMethod} casCostMethod,#{r.cas.costScopeType} casCostScopeType,#{r.cas.orderType} casOrderType,#{r.cas.orderId} casOrderId,#{r.cas.orderLineId} casOrderLineId,CAST(#{r.cas.quantity} AS DECIMAL(65,30)) casQuantity,CAST(#{r.cas.amount} AS DECIMAL(65,30)) casAmount,CAST(#{r.cas.averageUnitCost} AS DECIMAL(65,30)) casAverageUnitCost,#{r.cas.currency} casCurrency</foreach>) c ON c.sourceId=s.id WHERE s.tenant_id=#{task.tenantId} AND
+        s.org_id=#{task.orgId} AND s.delete_flag=0 AND s.version=c.sourceVersion
+
+          AND s.pd_id=c.casPdId AND s.sku_pd_id=c.casSkuPdId AND s.warehouse_type=c.casWarehouseType AND s.cost_method=c.casCostMethod AND s.cost_scope_type=c.casCostScopeType AND s.related_order_type=c.casOrderType AND s.related_order_id=c.casOrderId AND s.related_order_line_id=c.casOrderLineId
+          AND s.costed_qty=c.casQuantity AND s.total_amount=c.casAmount
+          AND s.average_unit_cost=c.casAverageUnitCost AND s.currency=c.casCurrency AND s.cost_scope_type=0
+    </insert>
+</mapper>

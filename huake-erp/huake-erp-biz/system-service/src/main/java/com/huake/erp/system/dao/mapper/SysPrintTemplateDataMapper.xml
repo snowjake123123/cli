@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysPrintTemplateDataMapper">
+    <resultMap id="dictionaryVo" type="com.huake.erp.model.system.vo.resp.SysPrintTemplateDataColumnDictionaryVo">
+        <id property="dataColumnId" column="data_column_id" jdbcType="BIGINT"/>
+        <result property="parentId" column="parent_id" jdbcType="BIGINT"/>
+        <result property="parentIds" column="parent_ids" jdbcType="VARCHAR"/>
+        <result property="dataId" column="data_id" jdbcType="BIGINT"/>
+        <result property="prefixCode" column="prefix_code" jdbcType="VARCHAR"/>
+        <result property="columnCode" column="column_code" jdbcType="VARCHAR"/>
+        <result property="columnName" column="column_name" jdbcType="VARCHAR"/>
+        <result property="isArray" column="is_array" jdbcType="BOOLEAN"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="listAll" resultType="com.huake.erp.model.system.entity.SysPrintTemplateDataColumn">
+        SELECT
+        data_column_id,
+        parent_id,
+        parent_ids,
+        data_id,
+        prefix_code,
+        column_code,
+        column_name,
+        is_array,
+        sort
+        FROM sys_print_template_data_column
+        <where>
+            <if test="req.dataId != null">
+                and data_id = #{req.dataId}
+            </if>
+            <if test="req.dataIds != null and req.dataIds.size() > 0 ">
+                and data_id in
+                <foreach collection="req.dataIds" item="dataId" separator="," open="(" close=")">
+                    #{dataId}
+                </foreach>
+            </if>
+            <if test="req.type != null and req.type == 1">
+                AND is_array = false
+            </if>
+            <if test="req.type != null and req.type == 2">
+                AND is_array = true
+            </if>
+        </where>
+        ORDER BY sort
+    </select>
+
+
+    <select id="dataDictionary" resultMap="dictionaryVo">
+        SELECT
+        colum.data_column_id,
+        colum.parent_id,
+        colum.parent_ids,
+        colum.data_id,
+        colum.prefix_code,
+        colum.column_code,
+        colum.column_name,
+        colum.is_array,
+        colum.sort,
+        td.create_name,
+        td.create_time
+        FROM sys_print_template_data_column colum
+        INNER JOIN sys_print_template_data td on td.template_data_id = colum.data_id
+        WHERE colum.data_id = #{req.dataId}
+        <if test="req.type != null and req.type == 1">
+            AND is_array = false
+        </if>
+        <if test="req.type != null and req.type == 2">
+            AND is_array = true
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            and (
+            colum.column_name LIKE CONCAT('%', #{req.keyword}, '%')
+            OR td.create_name LIKE CONCAT('%', #{req.keyword}, '%')
+            )
+        </if>
+        ORDER BY sort
+    </select>
+
+
+</mapper>
+

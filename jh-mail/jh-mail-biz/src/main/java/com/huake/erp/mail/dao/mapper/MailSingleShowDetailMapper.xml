@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailSingleShowDetailMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailSingleShowDetail">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="mailId" column="mail_id" jdbcType="BIGINT"/>
+        <result property="taskId" column="task_id" jdbcType="BIGINT"/>
+        <result property="revisionNo" column="revision_no" jdbcType="INTEGER"/>
+        <result property="sequenceNo" column="sequence_no" jdbcType="INTEGER"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="recipient" column="recipient" jdbcType="VARCHAR"/>
+        <result property="normalizedRecipient" column="normalized_recipient" jdbcType="VARCHAR"/>
+        <result property="messageId" column="message_id" jdbcType="VARCHAR"/>
+        <result property="sendStatus" column="send_status" jdbcType="TINYINT"/>
+        <result property="state" column="state" jdbcType="VARCHAR"/>
+        <result property="claimToken" column="claim_token" jdbcType="VARCHAR"/>
+        <result property="fenceVersion" column="fence_version" jdbcType="BIGINT"/>
+        <result property="leaseOwner" column="lease_owner" jdbcType="VARCHAR"/>
+        <result property="leaseUntil" column="lease_until" jdbcType="TIMESTAMP"/>
+        <result property="nextSendAt" column="next_send_at" jdbcType="TIMESTAMP"/>
+        <result property="selectedIntervalSeconds" column="selected_interval_seconds" jdbcType="INTEGER"/>
+        <result property="sendStartedAt" column="send_started_at" jdbcType="TIMESTAMP"/>
+        <result property="sendFinishedAt" column="send_finished_at" jdbcType="TIMESTAMP"/>
+        <result property="overloadDeferCount" column="overload_defer_count" jdbcType="INTEGER"/>
+        <result property="overloadDelaySeconds" column="overload_delay_seconds" jdbcType="INTEGER"/>
+        <result property="lastDeferReason" column="last_defer_reason" jdbcType="VARCHAR"/>
+        <result property="lastDeferredAt" column="last_deferred_at" jdbcType="TIMESTAMP"/>
+        <result property="sendTime" column="send_time" jdbcType="TIMESTAMP"/>
+        <result property="retryCount" column="retry_count" jdbcType="INTEGER"/>
+        <result property="errorMsg" column="error_msg" jdbcType="VARCHAR"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="TINYINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="allColumns">
+        id, mail_id, task_id, revision_no, sequence_no, account_id, recipient, normalized_recipient,
+        message_id, send_status, state, claim_token, fence_version, lease_owner, lease_until,
+        next_send_at, selected_interval_seconds, send_started_at, send_finished_at,
+        overload_defer_count, overload_delay_seconds, last_defer_reason, last_deferred_at,
+        send_time, retry_count, error_msg, tenant_id, org_id, delete_flag, create_time, update_time
+    </sql>
+
+    <select id="listByMailId" resultMap="BaseResultMap">
+        select <include refid="allColumns"/>
+        from mail_single_show_detail
+        where mail_id = #{mailId}
+          and delete_flag = 0
+        order by create_time asc
+    </select>
+
+    <select id="countByMailIdAndStatus" resultType="int">
+        select count(1)
+        from mail_single_show_detail
+        where mail_id = #{mailId}
+          and delete_flag = 0
+          and send_status = #{sendStatus}
+    </select>
+
+    <select id="selectDueDetailIds" resultType="long">
+        select d.id
+        from mail_single_show_detail d
+        inner join mail_single_show_task t on t.task_id = d.task_id
+        left join mail_single_show_dispatch_lane l on l.sender_fingerprint = t.sender_fingerprint
+        where d.revision_no = t.current_revision
+          and t.task_state in ('READY', 'SENDING')
+          and d.state in ('PENDING', 'WAITING_LOAD')
+          and d.next_send_at is not null
+          and d.next_send_at &lt;= now()
+          and (l.sender_fingerprint is null or
+               (l.next_send_at &lt;= now() and (l.lease_until is null or l.lease_until &lt; now())))
+          and not exists (
+              select 1 from mail_single_show_detail previous
+              where previous.task_id = d.task_id
+                and previous.revision_no = d.revision_no
+                and previous.sequence_no &lt; d.sequence_no
+                and previous.state not in ('SUCCESS','FAILED','UNKNOWN','REPLACED','CANCELLED')
+          )
+        order by d.next_send_at, d.id
+        limit #{limit}
+    </select>
+
+    <select id="selectByIdIgnoreTenant" resultMap="BaseResultMap">
+        select <include refid="allColumns"/> from mail_single_show_detail where id=#{id}
+    </select>
+
+    <update id="claim">
+        update mail_single_show_detail
+        set state='CLAIMED', claim_token=#{claimToken}, lease_owner=#{leaseOwner},
+            lease_until=date_add(now(), interval #{leaseSeconds} second),
+            fence_version=fence_version+1, update_time=now()
+        where id=#{id} and state in ('PENDING','WAITING_LOAD') and next_send_at &lt;= now()
+          and (lease_until is null or lease_until &lt; now())
+    </update>
+
+    <select id="selectClaimed" resultMap="BaseResultMap">
+        select <include refid="allColumns"/> from mail_single_show_detail
+        where id=#{id} and claim_token=#{claimToken} and state='CLAIMED'
+    </select>
+
+    <update id="markSending">
+        update mail_single_show_detail
+        set state='SENDING', send_status=2, send_started_at=now(), update_time=now()
+        where id=#{id} and claim_token=#{claimToken} and fence_version=#{fenceVersion}
+          and state='CLAIMED' and lease_until&gt;now()
+    </update>
+
+    <update id="renewLease">
+        update mail_single_show_detail
+        set lease_until=date_add(now(), interval #{leaseSeconds} second), update_time=now()
+        where id=#{id} and claim_token=#{claimToken} and fence_version=#{fenceVersion}
+          and state in ('CLAIMED','SENDING')
+    </update>
+
+    <update id="complete">
+        update mail_single_show_detail
+        set state=#{state}, send_status=#{sendStatus}, message_id=#{messageId}, error_msg=#{errorMsg},
+            retry_count=#{retryCount}, send_time=now(), send_finished_at=now(),
+            lease_owner=null, lease_until=null, update_time=now()
+        where id=#{id} and claim_token=#{claimToken} and fence_version=#{fenceVersion}
+          and state='SENDING'
+    </update>
+
+    <update id="releaseClaim">
+        update mail_single_show_detail
+        set state='PENDING', claim_token=null, lease_owner=null, lease_until=null, update_time=now()
+        where id=#{id} and claim_token=#{claimToken} and state='CLAIMED'
+    </update>
+
+    <update id="deferForLoad">
+        update mail_single_show_detail
+        set state='WAITING_LOAD', next_send_at=date_add(now(), interval #{delaySeconds} second),
+            send_status=-1,
+            selected_interval_seconds=#{delaySeconds},
+            overload_defer_count=overload_defer_count+1, overload_delay_seconds=#{delaySeconds},
+            last_defer_reason=#{reason}, last_deferred_at=now(), claim_token=null,
+            lease_owner=null, lease_until=null, send_started_at=null, update_time=now()
+        where id=#{id} and claim_token=#{claimToken} and state in ('CLAIMED','SENDING')
+    </update>
+
+    <update id="makeFirstDue">
+        update mail_single_show_detail
+        set next_send_at=now(), update_time=now()
+        where task_id=#{taskId} and revision_no=#{revisionNo} and sequence_no=1
+          and state in ('PENDING','WAITING_LOAD')
+    </update>
+
+    <update id="makeNextDue">
+        update mail_single_show_detail
+        set next_send_at=date_add(now(), interval #{delaySeconds} second),
+            selected_interval_seconds=#{delaySeconds}, overload_defer_count=0, update_time=now()
+        where task_id=#{taskId} and revision_no=#{revisionNo}
+          and sequence_no=(select next_sequence from (
+              select min(sequence_no) next_sequence from mail_single_show_detail
+              where task_id=#{taskId} and revision_no=#{revisionNo} and sequence_no&gt;#{afterSequence}
+                and state in ('PENDING','WAITING_LOAD')
+          ) next_detail)
+    </update>
+
+    <update id="replaceRevision">
+        update mail_single_show_detail
+        set state=#{state}, next_send_at=null, lease_owner=null, lease_until=null, update_time=now()
+        where task_id=#{taskId} and revision_no=#{revisionNo}
+          and state in ('PENDING','WAITING_LOAD','CLAIMED')
+    </update>
+
+    <select id="listCurrentByTask" resultMap="BaseResultMap">
+        select <include refid="allColumns"/> from mail_single_show_detail
+        where task_id=#{taskId} and revision_no=#{revisionNo} and delete_flag=0
+        order by sequence_no
+    </select>
+
+    <select id="countTaskState" resultType="int">
+        select count(1) from mail_single_show_detail
+        where task_id=#{taskId} and revision_no=#{revisionNo} and state=#{state}
+    </select>
+
+    <update id="recoverStaleClaimed">
+        update mail_single_show_detail
+        set state='PENDING', claim_token=null, lease_owner=null, lease_until=null, update_time=now()
+        where state='CLAIMED' and lease_until&lt;now()
+    </update>
+
+    <update id="markStaleSendingUnknown">
+        update mail_single_show_detail
+        set state='UNKNOWN', send_status=1, error_msg='SMTP结果未知，系统未自动重发',
+            send_finished_at=now(), lease_owner=null, lease_until=null, update_time=now()
+        where state='SENDING' and lease_until&lt;now()
+    </update>
+
+    <select id="selectStaleSending" resultMap="BaseResultMap">
+        select <include refid="allColumns"/> from mail_single_show_detail
+        where state='SENDING' and lease_until&lt;now()
+        order by lease_until limit 100
+    </select>
+
+    <update id="markStaleSendingUnknownOne">
+        update mail_single_show_detail
+        set state='UNKNOWN', send_status=1, error_msg='SMTP结果未知，系统未自动重发',
+            send_finished_at=now(), lease_owner=null, lease_until=null, update_time=now()
+        where id=#{id} and fence_version=#{fenceVersion} and state='SENDING' and lease_until&lt;now()
+    </update>
+
+</mapper>

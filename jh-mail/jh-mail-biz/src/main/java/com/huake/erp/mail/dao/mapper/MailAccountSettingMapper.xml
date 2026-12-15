@@ -1,0 +1,389 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailAccountSettingMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.vo.account.MailAccountSettingVo">
+        <!--@Table mail_account_setting-->
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="mailAccountId" column="mail_account_id" jdbcType="BIGINT"/>
+        <result property="mailAccount" column="mail_account" jdbcType="VARCHAR"/>
+        <result property="restrictArchiveType" column="restrict_archive_type" jdbcType="INTEGER"/>
+        <result property="type" column="type" jdbcType="INTEGER"/>
+        <result property="clearCycle" column="clear_cycle" jdbcType="INTEGER"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="isBuildIn" column="is_build_in" jdbcType="BOOLEAN"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="pureColumn">
+        select id,
+               mail_account_id,
+               mail_account,
+               restrict_archive_type,
+               `type`,
+               clear_cycle,
+               remarks,
+               org_id,
+               is_build_in,
+               delete_flag,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               tenant_id
+        from mail_account_setting
+    </sql>
+
+    <sql id="mColumn">
+        select m.id,
+               m.mail_account_id,
+               m.mail_account,
+               m.restrict_archive_type,
+               m.`type`,
+               m.clear_cycle,
+               m.remarks,
+               m.org_id,
+               0           as is_build_in,
+               u.real_name as create_name,
+               m.delete_flag,
+               m.create_by,
+               m.create_time,
+               m.update_by,
+               m.update_time,
+               m.tenant_id
+        from mail_account_setting m
+                 left join ${erp_db}.sys_user u on m.create_by = u.user_id
+    </sql>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="mColumn"/>
+        where m.delete_flag = 0 and m.id = #{id}
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getPage" resultMap="BaseResultMap">
+        select * from (
+        <include refid="mColumn"/>
+        <where>
+            m.delete_flag = 0
+            <if test="type != null">
+                and m.`type` = #{type}
+            </if>
+            <if test="type != null and type == 0 and condition.restrictArchiveType != null and condition.restrictArchiveType.size() > 0">
+                and m.restrict_archive_type in
+                <foreach collection="condition.restrictArchiveType" item="restrictArchiveType" open="(" separator="," close=")">
+                    #{restrictArchiveType}
+                </foreach>
+            </if>
+            <if test="condition.orgId != null">
+                and m.`org_id` = #{condition.orgId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (m.mail_account like concat('%',#{condition.keyword},'%')
+                or u.real_name like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+        <if test="type != null and (type == 0 or type == 1)">
+            <choose>
+                <when test="type == 0">
+                    <if test="(condition.restrictArchiveType == null or condition.restrictArchiveType.size() == 0) or (
+                    condition.restrictArchiveType != null and condition.restrictArchiveType.size() > 0 and condition.restrictArchiveType.contains(0))">
+                        union all
+                        <include refid="buildInWhereSql"/>
+                        <if test="condition.keyword != null and condition.keyword != ''">
+                            and m.mail_account like concat('%',#{condition.keyword},'%')
+                        </if>
+                    </if>
+                </when>
+                <otherwise>
+                    union all
+                    <include refid="buildInWhereSql"/>
+                    <if test="condition.keyword != null and condition.keyword != ''">
+                        and m.mail_account like concat('%',#{condition.keyword},'%')
+                    </if>
+                </otherwise>
+            </choose>
+        </if>
+        ) t
+        order by t.is_build_in, t.create_time desc
+    </select>
+
+
+    <sql id="buildIn">
+        select m.id,
+               m.mail_account_id,
+               m.mail_account,
+               m.restrict_archive_type,
+               m.`type`,
+               m.clear_cycle,
+               m.remarks,
+               0      as org_id,
+               is_build_in,
+               '系统' as create_name,
+               m.delete_flag,
+               m.create_by,
+               m.create_time,
+               m.update_by,
+               m.update_time,
+               0      as tenant_id
+        from m_mail_account_setting m
+    </sql>
+
+    <sql id="pureBuildIn">
+        select m.id,
+               m.mail_account_id,
+               m.mail_account,
+               m.restrict_archive_type,
+               m.`type`,
+               m.clear_cycle,
+               m.remarks,
+               0 as org_id,
+               is_build_in,
+               m.delete_flag,
+               m.create_by,
+               m.create_time,
+               m.update_by,
+               m.update_time,
+               0 as tenant_id
+        from m_mail_account_setting m
+    </sql>
+
+
+    <sql id="buildInWhereSql">
+        select m.id,
+               m.mail_account_id,
+               m.mail_account,
+               m.restrict_archive_type,
+               m.`type`,
+               m.clear_cycle,
+               m.remarks,
+               0      as org_id,
+               is_build_in,
+               '系统' as create_name,
+               m.delete_flag,
+               m.create_by,
+               m.create_time,
+               m.update_by,
+               m.update_time,
+               0      as tenant_id
+        from m_mail_account_setting m
+        where m.`type` = #{type}
+    </sql>
+
+    <!--查询组织限制建档、建档例外、黑名单信息 -->
+    <select id="queryByMailAccounts" resultMap="BaseResultMap">
+        <include refid="pureColumn"/>
+        <where>
+            org_id = #{orgId} and `type` in (0,1,2)
+            <if test="mailAccountList != null and mailAccountList.size() > 0">
+                and mail_account in
+                <foreach collection="mailAccountList" item="mailAccount" open="(" separator="," close=")">
+                    #{mailAccount}
+                </foreach>
+            </if>
+            and delete_flag = 0
+        </where>
+        union all
+        <include refid="pureBuildIn"/>
+        where m.`type` in (0,1)
+        <if test="mailAccountList != null and mailAccountList.size() > 0">
+            and m.mail_account in
+            <foreach collection="mailAccountList" item="mailAccount" open="(" separator="," close=")">
+                #{mailAccount}
+            </foreach>
+        </if>
+    </select>
+
+
+    <!--查询内置的邮箱设置信息 包括限制建档和建档例外-->
+    <select id="getMailSettingBuildInList" resultType="com.huake.erp.mail.entity.MailAccountSetting">
+        select id,
+        mail_account_id,
+        mail_account,
+        `type`,
+        clear_cycle,
+        remarks,
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time
+        from m_mail_account_setting
+        <where>
+            delete_flag = 0 and `type` in (0, 1)
+        </where>
+    </select>
+
+
+    <!--查询所有启用的自动清理的邮箱账号-->
+    <select id="queryAllCleanAccount" resultMap="BaseResultMap">
+        <include refid="pureColumn"/>
+        <where>
+            delete_flag = 0 and `type` = 3
+        </where>
+    </select>
+
+    <!--通过主键查询-->
+    <select id="getOrgSettingByTypeAndIds" resultType="com.huake.erp.mail.vo.account.MailAccountSettingVo">
+        <include refid="mColumn"/>
+        <where>
+            m.delete_flag = 0
+            <if test="type != null">
+                and m.`type` = #{type}
+            </if>
+            <if test="orgId != null">
+                and m.`org_id` = #{orgId}
+            </if>
+            <if test="ids != null and ids.size() > 0">
+                and id in
+                <foreach collection="ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        <if test="type != null and (type == 0 or type == 1)">
+            union all
+            <include refid="buildInWhereSql"/>
+            <if test="ids != null and ids.size() > 0">
+                and id in
+                <foreach collection="ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </if>
+    </select>
+
+
+    <!--查询组织邮箱设置信息-->
+    <select id="getOrgSettingByType" resultType="com.huake.erp.mail.vo.account.MailAccountSettingVo">
+        <include refid="mColumn"/>
+        <where>
+            m.delete_flag = 0 and m.`type` = #{type} and m.`org_id` = #{orgId}
+        </where>
+        <if test="type != null and (type == 0 or type == 1)">
+            union all
+            <include refid="buildIn"/>
+            where m.`type` = #{type}
+        </if>
+    </select>
+
+
+    <!--查询组织内设置邮箱账号信息 包括内置的-->
+    <select id="getOrgSettingByTypes" resultType="com.huake.erp.mail.vo.account.MailAccountSettingVo">
+        <include refid="mColumn"/>
+        <where>
+            m.delete_flag = 0 and m.`org_id` = #{orgId}
+            <if test="types != null and types.size() > 0">
+                and m.type in
+                <foreach collection="types" item="type" open="(" separator="," close=")">
+                    #{type}
+                </foreach>
+            </if>
+        </where>
+        <if test="types != null and types.size() > 0">
+            union all
+            <include refid="buildIn"/>
+            where
+            m.type in
+            <foreach collection="types" item="type" open="(" separator="," close=")">
+                #{type}
+            </foreach>
+        </if>
+    </select>
+
+    <!--查询xxx拉黑的邮箱地址-->
+    <select id="getBlacklistByUserId" resultType="com.huake.erp.mail.vo.black.MailBlackRespVo">
+        select a.mail_account as mailAddress,
+        b.real_name as createName,
+        true as isBlack,
+        a.create_time as createTime,
+        a.remarks
+        from mail_account_setting a
+        left join ${erp_db}.sys_user b on a.create_by = b.user_id
+        where a.delete_flag = 0
+        and a.type = 2
+        and a.create_by = #{userId}
+        <if test="keyword != null and keyword != ''">
+            and a.mail_account like concat('%',#{keyword},'%')
+        </if>
+        order by a.create_time desc
+    </select>
+
+
+    <!--删除xxx拉黑的邮箱地址-->
+    <delete id="deleteBlackByOrgAndUserId">
+        delete
+        from mail_account_setting
+        where org_id = #{orgId}
+          and type = 2
+          and create_by = #{userId}
+          and mail_account = #{mailAddress}
+    </delete>
+
+    <!--删除限制建档邮箱账号-->
+    <delete id="deleteRestrictCreateArchivesMail">
+        delete
+        from mail_account_setting
+        where org_id = #{orgId}
+          and type = 0
+          and restrict_archive_type = 1
+          and mail_account = #{accountNo}
+    </delete>
+
+    <!-- 查询限制创建档案 -->
+    <select id="selectRestrictCreateArchives" resultType="java.lang.Long">
+        select sum(mailAccountSetting.`count`)
+        from (select COUNT(0) as `count`
+              from mail_account_setting
+              where delete_flag = 0
+                and org_id = #{reqDto.orgId}
+                and mail_account = #{reqDto.email}
+                and type = #{reqDto.mailSettingType}
+                and tenant_id = #{reqDto.tenantId}
+              UNION ALL
+              SELECT COUNT(0) as `count`
+              FROM m_mail_account_setting
+              where delete_flag = 0
+                and mail_account = #{reqDto.email}
+                and type = #{reqDto.mailSettingType}) as mailAccountSetting
+    </select>
+
+    <!-- 获取限制创建档案邮件 -->
+    <select id="getRestrictCreateArchivesMail" resultType="java.lang.String">
+        SELECT DISTINCT
+        mail_account
+        FROM
+        mail_account_setting
+        WHERE
+        delete_flag = 0
+        AND org_id = #{reqDto.orgId}
+        AND mail_account IN
+        <foreach collection="reqDto.emails" separator="," item="email" open="(" close=")">
+            #{email}
+        </foreach>
+        AND type = #{reqDto.mailSettingType}
+        and tenant_id = #{reqDto.tenantId}
+        UNION ALL
+        SELECT DISTINCT
+        mail_account
+        FROM m_mail_account_setting
+        WHERE
+        delete_flag = 0
+        AND mail_account IN
+        <foreach collection="reqDto.emails" separator="," item="email" open="(" close=")">
+            #{email}
+        </foreach>
+        AND type = #{reqDto.mailSettingType}
+    </select>
+
+</mapper>
+

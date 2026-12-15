@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmOutsourcingIssueMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.pm.entity.PmOutsourcingIssue">
+        <id column="issue_id" property="issueId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="bill_code" property="billCode" />
+        <result column="bill_date" property="billDate" />
+        <result column="bill_status" property="billStatus" />
+        <result column="instance_id" property="instanceId" />
+        <result column="flow_status" property="flowStatus" />
+        <result column="order_freeze_status" property="orderFreezeStatus" />
+        <result column="sale_type" property="saleType" />
+        <result column="sale_id" property="saleId" />
+        <result column="sale_code" property="saleCode" />
+        <result column="sale_create_by" property="saleCreateBy" />
+        <result column="sale_create_name" property="saleCreateName" />
+        <result column="source_order_id" property="sourceOrderId" />
+        <result column="source_order_type" property="sourceOrderType" />
+        <result column="source_order_code" property="sourceOrderCode" />
+        <result column="source_order_prepared_by" property="sourceOrderPreparedBy" />
+        <result column="source_order_prepared_name" property="sourceOrderPreparedName" />
+        <result column="outsourcing_dept_id" property="outsourcingDeptId" />
+        <result column="outsourcing_dept_name" property="outsourcingDeptName" />
+        <result column="supplier_id" property="supplierId" />
+        <result column="supplier_name" property="supplierName" />
+        <result column="remark" property="remark" />
+        <result column="shipment_status" property="shipmentStatus" />
+        <result column="prepared_by" property="preparedBy" />
+        <result column="prepared_name" property="preparedName" />
+        <result column="cooperation_by" property="cooperationBy" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.pm.vo.resp.PmOutsourcingIssuePageRespVo" extends="BaseResultMap">
+
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id,
+        issue_id, bill_code, bill_date, bill_status, instance_id, flow_status, order_freeze_status, sale_type, sale_id, sale_code, sale_create_by, sale_create_name, source_order_id, source_order_type, source_order_code, source_order_prepared_by, source_order_prepared_name, outsourcing_dept_id, outsourcing_dept_name, supplier_id, supplier_name, remark, shipment_status, prepared_by, prepared_name, cooperation_by, org_id
+    </sql>
+
+    <select id="countUnCompleteIssue" resultType="java.lang.Integer">
+        select count(*)
+        from pm_outsourcing_issue
+        <where>
+            source_order_id = #{orderId}
+            <if test="issueId != null and issueId != 0L">
+                and issue_id != #{issueId}
+            </if>
+            and bill_status in (1, 2) and flow_status in (0, 2,  4)
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="page" resultMap="PageResultMap">
+        select
+            issue.*
+        from
+        pm_outsourcing_issue issue
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by
+        <if test="reqVo.billDateSort != null and reqVo.billDateSort == 'desc'">
+            issue.bill_date desc,
+        </if>
+        <if test="reqVo.billDateSort != null and reqVo.billDateSort == 'asc'">
+            issue.bill_date asc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'desc'">
+            issue.create_time desc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'asc'">
+            issue.create_time asc,
+        </if>
+        issue.bill_status, issue.update_time desc
+    </select>
+
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(issue.prepared_by, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        from
+        pm_outsourcing_issue issue
+        left join sys_user us on issue.prepared_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id
+    </select>
+
+    <select id="funnelCooperation" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(issue.cooperation_by, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        from
+        pm_outsourcing_issue issue
+        left join sys_user us on issue.cooperation_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id
+    </select>
+
+    <select id="funnelSourcePrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(issue.source_order_prepared_by, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        from
+        pm_outsourcing_issue issue
+        left join sys_user us on issue.source_order_prepared_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id
+    </select>
+
+    <select id="funnelDepartment" resultType="com.huake.erp.user.entity.SysDept">
+        select
+        distinct ifnull(issue.outsourcing_dept_id, 0) as dept_id, ifnull(dept.dept_name, '空') as dept_name
+        from
+        pm_outsourcing_issue issue
+        left join sys_dept dept on issue.outsourcing_dept_id = dept.dept_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by dept_id
+    </select>
+
+    <select id="funnelSalePrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(issue.sale_create_by, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        from
+        pm_outsourcing_issue issue
+        left join sys_user us on issue.sale_create_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id
+    </select>
+    <select id="funnelCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct issue.create_by as user_id, us.real_name realName
+        from
+        pm_outsourcing_issue issue
+        left join sys_user us on issue.create_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id
+    </select>
+
+
+    <select id="packingSelectUsefulList" resultType="com.huake.erp.pm.entity.PmOutsourcingIssue">
+        SELECT poi.*
+        FROM pm_outsourcing_issue poi
+        WHERE poi.bill_status = 2
+          AND poi.org_id = #{reqVo.orgId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (
+                poi.bill_code like concat('%', #{reqVo.keyword}, '%')
+                or poi.sale_code like concat('%', #{reqVo.keyword}, '%')
+                or poi.prepared_name like concat('%', #{reqVo.keyword}, '%')
+                or poi.sale_create_name like concat('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+        order by poi.create_time DESC, poi.issue_id DESC
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select
+            count(*) > 0
+        from
+            pm_outsourcing_issue issue
+        <where>
+            <if test="reqVo.orderId != null">
+                AND issue.issue_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND issue.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            and issue.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="base_query">
+        <if test="reqVo.orgId != null">
+            and issue.org_id = #{reqVo.orgId}
+        </if>
+        <include refid="permission_sql" />
+        <if test="reqVo.billStatusList != null and reqVo.billStatusList.size() > 0">
+            and issue.bill_status in
+            <foreach item="item" collection="reqVo.billStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and (
+            issue.prepared_by in
+            <foreach item="item" collection="reqVo.preparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedByList.contains(0L)">
+                or issue.prepared_by = -1
+            </if>
+            )
+        </if>
+        <if test="reqVo.cooperationByList != null and reqVo.cooperationByList.size() > 0">
+            and (
+                issue.cooperation_by in
+                <foreach item="item" collection="reqVo.cooperationByList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                <if test="reqVo.cooperationByList.contains(0L)">
+                    or issue.cooperation_by is null
+                </if>
+            )
+        </if>
+        <if test="reqVo.sourceOrderPreparedByList != null and reqVo.sourceOrderPreparedByList.size() > 0">
+            and (
+            issue.source_order_prepared_by in
+            <foreach item="item" collection="reqVo.sourceOrderPreparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.sourceOrderPreparedByList.contains(0L)">
+                or issue.source_order_prepared_by is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.outsourcingDeptIdList != null and reqVo.outsourcingDeptIdList.size() > 0">
+            and (
+                issue.outsourcing_dept_id in
+                <foreach item="item" collection="reqVo.outsourcingDeptIdList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                <if test="reqVo.outsourcingDeptIdList.contains(0L)">
+                    or issue.outsourcing_dept_id is null
+                </if>
+            )
+        </if>
+        <if test="reqVo.saleTypeList != null and reqVo.saleTypeList.size() > 0">
+            and (
+                issue.sale_type in
+                <foreach item="item" collection="reqVo.saleTypeList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                <if test="reqVo.saleTypeList.contains(0)">
+                    or issue.sale_type is null
+                </if>
+            )
+        </if>
+        <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+            and issue.flow_status in
+            <foreach item="item" collection="reqVo.flowStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.saleCreateByList != null and reqVo.saleCreateByList.size() > 0">
+            and (
+                issue.sale_create_by in
+                <foreach item="item" collection="reqVo.saleCreateByList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                <if test="reqVo.saleCreateByList.contains(0L)">
+                    or issue.sale_create_by is null
+                </if>
+            )
+        </if>
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            and issue.create_by in
+            <foreach item="item" collection="reqVo.createByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.shipmentStatusList != null and reqVo.shipmentStatusList.size() > 0">
+            and issue.shipment_status in
+            <foreach item="item" collection="reqVo.shipmentStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+
+        <if test="reqVo.startDate != null">
+            and issue.bill_date >= #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            and issue.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+            issue.bill_code like concat('%', #{reqVo.keyword}, '%')
+            or issue.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or issue.source_order_code like concat('%', #{reqVo.keyword}, '%')
+            or issue.source_order_prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or issue.supplier_name like concat('%', #{reqVo.keyword}, '%')
+            or issue.sale_code like concat('%', #{reqVo.keyword}, '%')
+            or issue.sale_create_name like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        and issue.delete_flag = 0
+    </sql>
+
+    <sql id="permission_sql">
+        <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+            and (
+            (
+                issue.create_by in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                and issue.create_by != -1
+                )
+                or issue.prepared_by in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                <if test="reqVo.userId != null">
+                    or issue.cooperation_by = #{reqVo.userId}
+                </if>
+            )
+        </if>
+    </sql>
+
+
+</mapper>

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.marketing.exhibition.dao.MarketingExhibitionSessionMapper">
+
+    <select id="listLatestByExhibitionIds" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.dto.MarketingExhibitionLatestSessionDto">
+        SELECT
+            ranked.exhibition_id,
+            ranked.id AS session_id,
+            ranked.session_name,
+            ranked.start_time,
+            ranked.end_time
+        FROM (
+            SELECT
+                mes.exhibition_id,
+                mes.id,
+                mes.session_name,
+                mes.start_time,
+                mes.end_time,
+                ROW_NUMBER() OVER (
+                    PARTITION BY mes.exhibition_id
+                    ORDER BY mes.start_time DESC, mes.create_time DESC, mes.id DESC
+                ) AS row_num
+            FROM marketing_exhibition_session mes
+            WHERE mes.delete_flag = 0
+              AND mes.exhibition_id IN
+            <foreach collection="exhibitionIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        ) ranked
+        WHERE ranked.row_num = 1
+    </select>
+
+    <select id="listByExhibitionId" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionSessionListRespVo">
+        SELECT
+            mes.id AS session_id,
+            mes.exhibition_id,
+            me.name AS exhibition_name,
+            mes.session_no,
+            mes.year,
+            mes.season,
+            mes.period_option_id,
+            mes.period_name,
+            mes.session_name,
+            mes.start_time,
+            mes.end_time,
+            mes.country_id,
+            mes.country_name,
+            mes.country_name_en,
+            mes.province_id,
+            mes.province_name,
+            mes.province_name_en,
+            mes.city_id,
+            mes.city_name,
+            mes.city_name_en,
+            mes.venue,
+            mes.address
+        FROM marketing_exhibition_session mes
+        INNER JOIN marketing_exhibition me ON me.id = mes.exhibition_id AND me.delete_flag = 0
+        WHERE mes.delete_flag = 0
+          AND mes.exhibition_id = #{exhibitionId}
+        ORDER BY mes.start_time DESC, mes.create_time DESC, mes.id DESC
+    </select>
+
+    <select id="detail" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionSessionDetailRespVo">
+        SELECT
+            mes.id AS session_id,
+            mes.exhibition_id,
+            me.name AS exhibition_name,
+            mes.session_no,
+            mes.year,
+            mes.season,
+            mes.period_option_id,
+            mes.period_name,
+            mes.session_name,
+            mes.start_time,
+            mes.end_time,
+            mes.country_id,
+            mes.country_name,
+            mes.country_name_en,
+            mes.province_id,
+            mes.province_name,
+            mes.province_name_en,
+            mes.city_id,
+            mes.city_name,
+            mes.city_name_en,
+            mes.venue,
+            mes.address,
+            mes.version
+        FROM marketing_exhibition_session mes
+                 LEFT JOIN marketing_exhibition me ON me.id = mes.exhibition_id AND me.delete_flag = 0
+        WHERE mes.delete_flag = 0
+          AND mes.id = #{sessionId}
+    </select>
+
+    <select id="countPlanReferenceBySessionIds" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM marketing_exhibition_plan mep
+        WHERE mep.delete_flag = 0
+          AND mep.exhibition_id = #{exhibitionId}
+          AND mep.exhibition_session_id IN
+        <foreach collection="sessionIds" item="item" open="(" close=")" separator=",">
+            #{item}
+        </foreach>
+    </select>
+</mapper>

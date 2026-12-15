@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutboundDeliveryParcelGroupRelationMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsOutboundDeliveryParcelGroupRelation">
+        <id column="parcel_group_id" property="parcelGroupId" />
+        <result column="outbound_delivery_product_id" property="outboundDeliveryProductId" />
+        <result column="packing_num" property="packingNum" />
+    </resultMap>
+
+    <resultMap id="RespResultMap" type="com.huake.erp.wms.vo.resp.WmsOutboundDeliveryParcelGroupRelationParcelRespVo" extends="BaseResultMap">
+        <result column="parcel_code" property="parcelCode" />
+    </resultMap>
+
+    <resultMap id="ParcelResultMap" type="com.huake.erp.wms.vo.req.WmsPackingUpdateParcelGroup">
+        <result property="parcelGroupId" column="parcel_group_id" jdbcType="TIMESTAMP"/>
+        <result property="parcelGroupCode" column="parcel_group_code" jdbcType="VARCHAR"/>
+        <result property="parcelGroupCopyNum" column="parcel_group_copy_num" jdbcType="INTEGER"/>
+        <result property="parcelGroupUnitName" column="parcel_group_unit_name" jdbcType="VARCHAR"/>
+        <result property="length" column="length" jdbcType="VARCHAR"/>
+        <result property="width" column="width" jdbcType="VARCHAR"/>
+        <result property="height" column="height" jdbcType="DECIMAL"/>
+        <result property="volume" column="volume" jdbcType="VARCHAR"/>
+        <result property="netWeight" column="net_weight" jdbcType="DECIMAL"/>
+        <result property="grossWeight" column="gross_weight" jdbcType="DECIMAL"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+        <collection property="relations" ofType="com.huake.erp.wms.vo.req.WmsProductParcelGroupRelation">
+            <id property="packingProductId" column="outbound_delivery_product_id" jdbcType="BIGINT"/>
+            <result property="packingNum" column="packing_num" jdbcType="DECIMAL"/>
+            <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+            <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+            <result property="packageSnapshotId" column="package_snapshot_id" jdbcType="BIGINT"/>
+            <result property="packageCount" column="package_count" jdbcType="DECIMAL"/>
+            <result property="packageUnit" column="package_unit" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        parcel_group_id, outbound_delivery_product_id, packing_num
+    </sql>
+
+    <select id="findParcelGroupsByInvoiceId" resultMap="ParcelResultMap">
+        SELECT wpp.*, wppr.packing_num, w.outbound_delivery_product_id, w.package_snapshot_id, bpss.pd_code, bpss.pd_cn_name,
+               bpps.package_count,
+               bpps.package_unit
+        FROM wms_outbound_delivery_parcel_group wpp
+                 LEFT JOIN wms_outbound_delivery_parcel_group_relation wppr on wpp.parcel_group_id = wppr.parcel_group_id
+                 LEFT JOIN wms_outbound_delivery_product w on wppr.outbound_delivery_product_id = w.outbound_delivery_product_id
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = w.spu_snapshot_id
+                 LEFT JOIN biz_product_pack_snapshot bpps on w.package_snapshot_id = bpps.pd_package_snapshot_id
+        WHERE w.bill_id = #{billId}
+        ORDER BY wpp.sort
+    </select>
+
+    <select id="getRelationByProductIds" resultMap="RespResultMap">
+        select relation.*, parcel.parcel_code
+        from wms_outbound_delivery_parcel_group_relation relation
+        left join wms_outbound_delivery_parcel parcel on relation.parcel_group_id = parcel.parcel_group_id
+        <where>
+            <if test="productIdList != null and productIdList.size() > 0">
+                and relation.outbound_delivery_product_id in
+                <foreach collection="productIdList" item="productId" open="(" separator="," close=")">
+                    #{productId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+</mapper>

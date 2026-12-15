@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.asset.dao.AssetStandardItemMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.asset.entity.AssetStandardItem">
+        <id column="standard_item_id" property="standardItemId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="bill_code" property="billCode" />
+        <result column="spec_name" property="specName" />
+        <result column="spec_model" property="specModel" />
+        <result column="meter_unit_name" property="meterUnitName" />
+        <result column="status" property="status" />
+        <result column="remark" property="remark" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        delete_flag,
+        tenant_id,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        standard_item_id, bill_code, spec_name, spec_model, meter_unit_name, status, remark, org_id
+    </sql>
+
+    <!-- 全模块物理删除，delete_flag 恒 0，此处条件仅兜住历史脏数据；org_id 显式写（Service 用登录人覆盖），tenant_id 由租户拦截器注入 -->
+    <sql id="standardItemWhere">
+        asi.delete_flag = 0
+        and asi.org_id = #{reqVo.orgId}
+        <if test="reqVo.statusList != null and reqVo.statusList.size() > 0">
+            and asi.status in
+            <foreach item="item" collection="reqVo.statusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+            and exists (
+            select 1 from asset_category_rel rel
+            where rel.host_id = asi.standard_item_id
+            and rel.host_type = 1
+            and rel.category_id in
+            <foreach item="item" collection="reqVo.categoryIdList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+            asi.bill_code like concat('%', #{reqVo.keyword}, '%')
+            or asi.spec_name like concat('%', #{reqVo.keyword}, '%')
+            or asi.spec_model like concat('%', #{reqVo.keyword}, '%')
+            or asi.meter_unit_name like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <!--
+      排序：入参是 PageVO 的 sorts（sortKey=响应字段名驼峰写法，sortValue=asc/desc），形态与资产档案/采购单/入库单一致，
+      支持多列、数组顺序即优先级。可排序列按 PRD 列头标注（规格编号/规格名称/规格型号/计量单位/状态/创建时间/更新时间）。
+      列名和方向全部写成固定字面量，不对 sorts 做任何 ${} 拼接：sortKey 不在本片段里落到 otherwise，
+      otherwise 渲染常量 NULL（MySQL 忽略常量排序项，既不多出一列，也不会打断其后排序键的优先级），
+      sortValue 只认 desc（大小写不敏感），其余值一律按 asc，前端传什么都拼不出多余 SQL。
+      可空列（规格编号/名称/型号/计量单位）前置一列 xxx is null，MySQL 没有 NULLS LAST，
+      升序时 NULL 默认排最前，用它把空值钉到尾部，与分类分页的内存排序口径一致。
+      末尾恒带主键兜底，保证分页稳定。
+    -->
+    <sql id="standardItemOrderBy">
+        order by
+        <if test="reqVo.sorts != null and reqVo.sorts.size > 0">
+            <foreach collection="reqVo.sorts" item="sort" separator="," close=",">
+                <choose>
+                    <when test="sort.sortKey == 'billCode' and 'desc'.equalsIgnoreCase(sort.sortValue)">asi.bill_code is null, asi.bill_code desc</when>
+                    <when test="sort.sortKey == 'billCode'">asi.bill_code is null, asi.bill_code asc</when>
+                    <when test="sort.sortKey == 'specName' and 'desc'.equalsIgnoreCase(sort.sortValue)">asi.spec_name is null, asi.spec_name desc</when>
+                    <when test="sort.sortKey == 'specName'">asi.spec_name is null, asi.spec_name asc</when>
+                    <when test="sort.sortKey == 'specModel' and 'desc'.equalsIgnoreCase(sort.sortValue)">asi.spec_model is null, asi.spec_model desc</when>
+                    <when test="sort.sortKey == 'specModel'">asi.spec_model is null, asi.spec_model asc</when>
+                    <when test="sort.sortKey == 'meterUnitName' and 'desc'.equalsIgnoreCase(sort.sortValue)">asi.meter_unit_name is null, asi.meter_unit_name desc</when>
+                    <when test="sort.sortKey == 'meterUnitName'">asi.meter_unit_name is null, asi.meter_unit_name asc</when>
+                    <when test="sort.sortKey == 'status' and 'desc'.equalsIgnoreCase(sort.sortValue)">asi.status desc</when>
+                    <when test="sort.sortKey == 'status'">asi.status asc</when>
+                    <when test="sort.sortKey == 'createTime' and 'desc'.equalsIgnoreCase(sort.sortValue)">asi.create_time desc</when>
+                    <when test="sort.sortKey == 'createTime'">asi.create_time asc</when>
+                    <when test="sort.sortKey == 'updateTime' and 'desc'.equalsIgnoreCase(sort.sortValue)">asi.update_time desc</when>
+                    <when test="sort.sortKey == 'updateTime'">asi.update_time asc</when>
+                    <otherwise>NULL</otherwise>
+                </choose>
+            </foreach>
+        </if>
+        asi.create_time desc, asi.standard_item_id desc
+    </sql>
+
+    <!-- 列表：categoryIds/categoryNames/createName/updateName 由 Service 批量装配，此处不 join 分类表与用户表 -->
+    <select id="findStandardItemPage" resultType="com.huake.erp.asset.vo.resp.AssetStandardItemResp">
+        select
+        asi.standard_item_id as standardItemId,
+        asi.bill_code as billCode,
+        asi.spec_name as specName,
+        asi.spec_model as specModel,
+        asi.meter_unit_name as meterUnitName,
+        asi.status as status,
+        asi.remark as remark,
+        asi.create_by as createBy,
+        asi.create_time as createTime,
+        asi.update_by as updateBy,
+        asi.update_time as updateTime
+        from asset_standard_item asi
+        <where>
+            <include refid="standardItemWhere"/>
+        </where>
+        <include refid="standardItemOrderBy"/>
+    </select>
+
+</mapper>

@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.inq.InqInquiryWriteMapper">
+    <select id="findVisibleSaleIds" resultType="java.lang.Long">
+        SELECT s.inquiry_id FROM biz_inq_sale_inquiry s
+        WHERE s.delete_flag = 0 AND s.org_id = #{orgId} AND s.inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND (#{allFormal} OR s.prepared_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        OR s.create_by IN <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+    </select>
+    <select id="quotationProductPermissions" resultType="java.util.Map">
+        SELECT c.inquiry_id, c.product_id, c.parent_id, c.product_type,
+        (h.sheet_status != 3) AS inquiry_editable,
+        (h.sheet_status != 3 AND c.is_quoted != 2 AND c.parent_status != 2) AS active,
+        (#{allFormal} OR EXISTS(SELECT 1 FROM biz_inq_inquiry_person u
+        WHERE u.pur_inquiry_id = c.inquiry_id AND u.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+        OR EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_duty_relation d
+        WHERE d.inquiry_id = c.inquiry_id AND d.pd_info_id = c.parent_id AND d.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)) AS product_edit,
+        EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_quotation q
+        WHERE q.inquiry_id = c.inquiry_id AND q.pd_info_id = c.product_id AND q.spu_pd_type = c.product_type
+        AND q.purchase_quoter_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>) AS quotation_owned,
+        c.merge_flag, c.sale_intervened
+        FROM (
+        SELECT p.pur_inquiry_id AS inquiry_id, p.inquiry_product_id AS product_id,
+        p.inquiry_product_id AS parent_id, 0 AS product_type, p.is_quoted, p.is_quoted AS parent_status,
+        p.merge_flag, p.sale_intervened
+        FROM biz_inq_sale_inquiry_product_spu p WHERE p.org_id = #{orgId} AND p.pur_inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT r.inquiry_id, r.id, r.inquiry_product_id, 1, r.is_quoted, p.is_quoted,
+        r.merge_flag, p.sale_intervened
+        FROM biz_inq_pur_inquiry_product_spu_recommend r
+        INNER JOIN biz_inq_sale_inquiry_product_spu p ON p.inquiry_product_id = r.inquiry_product_id
+        AND p.pur_inquiry_id = r.inquiry_id AND p.org_id = #{orgId}
+        WHERE r.org_id = #{orgId} AND r.inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ) c INNER JOIN biz_inq_pur_inquiry_sheet h ON h.inquiry_id = c.inquiry_id
+        AND h.delete_flag = 0 AND h.source IN (1, 3) AND h.org_id = #{orgId}
+    </select>
+    <sql id="purchaseColumns">
+        inquiry_id, sheet_code, source_order_id, source_order_code, source, sheet_status,
+        quotation_status, prepared_by, prepared_name, total_product_count,
+        quoted_product_count, sale_inquirer_id, sale_inquirer_name, sheet_time, customer_id, original_customer_id,
+        customer_code, country_id, country_name, org_id, tenant_id, delete_flag
+    </sql>
+    <select id="findPurchaseHeads" resultType="com.huake.erp.business.entity.inq.InqPurInquirySheet">
+        SELECT
+        <include refid="purchaseColumns"/>
+        FROM biz_inq_pur_inquiry_sheet
+        WHERE delete_flag = 0 AND inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="lockSaleHeads" resultType="com.huake.erp.business.entity.inq.InqSaleInquiry">
+        SELECT inquiry_id, pur_inquiry_id, sheet_code, sheet_status, prepared_by, create_by, org_id, tenant_id
+        FROM biz_inq_sale_inquiry FORCE INDEX (PRIMARY)
+        WHERE delete_flag = 0 AND inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY inquiry_id FOR UPDATE
+    </select>
+    <select id="lockPurchaseHeads" resultType="com.huake.erp.business.entity.inq.InqPurInquirySheet">
+        SELECT
+        <include refid="purchaseColumns"/>
+        FROM biz_inq_pur_inquiry_sheet FORCE INDEX (PRIMARY)
+        WHERE delete_flag = 0 AND inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY inquiry_id FOR UPDATE
+    </select>
+    <sql id="permissionBase">
+        SELECT t.inquiry_id FROM biz_inq_pur_inquiry_sheet t
+        WHERE t.delete_flag = 0 AND t.org_id = #{orgId} AND t.inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND (
+        (t.source = 3 AND (#{allFormal} = TRUE OR t.prepared_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>))
+        OR (IFNULL(t.source, 0) != 3 AND (
+        #{allFormal} = TRUE
+        OR EXISTS(SELECT 1 FROM biz_inq_inquiry_person p WHERE p.pur_inquiry_id = t.inquiry_id AND p.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+        OR EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_duty_relation d WHERE d.inquiry_id = t.inquiry_id AND d.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+    </sql>
+    <select id="findEditableInquiryIds" resultType="java.lang.Long">
+        <include refid="permissionBase"/>
+        )))
+    </select>
+    <select id="findVisibleInquiryIds" resultType="java.lang.Long">
+        <include refid="permissionBase"/>
+        OR EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_quotation q
+        WHERE q.inquiry_id = t.inquiry_id AND q.purchase_quoter_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+        )))
+    </select>
+    <select id="discoverOwners" resultType="java.util.Map">
+        SELECT CAST(NULL AS SIGNED) AS object_id, CAST(NULL AS SIGNED) AS purchase_id,
+        CAST(NULL AS SIGNED) AS sale_id, CAST(NULL AS SIGNED) AS object_type WHERE 1 = 0
+        <if test="!productIds.isEmpty()">
+            UNION ALL SELECT p.inquiry_product_id, p.pur_inquiry_id, p.sale_inquiry_id, 1
+            FROM biz_inq_sale_inquiry_product_spu p WHERE p.inquiry_product_id IN
+            <foreach collection="productIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="!recommendationIds.isEmpty()">
+            UNION ALL SELECT r.id, r.inquiry_id, NULL, 2 FROM biz_inq_pur_inquiry_product_spu_recommend r WHERE r.id IN
+            <foreach collection="recommendationIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="!quotationIds.isEmpty()">
+            UNION ALL SELECT q.id, q.inquiry_id, NULL, 3 FROM biz_inq_pur_inquiry_product_quotation q WHERE q.id IN
+            <foreach collection="quotationIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="!demandIds.isEmpty()">
+            UNION ALL SELECT d.id, NULL, d.inquiry_id, 4 FROM biz_inq_sale_inquiry_pd_count d WHERE d.id IN
+            <foreach collection="demandIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+    </select>
+    <sql id="fileObjects">
+        <foreach collection="rows" item="row" separator=" UNION ALL ">
+            SELECT CAST(#{row.objId} AS SIGNED) AS obj_id, CAST(#{row.objType} AS SIGNED) AS obj_type
+        </foreach>
+    </sql>
+    <select id="fileOwners" resultType="java.util.Map">
+        SELECT o.obj_id, o.obj_type, p.pur_inquiry_id AS purchase_id, p.sale_inquiry_id AS sale_id,
+        p.inquiry_product_id AS product_id, NULL AS recommendation_id, NULL AS quotation_id
+        FROM (<include refid="fileObjects"/>) o INNER JOIN biz_inq_sale_inquiry_product_spu p ON p.inquiry_product_id =
+        o.obj_id
+        WHERE o.obj_type IN (174,175,178,179,180)
+        UNION ALL
+        SELECT o.obj_id, o.obj_type, r.inquiry_id, p.sale_inquiry_id, r.inquiry_product_id, r.id, NULL
+        FROM (<include refid="fileObjects"/>) o INNER JOIN biz_inq_pur_inquiry_product_spu_recommend r ON r.id =
+        o.obj_id
+        INNER JOIN biz_inq_sale_inquiry_product_spu p ON p.inquiry_product_id = r.inquiry_product_id AND
+        p.pur_inquiry_id = r.inquiry_id
+        WHERE o.obj_type IN (179,180)
+        UNION ALL
+        SELECT o.obj_id, o.obj_type, s.pur_inquiry_id, s.inquiry_id, NULL, NULL, NULL
+        FROM (<include refid="fileObjects"/>) o INNER JOIN biz_inq_sale_inquiry s ON s.inquiry_id = o.obj_id
+        WHERE o.obj_type = 178 AND s.delete_flag = 0
+        UNION ALL
+        SELECT o.obj_id, o.obj_type, s.inquiry_id, NULL, NULL, NULL, NULL
+        FROM (<include refid="fileObjects"/>) o INNER JOIN biz_inq_pur_inquiry_sheet s ON s.inquiry_id = o.obj_id
+        WHERE o.obj_type = 178 AND s.source = 3 AND s.delete_flag = 0
+        UNION ALL
+        SELECT o.obj_id, o.obj_type, q.inquiry_id, NULL, NULL, NULL, q.id
+        FROM (<include refid="fileObjects"/>) o INNER JOIN biz_inq_pur_inquiry_product_quotation q ON q.id = o.obj_id
+        WHERE o.obj_type = 181
+    </select>
+    <select id="fileProductPermissions" resultType="java.util.Map">
+        SELECT p.inquiry_product_id AS product_id, p.is_quoted,
+        (#{allFormal} OR EXISTS(SELECT 1 FROM biz_inq_inquiry_person u WHERE u.pur_inquiry_id = p.pur_inquiry_id AND
+        u.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+        OR EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_duty_relation d WHERE d.pd_info_id = p.inquiry_product_id AND
+        d.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)) AS purchase_edit,
+        (#{allFormal} OR EXISTS(SELECT 1 FROM biz_inq_sale_inquiry s WHERE s.inquiry_id = p.sale_inquiry_id AND
+        s.delete_flag = 0
+        AND s.prepared_by IN <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+        OR EXISTS(SELECT 1 FROM biz_inq_inquiry_person u WHERE u.sale_inquiry_id = p.sale_inquiry_id AND u.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>)) AS sale_edit
+        FROM biz_inq_sale_inquiry_product_spu p WHERE p.org_id = #{orgId} AND p.inquiry_product_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="relationsByBills" resultType="com.huake.erp.business.entity.inq.InqSaleInquiryRelation">
+        SELECT relation_id, inquiry_id, bill_type, bill_id, inquiry_product_quotation_id, org_id, tenant_id
+        FROM biz_inq_sale_inquiry_relation WHERE bill_type = #{billType} AND bill_id IN
+        <foreach collection="billIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY relation_id
+    </select>
+    <select id="adoptableQuotationIds" resultType="java.lang.Long">
+        SELECT q.id FROM biz_inq_pur_inquiry_product_quotation q
+        INNER JOIN biz_inq_pur_inquiry_sheet h ON h.inquiry_id = q.inquiry_id AND h.delete_flag = 0 AND h.source = 1
+        INNER JOIN biz_inq_sale_inquiry s ON s.inquiry_id = h.source_order_id AND s.pur_inquiry_id = h.inquiry_id AND
+        s.delete_flag = 0
+        LEFT JOIN biz_inq_pur_inquiry_product_spu_recommend r ON q.spu_pd_type = 1 AND r.id = q.pd_info_id AND
+        r.inquiry_id = h.inquiry_id
+        INNER JOIN biz_inq_sale_inquiry_product_spu p ON p.inquiry_product_id = CASE WHEN q.spu_pd_type = 1 THEN
+        r.inquiry_product_id ELSE q.pd_info_id END
+        AND p.pur_inquiry_id = h.inquiry_id AND p.sale_inquiry_id = s.inquiry_id
+        WHERE q.is_quoted = 1 AND p.is_quoted != 2 AND (q.spu_pd_type = 0 OR (q.spu_pd_type = 1 AND r.is_quoted != 2))
+        AND h.org_id = #{orgId} AND s.org_id = #{orgId} AND q.org_id = #{orgId} AND q.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND (#{allFormal} OR s.prepared_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        OR EXISTS(SELECT 1 FROM biz_inq_inquiry_person u WHERE u.sale_inquiry_id = s.inquiry_id AND u.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>))
+    </select>
+    <update id="completeSaleHeads">
+        UPDATE biz_inq_sale_inquiry SET sheet_status = 3, completed_date = IFNULL(completed_date, NOW()), update_time =
+        NOW()
+        WHERE delete_flag = 0 AND inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+    <update id="completePurchaseHeads">
+        UPDATE biz_inq_pur_inquiry_sheet SET sheet_status = 3
+        WHERE delete_flag = 0 AND inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+</mapper>

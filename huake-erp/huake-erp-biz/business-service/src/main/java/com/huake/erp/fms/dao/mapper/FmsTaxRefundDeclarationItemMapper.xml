@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundDeclarationItemMapper">
+
+    <resultMap id="itemRespMap" type="com.huake.erp.fms.declaration.vo.resp.DeclarationItemRespVo">
+        <id property="id" column="id"/>
+        <result property="batchId" column="batch_id"/>
+        <result property="lineNo" column="line_no"/>
+        <result property="exportInvoiceNo" column="export_invoice_no"/>
+        <result property="estimatedRefundAmount" column="estimated_refund_amount"/>
+        <result property="customsNo" column="customs_no"/>
+        <result property="sysCustomsNo" column="sys_customs_no"/>
+        <result property="agencyExportCertNo" column="agency_export_cert_no"/>
+        <result property="exportDate" column="export_date"/>
+        <result property="hsCode" column="hs_code"/>
+        <result property="productName" column="product_name"/>
+        <result property="unit" column="unit"/>
+        <result property="exportQuantity" column="export_quantity"/>
+        <result property="usdFobAmount" column="usd_fob_amount"/>
+        <result property="suspendFlag" column="suspend_flag"/>
+    </resultMap>
+
+    <select id="findItemPage" resultMap="itemRespMap">
+        select i.id,i.batch_id,i.line_no,i.export_invoice_no,i.estimated_refund_amount,i.customs_no,i.sys_customs_no,
+               i.agency_export_cert_no,i.export_date,i.hs_code,i.product_name,i.unit,i.export_quantity,
+               i.usd_fob_amount,i.suspend_flag
+        from fms_tax_refund_declaration_item i
+        <where>
+            i.org_id = #{req.orgId}
+            <if test="req.batchId != null">
+                and i.batch_id = #{req.batchId}
+            </if>
+            <if test="req.keyword != null and req.keyword != ''">
+                and (i.customs_no like concat('%',#{req.keyword},'%')
+                    or i.agency_export_cert_no like concat('%',#{req.keyword},'%')
+                    or i.product_name like concat('%',#{req.keyword},'%')
+                )
+            </if>
+            <if test="req.exportDateStart != null">and i.export_date &gt;= #{req.exportDateStart}</if>
+            <if test="req.exportDateEnd != null">and i.export_date &lt; #{req.exportDateEnd}</if>
+        </where>
+        order by i.line_no asc, i.id asc
+    </select>
+
+    <select id="selectByBatchId" resultType="com.huake.erp.fms.declaration.entity.FmsTaxRefundDeclarationItem">
+        select *
+        from fms_tax_refund_declaration_item
+        where org_id = #{orgId} and batch_id = #{batchId}
+        order by line_no asc, id asc
+    </select>
+
+    <!-- 覆盖导入整批替换用：多值批量插入，审计字段由调用方填充 -->
+    <insert id="insertBatch">
+        insert into fms_tax_refund_declaration_item
+            (id, tenant_id, org_id, batch_id, line_no, export_invoice_no, estimated_refund_amount,
+             customs_no, sys_customs_no, agency_export_cert_no, export_date, hs_code, product_name,
+             unit, export_quantity, usd_fob_amount, suspend_flag,
+             create_by, create_time, update_by, update_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.tenantId}, #{item.orgId}, #{item.batchId}, #{item.lineNo}, #{item.exportInvoiceNo},
+             #{item.estimatedRefundAmount}, #{item.customsNo}, #{item.sysCustomsNo}, #{item.agencyExportCertNo},
+             #{item.exportDate}, #{item.hsCode}, #{item.productName}, #{item.unit}, #{item.exportQuantity},
+             #{item.usdFobAmount}, #{item.suspendFlag},
+             #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime})
+        </foreach>
+    </insert>
+
+    <!-- 覆盖导入整批替换用：按批次物理删除 -->
+    <delete id="deleteByBatchId">
+        delete from fms_tax_refund_declaration_item
+        where org_id = #{orgId} and batch_id = #{batchId}
+    </delete>
+
+    <!-- 批次删除用：按批次集合批量物理删除 -->
+    <delete id="deleteByBatchIds">
+        delete from fms_tax_refund_declaration_item
+        where org_id = #{orgId} and batch_id in
+        <foreach collection="batchIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <!-- 申报状态重算行查询：带出所属申报批次归属，按报关单号批量一次查出，避免 N+1。
+         明细表无 delete_flag（物理删除），批次表用 left join，批次已删除或缺失时不丢弃数量行。 -->
+    <select id="selectRecalcRows" resultType="com.huake.erp.fms.declaration.vo.resp.DeclarationRecalcRowVo">
+        select i.sys_customs_no,
+               i.hs_code,
+               i.export_quantity,
+               i.suspend_flag,
+               b.id         as batch_id,
+               b.batch_no   as batch_no,
+               b.tax_period as tax_period
+        from fms_tax_refund_declaration_item i
+                 left join fms_tax_refund_declaration_batch b
+                           on b.id = i.batch_id and b.delete_flag = 0
+        where i.org_id = #{orgId}
+          and i.sys_customs_no in
+        <foreach collection="customsNos" item="item" open="(" separator="," close=")">#{item}</foreach>
+        order by i.sys_customs_no, b.tax_period, b.batch_no, i.line_no
+    </select>
+</mapper>

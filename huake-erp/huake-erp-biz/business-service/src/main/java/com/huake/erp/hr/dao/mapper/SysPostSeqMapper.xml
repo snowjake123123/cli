@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.SysPostSeqMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO sys_post_seq (id, seq_code, seq_name, parent_id, enable, sort_order, org_id, tenant_id, delete_flag, create_by, create_time, update_by, update_time)
+        VALUES
+        <foreach collection="batch" item="item" separator=",">
+            (#{item.id}, #{item.seqCode}, #{item.seqName}, #{item.parentId}, #{item.enable}, #{item.sortOrder},
+             #{item.orgId}, #{item.tenantId}, #{item.deleteFlag}, #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime})
+        </foreach>
+    </insert>
+
+    <sql id="recursive_parent_id">
+        <if test="reqVo.parentId != null">
+            AND t.id IN (
+                WITH RECURSIVE region_temp AS (
+                    SELECT id FROM sys_post_seq WHERE parent_id = #{reqVo.parentId} AND delete_flag = 0
+                    UNION ALL
+                    SELECT c.id FROM sys_post_seq c INNER JOIN region_temp r ON c.parent_id = r.id WHERE c.delete_flag = 0
+                )
+                SELECT id FROM region_temp
+            )
+        </if>
+    </sql>
+
+    <sql id="page_base_where">
+        t.delete_flag = 0
+        AND t.org_id = #{reqVo.orgId}
+        <include refid="recursive_parent_id"/>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND t.seq_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+        </if>
+    </sql>
+
+    <select id="getPage" resultType="com.huake.erp.hr.vo.resp.SysPostSeqRespVo">
+        SELECT
+            t.*,
+            IF(t.create_by = -1,'系统创建',u1.real_name) AS create_name,
+            IF(t.update_by = -1,'系统创建',u2.real_name) AS update_name,
+            parent.seq_name AS parent_name
+        FROM sys_post_seq t
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN sys_user u2 ON t.update_by = u2.user_id
+        LEFT JOIN sys_post_seq parent ON t.parent_id = parent.id AND parent.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.enables != null and reqVo.enables.size() > 0">
+                and t.enable in
+                <foreach collection="reqVo.enables" item="enable" open="(" separator="," close=")">
+                    #{enable}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelCreateBys != null and reqVo.funnelCreateBys.size() > 0">
+                AND t.create_by IN
+                <foreach collection="reqVo.funnelCreateBys" item="createBy" open="(" separator="," close=")">
+                    #{createBy}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        t.create_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                t.enable ASC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelCreateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+            t.create_by  AS id,
+            IF(t.create_by = -1,'系统创建',su.real_name) AS `value`
+        FROM sys_post_seq t
+        LEFT JOIN sys_user su ON t.create_by = su.user_id
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY su.user_id
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN su.user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                t.create_time DESC
+            </when>
+            <otherwise>
+                t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getList" resultType="com.huake.erp.hr.vo.resp.SysPostSeqRespVo">
+        SELECT
+            t.*,
+            u1.real_name AS create_name,
+            u2.real_name AS update_name,
+            parent.seq_name AS parent_name
+        FROM sys_post_seq t
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN sys_user u2 ON t.update_by = u2.user_id
+        LEFT JOIN sys_post_seq parent ON t.parent_id = parent.id AND parent.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.enables != null and reqVo.enables.size() > 0">
+                and t.enable in
+                <foreach collection="reqVo.enables" item="enable" open="(" separator="," close=")">
+                    #{enable}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY t.sort_order
+    </select>
+
+    <select id="getDetail" resultType="com.huake.erp.hr.vo.resp.SysPostSeqRespVo">
+        SELECT
+            t.*,
+            u1.real_name AS create_name,
+            u2.real_name AS update_name,
+            parent.seq_name AS parent_name
+        FROM sys_post_seq t
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN sys_user u2 ON t.update_by = u2.user_id
+        LEFT JOIN sys_post_seq parent ON t.parent_id = parent.id AND parent.delete_flag = 0
+        WHERE t.id = #{id} AND t.delete_flag = 0 AND t.org_id = #{orgId}
+    </select>
+
+    <select id="judgmentLevel" resultType="java.lang.Integer">
+        SELECT count(*)
+        FROM (SELECT @r AS _id,
+                     (SELECT @r := parent_id
+              FROM sys_post_seq
+              WHERE id = _id AND delete_flag = 0) AS parent_id
+           FROM
+               (SELECT @r := #{parentId}) vars
+          , sys_post_seq WHERE delete_flag = 0
+            ) T1
+            JOIN sys_post_seq T2
+        ON T1._id = T2.id WHERE T2.delete_flag = 0;
+    </select>
+
+    <select id="selectSubset" resultType="java.lang.Long">
+        WITH RECURSIVE region_temp AS (
+            SELECT t1.id
+            FROM sys_post_seq t1
+            WHERE t1.id = #{id} AND t1.org_id = #{orgId} AND t1.delete_flag = 0
+            UNION ALL
+            SELECT t2.id
+            FROM sys_post_seq t2
+            INNER JOIN region_temp ON t2.parent_id = region_temp.id AND t2.org_id = #{orgId} AND t2.delete_flag = 0
+        )
+        SELECT id FROM region_temp
+    </select>
+
+    <select id="countEnabledDescendants" resultType="java.lang.Long">
+        WITH RECURSIVE region_temp AS (
+            SELECT t1.id
+            FROM sys_post_seq t1
+            WHERE t1.parent_id = #{id} AND t1.org_id = #{orgId} AND t1.delete_flag = 0 AND t1.enable = 0
+            UNION ALL
+            SELECT t2.id
+            FROM sys_post_seq t2
+            INNER JOIN region_temp ON t2.parent_id = region_temp.id AND t2.org_id = #{orgId} AND t2.delete_flag = 0 AND t2.enable = 0
+        )
+        SELECT COUNT(*) FROM region_temp
+    </select>
+
+</mapper>

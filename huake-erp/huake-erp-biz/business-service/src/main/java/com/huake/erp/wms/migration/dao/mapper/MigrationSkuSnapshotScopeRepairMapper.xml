@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationSkuSnapshotScopeRepairMapper">
+    <!-- 原快照、组织、主数据、原销售单联合证明；裸ID仅用于受控排障取证，业务JOIN仍严格隔离。 -->
+    <select id="snapshots" resultType="java.util.LinkedHashMap">
+        SELECT s.sku_snapshot_id id,
+        s.spu_snapshot_id spuSnapshotId,
+        s.sku_pd_id skuPdId,
+        s.sku_pd_code skuPdCode,
+        s.supplier_id supplierId,
+        s.supplier_code supplierCode,
+        s.supplier_name supplierName,
+        s.supplier_type + 0 supplierType,
+        s.supply_grade + 0 supplyGrade,
+        s.replenish_specs replenishSpecs,
+        s.manufacturer_no manufacturerNo,
+        s.production_cycle productionCycle,
+        s.sku_pd_remark skuPdRemark,
+        s.org_id orgId,
+        s.tenant_id tenantId,
+        sp.tenant_id spuTenantId,sp.org_id spuOrgId,sp.pd_id pdId,
+        sp.snapshot_order_id saleId,CAST(sp.snapshot_order_type AS SIGNED) saleType,
+        p.pd_id masterPdId,p.tenant_id masterTenantId,p.org_id masterOrgId,
+        org.tenant_id organizationTenantId,
+        CASE WHEN sp.snapshot_order_type=12 THEN d.tenant_id ELSE e.tenant_id END saleTenantId,
+        CASE WHEN sp.snapshot_order_type=12 THEN d.org_id ELSE e.org_id END saleOrgId
+        FROM biz_product_sku_snapshot s
+        LEFT JOIN biz_product_spu_snapshot sp ON sp.spu_snapshot_id=s.spu_snapshot_id
+        LEFT JOIN pd_info_sku p ON p.sku_pd_id=s.sku_pd_id
+        LEFT JOIN sys_organization org ON org.org_id=s.org_id AND org.delete_flag=0
+        LEFT JOIN biz_domestic_order_base d ON sp.snapshot_order_type=12 AND d.order_id=sp.snapshot_order_id AND
+        d.delete_flag=0
+        LEFT JOIN biz_export_order_base e ON sp.snapshot_order_type=13 AND e.id=sp.snapshot_order_id AND e.delete_flag=0
+        WHERE s.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY s.sku_snapshot_id LIMIT 10001
+    </select>
+
+    <!-- 枚举当前业务引用，不忽略已失效行；未知父级不能证明组织时返回NULL，由计划器阻塞。 -->
+    <select id="references" resultType="java.util.LinkedHashMap">
+        SELECT refs.refTable,refs.refId,refs.skuSnapshotId,refs.tenantId,refs.orgId,refs.rowTenantId,
+        refs.rowDigest,refs.parentDigest FROM (
+        SELECT 'biz_after_sales_order_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'bill_id',r.bill_id,'source_bill_id',r.source_bill_id,'source_bill_type',r.source_bill_type,'source_bill_date',r.source_bill_date,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'order_num',r.order_num,'giveaway_count',r.giveaway_count,'sent_count',r.sent_count,'warranty_deadline',r.warranty_deadline,'return_quantity',r.return_quantity,'reissue_quantity',r.reissue_quantity,'after_sales_type_id',r.after_sales_type_id,'after_sales_type',r.after_sales_type,'after_sales_code',r.after_sales_code,'after_sales_reason_id',r.after_sales_reason_id,'after_sales_reason',r.after_sales_reason,'remark',r.remark,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_after_sales_order_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_after_sales_order_product_sku' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,r.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'bill_id',r.bill_id,'bill_product_spu_id',r.bill_product_spu_id,'sku_snapshot_id',r.sku_snapshot_id,'sku_pd_id',r.sku_pd_id,'out_send_num',r.out_send_num,'wait_receive_amount',r.wait_receive_amount,'after_sales_type_id',r.after_sales_type_id,'after_sales_type',r.after_sales_type,'after_sales_code',r.after_sales_code,'after_sales_reason_id',r.after_sales_reason_id,'after_sales_reason',r.after_sales_reason,'return_quantity',r.return_quantity,'reissue_quantity',r.reissue_quantity,'sort',r.sort,'org_id',r.org_id,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_after_sales_order_product_sku r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_ecommerce_order_product_sku' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'order_id',r.order_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'stock_type',r.stock_type,'sku_quantity',r.sku_quantity,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_ecommerce_order_product_sku r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_ecommerce_outbound_product_sku' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'outbound_id',r.outbound_id,'outbound_product_id',r.outbound_product_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'stock_type',r.stock_type,'sku_quantity',r.sku_quantity,'sort',r.sort,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_ecommerce_outbound_product_sku r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_factory_invoice_product' refTable,r.receipt_product_id refId,r.sku_snapshot_id
+        skuSnapshotId,r.tenant_id tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('receipt_product_id',r.receipt_product_id,'spu_snapshot_id',r.spu_snapshot_id,'package_snapshot_id',r.package_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'notice_id',r.notice_id,'purchase_num',r.purchase_num,'expect_num',r.expect_num,'tenant_id',r.tenant_id,'sale_id',r.sale_id,'sale_code',r.sale_code,'sale_type',r.sale_type,'sale_create_name
+        ',r.sale_create_name ),256) rowDigest,NULL parentDigest
+        FROM biz_factory_invoice_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_inventory_reminder_product' refTable,r.receipt_product_id refId,r.sku_snapshot_id
+        skuSnapshotId,r.tenant_id tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('receipt_product_id',r.receipt_product_id,'notice_id',r.notice_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'purchase_num',r.purchase_num,'expect_num',r.expect_num,'tenant_id',r.tenant_id,'sale_id',r.sale_id,'sale_code',r.sale_code,'sale_type',r.sale_type,'sale_create_name
+        ',r.sale_create_name ),256) rowDigest,NULL parentDigest
+        FROM biz_inventory_reminder_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_product_sku_snapshot_version' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,r.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'sku_snapshot_id',r.sku_snapshot_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_pd_id',r.sku_pd_id,'sku_pd_code',r.sku_pd_code,'supplier_id',r.supplier_id,'supplier_code',r.supplier_code,'supplier_name',r.supplier_name,'supplier_type',r.supplier_type,'supply_grade',r.supply_grade,'replenish_specs',r.replenish_specs,'manufacturer_no',r.manufacturer_no,'production_cycle',r.production_cycle,'sku_pd_remark',r.sku_pd_remark,'org_id',r.org_id,'tenant_id',r.tenant_id,'version_id
+        ',r.version_id ),256) rowDigest,NULL parentDigest
+        FROM biz_product_sku_snapshot_version r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_production_material' refTable,r.material_id refId,r.sku_snapshot_id skuSnapshotId,NULL tenantId,NULL
+        orgId,NULL
+        rowTenantId,SHA2(JSON_OBJECT('material_id',r.material_id,'order_id',r.order_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'bom_id',r.bom_id,'bom_code',r.bom_code,'bom_version',r.bom_version,'usage',r.usage,'suggested_material_quantity',r.suggested_material_quantity,'material_quantity',r.material_quantity,'receive_material_quantity',r.receive_material_quantity,'refund_material_quantity
+        ',r.refund_material_quantity ),256) rowDigest,NULL parentDigest
+        FROM biz_production_material r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_production_order_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'order_id',r.order_id,'bom_id',r.bom_id,'bom_code',r.bom_code,'bom_version',r.bom_version,'production_num',r.production_num,'sale_num',r.sale_num,'replenishment_quantity',r.replenishment_quantity,'unit_price',r.unit_price,'order_amount',r.order_amount,'material_cost',r.material_cost,'cost',r.cost,'warehouse_cost',r.warehouse_cost,'base_currency_product_amount',r.base_currency_product_amount,'actual_num',r.actual_num,'production_cycle',r.production_cycle,'remark',r.remark,'source',r.source,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_production_order_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_purchase_order_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'purchase_id',r.purchase_id,'sale_num',r.sale_num,'sale_price',r.sale_price,'purchase_num',r.purchase_num,'giveaway_num',r.giveaway_num,'unit_price',r.unit_price,'order_price',r.order_price,'value_added_tax',r.value_added_tax,'base_currency_tax_amount',r.base_currency_tax_amount,'base_currency_product_amount',r.base_currency_product_amount,'base_currency_unit_price',r.base_currency_unit_price,'delivery_cycle',r.delivery_cycle,'crm_delivery_date',r.crm_delivery_date,'actual_in_storage',r.actual_in_storage,'tenant_id',r.tenant_id,'remark',r.remark,'package_snapshot_id
+        ',r.package_snapshot_id ),256) rowDigest,NULL parentDigest
+        FROM biz_purchase_order_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_purchase_order_product_version' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'purchase_pd_id',r.purchase_pd_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'purchase_id',r.purchase_id,'sale_num',r.sale_num,'sale_price',r.sale_price,'purchase_num',r.purchase_num,'giveaway_num',r.giveaway_num,'unit_price',r.unit_price,'order_price',r.order_price,'value_added_tax',r.value_added_tax,'base_currency_tax_amount',r.base_currency_tax_amount,'base_currency_product_amount',r.base_currency_product_amount,'base_currency_unit_price',r.base_currency_unit_price,'delivery_cycle',r.delivery_cycle,'crm_delivery_date',r.crm_delivery_date,'actual_in_storage',r.actual_in_storage,'tenant_id',r.tenant_id,'remark',r.remark,'package_snapshot_id',r.package_snapshot_id,'expense_cost',r.expense_cost,'inbound_cost',r.inbound_cost,'version_id
+        ',r.version_id ),256) rowDigest,NULL parentDigest
+        FROM biz_purchase_order_product_version r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_sale_return_product_sku' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,r.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'bill_id',r.bill_id,'bill_product_spu_id',r.bill_product_spu_id,'sku_snapshot_id',r.sku_snapshot_id,'invoice_id',r.invoice_id,'out_send_num',r.out_send_num,'returns_count',r.returns_count,'returned_count',r.returned_count,'after_sales_type_id',r.after_sales_type_id,'after_sales_type',r.after_sales_type,'after_sales_reason_id',r.after_sales_reason_id,'after_sales_reason',r.after_sales_reason,'giveaway_count',r.giveaway_count,'return_reason_id',r.return_reason_id,'return_reason',r.return_reason,'remark',r.remark,'sort',r.sort,'org_id',r.org_id,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_sale_return_product_sku r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_supply_plan_product_old' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,NULL tenantId,NULL
+        orgId,NULL
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'sku_snapshot_id',r.sku_snapshot_id,'spu_snapshot_id',r.spu_snapshot_id,'supply_plan_id',r.supply_plan_id,'pd_en_model',r.pd_en_model,'stock_up',r.stock_up,'pd_count',r.pd_count,'lock_quantity',r.lock_quantity,'replenishment_quantity',r.replenishment_quantity,'available_stock',r.available_stock,'unit_price
+        ',r.unit_price ),256) rowDigest,NULL parentDigest
+        FROM biz_supply_plan_product_old r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_supply_plan_product_sku' refTable,r.product_sku_id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,r.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('product_sku_id',r.product_sku_id,'sku_snapshot_id',r.sku_snapshot_id,'product_id',r.product_id,'fill_basis',r.fill_basis,'stock_up',r.stock_up,'sku_normal_quantity',r.sku_normal_quantity,'sku_giveaway_quantity',r.sku_giveaway_quantity,'receipt_quantity',r.receipt_quantity,'normal_outbound_quantity',r.normal_outbound_quantity,'giveaway_outbound_quantity',r.giveaway_outbound_quantity,'org_id',r.org_id,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_supply_plan_product_sku r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_supply_return_batch' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,r.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'bill_id',r.bill_id,'bill_type',r.bill_type,'product_id',r.product_id,'source_order_id',r.source_order_id,'inbound_bill_type',r.inbound_bill_type,'inbound_bill_id',r.inbound_bill_id,'inbound_bill_code',r.inbound_bill_code,'inbound_bill_product_id',r.inbound_bill_product_id,'sku_snapshot_id',r.sku_snapshot_id,'sku_pd_id',r.sku_pd_id,'pd_id',r.pd_id,'warehouse_type',r.warehouse_type,'system_batch_no',r.system_batch_no,'external_batch_no',r.external_batch_no,'inbound_qty',r.inbound_qty,'returned_qty',r.returned_qty,'return_qty',r.return_qty,'remark',r.remark,'org_id',r.org_id,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM biz_supply_return_batch r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'biz_supply_return_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,parent.tenant_id
+        tenantId,parent.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'bill_id',r.bill_id,'bill_type',r.bill_type,'invoice_id',r.invoice_id,'purchase_id',r.purchase_id,'production_id',r.production_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'order_num',r.order_num,'entry_count',r.entry_count,'after_sales_type_id',r.after_sales_type_id,'after_sales_type',r.after_sales_type,'after_sales_reason_id',r.after_sales_reason_id,'after_sales_reason',r.after_sales_reason,'return_reason_id',r.return_reason_id,'return_reason',r.return_reason,'stock_up',r.stock_up,'outbound_date',r.outbound_date,'warranty_deadline',r.warranty_deadline,'remark',r.remark,'tenant_id
+        ',r.tenant_id ),256)
+        rowDigest,SHA2(JSON_OBJECT('id',parent.id,'tenant',parent.tenant_id,'org',parent.org_id,'deleted',parent.delete_flag,'status',parent.bill_status),256)
+        parentDigest
+        FROM biz_supply_return_product r LEFT JOIN biz_sale_return_order parent ON r.bill_type=41 AND
+        parent.id=r.bill_id WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'fms_invoice_notification_product' refTable,r.pd_info_id refId,r.sku_snapshot_id
+        skuSnapshotId,r.tenant_id tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('pd_info_id',r.pd_info_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'pd_cn_name',r.pd_cn_name,'unit_price',r.unit_price,'purchase_num',r.purchase_num,'order_price',r.order_price,'invoice_unit_price',r.invoice_unit_price,'tax_rate_id',r.tax_rate_id,'tax_rate',r.tax_rate,'tax_amount',r.tax_amount,'price_tax',r.price_tax,'factory_num',r.factory_num,'invoice_id',r.invoice_id,'id',r.id,'tenant_id',r.tenant_id,'relate_order_id',r.relate_order_id,'is_tax',r.is_tax,'order_code',r.order_code,'un_invoice_num',r.un_invoice_num,'invoice_num',r.invoice_num,'invoice_meter_unit_name
+        ',r.invoice_meter_unit_name ),256) rowDigest,NULL parentDigest
+        FROM fms_invoice_notification_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'fms_output_invoice_relation_order_product' refTable,r.id refId,r.sku_snapshot_id
+        skuSnapshotId,r.tenant_id tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'order_id',r.order_id,'order_code',r.order_code,'invoice_id',r.invoice_id,'invoice_source',r.invoice_source,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'pd_cn_name',r.pd_cn_name,'unit_price',r.unit_price,'giveaway_unit_price',r.giveaway_unit_price,'count',r.count,'giveaway_count',r.giveaway_count,'unvoiced_num',r.unvoiced_num,'giveaway_unvoiced_num',r.giveaway_unvoiced_num,'meter_unit_name',r.meter_unit_name,'amount',r.amount,'invoicing_num',r.invoicing_num,'giveaway_invoicing_num',r.giveaway_invoicing_num,'billing_amount',r.billing_amount,'giveaway_billing_amount',r.giveaway_billing_amount,'tax_rate_cn_name',r.tax_rate_cn_name,'tax_rate',r.tax_rate,'tax_amount',r.tax_amount,'total_price_tax',r.total_price_tax,'is_relation',r.is_relation,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM fms_output_invoice_relation_order_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_outsourcing_entry_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'order_id',r.order_id,'source_entry_product_id',r.source_entry_product_id,'warehouse_id',r.warehouse_id,'tenant_id',r.tenant_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'production_num',r.production_num,'un_entry_count',r.un_entry_count,'entry_in_count',r.entry_in_count,'entry_count',r.entry_count,'warehouse_name',r.warehouse_name,'arrival_count',r.arrival_count,'qualified_num',r.qualified_num,'inspection_result',r.inspection_result,'need_freeze_num',r.need_freeze_num,'production_cost',r.production_cost,'entry_unit_price',r.entry_unit_price,'entry_cost',r.entry_cost,'source_order_id',r.source_order_id,'currency_id',r.currency_id,'currency_name',r.currency_name,'system_batch_no
+        ',r.system_batch_no ),256) rowDigest,NULL parentDigest
+        FROM pm_outsourcing_entry_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_outsourcing_issue_material' refTable,r.material_id refId,r.sku_snapshot_id skuSnapshotId,NULL
+        tenantId,NULL orgId,NULL
+        rowTenantId,SHA2(JSON_OBJECT('material_id',r.material_id,'issue_id',r.issue_id,'outsourcing_material_id',r.outsourcing_material_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'bom_id',r.bom_id,'bom_code',r.bom_code,'bom_version',r.bom_version,'order_quantity',r.order_quantity,'issue_material_quantity',r.issue_material_quantity,'residue_issue_material_quantity',r.residue_issue_material_quantity,'cease_issue_material_quantity
+        ',r.cease_issue_material_quantity ),256) rowDigest,NULL parentDigest
+        FROM pm_outsourcing_issue_material r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_outsourcing_order_material' refTable,r.material_id refId,r.sku_snapshot_id skuSnapshotId,NULL
+        tenantId,NULL orgId,NULL
+        rowTenantId,SHA2(JSON_OBJECT('material_id',r.material_id,'order_id',r.order_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'bom_id',r.bom_id,'bom_code',r.bom_code,'bom_version',r.bom_version,'usage',r.usage,'suggested_material_quantity',r.suggested_material_quantity,'issue_material_quantity',r.issue_material_quantity,'receive_issue_material_quantity',r.receive_issue_material_quantity,'refund_material_quantity
+        ',r.refund_material_quantity ),256) rowDigest,NULL parentDigest
+        FROM pm_outsourcing_order_material r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_outsourcing_order_product' refTable,r.product_id refId,r.sku_snapshot_id skuSnapshotId,NULL
+        tenantId,NULL orgId,NULL
+        rowTenantId,SHA2(JSON_OBJECT('product_id',r.product_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'order_id',r.order_id,'bom_id',r.bom_id,'bom_code',r.bom_code,'bom_version',r.bom_version,'production_num',r.production_num,'sale_num',r.sale_num,'replenishment_quantity',r.replenishment_quantity,'material_cost',r.material_cost,'cost',r.cost,'warehouse_cost',r.warehouse_cost,'receipt_quantity',r.receipt_quantity,'remark
+        ',r.remark ),256) rowDigest,NULL parentDigest
+        FROM pm_outsourcing_order_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_outsourcing_outbound_material' refTable,r.material_id refId,r.sku_snapshot_id skuSnapshotId,NULL
+        tenantId,NULL orgId,NULL
+        rowTenantId,SHA2(JSON_OBJECT('material_id',r.material_id,'outbound_id',r.outbound_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'order_num',r.order_num,'send_num',r.send_num,'qualified_num',r.qualified_num,'packing_num',r.packing_num,'parcel_group_code',r.parcel_group_code,'packing_status',r.packing_status,'outbound_unit_price',r.outbound_unit_price,'outbound_cost',r.outbound_cost,'unit_price_FIFO',r.unit_price_FIFO,'unit_price_MWAM',r.unit_price_MWAM,'cost_FIFO',r.cost_FIFO,'cost_MWAM
+        ',r.cost_MWAM ),256) rowDigest,NULL parentDigest
+        FROM pm_outsourcing_outbound_material r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_outsourcing_packing_material' refTable,r.material_id refId,r.sku_snapshot_id
+        skuSnapshotId,r.tenant_id tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('material_id',r.material_id,'packing_id',r.packing_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'supplier_id',r.supplier_id,'supplier_code',r.supplier_code,'supplier_name',r.supplier_name,'order_id',r.order_id,'order_num',r.order_num,'meter_unit_name',r.meter_unit_name,'send_num',r.send_num,'qualified_num',r.qualified_num,'packing_num',r.packing_num,'packing_status',r.packing_status,'out_warehouse_type',r.out_warehouse_type,'proportion',r.proportion,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM pm_outsourcing_packing_material r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_production_entry_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'order_id',r.order_id,'source_entry_product_id',r.source_entry_product_id,'warehouse_id',r.warehouse_id,'tenant_id',r.tenant_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'production_num',r.production_num,'un_entry_count',r.un_entry_count,'entry_in_count',r.entry_in_count,'entry_count',r.entry_count,'warehouse_name',r.warehouse_name,'arrival_count',r.arrival_count,'qualified_num',r.qualified_num,'inspection_result',r.inspection_result,'need_freeze_num',r.need_freeze_num,'production_cost',r.production_cost,'entry_unit_price',r.entry_unit_price,'entry_cost',r.entry_cost,'source_order_id',r.source_order_id,'system_batch_no
+        ',r.system_batch_no ),256) rowDigest,NULL parentDigest
+        FROM pm_production_entry_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'pm_production_return_entry_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'order_id',r.order_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'warehouse_id',r.warehouse_id,'warehouse_name',r.warehouse_name,'entry_count',r.entry_count,'need_freeze_num',r.need_freeze_num,'entry_unit_price',r.entry_unit_price,'entry_cost',r.entry_cost,'tenant_id',r.tenant_id,'source_material_line_id
+        ',r.source_material_line_id ),256) rowDigest,NULL parentDigest
+        FROM pm_production_return_entry_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_entry_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,parent.tenant_id
+        tenantId,parent.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'order_id',r.order_id,'source_entry_product_id',r.source_entry_product_id,'warehouse_id',r.warehouse_id,'tenant_id',r.tenant_id,'order_num',r.order_num,'un_entry_count',r.un_entry_count,'warehouse_entry_count',r.warehouse_entry_count,'warehouse_name',r.warehouse_name,'arrival_count',r.arrival_count,'currency_id',r.currency_id,'currency_name',r.currency_name,'qualified_num',r.qualified_num,'inspection_result',r.inspection_result,'need_freeze_num',r.need_freeze_num,'unit_price',r.unit_price,'cost_unit_price',r.cost_unit_price,'cost_value',r.cost_value,'entry_unit_price',r.entry_unit_price,'entry_cost',r.entry_cost,'outbound_unit_price',r.outbound_unit_price,'outbound_cost',r.outbound_cost,'is_relate_source_order',r.is_relate_source_order,'package_snapshot_id',r.package_snapshot_id,'system_batch_no
+        ',r.system_batch_no ),256)
+        rowDigest,SHA2(JSON_OBJECT('id',parent.entry_id,'tenant',parent.tenant_id,'org',parent.org_id,'deleted',parent.delete_flag,'status',parent.bill_status),256)
+        parentDigest
+        FROM wms_entry_product r LEFT JOIN wms_entry_base parent ON parent.entry_id=r.order_id WHERE r.sku_snapshot_id
+        IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_in_quality_inspection_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'inspection_id',r.inspection_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'inspection_result',r.inspection_result,'in_warehouse_type',r.in_warehouse_type,'in_warehouse_proportion',r.in_warehouse_proportion,'inspection_arrive_num',r.inspection_arrive_num,'inspection_num',r.inspection_num,'qualified_num',r.qualified_num,'unqualified_num',r.unqualified_num,'qualified_rate',r.qualified_rate,'unqualified_reason',r.unqualified_reason,'tenant_id',r.tenant_id,'source_entry_product_id
+        ',r.source_entry_product_id ),256) rowDigest,NULL parentDigest
+        FROM wms_in_quality_inspection_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_invoice_product_old' refTable,r.invoice_product_id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,r.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('invoice_product_id',r.invoice_product_id,'invoice_id',r.invoice_id,'source_invoice_id',r.source_invoice_id,'sale_id',r.sale_id,'sale_code',r.sale_code,'sale_prepared_by',r.sale_prepared_by,'sale_prepared_name',r.sale_prepared_name,'sale_type',r.sale_type,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'stock_up',r.stock_up,'order_num',r.order_num,'freeze_count',r.freeze_count,'sent_count',r.sent_count,'should_be_count',r.should_be_count,'planned_shipment_count',r.planned_shipment_count,'direct_delivery_num',r.direct_delivery_num,'non_direct_delivery_num',r.non_direct_delivery_num,'price',r.price,'amount',r.amount,'bc_amount',r.bc_amount,'org_id',r.org_id,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM wms_invoice_product_old r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_invoice_product_sku' refTable,r.invoice_product_sku_id refId,r.sku_snapshot_id
+        skuSnapshotId,r.tenant_id tenantId,r.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('invoice_product_sku_id',r.invoice_product_sku_id,'invoice_product_id',r.invoice_product_id,'sku_snapshot_id',r.sku_snapshot_id,'stock_up',r.stock_up,'sku_order_num',r.sku_order_num,'sku_normal_quantity',r.sku_normal_quantity,'sku_giveaway_quantity',r.sku_giveaway_quantity,'sku_freeze_count',r.sku_freeze_count,'sku_freeze_direct_delivery_num',r.sku_freeze_direct_delivery_num,'sku_freeze_non_direct_delivery_num',r.sku_freeze_non_direct_delivery_num,'sku_sent_count',r.sku_sent_count,'sku_sent_normal_quantity',r.sku_sent_normal_quantity,'sku_sent_giveaway_quantity',r.sku_sent_giveaway_quantity,'sku_should_be_count',r.sku_should_be_count,'sku_planned_shipment_count',r.sku_planned_shipment_count,'direct_delivery_num',r.direct_delivery_num,'non_direct_delivery_num',r.non_direct_delivery_num,'normal_quantity',r.normal_quantity,'giveaway_quantity',r.giveaway_quantity,'amount',r.amount,'bc_amount',r.bc_amount,'org_id',r.org_id,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM wms_invoice_product_sku r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_out_quality_inspection_product_old' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'inspection_id',r.inspection_id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'inspection_result',r.inspection_result,'out_warehouse_type',r.out_warehouse_type,'source_bill_id',r.source_bill_id,'source_bill_code',r.source_bill_code,'packing_product_id',r.packing_product_id,'order_num',r.order_num,'shipment_quantity_num',r.shipment_quantity_num,'proportion',r.proportion,'inspection_num',r.inspection_num,'qualified_num',r.qualified_num,'unqualified_num',r.unqualified_num,'qualified_rate',r.qualified_rate,'unqualified_reason',r.unqualified_reason,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM wms_out_quality_inspection_product_old r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_out_quality_inspection_product_sku' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'inspection_product_id',r.inspection_product_id,'sku_snapshot_id',r.sku_snapshot_id,'system_batch_no',r.system_batch_no,'system_batch_type',r.system_batch_type,'external_batch_no',r.external_batch_no,'inspection_result',r.inspection_result,'order_num',r.order_num,'shipment_quantity_num',r.shipment_quantity_num,'proportion',r.proportion,'inspection_num',r.inspection_num,'qualified_num',r.qualified_num,'unqualified_num',r.unqualified_num,'qualified_rate',r.qualified_rate,'unqualified_reason',r.unqualified_reason,'tenant_id
+        ',r.tenant_id ),256) rowDigest,NULL parentDigest
+        FROM wms_out_quality_inspection_product_sku r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_outbound_delivery_product_sku' refTable,r.outbound_delivery_product_sku_id refId,r.sku_snapshot_id
+        skuSnapshotId,CASE WHEN p.tenant_id=parent.tenant_id THEN parent.tenant_id END tenantId,parent.org_id orgId,CASE
+        WHEN p.tenant_id=parent.tenant_id THEN parent.tenant_id END
+        rowTenantId,SHA2(JSON_OBJECT('outbound_delivery_product_sku_id',r.outbound_delivery_product_sku_id,'outbound_delivery_product_id',r.outbound_delivery_product_id,'sku_snapshot_id',r.sku_snapshot_id,'send_num',r.send_num,'normal_quantity',r.normal_quantity,'outbound_unit_price',r.outbound_unit_price,'outbound_cost',r.outbound_cost,'unit_price_FIFO',r.unit_price_FIFO,'unit_price_MWAM',r.unit_price_MWAM,'cost_FIFO',r.cost_FIFO,'cost_MWAM',r.cost_MWAM,'giveaway_unit_price',r.giveaway_unit_price,'giveaway_quantity',r.giveaway_quantity,'giveaway_outbound_cost
+        ',r.giveaway_outbound_cost ),256)
+        rowDigest,SHA2(JSON_OBJECT('product',p.outbound_delivery_product_id,'tenant',p.tenant_id,'head',parent.bill_id,'headTenant',parent.tenant_id,'org',parent.org_id,'status',parent.bill_status),256)
+        parentDigest
+        FROM wms_outbound_delivery_product_sku r LEFT JOIN wms_outbound_delivery_product p ON
+        p.outbound_delivery_product_id=r.outbound_delivery_product_id LEFT JOIN wms_outbound_delivery_base parent ON
+        parent.bill_id=p.bill_id WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_packing_product_sku' refTable,r.packing_product_sku_id refId,r.sku_snapshot_id skuSnapshotId,CASE
+        WHEN p.tenant_id=parent.tenant_id THEN parent.tenant_id END tenantId,parent.org_id orgId,CASE WHEN
+        p.tenant_id=parent.tenant_id THEN parent.tenant_id END
+        rowTenantId,SHA2(JSON_OBJECT('packing_product_sku_id',r.packing_product_sku_id,'packing_product_id',r.packing_product_id,'sku_snapshot_id',r.sku_snapshot_id,'send_num',r.send_num,'direct_delivery_num',r.direct_delivery_num,'non_direct_delivery_num',r.non_direct_delivery_num,'normal_quantity',r.normal_quantity,'giveaway_quantity',r.giveaway_quantity,'outbound_unit_price',r.outbound_unit_price,'outbound_cost',r.outbound_cost,'unit_price_FIFO',r.unit_price_FIFO,'unit_price_MWAM',r.unit_price_MWAM,'cost_FIFO',r.cost_FIFO,'cost_MWAM
+        ',r.cost_MWAM ),256)
+        rowDigest,SHA2(JSON_OBJECT('product',p.packing_product_id,'tenant',p.tenant_id,'head',parent.packing_id,'headTenant',parent.tenant_id,'org',parent.org_id,'status',parent.bill_status),256)
+        parentDigest
+        FROM wms_packing_product_sku r LEFT JOIN wms_packing_product p ON p.packing_product_id=r.packing_product_id LEFT
+        JOIN wms_packing_base parent ON parent.packing_id=p.packing_id WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_return_outbound_delivery_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,r.tenant_id
+        tenantId,NULL orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'bill_id',r.bill_id,'order_num',r.order_num,'return_num',r.return_num,'entry_count',r.entry_count,'production_count',r.production_count,'outbound_unit_price',r.outbound_unit_price,'outbound_cost',r.outbound_cost,'unit_price_FIFO',r.unit_price_FIFO,'unit_price_MWAM',r.unit_price_MWAM,'cost_FIFO',r.cost_FIFO,'cost_MWAM',r.cost_MWAM,'return_reason_id',r.return_reason_id,'return_reason',r.return_reason,'tenant_id',r.tenant_id,'remark
+        ',r.remark ),256) rowDigest,NULL parentDigest
+        FROM wms_return_outbound_delivery_product r WHERE r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT 'wms_sale_return_entry_product' refTable,r.id refId,r.sku_snapshot_id skuSnapshotId,parent.tenant_id
+        tenantId,parent.org_id orgId,r.tenant_id
+        rowTenantId,SHA2(JSON_OBJECT('id',r.id,'spu_snapshot_id',r.spu_snapshot_id,'sku_snapshot_id',r.sku_snapshot_id,'order_id',r.order_id,'warehouse_id',r.warehouse_id,'tenant_id',r.tenant_id,'order_num',r.order_num,'un_entry_count',r.un_entry_count,'warehouse_entry_count',r.warehouse_entry_count,'warehouse_name',r.warehouse_name,'arrival_count',r.arrival_count,'currency_id',r.currency_id,'currency_name',r.currency_name,'qualified_num',r.qualified_num,'inspection_result',r.inspection_result,'entry_unit_price',r.entry_unit_price,'entry_cost',r.entry_cost,'source_sale_return_product_batch_id',r.source_sale_return_product_batch_id,'source_returnable_batch_key',r.source_returnable_batch_key,'source_outbound_bill_type',r.source_outbound_bill_type,'source_outbound_bill_id',r.source_outbound_bill_id,'source_outbound_bill_code',r.source_outbound_bill_code,'source_outbound_line_id',r.source_outbound_line_id,'source_system_batch_no',r.source_system_batch_no,'source_system_batch_type',r.source_system_batch_type,'source_external_batch_no',r.source_external_batch_no,'source_production_date',r.source_production_date,'source_expiry_date
+        ',r.source_expiry_date ),256)
+        rowDigest,SHA2(JSON_OBJECT('id',parent.entry_id,'tenant',parent.tenant_id,'org',parent.org_id,'deleted',parent.delete_flag,'status',parent.bill_status),256)
+        parentDigest
+        FROM wms_sale_return_entry_product r LEFT JOIN wms_sale_return_entry parent ON parent.entry_id=r.order_id WHERE
+        r.sku_snapshot_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ) refs ORDER BY refs.skuSnapshotId,refs.refTable,refs.refId LIMIT 10001
+    </select>
+
+    <!-- 新增业务引用表尚未覆盖时拒绝自动纠正；备份和一次性归档表不属于在线可变引用。 -->
+    <select id="referenceTables" resultType="java.lang.String">
+        SELECT DISTINCT TABLE_NAME
+        FROM information_schema.columns
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND COLUMN_NAME = 'sku_snapshot_id'
+        <!-- V6.0.0.1013.1040 创建的已确认只读迁移备份；未知 bak 前缀表仍须覆盖证明。 -->
+        AND TABLE_NAME != 'bak_20260918_entry_product'
+          AND TABLE_NAME NOT LIKE 'temp\_%'
+          AND TABLE_NAME NOT LIKE 'migration\_%'
+          AND TABLE_NAME NOT LIKE '%\_bak%'
+          AND TABLE_NAME NOT LIKE '%\_backup%'
+        ORDER BY TABLE_NAME
+    </select>
+
+    <!-- 完整原快照CAS，仅改已证明错误的tenant，不改ID、org或商品身份。 -->
+    <update id="updateSnapshots">
+        UPDATE biz_product_sku_snapshot s JOIN (
+        <foreach collection="rows" item="r" separator=" UNION ALL ">
+            SELECT #{r.before.id} old_id,#{r.before.spuSnapshotId} old_spuSnapshotId,#{r.before.skuPdId}
+            old_skuPdId,#{r.before.skuPdCode} old_skuPdCode,#{r.before.supplierId}
+            old_supplierId,#{r.before.supplierCode} old_supplierCode,#{r.before.supplierName}
+            old_supplierName,#{r.before.supplierType} old_supplierType,#{r.before.supplyGrade}
+            old_supplyGrade,#{r.before.replenishSpecs} old_replenishSpecs,#{r.before.manufacturerNo}
+            old_manufacturerNo,#{r.before.productionCycle} old_productionCycle,#{r.before.skuPdRemark}
+            old_skuPdRemark,#{r.before.orgId} old_orgId,#{r.before.tenantId} old_tenantId,#{r.after.tenantId}
+            new_tenantId
+        </foreach>
+        ) x ON x.old_id=s.sku_snapshot_id
+        SET s.tenant_id=x.new_tenantId
+        WHERE x.new_tenantId=#{task.tenantId} AND s.org_id=#{task.orgId}
+        AND s.sku_snapshot_id &lt;=&gt; x.old_id
+        AND s.spu_snapshot_id &lt;=&gt; x.old_spuSnapshotId
+        AND s.sku_pd_id &lt;=&gt; x.old_skuPdId
+        AND s.sku_pd_code &lt;=&gt; x.old_skuPdCode
+        AND s.supplier_id &lt;=&gt; x.old_supplierId
+        AND s.supplier_code &lt;=&gt; x.old_supplierCode
+        AND s.supplier_name &lt;=&gt; x.old_supplierName
+        AND s.supplier_type &lt;=&gt; x.old_supplierType
+        AND s.supply_grade &lt;=&gt; x.old_supplyGrade
+        AND s.replenish_specs &lt;=&gt; x.old_replenishSpecs
+        AND s.manufacturer_no &lt;=&gt; x.old_manufacturerNo
+        AND s.production_cycle &lt;=&gt; x.old_productionCycle
+        AND s.sku_pd_remark &lt;=&gt; x.old_skuPdRemark
+        AND s.org_id &lt;=&gt; x.old_orgId
+        AND s.tenant_id &lt;=&gt; x.old_tenantId
+    </update>
+</mapper>

@@ -1,0 +1,731 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.report.CoWrRecordMapper">
+
+    <!--
+      报告分页查询。
+      scope/view/todoGroup/authUserIds 由 Service 依据当前登录人与角色数据权限装配；
+      派生展示字段（reportTypeName/statusName/periodShow/reviewProgressShow）由 Service 补齐。
+    -->
+    <select id="page" resultType="com.huake.erp.co.vo.resp.report.CoWrRecordPageRespVo">
+        select r.record_id,
+        r.code,
+        r.title,
+        r.reporter_id,
+        r.reporter_name,
+        r.dept_id,
+        r.dept_name,
+        r.record_type,
+        r.report_type,
+        r.period_start,
+        r.period_end,
+        r.period_key,
+        r.submit_mode,
+        r.deadline,
+        r.rule_id,
+        r.late_flag,
+        r.status,
+        r.current_version,
+        r.create_by,
+        su.real_name as create_name,
+        r.create_time,
+        (select v.review_total from co_wr_record_version v
+        where v.record_id = r.record_id and v.version_no = r.current_version and v.delete_flag = 0 limit 1) as reviewTotal,
+        (select v.review_done from co_wr_record_version v
+        where v.record_id = r.record_id and v.version_no = r.current_version and v.delete_flag = 0 limit 1) as reviewDone,
+        (select group_concat(rx.user_name) from co_wr_record_recipient rx
+        inner join co_wr_record_version v on v.version_id = rx.version_id and v.delete_flag = 0
+        where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 1
+        and v.version_no = r.current_version) as reviewerNames,
+        (select group_concat(concat(rx.user_id, ':', rx.user_name)) from co_wr_record_recipient rx
+        inner join co_wr_record_version v on v.version_id = rx.version_id and v.delete_flag = 0
+        where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 1
+        and v.version_no = r.current_version) as reviewerPairs,
+        (select group_concat(rx.user_name) from co_wr_record_recipient rx
+        inner join co_wr_record_version v on v.version_id = rx.version_id and v.delete_flag = 0
+        where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 3
+        and v.version_no = r.current_version) as ccNames,
+        (select group_concat(concat(rx.user_id, ':', rx.user_name)) from co_wr_record_recipient rx
+        inner join co_wr_record_version v on v.version_id = rx.version_id and v.delete_flag = 0
+        where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 3
+        and v.version_no = r.current_version) as ccPairs
+        from co_wr_record r
+        left join sys_user su on su.user_id = r.create_by and su.delete_flag = 0
+        <where>
+            <include refid="queryWhereBody"/>
+        </where>
+        <include refid="queryOrder"/>
+    </select>
+
+    <!-- 列表动态漏斗：按当前筛选条件聚合人员/部门选项 -->
+    <select id="funnel" resultType="com.huake.erp.co.vo.resp.report.CoWrFunnelItemVo">
+        <choose>
+            <when test="reqVo.funnelFieldType == 'reporter'">
+                select
+                case when r.reporter_name is null or r.reporter_name = '' then '空' else r.reporter_name end as `name`,
+                case when r.reporter_name is null or r.reporter_name = '' then -99 else ifnull(r.reporter_id, -99) end as `value`
+                from co_wr_record r
+                <where>
+                    <include refid="queryWhereBody"/>
+                    
+                    
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when r.reporter_name is null or r.reporter_name = '' then '空' else r.reporter_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </when>
+            <when test="reqVo.funnelFieldType == 'dept'">
+                select
+                case when r.dept_name is null or r.dept_name = '' then '空' else r.dept_name end as `name`,
+                case when r.dept_name is null or r.dept_name = '' then -99 else ifnull(r.dept_id, -99) end as `value`
+                from co_wr_record r
+                <where>
+                    <include refid="queryWhereBody"/>
+                    
+                    
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when r.dept_name is null or r.dept_name = '' then '空' else r.dept_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </when>
+            <when test="reqVo.funnelFieldType == 'reviewer'">
+                select
+                case when rx.user_name is null or rx.user_name = '' then '空' else rx.user_name end as `name`,
+                case when rx.user_name is null or rx.user_name = '' then -99 else ifnull(rx.user_id, -99) end as `value`
+                from co_wr_record r
+                left join co_wr_record_recipient rx
+                on rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 1
+                and rx.version_id in (select v.version_id from co_wr_record_version v
+                where v.record_id = r.record_id and v.version_no = r.current_version and v.delete_flag = 0)
+                <where>
+                    <include refid="queryWhereBody"/>
+                    
+                    
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when rx.user_name is null or rx.user_name = '' then '空' else rx.user_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </when>
+            <otherwise>
+                select
+                case when rx.user_name is null or rx.user_name = '' then '空' else rx.user_name end as `name`,
+                case when rx.user_name is null or rx.user_name = '' then -99 else ifnull(rx.user_id, -99) end as `value`
+                from co_wr_record r
+                left join co_wr_record_recipient rx
+                on rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 3
+                and rx.version_id in (select v.version_id from co_wr_record_version v
+                where v.record_id = r.record_id and v.version_no = r.current_version and v.delete_flag = 0)
+                <where>
+                    <include refid="queryWhereBody"/>
+                    
+                    
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when rx.user_name is null or rx.user_name = '' then '空' else rx.user_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </otherwise>
+        </choose>
+        order by
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                case when `value` in
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" close=")" separator=",">
+                    #{sortId}
+                </foreach>
+                then 1 else 10000 end,
+            </when>
+            <otherwise>
+            </otherwise>
+        </choose>
+        `name` asc
+    </select>
+
+    <!-- 详情翻页：按列表同一筛选条件与排序取记录ID序列 -->
+    <select id="selectIdsByQuery" resultType="java.lang.Long">
+        select r.record_id
+        from co_wr_record r
+        <where>
+            <include refid="queryWhereBody"/>
+        </where>
+        <include refid="queryOrder"/>
+    </select>
+
+    <!-- 列表筛选条件（分页与详情翻页共用，不含 where/order 标签） -->
+    <sql id="queryWhereBody">
+            r.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and r.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.recordIds != null and reqVo.recordIds.size() > 0">
+                and r.record_id in
+                <foreach collection="reqVo.recordIds" item="rid" open="(" close=")" separator=",">
+                    #{rid}
+                </foreach>
+            </if>
+            <!-- 数据范围：MY仅当前登录人作为汇报人的报告；TEAM按角色数据权限用户集合（空集=无权限） -->
+            <if test="reqVo.scope != null and reqVo.scope == 'MY' and reqVo.currentUserId != null">
+                and r.reporter_id = #{reqVo.currentUserId}
+            </if>
+            <if test="reqVo.scope != null and reqVo.scope == 'TEAM'">
+                <choose>
+                    <when test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                        <if test="!reqVo.authUserIds.contains(0L)">
+                            and (r.reporter_id in
+                            <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                                #{uid}
+                            </foreach>
+                            or exists (select 1 from co_wr_record_recipient tx
+                            where tx.record_id = r.record_id and tx.delete_flag = 0 and tx.user_id in
+                            <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                                #{uid}
+                            </foreach>
+                            ))
+                        </if>
+                        <!-- 组织全部（含0）不追加用户范围限制；草稿仅汇报人或创建人本人可见 -->
+                        <choose>
+                            <when test="reqVo.currentUserId != null">
+                                and (r.status != 1 or r.reporter_id = #{reqVo.currentUserId} or r.create_by = #{reqVo.currentUserId})
+                            </when>
+                            <otherwise>
+                                and r.status != 1
+                            </otherwise>
+                        </choose>
+                    </when>
+                    <otherwise>
+                        and 1 = 0
+                    </otherwise>
+                </choose>
+            </if>
+            <!-- 视图：TODO仅待处理。待我审阅只取已提交；待我阅读/全部可含已审阅（接收人仍需阅读） -->
+            <if test="reqVo.view != null and reqVo.view == 'TODO'">
+                <choose>
+                    <when test="reqVo.todoGroup != null and reqVo.todoGroup == 'TO_REVIEW'">
+                        and r.status = 2
+                    </when>
+                    <otherwise>
+                        and r.status in (2, 3)
+                    </otherwise>
+                </choose>
+            </if>
+            <!-- 待办分组（仅在待办视图生效；全部同样按“我的待处理”过滤，避免把团队其他人的待办混入） -->
+            <if test="reqVo.view != null and reqVo.view == 'TODO' and reqVo.todoGroup != null">
+                <choose>
+                    <when test="reqVo.todoGroup == 'TO_REVIEW'">
+                        and exists (select 1 from co_wr_record_recipient rx
+                        where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 1 and rx.review_flag = 0
+                        <choose>
+                            <when test="reqVo.currentUserId != null">
+                                and rx.user_id = #{reqVo.currentUserId}
+                            </when>
+                            <otherwise>
+                                and 1 = 0
+                            </otherwise>
+                        </choose>
+                        )
+                    </when>
+                    <when test="reqVo.todoGroup == 'TO_READ'">
+                        and exists (select 1 from co_wr_record_recipient rx
+                        where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity in (2,3) and rx.read_flag = 0
+                        <choose>
+                            <when test="reqVo.currentUserId != null">
+                                and rx.user_id = #{reqVo.currentUserId}
+                            </when>
+                            <otherwise>
+                                and 1 = 0
+                            </otherwise>
+                        </choose>
+                        )
+                    </when>
+                    <otherwise>
+                        and exists (select 1 from co_wr_record_recipient rx
+                        where rx.record_id = r.record_id and rx.delete_flag = 0
+                        and ((r.status = 2 and rx.identity = 1 and rx.review_flag = 0)
+                        or (rx.identity in (2, 3) and rx.read_flag = 0))
+                        <choose>
+                            <when test="reqVo.currentUserId != null">
+                                and rx.user_id = #{reqVo.currentUserId}
+                            </when>
+                            <otherwise>
+                                and 1 = 0
+                            </otherwise>
+                        </choose>
+                        )
+                    </otherwise>
+                </choose>
+            </if>
+            <!-- 状态分组 -->
+            <if test="reqVo.statusGroup != null and reqVo.statusGroup != 'ALL'">
+                <choose>
+                    <when test="reqVo.statusGroup == 'DRAFT'">
+                        and r.status in (1, 4)
+                    </when>
+                    <when test="reqVo.statusGroup == 'SUBMITTED'">
+                        and r.status = 2
+                    </when>
+                    <when test="reqVo.statusGroup == 'REVIEWED'">
+                        and r.status = 3
+                    </when>
+                    <otherwise>
+                        and r.status = 5
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+                and r.status in
+                <foreach collection="reqVo.statuses" item="st" open="(" close=")" separator=",">
+                    #{st}
+                </foreach>
+            </if>
+            <if test="reqVo.reportType != null">
+                and r.report_type = #{reqVo.reportType}
+            </if>
+            <if test="reqVo.reportTypes != null and reqVo.reportTypes.size() > 0">
+                and r.report_type in
+                <foreach collection="reqVo.reportTypes" item="rt" open="(" close=")" separator=",">
+                    #{rt}
+                </foreach>
+            </if>
+            <!-- 日期范围：按周期取交集（避免当月/当周因周期未结束被排除），按创建时间取区间 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        and r.period_end <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ < ]]> date_add(#{reqVo.endDate}, interval 1 day)
+                    </when>
+                    <otherwise>
+                        and r.period_start <![CDATA[ <= ]]> #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (r.title like concat('%', #{reqVo.keyword}, '%')
+                or r.code like concat('%', #{reqVo.keyword}, '%')
+                or r.reporter_name like concat('%', #{reqVo.keyword}, '%')
+                or r.dept_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (select 1 from co_wr_record_recipient kwr
+                inner join co_wr_record_version kwv on kwv.version_id = kwr.version_id and kwv.delete_flag = 0
+                where kwr.record_id = r.record_id and kwr.delete_flag = 0
+                and kwr.identity in (1, 3) and kwv.version_no = r.current_version
+                and kwr.user_name like concat('%', #{reqVo.keyword}, '%')))
+            </if>
+            <if test="reqVo.reporterIds != null and reqVo.reporterIds.size() > 0">
+                and (r.reporter_id in
+                <foreach collection="reqVo.reporterIds" item="rid" open="(" close=")" separator=",">
+                    #{rid}
+                </foreach>
+                <if test="reqVo.reporterIds.contains(-99L)">
+                    or r.reporter_id is null or r.reporter_name is null or r.reporter_name = ''
+                </if>
+                )
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                and (r.dept_id in
+                <foreach collection="reqVo.deptIds" item="did" open="(" close=")" separator=",">
+                    #{did}
+                </foreach>
+                <if test="reqVo.deptIds.contains(-99L)">
+                    or r.dept_id is null or r.dept_name is null or r.dept_name = ''
+                </if>
+                )
+            </if>
+            <if test="reqVo.reviewerIds != null and reqVo.reviewerIds.size() > 0">
+                and (exists (select 1 from co_wr_record_recipient rx
+                inner join co_wr_record_version rv on rv.version_id = rx.version_id and rv.delete_flag = 0
+                where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 1
+                and rv.version_no = r.current_version
+                and (rx.user_id in
+                <foreach collection="reqVo.reviewerIds" item="rid" open="(" close=")" separator=",">
+                    #{rid}
+                </foreach>
+                <if test="reqVo.reviewerIds.contains(-99L)">
+                    or rx.user_id is null or rx.user_name is null or rx.user_name = ''
+                </if>
+                ))
+                <if test="reqVo.reviewerIds.contains(-99L)">
+                    or not exists (select 1 from co_wr_record_recipient rx2
+                    inner join co_wr_record_version rv2 on rv2.version_id = rx2.version_id and rv2.delete_flag = 0
+                    where rx2.record_id = r.record_id and rx2.delete_flag = 0 and rx2.identity = 1
+                    and rv2.version_no = r.current_version)
+                </if>
+                )
+            </if>
+            <if test="reqVo.ccUserIds != null and reqVo.ccUserIds.size() > 0">
+                and (exists (select 1 from co_wr_record_recipient rx
+                inner join co_wr_record_version rv on rv.version_id = rx.version_id and rv.delete_flag = 0
+                where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 3
+                and rv.version_no = r.current_version
+                and (rx.user_id in
+                <foreach collection="reqVo.ccUserIds" item="cid" open="(" close=")" separator=",">
+                    #{cid}
+                </foreach>
+                <if test="reqVo.ccUserIds.contains(-99L)">
+                    or rx.user_id is null or rx.user_name is null or rx.user_name = ''
+                </if>
+                ))
+                <if test="reqVo.ccUserIds.contains(-99L)">
+                    or not exists (select 1 from co_wr_record_recipient rx2
+                    inner join co_wr_record_version rv2 on rv2.version_id = rx2.version_id and rv2.delete_flag = 0
+                    where rx2.record_id = r.record_id and rx2.delete_flag = 0 and rx2.identity = 3
+                    and rv2.version_no = r.current_version)
+                </if>
+                )
+            </if>
+            <if test="reqVo.submitModes != null and reqVo.submitModes.size() > 0">
+                and r.submit_mode in
+                <foreach collection="reqVo.submitModes" item="sm" open="(" close=")" separator=",">
+                    #{sm}
+                </foreach>
+            </if>
+    </sql>
+
+    <!-- 列表排序条件（分页与详情翻页共用）：默认先按状态（草稿→退回修改→已提交→已审阅→已归档），再按更新时间倒序 -->
+    <sql id="queryOrder">
+        <!-- 排序：仅接受白名单字段与方向，避免拼接注入 -->
+        <choose>
+            <when test="reqVo.sortBy == null">
+                order by field(r.status, 1, 4, 2, 3, 5), r.update_time desc
+            </when>
+            <otherwise>
+                order by
+                <choose>
+                    <when test="reqVo.sortBy == 'deadline'">r.deadline</when>
+                    <when test="reqVo.sortBy == 'periodShow'">r.period_start</when>
+                    <otherwise>r.create_time</otherwise>
+                </choose>
+                <choose>
+                    <when test="reqVo.sortType == 'asc'">asc</when>
+                    <otherwise>desc</otherwise>
+                </choose>
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 关联项附件：含创建人与创建时间 -->
+    <select id="selectRelatedAttachments" resultType="com.huake.erp.co.vo.resp.report.CoWrRecordAttachmentRespVo">
+        select sfr.file_id,
+        COALESCE(NULLIF(sfr.obj_file_name, ''), sfr.file_name) as file_real_name,
+        sf.file_size,
+        sf.file_ext,
+        sf.file_path,
+        sfr.create_by,
+        su.real_name as create_name,
+        sfr.create_time
+        from sys_file_related sfr
+        left join sys_file sf on sfr.file_id = sf.file_id
+        left join sys_user su on sfr.create_by = su.user_id
+        where sfr.obj_id = #{objId}
+        and sfr.obj_type = #{objType}
+        and (sf.delete_flag = 0 or sf.delete_flag is null)
+        order by sfr.related_id asc
+    </select>
+
+    <select id="selectByUnique" resultType="com.huake.erp.co.entity.report.CoWrRecord">
+        select record_id, org_id, record_type, report_type, code, title, reporter_id, reporter_name, dept_id, dept_name,
+        period_start, period_end, period_key, submit_mode, rule_id, rule_version, template_id, template_version,
+        deadline, status, current_version, first_submit_time, is_on_time, late_flag, archived_from_status,
+        archive_by, archive_name, archive_time, unarchive_by, unarchive_name, unarchive_time, unarchive_reason,
+        revision_count, primary_file_id, version, create_by, create_time, update_by, update_time
+        from co_wr_record
+        where delete_flag = 0
+        and org_id = #{orgId}
+        and reporter_id = #{reporterId}
+        and report_type = #{reportType}
+        and period_start = #{periodStart}
+        limit 1
+    </select>
+
+    <select id="countReferencedByTemplate" resultType="java.lang.Long">
+        select count(1)
+        from co_wr_record
+        where template_id = #{templateId}
+        and delete_flag = 0
+    </select>
+
+    <!-- 逻辑删除前清理同唯一键的历史已删除记录，避免 uk_record(含 delete_flag) 冲突 -->
+    <delete id="physicalDeleteDeletedDuplicates">
+        delete from co_wr_record
+        where delete_flag = 1
+        and org_id = #{orgId}
+        and reporter_id = #{reporterId}
+        and report_type = #{reportType}
+        and period_start = #{periodStart}
+        <if test="tenantId != null">
+            and tenant_id = #{tenantId}
+        </if>
+    </delete>
+
+    <!-- 自动归档候选：审阅完成时点（以 update_time 近似）+ 规则自动归档天数 已到期的已审阅报告 -->
+    <select id="selectAutoArchiveCandidates" resultType="com.huake.erp.co.entity.report.CoWrRecord">
+        select r.record_id, r.org_id, r.record_type, r.report_type, r.code, r.title, r.reporter_id, r.reporter_name,
+        r.dept_id, r.dept_name, r.period_start, r.period_end, r.period_key, r.submit_mode, r.rule_id, r.rule_version,
+        r.template_id, r.template_version, r.deadline, r.status, r.current_version, r.first_submit_time, r.is_on_time,
+        r.late_flag, r.archived_from_status, r.archive_by, r.archive_name, r.archive_time, r.update_time, r.version
+        from co_wr_record r
+        inner join co_wr_rule rule on rule.rule_id = r.rule_id and rule.delete_flag = 0
+        where r.delete_flag = 0
+        and r.status = 3
+        and rule.auto_archive_days is not null
+        and date_add(r.update_time, interval rule.auto_archive_days day) <![CDATA[ <= ]]> #{now}
+    </select>
+    <!-- 我的报告：按状态分组统计数量（与列表同口径：仅当前登录人作为汇报人的报告） -->
+    <select id="countByReporterStatus" resultType="com.huake.erp.co.vo.resp.report.CoWrStatusCountVo">
+        select r.status, count(*) as num
+        from co_wr_record r
+        <where>
+            r.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and r.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.currentUserId != null">
+                and r.reporter_id = #{reqVo.currentUserId}
+            </if>
+            <if test="reqVo.reportTypes != null and reqVo.reportTypes.size() > 0">
+                and r.report_type in
+                <foreach collection="reqVo.reportTypes" item="rt" open="(" close=")" separator=",">
+                    #{rt}
+                </foreach>
+            </if>
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        and r.period_end <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ < ]]> date_add(#{reqVo.endDate}, interval 1 day)
+                    </when>
+                    <otherwise>
+                        and r.period_start <![CDATA[ <= ]]> #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (r.title like concat('%', #{reqVo.keyword}, '%')
+                or r.code like concat('%', #{reqVo.keyword}, '%')
+                or r.reporter_name like concat('%', #{reqVo.keyword}, '%')
+                or r.dept_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (select 1 from co_wr_record_recipient kwr
+                inner join co_wr_record_version kwv on kwv.version_id = kwr.version_id and kwv.delete_flag = 0
+                where kwr.record_id = r.record_id and kwr.delete_flag = 0
+                and kwr.identity in (1, 3) and kwv.version_no = r.current_version
+                and kwr.user_name like concat('%', #{reqVo.keyword}, '%')))
+            </if>
+        </where>
+        group by r.status
+    </select>
+
+    <!-- 团队报告：按角色数据权限统计各状态数量（与列表同口径：日期范围 / 关键字 / 报告类型） -->
+    <select id="countByTeamStatus" resultType="com.huake.erp.co.vo.resp.report.CoWrStatusCountVo">
+        select r.status, count(*) as num
+        from co_wr_record r
+        <where>
+            r.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and r.org_id = #{reqVo.orgId}
+            </if>
+            <choose>
+                <when test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                    <if test="!reqVo.authUserIds.contains(0L)">
+                        and (r.reporter_id in
+                        <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                            #{uid}
+                        </foreach>
+                        or exists (select 1 from co_wr_record_recipient tx
+                        where tx.record_id = r.record_id and tx.delete_flag = 0 and tx.user_id in
+                        <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                            #{uid}
+                        </foreach>
+                        ))
+                    </if>
+                    <!-- 组织全部（含0）不追加用户范围限制；草稿仅汇报人或创建人本人可见 -->
+                    <choose>
+                        <when test="reqVo.currentUserId != null">
+                            and (r.status != 1 or r.reporter_id = #{reqVo.currentUserId} or r.create_by = #{reqVo.currentUserId})
+                        </when>
+                        <otherwise>
+                            and r.status != 1
+                        </otherwise>
+                    </choose>
+                </when>
+                <otherwise>
+                    and 1 = 0
+                </otherwise>
+            </choose>
+            <if test="reqVo.reportTypes != null and reqVo.reportTypes.size() > 0">
+                and r.report_type in
+                <foreach collection="reqVo.reportTypes" item="rt" open="(" close=")" separator=",">
+                    #{rt}
+                </foreach>
+            </if>
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        and r.period_end <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ < ]]> date_add(#{reqVo.endDate}, interval 1 day)
+                    </when>
+                    <otherwise>
+                        and r.period_start <![CDATA[ <= ]]> #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (r.title like concat('%', #{reqVo.keyword}, '%')
+                or r.code like concat('%', #{reqVo.keyword}, '%')
+                or r.reporter_name like concat('%', #{reqVo.keyword}, '%')
+                or r.dept_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (select 1 from co_wr_record_recipient kwr
+                inner join co_wr_record_version kwv on kwv.version_id = kwr.version_id and kwv.delete_flag = 0
+                where kwr.record_id = r.record_id and kwr.delete_flag = 0
+                and kwr.identity in (1, 3) and kwv.version_no = r.current_version
+                and kwr.user_name like concat('%', #{reqVo.keyword}, '%')))
+            </if>
+        </where>
+        group by r.status
+    </select>
+
+    <!-- 团队报告待办数量：待我审阅（identity=1 且未审阅）/ 待我阅读（抄送/接收人且未读） -->
+    <select id="countTeamTodo" resultType="java.lang.Long">
+        select count(1)
+        from co_wr_record r
+        <where>
+            r.delete_flag = 0
+            <!-- 待我审阅只取已提交；待我阅读可含已审阅（接收人仍需阅读） -->
+            <choose>
+                <when test="todoGroup == 'TO_REVIEW'">
+                    and r.status = 2
+                </when>
+                <otherwise>
+                    and r.status in (2, 3)
+                </otherwise>
+            </choose>
+            <if test="reqVo.orgId != null">
+                and r.org_id = #{reqVo.orgId}
+            </if>
+            <choose>
+                <when test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                    <if test="!reqVo.authUserIds.contains(0L)">
+                        and (r.reporter_id in
+                        <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                            #{uid}
+                        </foreach>
+                        or exists (select 1 from co_wr_record_recipient tx
+                        where tx.record_id = r.record_id and tx.delete_flag = 0 and tx.user_id in
+                        <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                            #{uid}
+                        </foreach>
+                        ))
+                    </if>
+                </when>
+                <otherwise>
+                    and 1 = 0
+                </otherwise>
+            </choose>
+            <if test="todoGroup == 'TO_REVIEW'">
+                and exists (select 1 from co_wr_record_recipient rx
+                where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity = 1 and rx.review_flag = 0
+                <choose>
+                    <when test="reqVo.currentUserId != null">
+                        and rx.user_id = #{reqVo.currentUserId}
+                    </when>
+                    <otherwise>
+                        and 1 = 0
+                    </otherwise>
+                </choose>
+                )
+            </if>
+            <if test="todoGroup == 'TO_READ'">
+                and exists (select 1 from co_wr_record_recipient rx
+                where rx.record_id = r.record_id and rx.delete_flag = 0 and rx.identity in (2,3) and rx.read_flag = 0
+                <choose>
+                    <when test="reqVo.currentUserId != null">
+                        and rx.user_id = #{reqVo.currentUserId}
+                    </when>
+                    <otherwise>
+                        and 1 = 0
+                    </otherwise>
+                </choose>
+                )
+            </if>
+            <if test="todoGroup == 'ALL'">
+                and exists (select 1 from co_wr_record_recipient rx
+                where rx.record_id = r.record_id and rx.delete_flag = 0
+                and ((r.status = 2 and rx.identity = 1 and rx.review_flag = 0)
+                or (rx.identity in (2,3) and rx.read_flag = 0))
+                <choose>
+                    <when test="reqVo.currentUserId != null">
+                        and rx.user_id = #{reqVo.currentUserId}
+                    </when>
+                    <otherwise>
+                        and 1 = 0
+                    </otherwise>
+                </choose>
+                )
+            </if>
+            <if test="reqVo.reportTypes != null and reqVo.reportTypes.size() > 0">
+                and r.report_type in
+                <foreach collection="reqVo.reportTypes" item="rt" open="(" close=")" separator=",">
+                    #{rt}
+                </foreach>
+            </if>
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        and r.period_end <![CDATA[ >= ]]> #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.dateMode != null and reqVo.dateMode == 'CREATE'">
+                        and r.create_time <![CDATA[ < ]]> date_add(#{reqVo.endDate}, interval 1 day)
+                    </when>
+                    <otherwise>
+                        and r.period_start <![CDATA[ <= ]]> #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (r.title like concat('%', #{reqVo.keyword}, '%')
+                or r.code like concat('%', #{reqVo.keyword}, '%')
+                or r.reporter_name like concat('%', #{reqVo.keyword}, '%')
+                or r.dept_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (select 1 from co_wr_record_recipient kwr
+                inner join co_wr_record_version kwv on kwv.version_id = kwr.version_id and kwv.delete_flag = 0
+                where kwr.record_id = r.record_id and kwr.delete_flag = 0
+                and kwr.identity in (1, 3) and kwv.version_no = r.current_version
+                and kwr.user_name like concat('%', #{reqVo.keyword}, '%')))
+            </if>
+        </where>
+    </select>
+</mapper>

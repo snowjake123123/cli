@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysRuleBillMapper">
+    <select id="listAll" resultType="com.huake.erp.model.system.entity.SysRuleBill">
+        SELECT bill.id,
+               bill.bill_code,
+               bill.bill_name,
+               bill.module_id,
+               bill.menu_id,
+               b_m.menu_name,
+               bill.create_time,
+               bill.create_by,
+               bill.create_name
+        FROM sys_rule_bill bill
+                 LEFT JOIN sys_menu b_m ON b_m.menu_id = bill.menu_id
+        WHERE bill.module_id = #{moduleId}
+    </select>
+
+    <select id="listMenuForModule" resultType="com.huake.erp.model.system.vo.resp.SysRuleModuleMenuResp">
+        WITH recursive region_temp AS (SELECT menu_id,
+                                              menu_name,
+                                              menu_type,
+                                              parent_id
+                                       FROM sys_menu
+                                       WHERE menu_id = #{moduleId}
+                                         AND delete_flag = 0
+                                       UNION ALL
+                                       SELECT t.menu_id,
+                                              CONCAT(rt.menu_name, ' - ', t.menu_name) AS menu_name,
+                                              t.menu_type,
+                                              t.parent_id
+                                       FROM sys_menu t
+                                                INNER JOIN region_temp rt ON t.parent_id = rt.menu_id
+                                           AND t.menu_type IN (0, 1, 3)
+                                           AND delete_flag = 0)
+        SELECT m.menu_id,
+               m.menu_name
+        FROM region_temp m
+        WHERE m.menu_type IN (0, 1, 3)
+        ORDER BY m.menu_name
+    </select>
+
+
+    <select id="getByMenuId" resultType="com.huake.erp.model.system.entity.SysRuleBill">
+        WITH recursive region_temp AS (SELECT menu_id,
+                                              menu_name,
+                                              menu_type,
+                                              parent_id
+                                       FROM sys_menu
+                                       WHERE menu_id = #{menuId}
+                                         AND delete_flag = 0
+                                       UNION ALL
+                                       SELECT t.menu_id,
+                                              t.menu_name,
+                                              t.menu_type,
+                                              t.parent_id
+                                       FROM sys_menu t
+                                                INNER JOIN region_temp rt ON t.menu_id = rt.parent_id
+                                           AND t.menu_type IN (0, 1, 3)
+                                           AND delete_flag = 0)
+        SELECT b.*
+        FROM sys_rule_bill b
+                 INNER JOIN region_temp m ON b.menu_id = m.menu_id
+        WHERE m.menu_type IN (0, 1, 3)
+        ORDER BY m.menu_type DESC, m.menu_id DESC LIMIT 1
+    </select>
+
+
+    <resultMap id="ModuleBillVoMap" type="com.huake.erp.model.system.vo.resp.SysModuleBillVo">
+        <id property="moduleId" column="module_id" jdbcType="BIGINT"/>
+        <result property="moduleName" column="module_name" jdbcType="VARCHAR"/>
+        <collection property="billList" ofType="com.huake.erp.model.system.entity.SysRuleBill">
+            <result property="id" column="id" jdbcType="BIGINT"/>
+            <result property="billCode" column="bill_code" jdbcType="VARCHAR"/>
+            <result property="billName" column="bill_name" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!--系统模块-系统单据 树结构-->
+    <select id="moduleBillTree" resultMap="ModuleBillVoMap">
+        select sm.menu_id as module_id, sm.menu_name as module_name, srb.id, srb.bill_code, srb.bill_name
+        from sys_menu sm
+        inner join sys_rule_bill srb on srb.module_id = sm.menu_id
+        inner join
+        (
+        select menu_id from sys_pv_menu spm where spm.pv_id = #{pvId}
+        union select menu_id from sys_tenant_menu smt where smt.tenant_id = #{tenantId}) t on srb.menu_id = t.menu_id
+        <if test="isApproveEnable != null">
+            AND srb.is_approve_enable = #{isApproveEnable}
+        </if>
+        <if test="isCodeRuleEnable != null">
+            AND srb.is_code_rule_enable = #{isCodeRuleEnable}
+        </if>
+        <if test="isPrintEnable != null">
+            AND srb.is_print_enable = #{isPrintEnable}
+        </if>
+        where sm.menu_type = 0
+        and sm.parent_id = 0
+        order by sm.parent_id, sm.order_num, srb.create_time
+    </select>
+
+    <!--查询模块下编码规则可绑定的系统单据-->
+    <select id="listBillForCode" resultType="com.huake.erp.model.system.vo.resp.SysRuleBillForCode">
+        select b.id,
+               b.bill_code,
+               b.bill_name,
+               IF(crb.bill_id is null, 1, 0) AS is_bind_enabled
+        from sys_rule_bill b
+                 inner join (select menu_id
+                             from sys_pv_menu spm
+                             where spm.pv_id = #{pvId}
+                             union
+                             select menu_id
+                             from sys_tenant_menu smt
+                             where smt.tenant_id = #{tenantId}) t on b.menu_id = t.menu_id
+                 left join sys_code_rule_bill crb ON crb.sys_bill_id = b.id AND crb.is_enabled = 0
+            AND crb.tenant_id = #{tenantId} AND crb.delete_flag = 0 AND crb.org_id = #{orgId}
+        where b.module_id = #{moduleId}
+          AND b.is_code_rule_enable = 1
+        order by b.create_time, b.update_time
+    </select>
+    <select id="systemDocuments" resultMap="ModuleBillVoMap">
+        select sm.menu_id   as module_id,
+               sm.menu_name as module_name,
+               srb.id,
+               srb.bill_code,
+               srb.bill_name
+        from sys_menu sm
+                 inner join sys_rule_bill srb on srb.module_id = sm.menu_id
+                 inner join sys_menu menu on srb.menu_id = menu.menu_id
+                 inner join (select menu_id
+                             from sys_pv_menu spm
+                             where spm.pv_id = #{pvId}
+                             union
+                             select menu_id
+                             from sys_tenant_menu smt
+                             where smt.tenant_id = #{tenantId}) t on srb.menu_id = t.menu_id
+        where sm.menu_type = 0
+          and menu.is_field_config = 1
+          and sm.parent_id = 0
+        order by sm.order_num,
+                 srb.create_time
+    </select>
+</mapper>
+

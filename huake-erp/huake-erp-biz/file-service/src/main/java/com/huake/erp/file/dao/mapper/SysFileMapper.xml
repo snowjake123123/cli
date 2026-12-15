@@ -1,0 +1,476 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.file.dao.SysFileMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysFile">
+        <!--@Table sys_file-->
+        <id property="fileId" column="file_id" jdbcType="BIGINT"/>
+        <result property="fileRealName" column="file_real_name" jdbcType="VARCHAR"/>
+        <result property="md5Code" column="md5_code" jdbcType="VARCHAR"/>
+        <result property="fileSourceType" column="file_source_type" jdbcType="VARCHAR"/>
+        <result property="fileSize" column="file_size" jdbcType="VARCHAR"/>
+        <result property="fileExt" column="file_ext" jdbcType="VARCHAR"/>
+        <result property="filePath" column="file_path" jdbcType="VARCHAR"/>
+        <result property="fileStoragePath" column="file_storage_path" jdbcType="VARCHAR"/>
+        <result property="privateRead" column="private_read" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="deleteTime" column="delete_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+
+    <sql id="allColumn">
+        select file_id,
+               file_real_name,
+               md5_code,
+               file_source_type,
+               file_size,
+               file_ext,
+               file_path,
+               file_storage_path,
+               delete_flag,
+               delete_time
+        from sys_file
+    </sql>
+
+    <!--扫描并标记未关联文件-->
+    <update id="scanAndFlagUnRelatedFile">
+        update sys_file sf
+        set sf.delete_flag = 1,
+            sf.delete_time = now()
+        where delete_flag = 0
+          and sf.file_id not in (select file_id from sys_file_related sfr where obj_type in (100, 101))
+          and not EXISTS(select file_id from sys_file_related sfr where sfr.file_id = sf.file_id)
+    </update>
+
+
+    <update id="renameFiles">
+        <foreach collection="list" item="item" index="index" separator=";">
+            update sys_file set file_path = #{item.filePath}, file_storage_path = #{item.fileStoragePath}, md5_code = #{item.md5Code}
+            where file_id = #{item.fileId}
+        </foreach>
+    </update>
+
+    <update id="batchUpdateMd5Code">
+        <foreach collection="list" item="item" index="index" separator=";">
+            update sys_file set md5_code = #{item.md5Code} where file_id = #{item.fileId}
+        </foreach>
+    </update>
+    <update id="logicDelete">
+        update sys_file
+        set delete_flag = 1,
+            delete_time = now()
+        where delete_flag = 0
+        and file_id in
+        <foreach collection="fileIds" item="fileId" open="(" separator="," close=")">
+            #{fileId}
+        </foreach>
+    </update>
+
+    <!--扫描文件名异常的文件列表 file_path like CONCAT('%', file_id, '_', '%') and-->
+    <select id="scanRepairFile" resultType="com.huake.erp.model.system.entity.SysFile">
+        select *
+        from sys_file
+        where (LOCATE('+', file_path) > 0 or LOCATE('#', file_path) > 0);
+    </select>
+
+
+    <!--查询未被业务引用可以删除的文件 不删除公章和合同专用章的附件-->
+    <select id="getUnRelatedFiles" resultType="com.huake.erp.model.system.entity.SysFile">
+        select file_id
+        from sys_file sf
+        where sf.delete_flag = 1
+          and sf.delete_time &lt;= #{daysAgo}
+    </select>
+
+
+    <!--查询业务关联的附件-->
+    <delete id="physicalDeleteByFileIds">
+        delete
+        from sys_file
+        where file_id in
+        <foreach collection="fileIds" item="fileId" open="(" separator="," close=")">
+            #{fileId}
+        </foreach>
+    </delete>
+
+    <select id="getFilesByObjIdAndAuxName" resultType="com.huake.erp.model.system.vo.resp.BizFileResp">
+        SELECT
+        f.file_id,
+        f.md5_code,
+        f.file_source_type,
+        f.file_size,
+        f.file_ext,
+        f.file_path,
+        f.file_storage_path,
+        f.delete_flag,
+        sfr.related_id,
+        sfr.file_name as file_real_name,
+        sfr.create_by,
+        sfr.create_time,
+        sfr.biz_type,
+        sfr.aux_id,
+        sfr.aux_name,
+        sfr.remarks,
+        su.real_name createName,
+        sfr.file_name,
+        sfr.obj_file_name,
+        IFNULL(sfr.is_main, 1) as is_main
+        FROM
+        sys_file_related sfr
+        left join sys_file f on f.file_id = sfr.file_id
+        left join sys_user su on su.user_id = sfr.create_by
+        <where>
+            f.delete_flag = 0
+            AND sfr.obj_id = #{objId}
+            <if test="objType!=null and objType!=0">
+                AND sfr.obj_type = #{objType}
+            </if>
+            <if test="auxName!=null and auxName!=''">
+                AND sfr.aux_name = #{auxName}
+            </if>
+        </where>
+        order by sfr.create_time desc
+    </select>
+
+
+    <!--批量查询文件信息 忽略租户-->
+    <select id="getSysFileByFilePaths" resultMap="BaseResultMap">
+        select max(file_id) as file_id,
+        file_real_name,
+        md5_code,
+        file_source_type,
+        file_size,
+        file_ext,
+        file_path,
+        file_storage_path,
+        delete_flag
+        from sys_file
+        <where>
+            <if test="fileStoragePaths != null and fileStoragePaths.size() > 0">
+                file_storage_path in
+                <foreach collection="fileStoragePaths" item="fileStoragePath" open="(" close=")" separator=",">
+                    #{fileStoragePath}
+                </foreach>
+            </if>
+        </where>
+        group by file_storage_path
+    </select>
+
+
+    <!--通过特定条件查询-->
+    <select id="queryFullByFileReq" resultType="com.huake.erp.model.system.vo.resp.BizFileResp">
+        SELECT
+        sfr.related_id,
+        sfr.file_name as file_real_name,
+        sfr.file_name,
+        f.file_id,
+        f.md5_code,
+        f.file_source_type,
+        f.file_size,
+        f.file_ext,
+        f.file_path,
+        f.file_storage_path,
+        f.delete_flag,
+        sfr.create_by,
+        sfr.create_time,
+        sfr.biz_type,
+        sfr.aux_id,
+        sfr.aux_name,
+        sfr.remarks,
+        su.real_name createName,
+        sfr.obj_file_name as objFileName,
+        IFNULL(sfr.is_main, 1) as is_main
+        FROM
+        sys_file_related sfr
+        left join sys_file f on f.file_id = sfr.file_id
+        left join sys_user su on su.user_id = sfr.create_by
+        <where>
+            f.delete_flag = 0
+            <if test="reqVo.objIds != null and reqVo.objIds.size() > 0">
+                AND sfr.obj_id in
+                <foreach collection="reqVo.objIds" item="objId" open="(" close=")" separator=",">
+                    #{objId}
+                </foreach>
+            </if>
+            <if test="reqVo.objType!=null and reqVo.objType!=0">
+                AND sfr.obj_type = #{reqVo.objType}
+            </if>
+            <if test="reqVo.bizType!=null and reqVo.bizType!=0">
+                AND sfr.biz_type = #{reqVo.bizType}
+            </if>
+            <if test="reqVo.keyword!=null and reqVo.keyword !=''">
+                AND sfr.file_name like concat('%',#{reqVo.keyword},'%')
+            </if>
+        </where>
+        order by sfr.create_time desc
+    </select>
+
+    <!--通过主键id批量查询-->
+    <select id="getFileByFileIds" resultMap="BaseResultMap">
+        select *
+        from sys_file
+        where file_id in
+        <foreach collection="fileIds" item="fileId" open="(" close=")" separator=",">
+            #{fileId}
+        </foreach>
+        <if test="deleteFlag != null">
+            and delete_flag = #{deleteFlag}
+        </if>
+    </select>
+
+
+    <select id="queryNoDeleteFile" resultType="java.lang.String">
+        select md5_code
+        from sys_file
+        <where>
+            delete_flag = 0
+            and md5_code in
+            <foreach collection="dataCheck" item="data" open="(" separator="," close=")">
+                #{data}
+            </foreach>
+            or (
+            delete_flag = 1
+            and delete_time &gt; #{daysAgo}
+            and md5_code in
+            <foreach collection="dataCheck" item="data" open="(" separator="," close=")">
+                #{data}
+            </foreach>
+            )
+        </where>
+    </select>
+    <select id="queryFileRespByObj" resultType="com.huake.erp.model.system.vo.resp.BizFileResp">
+        SELECT
+        f.file_id,
+        COALESCE(NULLIF(sfr.obj_file_name, ''), sfr.file_name) as file_real_name,
+        f.md5_code,
+        f.file_source_type,
+        f.file_size,
+        f.file_ext,
+        f.file_path,
+        f.file_storage_path,
+        f.delete_flag,
+        sfr.create_by,
+        sfr.create_time,
+        sfr.biz_type,
+        sfr.aux_id,
+        sfr.aux_name,
+        sfr.remarks,
+        su.real_name createName,
+        sfr.related_id,
+        sfr.obj_id,
+        sfr.create_time,
+        sfr.obj_type,
+        sfr.obj_file_name,
+        sfr.file_name,
+        sfr.create_time,
+        sfr.create_by,
+        sfr.org_id,
+        sfr.file_bytes,
+        IFNULL(sfr.is_main, 1) as is_main
+        FROM
+        sys_file_related sfr
+        LEFT JOIN sys_file f ON f.file_id = sfr.file_id
+        left join sys_user su on su.user_id = sfr.create_by
+        <where>
+            f.delete_flag = 0
+            <if test="objType != null and objType.size() > 0">
+                AND sfr.obj_type in
+                <foreach collection="objType" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="objId != null and objId.size() > 0">
+                and sfr.obj_id in
+                <foreach collection="objId" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        order by sfr.related_id asc
+    </select>
+    <select id="getFileResp" resultType="com.huake.erp.model.system.vo.resp.BizFileResp">
+        SELECT distinct
+        f.file_id,
+        sfr.file_name as file_real_name,
+        f.md5_code,
+        f.file_source_type,
+        f.file_size,
+        f.file_ext,
+        f.file_path,
+        f.file_storage_path,
+        f.delete_flag,
+        sfr.create_by,
+        sfr.create_time,
+        sfr.biz_type,
+        sfr.aux_id,
+        sfr.aux_name,
+        sfr.remarks,
+        su.real_name createName,
+        sfr.related_id,
+        sfr.obj_id,
+        sfr.obj_type,
+        sfr.obj_file_name as objFileName,
+        IFNULL(sfr.is_main, 1) as is_main
+        FROM
+        sys_file_related sfr
+        LEFT JOIN sys_file f ON f.file_id = sfr.file_id
+        left join sys_user su on su.user_id = sfr.create_by
+        <where>
+            f.delete_flag = 0
+            and sfr.related_id = #{relatedId}
+        </where>
+    </select>
+
+    <!--通过文件名查询文件-->
+    <select id="selectLivePaths" resultType="java.lang.String">
+        select distinct file_storage_path from sys_file
+        where delete_flag = 0 and file_storage_path in
+        <foreach collection="paths" item="path" open="(" close=")" separator=",">#{path}</foreach>
+    </select>
+
+    <select id="lockLiveFiles" resultType="java.lang.Long">
+        select file_id from sys_file
+        where delete_flag = 0 and file_id in
+        <foreach collection="fileIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        for update
+    </select>
+
+    <select id="countPrivate" resultType="java.lang.Integer">
+        select count(*)
+        from sys_file sf
+        where (sf.private_read = 1
+            <foreach collection="privatePatterns" item="pattern">or sf.file_storage_path like binary #{pattern}</foreach>)
+        and (
+            <if test="fileIds != null and fileIds.size() > 0">
+                sf.file_id in
+                <foreach collection="fileIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+                or
+            </if>
+            <if test="paths != null and paths.size() > 0">
+                sf.file_storage_path in
+                <foreach collection="paths" item="path" open="(" close=")" separator=",">#{path}</foreach>
+                or
+            </if>
+            <if test="relatedIds != null and relatedIds.size() > 0">
+                sf.file_id in (select sfr.file_id from sys_file_related sfr where sfr.related_id in
+                <foreach collection="relatedIds" item="id" open="(" close=")" separator=",">#{id}</foreach>)
+                or
+            </if>
+            1 = 0
+        )
+    </select>
+
+    <select id="getByMd5Code" resultType="com.huake.erp.model.system.entity.SysFile">
+        select *
+        from sys_file
+        where md5_code in
+        <foreach collection="md5Codes" item="md5Code" open="(" close=")" separator=",">
+            #{md5Code}
+        </foreach>
+        and delete_flag = 0
+        and private_read = #{privateRead}
+        <if test="privateRead == 0">
+            <!-- 公共候选排除私有路径（规则见 PrivateFilePaths） -->
+            <foreach collection="@com.huake.erp.model.base.constants.PrivateFilePaths@likePatterns()" item="pattern">
+                and file_storage_path not like binary #{pattern}
+            </foreach>
+        </if>
+    </select>
+
+
+    <select id="getFullFileByRelatedIds" resultType="com.huake.erp.model.system.vo.resp.BizFileResp">
+        SELECT distinct
+        f.file_id,
+        sfr.file_name as file_real_name,
+        f.md5_code,
+        f.file_source_type,
+        f.file_size,
+        f.file_ext,
+        f.file_path,
+        f.file_storage_path,
+        f.delete_flag,
+        sfr.create_by,
+        sfr.create_time,
+        sfr.biz_type,
+        sfr.aux_id,
+        sfr.aux_name,
+        sfr.remarks,
+        su.real_name createName,
+        sfr.related_id,
+        sfr.obj_id,
+        sfr.obj_type,
+        sfr.obj_file_name as objFileName,
+        IFNULL(sfr.is_main, 1) as is_main
+        FROM
+        sys_file_related sfr
+        LEFT JOIN sys_file f ON f.file_id = sfr.file_id
+        left join sys_user su on su.user_id = sfr.create_by
+        <where>
+            f.delete_flag = 0
+            and sfr.related_id in
+            <foreach collection="relatedIds" item="relatedId" open="(" close=")" separator=",">
+                #{relatedId}
+            </foreach>
+        </where>
+    </select>
+    <select id="getDuplicateFiles" resultType="com.huake.erp.model.system.entity.SysFile">
+        SELECT
+            sf.file_id,
+            sf.md5_code,
+            sf.file_storage_path,
+            sf.file_source_type
+        FROM
+            sys_file sf
+                INNER JOIN (
+                SELECT
+                    md5_code,
+                    COUNT(md5_code) AS count
+                FROM
+                    sys_file
+                WHERE
+                    delete_flag = 0 AND private_read = 0
+                GROUP BY
+                    md5_code
+                HAVING
+                    COUNT(md5_code) >= 2
+            ) dup ON sf.md5_code = dup.md5_code
+        WHERE
+            sf.delete_flag = 0 AND sf.private_read = 0
+    </select>
+
+    <select id="getMd50Files" resultType="com.huake.erp.model.system.entity.SysFile">
+        SELECT
+            file_id,
+            md5_code,
+            file_storage_path,
+            file_source_type
+        FROM
+            sys_file
+        WHERE
+            delete_flag = 0 AND (md5_code = '0' or md5_code = '' or md5_code is null)
+    </select>
+
+    <select id="selectHistoryRepairIds" resultType="java.lang.Long">
+        select f.file_id
+        from sys_file f
+        where f.file_source_type = 'OSS' and f.delete_flag in (0, 1)
+          and regexp_like(
+              concat_ws('', f.file_real_name, f.file_ext, f.file_storage_path) collate utf8mb4_bin,
+              '[[:cntrl:]\\x{FFFD}\\x{FFFE}\\x{FFFF}]'
+          )
+    </select>
+
+    <select id="lockHistoryRepairFile" resultMap="BaseResultMap">
+        select file_id, file_real_name, md5_code, file_source_type, file_size, file_ext,
+               file_path, file_storage_path, delete_flag, delete_time
+        from sys_file where file_id = #{fileId} for update
+    </select>
+
+    <update id="updateHistoryRepairFile">
+        update sys_file
+        set file_real_name = #{file.fileRealName}, file_ext = #{file.fileExt},
+            file_storage_path = #{file.fileStoragePath}, file_path = #{file.filePath}
+        where file_id = #{file.fileId} and delete_flag in (0, 1) and file_source_type = 'OSS'
+    </update>
+</mapper>
+

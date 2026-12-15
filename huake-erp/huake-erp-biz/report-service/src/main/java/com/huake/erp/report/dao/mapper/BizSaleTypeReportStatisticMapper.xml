@@ -1,0 +1,290 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.BizSaleTypeReportStatisticMapper">
+
+    <!--查询当前用户待办事项-->
+    <select id="selectUserAndDeptWithPage" resultType="com.huake.erp.business.vo.resp.BizSaleTypeStatisticsRespVo">
+        SELECT *
+        FROM (
+        <trim suffixOverrides="union all">
+            <if test="req.orderTypes.size() == 0 || req.orderTypes.contains(12)">
+                <include refid="selectDomesticInfo"/>
+                UNION ALL
+            </if>
+            <if test="req.orderTypes.size() == 0 || req.orderTypes.contains(13)">
+                <include refid="selectExportInfo"/>
+                UNION ALL
+            </if>
+            <if test="req.orderTypes.size() == 0 || req.orderTypes.contains(62)">
+                <include refid="selectGiveawayInfo"/>
+            </if>
+        </trim>
+        ) result
+        ORDER BY user_id,
+        <if test="req.deptOrder != null and req.deptOrder == 1">
+            dept_id,
+        </if>
+        <if test="req.deptOrder != null and req.deptOrder == 0">
+            dept_id DESC,
+        </if>
+        order_type
+    </select>
+
+    <select id="selectSaleOrders" resultType="com.huake.erp.business.vo.resp.BizSaleTypeStatisticsSummaryVo">
+        SELECT * FROM (
+        SELECT bdob.order_id,
+               bdob.order_date,
+                sale_department_id as dept_id,
+                sale_department as dept_name,
+                prepared_by as create_by,
+                su.real_name as create_name,
+                12 as order_type,
+                bdob.customer_id,
+                bdob.customer_name,
+                ccb.customer_source_name,
+                bdob.sale_type,
+                bdob.currency_type,
+                bdob.submit_date,
+                bdob.prepared_by,
+                bdob.total_order_amount,
+                SUM(bdop.count) AS total_count,
+                SUM(bdop.giveaway_count) AS total_giveaway_count,
+                bdob.org_id
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        LEFT JOIN crm_customer_base ccb on ccb.customer_id = bdob.customer_id
+        LEFT JOIN sys_user su on su.user_id = bdob.prepared_by
+        WHERE bdob.order_status in (2, 3, 4) and bdob.org_id = #{orgId} and bdob.delete_flag = 0
+        GROUP BY bdob.order_id
+
+        UNION ALL
+
+        SELECT beob.id as order_id,
+               beob.document_date as order_date,
+            beob.dept_id,
+            beob.dept_name,
+            beob.prepared_by as create_by,
+            su.real_name  as create_name,
+            13 as order_type,
+            beob.customer_id,
+            beob.customer_name,
+            ccb.customer_source_name,
+            sale_type,
+            beob.currency_name AS currency_type,
+            beob.submit_date,
+            beob.prepared_by,
+            beob.total_order_amount AS total_order_amount,
+            SUM(beop.quantity) AS total_count,
+            SUM(beop.giveaway_count) AS total_giveaway_count,
+            beob.org_id
+        FROM biz_export_order_base beob
+        LEFT JOIN biz_export_order_product beop on beop.export_od_id = beob.id
+        LEFT JOIN crm_customer_base ccb on ccb.customer_id = beob.customer_id
+        LEFT JOIN sys_user su on su.user_id = beob.prepared_by
+        WHERE beob.document_status in (2, 3, 4) and beob.org_id = #{orgId} and beob.delete_flag = 0
+        GROUP BY beob.id
+        ) res
+        <where>
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            <if test="orgId != null">
+                AND res.org_id = #{orgId}
+            </if>
+            <if test="req.startDate != null">
+                AND res.order_date >= #{req.startDate}
+            </if>
+            <if test="req.endDate != null">
+                AND res.order_date <![CDATA[ <= ]]> #{req.endDate}
+            </if>
+            <if test="req.orderTypes != null and req.orderTypes.size() != 0">
+                AND res.order_type in
+                <foreach collection="req.orderTypes" item="orderType" index="index" open="(" close=")" separator=",">
+                    #{orderType}
+                </foreach>
+            </if>
+            <if test="req.createUserIds != null and req.createUserIds.size() != 0">
+                AND res.create_by in
+                <foreach collection="req.createUserIds" item="creator" index="index" open="(" close=")" separator=",">
+                    #{creator}
+                </foreach>
+            </if>
+        </where>
+
+    </select>
+
+    <!--查询当前用户待办事项-->
+    <select id="selectAllUserAndDeptWithPage" resultType="com.huake.erp.business.vo.resp.BizSaleTypeStatisticsRespVo">
+        SELECT *
+        FROM (
+        <trim suffixOverrides="union all">
+            <if test="req.orderTypes.size() == 0 || req.orderTypes.contains(12)">
+                <include refid="selectDomesticInfo"/>
+                UNION ALL
+            </if>
+            <if test="req.orderTypes.size() == 0 || req.orderTypes.contains(13)">
+                <include refid="selectExportInfo"/>
+                UNION ALL
+            </if>
+            <if test="req.orderTypes.size() == 0 || req.orderTypes.contains(62)">
+                <include refid="selectGiveawayInfo"/>
+            </if>
+        </trim>
+        ) result
+        ORDER BY user_id, dept_id, order_type
+    </select>
+
+    <sql id="selectDomesticInfo">
+        SELECT 12 as order_type, su.user_id, su.real_name, sud.dept_id,
+        sd.dept_name
+        FROM sys_user su
+        LEFT JOIN sys_user_dept sud on su.user_id = sud.user_id
+        LEFT JOIN sys_dept sd on sd.dept_id = sud.dept_id
+        <where>
+            su.delete_flag = 0 AND sd.delete_flag = 0 and sd.org_id = #{orgId}
+            <if test="req.userIds != null and req.userIds.size() > 0">
+                AND su.user_id in
+                <foreach collection="req.userIds " item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="req.deptIds != null and req.deptIds.size() > 0">
+                AND sd.dept_id in
+                <foreach collection="req.deptIds " item="deptId" index="index" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="req.dataScopeType != null and req.dataScopeType == 1">
+                AND su.user_id = #{userId}
+            </if>
+            <if test="req.createUserIds != null and req.createUserIds.size() > 0">
+                AND su.user_id in
+                <foreach collection="req.createUserIds " item="createUserId" index="index" open="(" close=")"
+                         separator=",">
+                    #{createUserId}
+                </foreach>
+            </if>
+        </where>
+        <!-- 数据范围过滤 -->
+        ${req.params.dataScope}
+        GROUP BY su.user_id, su.real_name, sud.dept_id, sd.dept_name
+    </sql>
+
+    <sql id="selectExportInfo">
+        SELECT 13 as order_type, su.user_id, su.real_name, sud.dept_id, sd.dept_name
+        FROM sys_user su
+        LEFT JOIN sys_user_dept sud on su.user_id = sud.user_id
+        LEFT JOIN sys_dept sd on sd.dept_id = sud.dept_id
+        <where>
+            su.delete_flag = 0 AND sd.delete_flag = 0 and sd.org_id = #{orgId}
+            <if test="req.userIds != null and req.userIds.size() > 0">
+                AND su.user_id in
+                <foreach collection="req.userIds " item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="req.deptIds != null and req.deptIds.size() > 0">
+                AND sd.dept_id in
+                <foreach collection="req.deptIds " item="deptId" index="index" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="req.dataScopeType != null and req.dataScopeType == 1">
+                AND su.user_id = #{userId}
+            </if>
+            <if test="req.createUserIds != null and req.createUserIds.size() > 0">
+                AND su.user_id in
+                <foreach collection="req.createUserIds " item="createUserId" index="index" open="(" close=")"
+                         separator=",">
+                    #{createUserId}
+                </foreach>
+            </if>
+        </where>
+        <!-- 数据范围过滤 -->
+        ${req.params.dataScope}
+        GROUP BY su.user_id, su.real_name, sud.dept_id, sd.dept_name
+    </sql>
+
+    <sql id="selectGiveawayInfo">
+        SELECT 62 as order_type, su.user_id, su.real_name, sud.dept_id, sd.dept_name
+        FROM sys_user su
+        LEFT JOIN sys_user_dept sud on su.user_id = sud.user_id
+        LEFT JOIN sys_dept sd on sd.dept_id = sud.dept_id
+        <where>
+            su.delete_flag = 0 AND sd.delete_flag = 0 and sd.org_id = #{orgId}
+            <if test="req.userIds != null and req.userIds.size() > 0">
+                AND su.user_id in
+                <foreach collection="req.userIds " item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="req.deptIds != null and req.deptIds.size() > 0">
+                AND sd.dept_id in
+                <foreach collection="req.deptIds " item="deptId" index="index" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="req.dataScopeType != null and req.dataScopeType == 1">
+                AND su.user_id = #{userId}
+            </if>
+            <if test="req.createUserIds != null and req.createUserIds.size() > 0">
+                AND su.user_id in
+                <foreach collection="req.createUserIds " item="createUserId" index="index" open="(" close=")"
+                         separator=",">
+                    #{createUserId}
+                </foreach>
+            </if>
+        </where>
+        <!-- 数据范围过滤 -->
+        ${req.params.dataScope}
+        GROUP BY su.user_id, su.real_name, sud.dept_id, sd.dept_name
+    </sql>
+
+    <!--查询当前用户待办事项-->
+    <select id="fillStatisticData" resultType="com.huake.erp.business.vo.resp.BizSaleTypeStatisticsRespVo">
+        call GET_SALE_TYPE_ANALYZE_STATISTIC(#{orderType} ,#{userId}, #{deptId}, #{orgId}, #{req.startDate}, #{req.endDate})
+    </select>
+
+    <select id="selectCreators" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT su.user_id, su.real_name
+        FROM sys_user su
+        LEFT JOIN sys_user_dept sud on su.user_id = sud.user_id
+        LEFT JOIN sys_dept sd on sd.dept_id = sud.dept_id
+        <where>
+            su.delete_flag = 0 AND sd.delete_flag = 0
+            <if test="req.userIds != null and req.userIds.size() > 0">
+                AND su.user_id in
+                <foreach collection="req.userIds " item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="req.deptIds != null and req.deptIds.size() > 0">
+                AND sd.dept_id in
+                <foreach collection="req.deptIds " item="deptId" index="index" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            <if test="req.dataScopeType != null and req.dataScopeType == 1">
+                AND su.user_id = #{userId}
+            </if>
+        </where>
+        <!-- 数据范围过滤 -->
+        ${req.params.dataScope}
+    </select>
+
+    <select id="selectCollectionClaimExChangeSettlementAmount" resultType="com.huake.erp.fms.entity.FmsCollectionClaimRelate">
+        SELECT fccr.related_order_id,
+               fccr.exchange_settlement_amount
+        FROM fms_collection_claim_relate fccr
+                 LEFT JOIN fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        WHERE fcc.delete_flag = 0
+            and fcc.order_type = 34
+            and fcc.order_status = 3
+            AND fcc.org_id = #{orgId}
+            AND fccr.related_order_id in
+                <foreach collection="saleOrderIds" item="saleOrderId" index="index" open="(" close=")" separator=",">
+                    #{saleOrderId}
+                </foreach>
+    </select>
+
+</mapper>
+

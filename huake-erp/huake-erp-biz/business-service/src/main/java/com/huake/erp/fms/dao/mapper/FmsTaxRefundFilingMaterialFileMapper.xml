@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundFilingMaterialFileMapper">
+
+    <!-- 同一备案资料行下是否已存在相同 MD5 的有效文件引用：命中返回其主键，未命中返回 null -->
+    <select id="selectDuplicateFileId" resultType="java.lang.Long">
+        SELECT a.id
+        FROM fms_tax_refund_filing_material_file a
+                 INNER JOIN sys_file f ON f.file_id = a.file_id AND f.delete_flag = 0
+        WHERE a.org_id = #{orgId}
+          AND a.material_id = #{materialId}
+          AND a.delete_flag = 0
+          AND f.md5_code = #{fileHash}
+        LIMIT 1
+    </select>
+
+    <!-- 用户手动移除来源单据附件引用：逻辑删除并打移除标记 user_removed -->
+    <update id="removeSourceReference">
+        UPDATE fms_tax_refund_filing_material_file
+        SET delete_flag = 1,
+            user_removed = 1
+        WHERE id = #{id}
+          AND delete_flag = 0
+    </update>
+
+    <!-- 读取指定资料行下被用户手动移除的来源附件引用（加行锁；materialIds 为空会生成非法 IN ()，调用方须保证非空） -->
+    <select id="selectRemovedSourceFiles" resultType="com.huake.erp.fms.filing.entity.FmsTaxRefundFilingMaterialFile">
+        SELECT id,
+               material_id AS materialId,
+               file_id AS fileId,
+               source_related_id AS sourceRelatedId
+        FROM fms_tax_refund_filing_material_file
+        WHERE org_id = #{orgId}
+          AND delete_flag = 1
+          AND user_removed = 1
+          AND material_id IN
+        <foreach collection="materialIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        FOR UPDATE
+    </select>
+
+    <!-- 读取整票指定资料类型的人工移除记录，包含原资料行已失效的引用（加行锁） -->
+    <select id="selectRemovedFilesByFilingAndType" resultType="com.huake.erp.fms.filing.entity.FmsTaxRefundFilingMaterialFile">
+        SELECT id,
+               file_id AS fileId
+        FROM fms_tax_refund_filing_material_file
+        WHERE org_id = #{orgId}
+          AND filing_id = #{filingId}
+          AND material_type = #{materialType}
+          AND file_source = 2
+          AND delete_flag = 1
+          AND user_removed = 1
+        FOR UPDATE
+    </select>
+
+    <!-- 批量清除已经失效或已由手动匹配恢复的移除标记（ids 为空会生成非法 IN ()，调用方须保证非空） -->
+    <update id="clearSourceRemovals">
+        UPDATE fms_tax_refund_filing_material_file
+        SET user_removed = 0
+        WHERE org_id = #{orgId}
+          AND delete_flag = 1
+          AND user_removed = 1
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <!-- 清除单条移除标记 -->
+    <update id="clearSourceRemoval">
+        UPDATE fms_tax_refund_filing_material_file
+        SET user_removed = 0
+        WHERE id = #{id}
+          AND delete_flag = 1
+          AND user_removed = 1
+    </update>
+</mapper>

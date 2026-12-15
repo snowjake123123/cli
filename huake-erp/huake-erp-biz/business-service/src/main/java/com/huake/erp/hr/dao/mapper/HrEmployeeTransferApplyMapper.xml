@@ -1,0 +1,325 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeTransferApplyMapper">
+
+    <update id="updateEffectedById">
+        update hr_employee_transfer_apply set effect_status = 2, update_time = now()
+        WHERE id = #{id} AND flow_status = #{flowStatus} AND effect_status = #{effectStatus} AND delete_flag = 0
+    </update>
+
+    <sql id="baseListCondition">
+        tea.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND tea.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.dateType != null and reqVo.startDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND tea.effect_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </when>
+                <otherwise>
+                    AND tea.bill_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.dateType != null and reqVo.endDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND tea.effect_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </when>
+                <otherwise>
+                    AND tea.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (tea.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR tea.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.applicantIds != null and reqVo.applicantIds.size() > 0">
+            AND tea.create_by IN
+            <foreach collection="reqVo.applicantIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.employeeIds != null and reqVo.employeeIds.size() > 0">
+            AND tea.employee_id IN
+            <foreach collection="reqVo.employeeIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="tea.dept_id"/>
+            <property name="collection" value="reqVo.deptIds"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="tea.post_id"/>
+            <property name="collection" value="reqVo.postIds"/>
+        </include>
+        <if test="reqVo.afterDeptIds != null and reqVo.afterDeptIds.size() > 0">
+            AND tea.after_dept_id IN
+            <foreach collection="reqVo.afterDeptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.afterPostIds != null and reqVo.afterPostIds.size() > 0">
+            AND tea.after_post_id IN
+            <foreach collection="reqVo.afterPostIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStatus != null and reqVo.flowStatus.size() > 0">
+            AND tea.flow_status IN
+            <foreach collection="reqVo.flowStatus" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.effectStatus != null and reqVo.effectStatus.size() > 0">
+            AND tea.effect_status IN
+            <foreach collection="reqVo.effectStatus" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.employeeTypes != null and reqVo.employeeTypes.size() > 0">
+            AND (tea.employee_type IN
+            <foreach collection="reqVo.employeeTypes" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+            <if test="reqVo.employeeTypes.contains(-99)">
+                or tea.employee_type is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.transferTypes != null and reqVo.transferTypes.size() > 0">
+            AND tea.transfer_type IN
+            <foreach collection="reqVo.transferTypes" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <sql id="baseFunnelCondition">
+        tea.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND tea.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.dateType != null and reqVo.startDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND tea.effect_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </when>
+                <otherwise>
+                    AND tea.bill_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.dateType != null and reqVo.endDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND tea.effect_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </when>
+                <otherwise>
+                    AND tea.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (tea.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR tea.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.hr.entity.HrEmployeeTransferApply">
+        SELECT tea.*
+        FROM hr_employee_transfer_apply tea
+        <where>
+            <include refid="baseListCondition"/>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and !reqVo.sorts.isEmpty()">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'billDate'">
+                        tea.bill_date ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'effectDate'">
+                        tea.effect_date ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY tea.bill_date DESC, tea.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="applicantFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT su.user_id AS id, su.real_name AS value
+        FROM hr_employee_transfer_apply tea
+        LEFT JOIN sys_user su ON su.user_id = tea.create_by
+        <where>
+            <include refid="baseFunnelCondition"/>
+            AND su.user_id IS NOT NULL
+            AND su.real_name IS NOT NULL
+            AND su.real_name != ''
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN su.user_id = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        su.user_id
+    </select>
+
+    <select id="employeeFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT tea.employee_id AS id, tea.employee_name AS value
+        FROM hr_employee_transfer_apply tea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            AND tea.employee_id IS NOT NULL
+            AND tea.employee_name IS NOT NULL
+            AND tea.employee_name != ''
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND tea.employee_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN tea.employee_id = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        tea.employee_name
+    </select>
+
+    <select id="beforeDeptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT IFNULL(tea.dept_id, -99) AS id, tea.dept_name AS value
+        FROM hr_employee_transfer_apply tea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND tea.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN tea.dept_id is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN tea.dept_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when tea.dept_name is null then 9999 else 10000 end,
+        tea.create_time DESC
+    </select>
+
+    <select id="afterDeptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT tea.after_dept_id AS id, tea.after_dept_name AS value
+        FROM hr_employee_transfer_apply tea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            AND tea.after_dept_id IS NOT NULL
+            AND tea.after_dept_name IS NOT NULL
+            AND tea.after_dept_name != ''
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND tea.after_dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN tea.after_dept_id = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        tea.after_dept_name
+    </select>
+
+    <select id="beforePostFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT IFNULL(tea.post_id, -99) AS id, tea.post_name AS value
+        FROM hr_employee_transfer_apply tea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND tea.post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN tea.post_id is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN tea.post_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when tea.post_name is null then 9999 else 10000 end,
+        tea.create_time DESC
+    </select>
+
+    <select id="afterPostFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT tea.after_post_id AS id, tea.after_post_name AS value
+        FROM hr_employee_transfer_apply tea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            AND tea.after_post_id IS NOT NULL
+            AND tea.after_post_name IS NOT NULL
+            AND tea.after_post_name != ''
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND tea.after_post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN tea.after_post_id = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        tea.after_post_name
+    </select>
+
+    <select id="listNeedEffect" resultType="com.huake.erp.hr.entity.HrEmployeeTransferApply">
+        SELECT *
+        FROM hr_employee_transfer_apply
+        WHERE delete_flag = 0
+          AND effect_status = 1
+          AND flow_status IN (1, 6)
+          AND effect_date <![CDATA[ <= ]]> #{today}
+        ORDER BY id
+    </select>
+    <select id="getById" resultType="com.huake.erp.hr.entity.HrEmployeeTransferApply">
+        SELECT * FROM hr_employee_transfer_apply
+        WHERE delete_flag = 0 AND id = #{id}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_employee_transfer_apply tea
+        <where>
+            tea.id = #{reqVo.orderId}
+            and tea.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and tea.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

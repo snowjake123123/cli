@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationCostGapRepairMapper">
+    <!-- 迁移专项成本缺口修复（TX-175）：与 MigrationCostStateMapper 同构的独立通道，
+         层行写入 system_batch_no；公共层货源空批次兜底；专项层幂等按维度不限批次。 -->
+
+    <select id="selectSpecialLayersByDimension"
+            resultType="com.huake.erp.wms.migration.model.MigrationCostGapRepairRow">
+        SELECT id, pd_id, sku_pd_id, warehouse_type, cost_scope_type,
+               related_order_type, related_order_id, related_order_line_id, cost_method,
+               remaining_qty AS quantity, remaining_amount AS amount, unit_cost AS averageUnitCost,
+               currency, source_key, system_batch_no,
+               source_wms_inventory_movement_id AS movementId,
+               source_wms_inventory_movement_detail_id AS movementDetailId,
+               layer_no, original_qty AS originalQuantity, original_amount AS originalAmount,
+               remaining_qty AS remainingQuantity, remaining_amount AS remainingAmount,
+               status AS layerStatus, org_id, tenant_id
+        FROM wms_inventory_cost_layer
+        WHERE sku_pd_id = #{skuPdId}
+          AND warehouse_type = #{warehouseType}
+          AND cost_scope_type = 1
+          AND related_order_type = #{ownerBillType}
+          AND related_order_id = #{ownerBillId}
+          AND related_order_line_id = #{ownerBillLineId}
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectPublicLayersWithFallback"
+            resultType="com.huake.erp.wms.migration.model.MigrationCostGapRepairRow">
+        SELECT id, pd_id, sku_pd_id, warehouse_type, cost_scope_type,
+               related_order_type, related_order_id, related_order_line_id, cost_method,
+               remaining_qty AS quantity, remaining_amount AS amount, unit_cost AS averageUnitCost,
+               currency, source_key, system_batch_no,
+               source_wms_inventory_movement_id AS movementId,
+               source_wms_inventory_movement_detail_id AS movementDetailId,
+               layer_no, original_qty AS originalQuantity, original_amount AS originalAmount,
+               remaining_qty AS remainingQuantity, remaining_amount AS remainingAmount,
+               status AS layerStatus, org_id, tenant_id
+        FROM wms_inventory_cost_layer
+        WHERE sku_pd_id = #{skuPdId}
+          AND warehouse_type = #{warehouseType}
+          AND cost_scope_type = 0
+          AND (system_batch_no = #{systemBatchNo} OR system_batch_no IS NULL OR system_batch_no = '')
+          AND delete_flag = 0
+          AND remaining_qty &gt; 0
+        ORDER BY (system_batch_no = #{systemBatchNo}) DESC, effective_at ASC, id ASC
+    </select>
+
+    <select id="selectPoolsForGapRepair"
+            resultType="com.huake.erp.wms.migration.model.MigrationCostGapRepairRow">
+        SELECT id, pd_id, sku_pd_id, warehouse_type, cost_scope_type,
+               related_order_type, related_order_id, related_order_line_id, cost_method,
+               costed_qty AS quantity, total_amount AS amount, average_unit_cost,
+               currency, source_key, org_id, tenant_id
+        FROM wms_inventory_cost_pool
+        WHERE sku_pd_id = #{skuPdId}
+          AND warehouse_type = #{warehouseType}
+          AND cost_scope_type = #{costScopeType}
+          AND related_order_type = #{ownerBillType}
+          AND related_order_id = #{ownerBillId}
+          AND related_order_line_id = #{ownerBillLineId}
+          AND delete_flag = 0
+    </select>
+
+    <insert id="upsertGapLayers">
+        INSERT INTO wms_inventory_cost_layer
+        (id, layer_no, pd_id, sku_pd_id, warehouse_type, cost_scope_type, related_order_type, related_order_id,
+        related_order_line_id, cost_method, source_type, source_key, system_batch_no, legacy_ibd_id,
+        source_wms_inventory_movement_id, source_wms_inventory_movement_detail_id,
+        inbound_bill_type, inbound_bill_id, source_effective_at, effective_at,
+        original_qty, remaining_qty, original_amount, remaining_amount, unit_cost, currency,
+        cost_version, status, delete_flag, create_time, update_by, create_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="rows" item="item" separator=",">
+            (#{item.id}, #{item.layerNo}, #{item.pdId}, #{item.skuPdId}, #{item.warehouseType}, #{item.costScopeType},
+            #{item.relatedOrderType}, #{item.relatedOrderId}, #{item.relatedOrderLineId}, #{item.costMethod},
+            1, #{item.sourceKey}, #{item.systemBatchNo}, 0,
+            COALESCE(#{item.movementId}, 0), COALESCE(#{item.movementDetailId}, 0),
+            0, 0, COALESCE(#{item.effectiveAt}, NOW(3)), COALESCE(#{item.effectiveAt}, NOW(3)),
+            #{item.originalQuantity}, #{item.remainingQuantity}, #{item.originalAmount}, #{item.remainingAmount},
+            #{item.averageUnitCost}, #{item.currency},
+            1, #{item.layerStatus}, 0, NOW(3), #{item.operatorId}, #{item.operatorId}, NOW(3),
+            #{item.orgId}, #{item.tenantId})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+        remaining_qty = VALUES(remaining_qty),
+        remaining_amount = VALUES(remaining_amount),
+        status = VALUES(status),
+        system_batch_no = VALUES(system_batch_no),
+        update_by = VALUES(update_by),
+        update_time = NOW(3)
+    </insert>
+
+    <insert id="upsertGapPools">
+        INSERT INTO wms_inventory_cost_pool
+        (id, pd_id, sku_pd_id, warehouse_type, cost_scope_type, related_order_type, related_order_id,
+        related_order_line_id, cost_method, costed_qty, total_amount, average_unit_cost, currency,
+        last_settlement_order_key, delete_flag, create_time, update_by, create_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="rows" item="item" separator=",">
+            (#{item.id}, #{item.pdId}, #{item.skuPdId}, #{item.warehouseType}, #{item.costScopeType},
+            #{item.relatedOrderType}, #{item.relatedOrderId}, #{item.relatedOrderLineId}, #{item.costMethod},
+            #{item.quantity}, #{item.amount}, #{item.averageUnitCost}, #{item.currency},
+            #{item.sourceKey}, 0, NOW(3), #{item.operatorId}, #{item.operatorId}, NOW(3),
+            #{item.orgId}, #{item.tenantId})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+        costed_qty = VALUES(costed_qty),
+        total_amount = VALUES(total_amount),
+        average_unit_cost = VALUES(average_unit_cost),
+        last_settlement_order_key = VALUES(last_settlement_order_key),
+        currency = VALUES(currency),
+        update_by = VALUES(update_by),
+        update_time = NOW(3)
+    </insert>
+</mapper>

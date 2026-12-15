@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttLeaveBalanceMapper">
+
+    <!-- 余额批次全部列；冻结、后台调整、批次修改与撤回均整行加锁读取。 -->
+    <sql id="balance_columns">
+        b.id,
+        b.user_id,
+        b.employee_id,
+        b.leave_type_id,
+        b.period_key,
+        b.total_minutes,
+        b.used_minutes,
+        b.frozen_minutes,
+        b.expired_minutes,
+        b.adjusted_minutes,
+        b.refund_minutes,
+        b.adjust_type,
+        b.remain_minutes,
+        b.status,
+        b.grant_date,
+        b.expire_date,
+        b.source,
+        b.source_id,
+        b.remark,
+        b.create_by,
+        b.create_time,
+        b.update_by,
+        b.update_time,
+        b.org_id,
+        b.tenant_id
+    </sql>
+
+    <!-- 余额申请冻结时锁住同一用户、同一假期的批次，过期日为空的持续累计批次排在最后。 -->
+    <select id="selectAvailableForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttLeaveBalance">
+        SELECT <include refid="balance_columns"/>
+        FROM hr_att_leave_balance b
+        WHERE b.org_id = #{orgId}
+          AND (b.employee_id IN (SELECT e.id FROM hr_employee_file_base e
+                                  WHERE e.org_id = #{orgId} AND e.user_id = #{userId}
+                                    AND NOT EXISTS (SELECT 1 FROM hr_employee_file_base other
+                                        WHERE other.org_id = e.org_id AND other.user_id = e.user_id AND other.id != e.id))
+               OR (b.employee_id IS NULL AND b.user_id = #{userId}))
+          AND b.leave_type_id = #{leaveTypeId}
+          AND b.status = 2
+          AND b.grant_date &lt;= CURDATE()
+          AND (b.expire_date IS NULL OR b.expire_date &gt;= CURDATE())
+        ORDER BY b.expire_date IS NULL ASC, b.expire_date ASC, b.id ASC
+            FOR UPDATE
+    </select>
+
+    <!-- 锁定员工指定假期的全部有效批次（含负数量批次）：后台调减、批次修改、撤回在员工锁内按带符号净额校验。 -->
+    <select id="selectActiveForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttLeaveBalance">
+        SELECT <include refid="balance_columns"/>
+        FROM hr_att_leave_balance b
+        WHERE b.org_id = #{orgId}
+          AND b.leave_type_id = #{leaveTypeId}
+          AND b.status = 2
+          AND b.grant_date &lt;= CURDATE()
+          AND (b.expire_date IS NULL OR b.expire_date &gt;= CURDATE())
+        <include refid="balance_owner"/>
+        ORDER BY b.expire_date IS NULL ASC, b.expire_date ASC, b.id ASC
+            FOR UPDATE
+    </select>
+
+    <!-- 员工档案为余额主体；每个余额页人员行都有 employee_id。 -->
+    <sql id="balance_people">
+        SELECT e0.id AS employee_id, NULLIF(e0.user_id, 0) AS user_id
+        FROM hr_employee_file_base e0
+        WHERE e0.org_id = #{orgId}
+    </sql>
+
+    <sql id="balance_person_columns">
+        base.user_id, base.employee_id,
+        COALESCE(e.employee_job_number, u.user_no) AS employee_no,
+        COALESCE(e.employee_name, u.real_name) AS user_name,
+        COALESCE(d.dept_name, ud.dept_name) AS dept_name,
+        j.entry_date, e.first_work_date,
+        CASE WHEN e.id IS NULL THEN 0 ELSE 1 END AS employee_file_linked
+    </sql>
+
+    <sql id="balance_person_from">
+        FROM (<include refid="balance_people"/>) base
+        LEFT JOIN hr_employee_file_base e ON e.id = base.employee_id AND e.org_id = #{orgId}
+        LEFT JOIN sys_user u ON u.user_id = base.user_id AND u.org_id = #{orgId}
+        LEFT JOIN (SELECT employee_id, MIN(id) AS id FROM hr_employee_file_job GROUP BY employee_id)
+            employee_job ON employee_job.employee_id = e.id
+        LEFT JOIN hr_employee_file_job j ON j.id = employee_job.id
+        LEFT JOIN (SELECT employee_id, MIN(dept_id) AS dept_id FROM hr_employee_file_dept_post
+                   WHERE is_main = 1 GROUP BY employee_id) dp ON dp.employee_id = e.id
+        LEFT JOIN sys_dept d ON d.dept_id = dp.dept_id
+        LEFT JOIN (SELECT user_id, MIN(dept_id) AS dept_id FROM sys_user_dept GROUP BY user_id)
+            udp ON udp.user_id = base.user_id
+        LEFT JOIN sys_dept ud ON ud.dept_id = udp.dept_id
+    </sql>
+
+    <!-- 员工优先；无档案历史账号只能读取其没有员工归属的批次。 -->
+    <sql id="balance_owner">
+        AND (b.employee_id = #{employeeId} OR (b.employee_id IS NULL AND b.user_id IN
+            (SELECT own.user_id FROM hr_employee_file_base own
+             WHERE own.org_id = #{orgId} AND own.id = #{employeeId}
+               AND NOT EXISTS (SELECT 1 FROM hr_employee_file_base other
+                   WHERE other.org_id = own.org_id AND other.user_id = own.user_id AND other.id != own.id))))
+    </sql>
+
+    <sql id="record_base_where">
+        WHERE b.org_id = #{reqVo.orgId}
+        <if test="reqVo.employeeId != null">
+            AND (b.employee_id = #{reqVo.employeeId}
+                OR (b.employee_id IS NULL AND b.user_id IN
+                    (SELECT own.user_id FROM hr_employee_file_base own
+                     WHERE own.org_id = #{reqVo.orgId} AND own.id = #{reqVo.employeeId}
+                       AND NOT EXISTS (SELECT 1 FROM hr_employee_file_base other
+                           WHERE other.org_id = own.org_id AND other.user_id = own.user_id AND other.id != own.id))))
+        </if>
+        <if test="reqVo.leaveTypeIds != null and reqVo.leaveTypeIds.size() > 0">
+            AND b.leave_type_id IN
+            <foreach collection="reqVo.leaveTypeIds" item="leaveTypeId" open="(" separator="," close=")">
+                #{leaveTypeId}
+            </foreach>
+        </if>
+        <if test="reqVo.sources != null and reqVo.sources.size() > 0">
+            AND b.source IN
+            <foreach collection="reqVo.sources" item="source" open="(" separator="," close=")">
+                #{source}
+            </foreach>
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND b.status IN
+            <foreach collection="reqVo.statuses" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 发放记录分页（租户条件由拦截器统一处理；姓名实时取员工表，假期名取当前设置） -->
+    <select id="selectRecordPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttBalanceRecordPageRespVo">
+        SELECT b.id, b.user_id, COALESCE(b.employee_id, e.id) AS employee_id,
+               COALESCE(e.employee_job_number, u.user_no) AS employee_no,
+               COALESCE(e.employee_name, u.real_name) AS user_name,
+               t.leave_name, b.leave_type_id, b.period_key, b.total_minutes, b.used_minutes, b.frozen_minutes,
+               b.expired_minutes, b.adjusted_minutes, b.refund_minutes, b.adjust_type, b.remain_minutes, b.status,
+               b.grant_date, b.expire_date, b.source, b.remark
+        FROM hr_att_leave_balance b
+        LEFT JOIN hr_employee_file_base e ON e.org_id = b.org_id
+            AND (e.id = b.employee_id OR (b.employee_id IS NULL AND e.user_id = b.user_id))
+        LEFT JOIN sys_user u ON b.employee_id IS NULL AND u.user_id = b.user_id AND u.org_id = b.org_id
+        LEFT JOIN hr_att_leave_type t ON t.id = b.leave_type_id
+        <include refid="record_base_where"/>
+        ORDER BY b.create_time DESC, b.id DESC
+    </select>
+
+    <!-- 余额页只分页员工档案，未关联用户的员工也可查询与调整；租户条件由拦截器处理。 -->
+    <select id="selectBalanceUserPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttBalancePageRespVo">
+        <bind name="orgId" value="reqVo.orgId"/>
+        SELECT <include refid="balance_person_columns"/>
+        <include refid="balance_person_from"/>
+        WHERE (u.user_id IS NULL OR (u.delete_flag = 0 AND (u.user_status IS NULL OR u.user_status = 0)))
+          AND (j.employee_status IS NULL OR j.employee_status != 3)
+        <if test="reqVo.deptId != null">
+            AND COALESCE(dp.dept_id, udp.dept_id) = #{reqVo.deptId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (COALESCE(e.employee_name, u.real_name) LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR COALESCE(e.employee_job_number, u.user_no) LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        ORDER BY base.employee_id IS NULL, base.employee_id, base.user_id
+    </select>
+
+    <!-- 按用户集合聚合各假期剩余数量（仅生效中批次） -->
+    <select id="selectRemainByUserIds" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttBalanceRemainVo">
+        SELECT COALESCE(e.user_id, b.user_id) AS user_id,
+               b.leave_type_id, SUM(b.remain_minutes) AS remain_minutes
+        FROM hr_att_leave_balance b
+        LEFT JOIN hr_employee_file_base e ON e.id = b.employee_id AND e.org_id = b.org_id
+        WHERE b.org_id = #{orgId} AND b.status = 2
+          AND b.grant_date &lt;= CURDATE()
+          AND (b.expire_date IS NULL OR b.expire_date &gt;= CURDATE())
+          AND <choose>
+            <when test="userIds != null and userIds.size() > 0">
+                ((b.employee_id IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM hr_employee_file_base other
+                      WHERE other.org_id = e.org_id AND other.user_id = e.user_id AND other.id != e.id)
+                  AND e.user_id IN
+                <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>)
+                OR (b.employee_id IS NULL AND b.user_id IN
+                <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>))
+            </when>
+            <otherwise>1 = 0</otherwise>
+          </choose>
+        <if test="leaveTypeIds != null and leaveTypeIds.size() > 0">
+            AND b.leave_type_id IN
+            <foreach collection="leaveTypeIds" item="leaveTypeId" open="(" separator="," close=")">#{leaveTypeId}</foreach>
+        </if>
+        GROUP BY COALESCE(e.user_id, b.user_id), b.leave_type_id
+    </select>
+
+    <select id="selectRemainByEmployeeIds" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttBalanceRemainVo">
+        SELECT e.id AS employee_id, b.leave_type_id, SUM(b.remain_minutes) AS remain_minutes
+        FROM hr_att_leave_balance b
+        INNER JOIN hr_employee_file_base e ON e.org_id = b.org_id
+            AND (e.id = b.employee_id OR (b.employee_id IS NULL AND e.user_id = b.user_id
+                 AND NOT EXISTS (SELECT 1 FROM hr_employee_file_base other
+                     WHERE other.org_id = e.org_id AND other.user_id = e.user_id AND other.id != e.id)))
+        WHERE b.org_id = #{orgId} AND b.status = 2
+          AND b.grant_date &lt;= CURDATE()
+          AND (b.expire_date IS NULL OR b.expire_date &gt;= CURDATE())
+          AND <choose>
+            <when test="employeeIds != null and employeeIds.size() > 0">
+                e.id IN
+                <foreach collection="employeeIds" item="employeeId" open="(" separator="," close=")">#{employeeId}</foreach>
+            </when>
+            <otherwise>1 = 0</otherwise>
+          </choose>
+        <if test="leaveTypeIds != null and leaveTypeIds.size() > 0">
+            AND b.leave_type_id IN
+            <foreach collection="leaveTypeIds" item="leaveTypeId" open="(" separator="," close=")">#{leaveTypeId}</foreach>
+        </if>
+        GROUP BY e.id, b.leave_type_id
+    </select>
+
+    <!-- 无请求上下文，显式跨租户扫描租户组织组合，由Job逐组织安装上下文。 -->
+    <select id="selectBalanceJobOrgs" resultType="com.huake.erp.hr.entity.attendance.HrAttLeaveBalance">
+        SELECT tenant_id, org_id FROM hr_att_leave_type
+        WHERE status = 0 AND limit_flag = 1 AND template_type IN (1, 2)
+        UNION
+        SELECT tenant_id, org_id FROM hr_att_leave_balance
+    </select>
+
+    <!-- 组织在职员工（发放圈人数据源；角色ID聚合集，离职员工排除） -->
+    <select id="selectGrantEmployees" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttGrantEmployeeDto">
+        SELECT NULLIF(e.user_id, 0) AS user_id,
+               e.id                               AS employee_id,
+               j.entry_date,
+               j.regular_date,
+               j.employee_status,
+               e.first_work_date,
+               e.gender,
+               dp.dept_id                         AS main_dept_id,
+               GROUP_CONCAT(DISTINCT sur.role_id) AS role_ids_text
+        FROM hr_employee_file_base e
+                 LEFT JOIN (SELECT employee_id, MIN(id) AS id
+                            FROM hr_employee_file_job
+                            GROUP BY employee_id) employee_job ON employee_job.employee_id = e.id
+                 LEFT JOIN hr_employee_file_job j ON j.id = employee_job.id
+                 LEFT JOIN (SELECT employee_id, MIN(dept_id) AS dept_id
+                            FROM hr_employee_file_dept_post
+                            WHERE is_main = 1
+                            GROUP BY employee_id) dp ON dp.employee_id = e.id
+                 LEFT JOIN sys_user_role sur ON sur.user_id = e.user_id
+        WHERE e.org_id = #{orgId}
+          <if test="userId != null">
+            AND e.user_id = #{userId}
+          </if>
+          <if test="employeeId != null">AND e.id = #{employeeId}</if>
+          AND (j.employee_status IS NULL OR j.employee_status != 3)
+        GROUP BY e.user_id, e.id, j.entry_date, j.regular_date, j.employee_status,
+                 e.first_work_date, e.gender, dp.dept_id
+    </select>
+
+    <!-- 请假规则校验员工投影：启用账号即使未关联员工档案也返回，供“在职即可申请”使用。 -->
+    <select id="selectLeaveRuleEmployee" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttGrantEmployeeDto">
+        SELECT u.user_id,
+               e.id                               AS employee_id,
+               j.entry_date,
+               j.regular_date,
+               j.employee_status,
+               e.first_work_date,
+               e.gender,
+               COALESCE(dp.dept_id, udp.dept_id)  AS main_dept_id,
+               GROUP_CONCAT(DISTINCT sur.role_id) AS role_ids_text
+        FROM sys_user u
+                 LEFT JOIN hr_employee_file_base e ON e.user_id = u.user_id AND e.org_id = u.org_id
+                 LEFT JOIN (SELECT employee_id, MIN(id) AS id
+                            FROM hr_employee_file_job
+                            GROUP BY employee_id) employee_job ON employee_job.employee_id = e.id
+                 LEFT JOIN hr_employee_file_job j ON j.id = employee_job.id
+                 LEFT JOIN (SELECT employee_id, MIN(dept_id) AS dept_id
+                            FROM hr_employee_file_dept_post
+                            WHERE is_main = 1
+                            GROUP BY employee_id) dp ON dp.employee_id = e.id
+                 LEFT JOIN (SELECT user_id, MIN(dept_id) AS dept_id
+                            FROM sys_user_dept
+                            GROUP BY user_id) udp ON udp.user_id = u.user_id
+                 LEFT JOIN sys_user_role sur ON sur.user_id = u.user_id
+        WHERE u.org_id = #{orgId}
+          AND u.user_id = #{userId}
+          AND u.delete_flag = 0
+          AND (u.user_status IS NULL OR u.user_status = 0)
+          AND (e.id IS NULL OR j.employee_status IS NULL OR j.employee_status != 3)
+        GROUP BY u.user_id, e.id, j.entry_date, j.regular_date, j.employee_status,
+                 e.first_work_date, e.gender, dp.dept_id, udp.dept_id
+        LIMIT 1
+    </select>
+
+    <!-- 交接人有效性批量校验；只返回账号有效、存在员工档案且未离职的组织用户。 -->
+    <select id="selectGrantEmployeesByUserIds" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttGrantEmployeeDto">
+        SELECT e.user_id,
+               e.id                               AS employee_id,
+               j.entry_date,
+               j.regular_date,
+               j.employee_status,
+               e.first_work_date,
+               e.gender,
+               dp.dept_id                         AS main_dept_id,
+               GROUP_CONCAT(DISTINCT sur.role_id) AS role_ids_text
+        FROM hr_employee_file_base e
+                 INNER JOIN sys_user u ON u.user_id = e.user_id
+                    AND u.org_id = e.org_id
+                    AND u.delete_flag = 0
+                    AND (u.user_status IS NULL OR u.user_status = 0)
+                 LEFT JOIN (SELECT employee_id, MIN(id) AS id
+                            FROM hr_employee_file_job
+                            GROUP BY employee_id) employee_job ON employee_job.employee_id = e.id
+                 LEFT JOIN hr_employee_file_job j ON j.id = employee_job.id
+                 LEFT JOIN (SELECT employee_id, MIN(dept_id) AS dept_id
+                            FROM hr_employee_file_dept_post
+                            WHERE is_main = 1
+                            GROUP BY employee_id) dp ON dp.employee_id = e.id
+                 LEFT JOIN sys_user_role sur ON sur.user_id = e.user_id
+        WHERE e.org_id = #{orgId}
+          AND e.user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+          AND (j.employee_status IS NULL OR j.employee_status != 3)
+        GROUP BY e.user_id, e.id, j.entry_date, j.regular_date, j.employee_status,
+                 e.first_work_date, e.gender, dp.dept_id
+    </select>
+
+    <!-- 员工余额详情头部（与余额页同款口径：账号 ∪ 档案，保证两处一致；租户条件由拦截器统一处理） -->
+    <select id="selectBalanceUserDetail" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttBalanceDetailRespVo">
+        SELECT <include refid="balance_person_columns"/>
+        <include refid="balance_person_from"/>
+        WHERE base.employee_id = #{employeeId}
+    </select>
+
+    <!-- 该员工存在余额批次事实的假期集合（含已撤回批次与已停用假期，用于详情页签） -->
+    <select id="selectBalanceLeaveTypeIds" resultType="java.lang.Long">
+        SELECT DISTINCT b.leave_type_id FROM hr_att_leave_balance b
+        WHERE b.org_id = #{orgId}
+        <include refid="balance_owner"/>
+    </select>
+
+</mapper>

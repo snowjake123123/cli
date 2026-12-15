@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailTimedRecordMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailTimedRecord">
+        <!--@Table mail_timed_record-->
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="mailId" column="mail_id" jdbcType="BIGINT"/>
+        <result property="utcZoneCode" column="utc_zone_code" jdbcType="VARCHAR"/>
+        <result property="zoneSendTime" column="zone_send_time" jdbcType="TIMESTAMP"/>
+        <result property="expectSendTime" column="expect_send_time" jdbcType="TIMESTAMP"/>
+        <result property="realitySendTime" column="reality_send_time" jdbcType="TIMESTAMP"/>
+        <result property="executeStatus" column="execute_status" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select t.id,
+               t.account_id,
+               t.mail_id,
+               t.utc_zone_code,
+               t.zone_send_time,
+               t.expect_send_time,
+               t.reality_send_time,
+               t.execute_status,
+               t.delete_flag,
+               t.create_by,
+               t.create_time,
+               t.tenant_id
+        from mail_timed_record t
+    </sql>
+
+
+    <!--更新邮件定时发送任务状态-->
+    <update id="updateTimedStatus" parameterType="java.util.List">
+        <foreach collection="records" item="item" index="index" open="" close="" separator=";">
+            update mail_timed_record
+            <set>
+                execute_status = #{item.executeStatus},
+                reality_send_time = #{item.realitySendTime}
+            </set>
+            where id = #{item.id}
+              and not exists (
+                  select 1 from mail_single_show_task mst
+                  where mst.mail_id = mail_timed_record.mail_id
+              )
+        </foreach>
+    </update>
+
+
+    <!--删除定时邮件-->
+    <delete id="deleteTimedRecord">
+        delete
+        from mail_timed_record
+        where account_id = #{accountId}
+          and mail_id = #{mailId}
+    </delete>
+
+    <delete id="deleteProjectionByMailId">
+        delete from mail_timed_record where mail_id = #{mailId}
+    </delete>
+
+    <update id="updateMassSingleShowProjection">
+        update mail_timed_record
+        set expect_send_time=#{expectSendTime},
+            utc_zone_code=coalesce(#{utcZoneCode}, utc_zone_code),
+            zone_send_time=coalesce(#{zoneSendTime}, zone_send_time)
+        where mail_id=#{mailId} and delete_flag=0
+    </update>
+
+    <update id="cancelMassSingleShowProjection">
+        update mail_timed_record
+        set delete_flag=1
+        where mail_id=#{mailId} and delete_flag=0
+    </update>
+
+    <update id="completeMassSingleShowProjection">
+        update mail_timed_record
+        set execute_status=#{executeStatus}, reality_send_time=now()
+        where mail_id=#{mailId} and delete_flag=0
+    </update>
+
+    <delete id="deleteOrdinaryByAccountId">
+        delete t from mail_timed_record t
+        where t.account_id=#{accountId}
+          and not exists (select 1 from mail_single_show_task mst where mst.mail_id=t.mail_id)
+    </delete>
+
+
+    <!--删除定时邮件-->
+    <delete id="deleteTimedRecordByMailIds">
+        delete
+        from mail_timed_record
+        where
+        mail_id in
+        <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+            #{mailId}
+        </foreach>
+        and not exists (
+            select 1 from mail_single_show_task mst
+            where mst.mail_id=mail_timed_record.mail_id
+        )
+    </delete>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        where t.id = #{id}
+    </select>
+
+
+    <!--查询所有未发送的定时邮件任务  （精确到分钟 定时任务执行前失败30分钟内的）-->
+    <select id="scanAllUnTimed" resultMap="BaseResultMap">
+        select t.id,
+        t.account_id,
+        t.mail_id,
+        t.utc_zone_code,
+        t.zone_send_time,
+        t.expect_send_time,
+        t.reality_send_time,
+        t.execute_status,
+        t.delete_flag,
+        t.create_by,
+        t.create_time,
+        t.tenant_id
+        from mail_timed_record t
+        inner join mail_info m on t.mail_id = m.mail_id
+        <where>
+            m.delete_flag = 0
+            AND m.is_deprecated = false
+            AND m.is_recycle = 0
+            AND coalesce(m.mass_send_single_show, 0) = 0
+            and t.delete_flag = 0 and t.execute_status != 0
+            and t.expect_send_time BETWEEN DATE_SUB(NOW(), INTERVAL 30 MINUTE ) and NOW()
+        </where>
+    </select>
+
+
+</mapper>

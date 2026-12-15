@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysLogisticsTrackRecordMapper">
+
+
+    <select id="queryTrackRecord" resultType="com.huake.erp.model.system.entity.SysLogisticsTrackRecord">
+        SELECT
+            id,
+            logistics_no,
+            sys_logistics_company_name,
+            sys_logistics_company_code,
+            api_call_company_code,
+            api_call_relation_code,
+            query_time,
+            query_result
+        FROM (
+                 SELECT
+                     *,
+                     ROW_NUMBER() OVER (
+                         PARTITION BY logistics_no
+                         ORDER BY query_time DESC
+                         ) AS rn
+                 FROM sys_logistics_track_record
+                <where>
+                    query_result = 1
+                    <if test="numbers != null and !numbers.isEmpty()">
+                       and logistics_no IN
+                        <foreach collection="numbers" item="no" open="(" separator="," close=")">
+                            #{no}
+                        </foreach>
+                    </if>
+                </where>
+             ) ranked
+        WHERE rn = 1;
+    </select>
+
+
+</mapper>
+

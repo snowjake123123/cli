@@ -1,0 +1,420 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysGeographicalAreaMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.vo.resp.SysGeographicalAreaTreeVo">
+        <result property="id" column="continent_id" jdbcType="BIGINT"/>
+        <result property="cname" column="continent_cname" jdbcType="VARCHAR"/>
+        <result property="name" column="continent_name" jdbcType="VARCHAR"/>
+        <collection property="children" ofType="com.huake.erp.model.system.vo.resp.SysGeographicalAreaTreeVo"
+                    resultMap="CountriesMap"></collection>
+    </resultMap>
+
+    <resultMap id="CountriesMap" type="com.huake.erp.model.system.vo.resp.SysGeographicalAreaTreeVo">
+        <result property="id" column="country_id" jdbcType="BIGINT"/>
+        <result property="cname" column="country_cname" jdbcType="VARCHAR"/>
+        <result property="name" column="country_name" jdbcType="VARCHAR"/>
+        <collection property="children" ofType="com.huake.erp.model.system.vo.resp.SysGeographicalAreaTreeVo"
+                    resultMap="StatesMap"></collection>
+    </resultMap>
+
+    <resultMap id="StatesMap" type="com.huake.erp.model.system.vo.resp.SysGeographicalAreaTreeVo">
+        <result property="id" column="states_id" jdbcType="BIGINT"/>
+        <result property="cname" column="states_cname" jdbcType="VARCHAR"/>
+        <result property="name" column="states_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.model.system.vo.resp.SysGeographicalAreaVo">
+        <result property="areaId" column="area_id" jdbcType="BIGINT"/>
+        <result property="cName" column="cname" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="state" column="state" jdbcType="VARCHAR"/>
+        <result property="stateId" column="state_id" jdbcType="BIGINT"/>
+        <result property="country" column="country" jdbcType="VARCHAR"/>
+        <result property="timeZone" column="time_zone" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <resultMap id="BaseResultMapDetailVo" type="com.huake.erp.model.system.vo.resp.SysGeographicalAreaDetailVo">
+        <result property="areaId" column="area_id" jdbcType="BIGINT"/>
+        <result property="cName" column="cname" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="continentId" column="continent_id" jdbcType="VARCHAR"/>
+        <result property="continent" column="continent" jdbcType="VARCHAR"/>
+        <result property="countryId" column="country_id" jdbcType="VARCHAR"/>
+        <result property="country" column="country" jdbcType="VARCHAR"/>
+        <result property="continentId" column="continent_id" jdbcType="VARCHAR"/>
+        <result property="stateId" column="state_id" jdbcType="VARCHAR"/>
+        <result property="state" column="state" jdbcType="VARCHAR"/>
+        <result property="timeZone" column="time_zone_id" jdbcType="VARCHAR"/>
+        <result property="timeZoneName" column="time_zone" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <resultMap id="BaseResultMapChineseStatesVo"
+               type="com.huake.erp.model.system.vo.resp.SysGeographicalAreaChineseStatesVo">
+        <result property="id" column="country_id" jdbcType="BIGINT"/>
+        <result property="cname" column="country_cname" jdbcType="VARCHAR"/>
+        <collection property="statesVoList"
+                    ofType="com.huake.erp.model.system.vo.resp.SysGeographicalAreaChineseStatesVo"
+                    resultMap="States"></collection>
+    </resultMap>
+
+    <resultMap id="States" type="com.huake.erp.model.system.vo.resp.SysGeographicalAreaChineseStatesVo">
+        <result property="id" column="states_id" jdbcType="BIGINT"/>
+        <result property="cname" column="states_cname" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="CountryResultMap" type="com.huake.erp.model.system.entity.SysGeographicalCountry">
+        <id column="id" property="id"/>
+        <result column="continent_id" property="continentId"/>
+        <result column="code" property="code"/>
+        <result column="name" property="name"/>
+        <result column="full_name" property="fullName"/>
+        <result column="cname" property="cname"/>
+        <result column="full_cname" property="fullCname"/>
+        <result column="lower_name" property="lowerName"/>
+        <result column="remark" property="remark"/>
+    </resultMap>
+
+    <select id="treeInfo" resultMap="BaseResultMap">
+        SELECT continents.id    continent_id,
+               continents.cname continent_cname,
+               continents.name  continent_name,
+               countries.id     country_id,
+               countries.cname  country_cname,
+               countries.name   country_name,
+               states.id        states_id,
+               states.cname     states_cname,
+               states.name      states_name
+        FROM sys_geographical_state states
+                 LEFT JOIN sys_geographical_country countries on states.country_id = countries.id
+                 LEFT JOIN sys_geographical_continent continents on countries.continent_id = continents.id
+        WHERE continents.id IS NOT NULL
+        ORDER BY continents.id, countries.id, states.id;
+    </select>
+
+
+    <select id="areaList" resultMap="BaseResultMapVo">
+        SELECT sc.id area_id , sc.cname cname, sc.name name,stz.id time_zone_id, concat('(', stz.code, ') ',
+        stz.major_city) time_zone, ss.id AS state_id, ss.cname state, s.cname country
+        FROM sys_geographical_city sc
+        LEFT JOIN sys_geographical_time_zone stz ON stz.id = sc.time_zone
+        LEFT JOIN sys_geographical_state ss on sc.state_id = ss.id
+        LEFT JOIN sys_geographical_country s on ss.country_id = s.id
+        WHERE sc.delete_flag = 0
+        <if test="areaReqVo.countryId != null">
+            AND s.id = #{areaReqVo.countryId,jdbcType=INTEGER}
+        </if>
+        <if test="areaReqVo.tier != null and areaReqVo.tier == '1'.toString()">
+            AND s.continent_id = #{areaReqVo.tierId}
+        </if>
+        <if test="areaReqVo.tier != null and areaReqVo.tier == '2'.toString()">
+            AND ss.country_id = #{areaReqVo.tierId}
+        </if>
+        <if test="areaReqVo.tier != null and areaReqVo.tier == '3'.toString()">
+            AND sc.state_id = #{areaReqVo.tierId}
+        </if>
+        <if test="areaReqVo.keyword != null and areaReqVo.keyword != ''">
+            AND CONCAT_WS('', sc.cname, sc.name, ss.cname, s.cname) like
+            concat('%',#{areaReqVo.keyword},'%')
+        </if>
+        <if test="areaReqVo.cityKeyword != null and areaReqVo.cityKeyword != ''">
+            AND (sc.cname LIKE CONCAT('%', #{areaReqVo.cityKeyword}, '%')
+            OR sc.name LIKE CONCAT('%', #{areaReqVo.cityKeyword}, '%'))
+        </if>
+        <if test="areaReqVo.createTimeStart != null">
+            AND sc.create_time >= #{areaReqVo.createTimeStart}
+        </if>
+        <if test="areaReqVo.createTimeEnd != null">
+            AND sc.create_time <![CDATA[ < ]]> #{areaReqVo.createTimeEnd}
+        </if>
+    </select>
+
+    <select id="areaDetail" resultMap="BaseResultMapDetailVo">
+        SELECT sc.id                                      id,
+               sc.cname                                   cname,
+               sc.name                                    name,
+               stz.id                                     time_zone_id,
+               concat('(', stz.code, ')', stz.major_city) time_zone,
+               ss.id                                      state_id,
+               ss.cname                                   state,
+               s.id                                       country_id,
+               s.cname                                    country,
+               sgc.id                                     continent_id,
+               sgc.cname                                  continent
+        FROM sys_geographical_city sc
+                 LEFT JOIN sys_geographical_time_zone stz ON stz.id = sc.time_zone
+                 LEFT JOIN sys_geographical_state ss ON sc.state_id = ss.id
+                 LEFT JOIN sys_geographical_country s ON ss.country_id = s.id
+                 LEFT JOIN sys_geographical_continent sgc on s.continent_id = sgc.id
+        WHERE sc.delete_flag = 0
+          AND sc.id = #{id};
+    </select>
+
+    <select id="chineseStates" resultMap="BaseResultMapChineseStatesVo">
+        SELECT countries.id    country_id,
+               countries.cname country_cname,
+               states.id       states_id,
+               states.cname    states_cname
+        FROM sys_geographical_state states
+                 RIGHT JOIN sys_geographical_country countries on states.country_id = countries.id
+        WHERE countries.id = 1
+        ORDER BY states.id;
+    </select>
+
+    <select id="timeZone" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT id, concat('(', code, ') ', major_city) value, code
+        FROM sys_geographical_time_zone
+        order by id
+    </select>
+
+    <select id="timeZoneCode" resultType="java.lang.String">
+        SELECT code value
+        FROM sys_geographical_time_zone
+        WHERE id = #{id}
+    </select>
+
+    <select id="continents" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT id, cname value
+        FROM sys_geographical_continent;
+    </select>
+
+    <select id="getAllContinents" resultType="com.huake.erp.model.base.vo.DownInfoListVo">
+        SELECT id, cname value, name en_name
+        FROM sys_geographical_continent
+    </select>
+
+    <select id="countries" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT id, cname value
+        FROM sys_geographical_country
+        WHERE continent_id = #{id}
+          AND cname LIKE concat('%'
+            , #{keyword}
+            , '%');
+    </select>
+
+    <select id="allCountry" resultMap="CountryResultMap">
+        SELECT id,
+               continent_id,
+               code,
+               name,
+               full_name,
+               cname,
+               full_cname
+        FROM sys_geographical_country
+    </select>
+
+    <select id="getAllCountries" resultType="com.huake.erp.model.base.vo.DownInfoListVo">
+        SELECT id, cname value, name en_name
+        FROM sys_geographical_country
+        <where>
+            <if test="keyword != null and keyword != ''">
+                cname LIKE concat('%',#{keyword},'%') or REPLACE(name ," ","") like concat('%',#{keyword},'%')
+            </if>
+        </where>
+    </select>
+
+    <select id="getStates" resultType="com.huake.erp.model.base.vo.DownInfoListVo">
+        SELECT id, cname value, name en_name
+        FROM sys_geographical_state
+        WHERE cname LIKE concat('%',#{keyword},'%')
+        <if test="id != null">
+            AND country_id = #{id}
+        </if>
+    </select>
+
+    <select id="states" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT id, cname value
+        FROM sys_geographical_state
+        WHERE cname LIKE concat('%',#{keyword},'%')
+        <if test="id != null">
+            AND country_id = #{id}
+        </if>
+    </select>
+
+    <select id="cities" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT id, cname value
+        FROM sys_geographical_city
+        WHERE delete_flag = 0
+        <if test="id != null">
+            AND state_id = #{id}
+        </if>
+        <if test="keyword != null">
+            AND cname LIKE concat('%',#{keyword},'%')
+        </if>
+    </select>
+
+    <select id="localTime" resultType="java.lang.String">
+        SELECT CONVERT_TZ(now(), #{localTimeZone}, #{targetTimeZone}) As GST_TIME;
+    </select>
+
+    <select id="selectCountryNameByCountryId" resultType="java.lang.String">
+        select cname
+        from sys_geographical_country
+        where id = #{countryId}
+    </select>
+    <select id="selectAllCountry" resultType="com.huake.erp.model.system.entity.SysGeographicalCountry">
+        select id,
+               continent_id,
+               code,
+               name,
+               full_name,
+               cname,
+               full_cname,
+               lower_name,
+               remark
+        from sys_geographical_country
+    </select>
+    <select id="selectAllProvince" resultType="com.huake.erp.model.system.entity.SysGeographicalProvince">
+        select id,
+               country_id,
+               code,
+               name,
+               cname,
+               lower_name,
+               code_full,
+               area_id,
+               state_type
+        from sys_geographical_state
+    </select>
+    <select id="selectAllCity" resultType="com.huake.erp.model.system.entity.SysGeographicalArea">
+        select id,
+               state_id,
+               code,
+               name,
+               cname,
+               lower_name,
+               code_full,
+               time_zone,
+               delete_flag,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               city_type
+        from sys_geographical_city
+    </select>
+
+    <select id="selectCountryMatchByName" resultType="com.huake.erp.model.system.dto.SysGeographicalMatchDto">
+        SELECT c.continent_id AS regionId,
+               ct.cname AS regionName,
+               c.id AS countryId,
+               COALESCE(c.cname, c.full_cname, c.name, c.full_name) AS countryName
+        FROM sys_geographical_country c
+                 LEFT JOIN sys_geographical_continent ct ON ct.id = c.continent_id
+        WHERE (c.cname = #{countryName}
+            OR c.full_cname = #{countryName}
+            OR c.name = #{countryName}
+            OR c.full_name = #{countryName}
+            OR c.lower_name = LOWER(#{countryName})
+            OR c.code = #{countryName})
+          AND (
+              SELECT COUNT(1)
+              FROM sys_geographical_country count_country
+              WHERE (count_country.cname = #{countryName}
+                  OR count_country.full_cname = #{countryName}
+                  OR count_country.name = #{countryName}
+                  OR count_country.full_name = #{countryName}
+                  OR count_country.lower_name = LOWER(#{countryName})
+                  OR count_country.code = #{countryName})
+          ) = 1
+        ORDER BY c.id
+        LIMIT 1
+    </select>
+
+    <select id="selectProvinceMatchByName" resultType="com.huake.erp.model.system.dto.SysGeographicalMatchDto">
+        SELECT c.continent_id AS regionId,
+               ct.cname AS regionName,
+               c.id AS countryId,
+               COALESCE(c.cname, c.full_cname, c.name, c.full_name) AS countryName,
+               s.id AS provinceId,
+               COALESCE(s.cname, s.name) AS provinceName
+        FROM sys_geographical_state s
+                 LEFT JOIN sys_geographical_country c ON c.id = s.country_id
+                 LEFT JOIN sys_geographical_continent ct ON ct.id = c.continent_id
+        WHERE (s.cname = #{provinceName}
+            OR s.name = #{provinceName}
+            OR s.lower_name = LOWER(#{provinceName}))
+        <if test="countryId != null">
+            AND s.country_id = #{countryId}
+        </if>
+          AND (
+              SELECT COUNT(1)
+              FROM sys_geographical_state count_state
+              WHERE (count_state.cname = #{provinceName}
+                  OR count_state.name = #{provinceName}
+                  OR count_state.lower_name = LOWER(#{provinceName}))
+              <if test="countryId != null">
+                  AND count_state.country_id = #{countryId}
+              </if>
+          ) = 1
+        ORDER BY s.id
+        LIMIT 1
+    </select>
+
+    <select id="selectCityMatchByName" resultType="com.huake.erp.model.system.dto.SysGeographicalMatchDto">
+        SELECT c.continent_id AS regionId,
+               ct.cname AS regionName,
+               c.id AS countryId,
+               COALESCE(c.cname, c.full_cname, c.name, c.full_name) AS countryName,
+               s.id AS provinceId,
+               COALESCE(s.cname, s.name) AS provinceName,
+               city.id AS cityId,
+               COALESCE(city.cname, city.name) AS cityName
+        FROM sys_geographical_city city
+                 LEFT JOIN sys_geographical_state s ON s.id = city.state_id
+                 LEFT JOIN sys_geographical_country c ON c.id = s.country_id
+                 LEFT JOIN sys_geographical_continent ct ON ct.id = c.continent_id
+        WHERE city.delete_flag = 0
+          AND (city.cname = #{cityName}
+            OR city.name = #{cityName}
+            OR city.lower_name = LOWER(#{cityName}))
+        <if test="provinceId != null">
+            AND city.state_id = #{provinceId}
+        </if>
+        <if test="provinceId == null and countryId != null">
+            AND s.country_id = #{countryId}
+        </if>
+          AND (
+              SELECT COUNT(1)
+              FROM sys_geographical_city count_city
+                       LEFT JOIN sys_geographical_state count_state ON count_state.id = count_city.state_id
+              WHERE count_city.delete_flag = 0
+                AND (count_city.cname = #{cityName}
+                  OR count_city.name = #{cityName}
+                  OR count_city.lower_name = LOWER(#{cityName}))
+              <if test="provinceId != null">
+                  AND count_city.state_id = #{provinceId}
+              </if>
+              <if test="provinceId == null and countryId != null">
+                  AND count_state.country_id = #{countryId}
+              </if>
+          ) = 1
+        ORDER BY city.id
+        LIMIT 1
+    </select>
+
+    <!--国家时区下拉列表-->
+    <select id="countryTimeZone" resultType="com.huake.erp.model.system.vo.resp.SysCountryTimeZoneVo">
+        SELECT id, code, name enName, cname cnName, time_zone timeZone
+        FROM sys_geographical_country
+        order by id
+    </select>
+
+    <!--批量查询国家列表信息-->
+    <select id="getCountryByIds" resultType="com.huake.erp.model.system.vo.resp.SysCountryTimeZoneVo">
+        SELECT id, code, name enName, cname cnName, time_zone timeZone
+        FROM sys_geographical_country
+        <where>
+            <if test="countryIds != null and countryIds.size() > 0">
+                id in
+                <foreach collection="countryIds" item="countryId" open="(" close=")" separator=",">
+                    #{countryId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+</mapper>
+

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.CrmFollowUpMethodMapper">
+
+    <!--统计邮件记录-->
+    <!--和客户运营统计表中的邮件数逻辑一致 CrmOperationStatisticsMapper.selectMailInfo-->
+    <select id="countMailRecord" resultType="com.huake.erp.crm.vo.resp.CrmFollowUpMethodMailStatisticRespVo">
+        select create_by as userId, count(distinct mail_id) as count
+        from
+        (
+        <include refid="mail_sql">
+            <property name="mail_column" value="contact.common_mail"/>
+        </include>
+        union all
+        <include refid="mail_sql">
+            <property name="mail_column" value="contact.alternative_mail"/>
+        </include>
+        ) mail
+        group by create_by
+    </select>
+
+    <select id="listContactRecord" resultType="com.huake.erp.crm.entity.CrmContactRecord">
+        select
+        record.*
+        from
+        crm_customer_base base
+        inner join crm_contact_record record on base.customer_id = record.customer_id
+        <where>
+            and base.org_id = #{reqVo.orgId}
+            <if test="reqVo.userIdList != null and reqVo.userIdList.size() > 0">
+                and record.create_by in
+                <foreach collection="reqVo.userIdList" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.startDate != null and reqVo.endDate != null">
+                and record.create_time between #{reqVo.startDate} and #{reqVo.endDate}
+            </if>
+            and base.recycle_type = 0 and base.delete_flag = 0 and base.customer_status in (0, 1 ,2) and record.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="mail_sql">
+        select
+            info.create_by, info.mail_id
+        from
+        crm_customer_base base
+        inner join sys_contact contact on base.customer_id = contact.module_id and contact.module_name = 'Customer' and contact.delete_flag = 0 and ${mail_column} is not null and ${mail_column} != ''
+        INNER JOIN ${erp_mail}.mail_contacts mrc ON mrc.contact_address = ${mail_column}
+        inner join ${erp_mail}.mail_info info on mrc.mail_id = info.mail_id
+        inner join ${erp_mail}.mail_account ma on ma.account_id = info.account_id and ma.delete_flag = 0
+        <where>
+            and info.org_id = #{reqVo.orgId} and base.org_id = #{reqVo.orgId}
+            <if test="reqVo.userIdList != null and reqVo.userIdList.size() > 0">
+                and info.create_by in
+                <foreach collection="reqVo.userIdList" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="reqVo.startDate != null and reqVo.endDate != null">
+                <!-- 统计窗口使用有效时间(收件为实际接收时间)，与跟进时间线口径一致 -->
+                and COALESCE(info.received_date, info.send_date) between #{reqVo.startDate} and #{reqVo.endDate}
+            </if>
+            and base.customer_status in (0, 1 ,2) and base.recycle_type = 0 and base.delete_flag = 0
+            and info.is_recycle = 0 and info.delete_flag = 0
+            AND info.send_status = 0 and info.is_deprecated = false
+        </where>
+    </sql>
+</mapper>
+

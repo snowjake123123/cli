@@ -1,0 +1,348 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSupplyReturnProductMapper">
+    <!-- 采购退货查采购入库产品 -->
+    <select id="pagePurchaseProductForSelect"
+            resultType="com.huake.erp.business.vo.resp.BizPurchaseReturnProductListVo">
+        SELECT
+        we.purchase_id,
+        we.spu_snapshot_id,
+        we.sku_snapshot_id,
+        we.pd_id,
+        we.pd_code,
+        we.sku_pd_id,
+        we.sku_pd_code,
+        we.pd_cn_name AS pd_cn_name,
+        we.pd_cn_model AS pd_cn_model,
+        we.specs_cn_name AS specs_cn_name,
+        ppd.purchase_num AS order_num,
+        sum(we.entry_count) entry_count,
+        sum(we.entry_gift_count) entry_gift_count,
+        sum(we.entry_norm_count) entry_norm_count,
+        sum(we.entry_inferior_count) entry_inferior_count,
+        we.meter_unit_name,
+        we.meter_unit_symbol,
+        ppd.unit_price,
+        ppd.order_price AS amount,
+        ob.currency_name,
+        ob.sale_order_code AS sale_code,
+        bpsk.manufacturer_no AS factory_num,
+        ifnull(oasp.returned_count,0) AS returned_count,
+        ifnull(oasp.returned_norm_count,0) AS returned_norm_count,
+        ifnull(oasp.returned_gift_count,0) AS returned_gift_count,
+        ifnull(oasp.returned_inferior_count,0) AS returned_inferior_count,
+        sum(we.entry_count) - ifnull(oasp.returned_count,0) as can_returns_count,
+        sum(we.entry_gift_count) - ifnull(oasp.returned_gift_count,0) AS can_returns_gift_count,
+        sum(we.entry_norm_count) - ifnull(oasp.returned_norm_count,0) AS can_returns_norm_count,
+        sum(we.entry_inferior_count) - ifnull(oasp.returned_inferior_count,0) AS can_returns_inferior_count,
+        0 AS returns_count,
+        ppd.delivery_cycle AS 'cycle'
+        FROM (
+        SELECT
+        web.source_bill_id purchase_id,
+        wep.spu_snapshot_id,
+        wep.sku_snapshot_id,
+        bpsk.sku_pd_id,
+        bpsk.sku_pd_code,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name AS pd_cn_name,
+        bpss.pd_cn_model AS pd_cn_model,
+        bpss.specs_cn_name AS specs_cn_name,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        SUM( ifnull(wep.warehouse_entry_count , 0)) entry_count,
+        if(web.entry_type = 1, SUM( ifnull(wep.warehouse_entry_count, 0)), 0) entry_norm_count,
+        if(web.entry_type = 2, SUM( ifnull(wep.warehouse_entry_count, 0)), 0) entry_gift_count,
+        if(web.entry_type = 3, SUM( ifnull(wep.warehouse_entry_count, 0)), 0) entry_inferior_count
+        FROM
+        wms_entry_base web
+        LEFT JOIN wms_entry_product wep ON wep.order_id = web.entry_id
+        left join biz_product_spu_snapshot bpss on wep.spu_snapshot_id = bpss.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = wep.sku_snapshot_id
+        WHERE
+        web.source_bill_id = #{req.purchaseId}
+        AND web.delete_flag = 0
+        AND web.bill_status = 3
+        GROUP BY
+        web.source_bill_id,
+        bpsk.sku_pd_id,
+        web.entry_type
+        ) we
+        LEFT JOIN biz_purchase_order_base ob ON we.purchase_id = ob.order_id
+        LEFT JOIN biz_purchase_order_product ppd ON ppd.purchase_id = ob.order_id and we.sku_snapshot_id =
+        ppd.sku_snapshot_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = ppd.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = ppd.sku_snapshot_id and we.sku_pd_id =
+        bpsk.sku_pd_id
+        LEFT JOIN (
+        SELECT
+        batch.source_order_id AS purchase_id,
+        batch.sku_pd_id,
+        SUM(IFNULL(batch.return_qty, 0)) returned_count,
+        SUM(IF(batch.warehouse_type = 1, IFNULL(batch.return_qty, 0), 0)) returned_norm_count,
+        SUM(IF(batch.warehouse_type = 2, IFNULL(batch.return_qty, 0), 0)) returned_gift_count,
+        SUM(IF(batch.warehouse_type = 3, IFNULL(batch.return_qty, 0), 0)) returned_inferior_count
+        FROM
+        biz_supply_return o
+        INNER JOIN biz_supply_return_batch batch ON batch.bill_id = o.id
+        WHERE
+        o.source_bill_id = #{req.purchaseId}
+        AND o.delete_flag = 0
+        AND o.bill_status IN (2,3)
+        GROUP BY
+        batch.source_order_id,
+        batch.sku_pd_id
+        ) oasp ON oasp.purchase_id = we.purchase_id AND oasp.sku_pd_id = we.sku_pd_id
+        WHERE
+        ob.order_id = #{req.purchaseId}
+        AND we.entry_count &gt; 0
+        <if test="req.keyword != null and req.keyword != ''">
+            AND bpss.pd_code LIKE concat( '%', #{req.keyword}, '%' )
+        </if>
+        group by
+        we.sku_pd_id
+        <!-- 已退完的产品不再过滤，保留展示并回显已退数量；超退由提交校验拦截 -->
+    </select>
+
+    <!-- 生产退货查生产入库产品 -->
+    <select id="pageProductionProductForSelect"
+            resultType="com.huake.erp.business.vo.resp.BizProductionReturnProductListVo">
+        SELECT
+        ppd.order_id as production_id,
+        ppd.spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name as pd_cn_name,
+        bpss.pd_cn_model as pd_cn_model,
+        bpss.specs_cn_name as specs_cn_name,
+        ppd.production_num AS order_num,
+        ppd.production_num AS production_count,
+        ppd.actual_num AS entry_count,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        ppd.unit_price,
+        ppd.order_amount AS amount,
+        2 AS stock_up,
+        IF( oasp.returned_count IS NULL, 0, oasp.returned_count ) AS returned_count,
+        0 AS returns_count,
+        ppd.production_cycle AS 'cycle',
+        ppd.remark,
+        ppd.sku_snapshot_id,
+        bpsk.sku_pd_id,
+        bpsk.sku_pd_code
+        FROM
+        biz_production_order_base ob
+        LEFT JOIN biz_production_order_product ppd ON ppd.order_id = ob.id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = ppd.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = ppd.sku_snapshot_id
+        LEFT JOIN (
+        SELECT
+        batch.source_order_id AS production_id,
+        batch.pd_id,
+        SUM(batch.return_qty) returned_count
+        FROM
+        biz_supply_return o
+        INNER JOIN biz_supply_return_batch batch ON batch.bill_id = o.id
+        WHERE
+        o.source_bill_id = #{req.productionId}
+        AND o.delete_flag = 0
+        AND o.bill_status IN (2,3)
+        GROUP BY
+        batch.source_order_id,
+        batch.pd_id
+        ) oasp ON oasp.production_id = ob.id AND oasp.pd_id = bpss.pd_id
+        WHERE
+        ob.id = #{req.productionId}
+        AND ppd.actual_num &gt; 0
+        <!-- 已退完的产品不再过滤，保留展示并回显已退数量；超退由提交校验拦截 -->
+        <if test="req.keyword != null and req.keyword != ''">
+            AND ppd.pd_code LIKE concat( '%', #{req.keyword}, '%' )
+        </if>
+    </select>
+
+    <sql id="entry_count">
+        SELECT web.source_bill_id,
+               bpsk.sku_pd_id,
+               SUM(ifnull(wep.warehouse_entry_count, 0)) entry_count,
+               if(web.entry_type = 1, SUM(ifnull(wep.warehouse_entry_count, 0)),
+                  0)                                     entry_norm_count,
+               if(web.entry_type = 2, SUM(ifnull(wep.warehouse_entry_count, 0)),
+                  0)                                     entry_gift_count,
+               if(web.entry_type = 3, SUM(ifnull(wep.warehouse_entry_count, 0)),
+                  0)                                     entry_inferior_count
+        FROM wms_entry_base web
+                 LEFT JOIN wms_entry_product wep ON wep.order_id = web.entry_id
+                 left join biz_product_sku_snapshot bpsk
+                           on bpsk.sku_snapshot_id = wep.sku_snapshot_id
+        WHERE web.delete_flag = 0
+          AND web.bill_status = 3
+        GROUP BY web.source_bill_id,
+                 bpsk.sku_pd_id,
+                 web.entry_type
+    </sql>
+    <!-- 采购退货详情查产品 -->
+    <select id="listPurchaseByBillWithReturnedCount" resultType="com.huake.erp.business.entity.BizSupplyReturnProduct">
+        SELECT
+        <include refid="Base_Column"/>
+        from biz_supply_return_product basp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basp.sku_snapshot_id
+        WHERE basp.bill_id = #{billId}
+    </select>
+    <!-- 生产退货详情查产品：生产数量优先取保存快照，存量单未落库时回源生产订单实际生产数量 -->
+    <select id="listProductionByBillWithReturnedCount"
+            resultType="com.huake.erp.business.entity.BizSupplyReturnProduct">
+        SELECT
+        <include refid="Base_Column"/>,
+        IFNULL(basp.order_num, ppd.actual_num) AS production_count
+        from biz_supply_return_product basp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basp.sku_snapshot_id
+        LEFT JOIN biz_production_order_product ppd ON ppd.order_id = basp.production_id
+            AND ppd.sku_snapshot_id = basp.sku_snapshot_id
+        WHERE basp.bill_id = #{billId}
+    </select>
+    <select id="getReturnedNumByPdIds" resultType="java.util.Map">
+        select batch.pd_id, IFNULL(SUM(batch.return_qty), 0) as returnNum
+        from biz_supply_return_batch batch INNER JOIN biz_supply_return o ON batch.bill_id = o.id
+        <where>
+            o.delete_flag = 0
+            and o.bill_status IN (2, 3)
+            and batch.bill_type = 42
+            <if test="pdIds != null and pdIds.size() > 0">
+                and batch.pd_id in
+                <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+            <if test="startDate != null">
+                AND o.create_time &gt;= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND o.create_time &lt;= #{endDate}
+            </if>
+            <if test="orgId != null">
+                AND o.org_id = #{orgId}
+            </if>
+        </where>
+        group by batch.pd_id
+    </select>
+    <select id="getReturnedNumBySkuIds" resultType="java.util.Map">
+        select batch.sku_pd_id, IFNULL(SUM(batch.return_qty), 0) as returnNum
+        from biz_supply_return_batch batch INNER JOIN biz_supply_return o ON batch.bill_id = o.id
+        <where>
+            o.delete_flag = 0
+            and o.bill_status IN (2, 3)
+            and batch.bill_type = 42
+            <if test="skuIds != null and skuIds.size() > 0">
+                and batch.sku_pd_id in
+                <foreach collection="skuIds" item="skuId" open="(" separator="," close=")">
+                    #{skuId}
+                </foreach>
+            </if>
+            <if test="startDate != null">
+                AND o.create_time &gt;= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND o.create_time &lt;= #{endDate}
+            </if>
+            <if test="orgId != null">
+                AND o.org_id = #{orgId}
+            </if>
+        </where>
+        group by batch.sku_pd_id
+    </select>
+
+    <!--查询采购订单关联的退货单-->
+    <select id="getPurchaseReturns" resultType="com.huake.erp.business.entity.BizSupplyReturnProduct">
+        select asp.id,
+        asp.bill_id,
+        asp.bill_type,
+        o.bill_status,
+        asp.purchase_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_cn_model,
+        bpss.specs_cn_name,
+        asp.order_num,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        ifnull(asp.entry_count, 0) as entry_count,
+        asp.after_sales_type_id,
+        asp.after_sales_type,
+        asp.after_sales_reason_id,
+        asp.after_sales_reason,
+        asp.return_reason_id,
+        asp.return_reason,
+        asp.stock_up,
+        bpss.sell_date_unit,
+        bpss.sell_by_date,
+        asp.outbound_date,
+        asp.warranty_deadline,
+        asp.remark,
+        asp.sku_snapshot_id,
+        bsss.sku_pd_id,
+        bsss.sku_pd_code
+        from biz_supply_return o
+        left join biz_supply_return_product asp on asp.bill_id = o.id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = asp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = asp.sku_snapshot_id
+        where o.bill_type = 42
+        and o.source_bill_type = 3
+        <if test="sourceOrderIds != null and sourceOrderIds.size() > 0">
+            and o.source_bill_id in
+            <foreach collection="sourceOrderIds" item="sourceOrderId" open="(" separator="," close=")">
+                #{sourceOrderId}
+            </foreach>
+        </if>
+    </select>
+
+    <sql id="Base_Column">
+        basp.id, basp.bill_id, basp.bill_type, basp.invoice_id, basp.purchase_id, basp.production_id,
+        basp.spu_snapshot_id, basp.sku_snapshot_id, bpss.pd_id, bpss.pd_code, bpss.pd_cn_name, bpss.pd_en_name,
+        bpss.pd_cn_model, bpss.pd_en_model, bpss.specs_cn_name, bpss.specs_en_name, bpss.meter_unit_name, bsss.sku_pd_id,
+            bpss.meter_unit_symbol,
+        bsss.sku_pd_code, basp.order_num, basp.entry_count,
+        basp.after_sales_type_id, basp.after_sales_type, basp.after_sales_reason_id, basp.after_sales_reason,
+        basp.return_reason_id, basp.return_reason, basp.stock_up, bpss.sell_by_date, bpss.sell_date_unit, basp.outbound_date,
+        basp.warranty_deadline, basp.remark, basp.tenant_id
+    </sql>
+
+    <select id="pageByBill" resultType="com.huake.erp.business.entity.BizSupplyReturnProduct">
+        select <include refid="Base_Column"/>
+        from biz_supply_return_product basp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basp.sku_snapshot_id
+        where basp.bill_id = #{req.billId}
+    </select>
+    <select id="listByBillId" resultType="com.huake.erp.business.entity.BizSupplyReturnProduct">
+        select <include refid="Base_Column"/>
+        from biz_supply_return_product basp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basp.sku_snapshot_id
+        where basp.bill_id = #{billId}
+    </select>
+    <select id="listBusinessUnitPrices" resultType="com.huake.erp.business.entity.BizSupplyReturnProduct">
+        SELECT product.id,
+               CASE
+                   WHEN product.bill_type = 42 THEN purchase_product.base_currency_unit_price END AS unit_price
+        FROM biz_supply_return_product product
+                 LEFT JOIN biz_purchase_order_product purchase_product
+                           ON purchase_product.purchase_id = product.purchase_id
+                               AND purchase_product.sku_snapshot_id = product.sku_snapshot_id
+        WHERE product.bill_id = #{billId}
+    </select>
+    <select id="listByBillIds" resultType="com.huake.erp.business.entity.BizSupplyReturnProduct">
+        select <include refid="Base_Column"/>
+        from biz_supply_return_product basp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basp.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basp.sku_snapshot_id
+        where basp.bill_id in
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+    </select>
+
+</mapper>

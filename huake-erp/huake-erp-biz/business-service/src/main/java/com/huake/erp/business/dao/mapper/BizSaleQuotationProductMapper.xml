@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSaleQuotationProductMapper">
+
+    <!-- 根据产品ID集获取报价单及产品信息 -->
+    <select id="listOrderPdInfoByPdIds" resultType="com.huake.erp.business.vo.resp.SaleQuotationPdInfoVo">
+        SELECT
+        t1.`quotation_id`,
+        t1.`customer_id`,
+        t1.`currency_name` AS `currency`,
+        t1.`sheet_time`,
+        t2.`id` AS `order_product_id`,
+        bpss.`pd_id`,
+        t2.`pd_num` AS quantity,
+        t2.`order_price`
+        FROM
+        `biz_sale_quotation_sheet` t1
+        JOIN `biz_sale_quotation_product` t2 ON t1.`quotation_id` = t2.`quotation_id`
+        join biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = t2.spu_snapshot_id
+        <where>
+            t1.`delete_flag` = 0 AND t1.`org_id` = #{orgId} AND t1.`sheet_status` = 3 AND bpss.`pd_id` IN
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+            <if test="sheetTimeBegin != null and sheetTimeEnd != null">
+                AND t1.`sheet_time` BETWEEN #{sheetTimeBegin} AND #{sheetTimeEnd}
+            </if>
+        </where>
+    </select>
+
+    <sql id="query_quotation_info">
+        SELECT bsqs.quotation_id AS orderId,
+        bsqs.sheet_code AS orderCode,
+        bsqs.sheet_time AS orderTime,
+        2 AS orderType,
+        bsqs.prepared_by,
+        bsqs.create_by,
+        bsqs.prepared_name AS createName,
+        bsqs.sheet_status AS orderStatus,
+        bsqs.customer_id AS customerId,
+        bsqs.customer_code AS customerCode,
+        bsqp.pd_num AS pdNum,
+        bpss.meter_unit_name AS meterUnitName,
+        bpss.meter_unit_symbol,
+        bsqp.unit_price AS unitPrice,
+        bsqp.order_price AS totalProductAmount,
+        bsqs.currency_name AS currencyName,
+        bsqp.base_currency_product_amount AS totalBaseCurrencyAmount,
+        bsqs.create_time AS createTime,
+        bsqs.submit_date AS submitDate
+        FROM biz_sale_quotation_sheet bsqs
+        INNER JOIN biz_sale_quotation_product bsqp ON bsqp.quotation_id = bsqs.quotation_id
+        inner join biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bsqp.spu_snapshot_id AND bpss.pd_id = #{reqVo.pdId}
+        WHERE bsqs.delete_flag = 0
+        AND bsqs.org_id =#{reqVo.orgId}
+        <if test="reqVo.startTime != null">
+            AND bsqs.sheet_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bsqs.sheet_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.customerId != null">
+            AND bsqs.customer_id = #{reqVo.customerId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bsqs.sheet_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bsqs.customer_code LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <sql id="query_export_order">
+        SELECT beob.id AS orderId,
+        beob.code AS orderCode,
+        beob.document_date AS orderTime,
+        13 AS orderType,
+        beob.prepared_by,
+        beob.create_by,
+        beob.prepared_name AS createName,
+        beob.document_status AS orderStatus,
+        beob.customer_id AS customerId,
+        beob.customer_code AS customerCode,
+        beop.quantity AS pdNum,
+        bpss.meter_unit_name AS meterUnitName,
+        bpss.meter_unit_symbol,
+        beop.unit_price AS unitPrice,
+        beop.order_amount AS totalProductAmount,
+        beob.currency_name AS currencyName,
+        beop.base_currency_order_amount AS totalBaseCurrencyAmount,
+        beob.create_time AS createTime,
+        beob.submit_date AS submitDate
+        FROM biz_export_order_base beob
+        INNER JOIN biz_export_order_product beop ON beob.id = beop.export_od_id
+        INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id AND bpss.pd_id =
+        #{reqVo.pdId}
+        WHERE beob.delete_flag = 0
+        AND beob.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null">
+            AND beob.document_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND beob.document_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.customerId != null">
+            AND beob.customer_id = #{reqVo.customerId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (beob.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR beob.customer_code LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <sql id="query_domestic_order">
+        SELECT bdob.order_id AS orderId,
+        bdob.order_code AS orderCode,
+        bdob.order_date AS orderTime,
+        12 AS orderType,
+        bdob.prepared_by,
+        bdob.create_by,
+        bdob.prepared_name AS createName,
+        bdob.order_status AS orderStatus,
+        bdob.customer_id AS customerId,
+        bdob.customer_code AS customerCode,
+        bdop.count AS pdNum,
+        bpss.meter_unit_name AS meterUnitName,
+        bpss.meter_unit_symbol,
+        bdop.unit_price AS unitPrice,
+        bdop.order_amount AS totalProductAmount,
+        bdob.currency_type AS currencyName,
+        bdop.base_currency_product_amount AS totalBaseCurrencyAmount,
+        bdob.create_time AS createTime,
+        bdob.submit_date AS submitDate
+        FROM biz_domestic_order_base bdob
+        INNER JOIN biz_domestic_order_product bdop ON bdob.order_id = bdop.order_id
+        INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id AND bpss.pd_id = #{reqVo.pdId}
+        WHERE bdob.delete_flag = 0
+        AND bdob.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null">
+            AND bdob.order_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bdob.order_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.customerId != null">
+            AND bdob.customer_id = #{reqVo.customerId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bdob.order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bdob.customer_code LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="queryHistoricalPrice" resultType="com.huake.erp.business.vo.resp.BizProductHistoricalPriceRespVo">
+        SELECT
+        *
+        FROM (
+        <include refid="query_quotation_info"/>
+        UNION ALL
+        <include refid="query_export_order"/>
+        UNION ALL
+        <include refid="query_domestic_order"/>
+        ) t1
+        <where>
+            <if test="reqVo.orderTypes != null and reqVo.orderTypes.size() > 0">
+                AND t1.orderType IN
+                <foreach collection="reqVo.orderTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+                AND (
+                    t1.prepared_by IN
+                    <foreach collection="reqVo.preparedByList" item="preparedBy" open="(" close=")" separator=",">
+                        #{preparedBy}
+                    </foreach>
+                    <if test="reqVo.preparedByList.contains(0L)">
+                        OR t1.prepared_by = -1
+                    </if>
+                )
+            </if>
+            <if test="reqVo.orderStatuses != null and reqVo.orderStatuses.size() > 0">
+                AND t1.orderStatus IN
+                <foreach collection="reqVo.orderStatuses" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.sortField != null and reqVo.sortField == 0 and reqVo.sortMark != null and reqVo.sortMark != ''">
+            t1.orderTime ${reqVo.sortMark},
+        </if>
+        <if test="reqVo.sortField != null and reqVo.sortField == 1 and reqVo.sortMark != null and reqVo.sortMark != ''">
+            t1.totalBaseCurrencyAmount ${reqVo.sortMark},
+        </if>
+        t1.createTime DESC
+    </select>
+
+    <!-- 根据报价单id查询不在售产品数量 -->
+    <select id="listProductOnSaleByQuotationIds" resultType="java.lang.String">
+        SELECT DISTINCT bpss.pd_code
+        FROM biz_sale_quotation_product bsqp
+        INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bsqp.spu_snapshot_id
+        INNER JOIN pd_info_spu pib ON bpss.pd_id = pib.pd_id AND pib.pd_type != 0
+        WHERE bsqp.quotation_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="queryHistoricalPdNumAvg" resultType="com.huake.erp.business.vo.resp.BizProductHistoricalPriceRespExt">
+        SELECT
+        avg(t1.pdNum) AS pdAverageQuantity,
+        FROM (
+        <include refid="query_quotation_info"/>
+        UNION ALL
+        <include refid="query_export_order"/>
+        UNION ALL
+        <include refid="query_domestic_order"/>
+        ) t1
+        <where>
+            <if test="reqVo.orderTypes != null and reqVo.orderTypes.size() > 0">
+                AND t1.orderType IN
+                <foreach collection="reqVo.orderTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="reqVo.createNames != null and reqVo.createNames.size() > 0">
+                AND t1.createName IN
+                <foreach collection="reqVo.createNames" item="name" open="(" close=")" separator=",">
+                    #{name}
+                </foreach>
+            </if>
+            <if test="reqVo.orderStatuses != null and reqVo.orderStatuses.size() > 0">
+                AND t1.orderStatus IN
+                <foreach collection="reqVo.orderStatuses" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="funnelCreateBy" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT t1.*
+        FROM (SELECT
+                  ifnull(us.user_id, 0) as user_id, ifnull(us.real_name, '空') real_name
+              FROM biz_sale_quotation_sheet bsqs
+               INNER JOIN biz_sale_quotation_product bsqp ON bsqp.quotation_id = bsqs.quotation_id
+               left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bsqp.spu_snapshot_id
+               left join sys_user us on us.user_id = bsqs.prepared_by
+              <where>
+                  bsqs.org_id = #{orgId}
+                  AND bpss.pd_id = #{pdId}
+                  AND bsqs.delete_flag = 0
+              </where>
+              UNION ALL
+              SELECT
+                  ifnull(us.user_id, 0) as user_id, ifnull(us.real_name, '空') real_name
+              FROM biz_export_order_base beob
+              INNER JOIN biz_export_order_product beop ON beob.id = beop.export_od_id
+              left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+              left join sys_user us on us.user_id = beob.prepared_by
+              <where>
+                  beob.org_id = #{orgId}
+                  AND bpss.pd_id = #{pdId}
+                  and beob.delete_flag = 0
+              </where>
+              UNION ALL
+              SELECT
+                    ifnull(us.user_id, 0) as user_id, ifnull(us.real_name, '空') real_name
+              FROM biz_domestic_order_base bdob
+              INNER JOIN biz_domestic_order_product bdop ON bdob.order_id = bdop.order_id
+              left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+              left join sys_user us on us.user_id = bdob.prepared_by
+              <where>
+                  bdob.org_id = #{orgId}
+                  and bpss.pd_id = #{pdId}
+                  and bdob.delete_flag = 0
+              </where>
+        ) t1
+        order by t1.user_id
+    </select>
+
+</mapper>

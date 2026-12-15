@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysProductAttributeMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysProductAttribute">
+        <!--@Table sys_product_attribute-->
+        <id property="attributeId" column="attribute_id" jdbcType="BIGINT"/>
+        <result property="attributeCode" column="attribute_code" jdbcType="VARCHAR"/>
+        <result property="productNameId" column="product_name_id" jdbcType="BIGINT"/>
+        <result property="productModel" column="product_model" jdbcType="VARCHAR"/>
+        <result property="attributeName" column="attribute_name" jdbcType="VARCHAR"/>
+        <result property="attributeNameEn" column="attribute_name_en" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="unitRequired" column="is_unit_required" jdbcType="BIT"/>
+        <result property="attributeStatus" column="attribute_status" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+    </resultMap>
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.model.system.vo.resp.SysProductAttributePageVo">
+        <!--@Table sys_product_attribute-->
+        <id property="attributeId" column="attribute_id" jdbcType="BIGINT"/>
+        <result property="attributeCode" column="attribute_code" jdbcType="VARCHAR"/>
+        <result property="productNameId" column="product_name_id" jdbcType="BIGINT"/>
+        <result property="productModel" column="product_model" jdbcType="VARCHAR"/>
+        <result property="productName" column="product_name" jdbcType="VARCHAR"/>
+        <result property="attributeName" column="attribute_name" jdbcType="VARCHAR"/>
+        <result property="attributeNameEn" column="attribute_name_en" jdbcType="VARCHAR"/>
+        <result property="attributeStatus" column="attribute_status" jdbcType="INTEGER"/>
+        <result property="unitRequired" column="is_unit_required" jdbcType="BIT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="real_Name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+<!--        <collection property="attributeUnitList" ofType="com.huake.erp.model.system.entity.SysProductAttributeUnit"-->
+<!--                    column="attribute_id" select="selectSysProductAttributeUnitById" />-->
+        <collection property="attributeParamList" ofType="com.huake.erp.model.system.entity.SysProductAttributeParam"
+                    column="attribute_id" select="selectSysProductAttributeParamById" />
+    </resultMap>
+    <sql id="selectProductAttributePageVo">
+        select pa.attribute_id,
+               pa.attribute_code,
+               pa.attribute_name,
+               pa.attribute_name_en,
+               pa.product_model,
+               pat.product_name_id,
+               pat.product_name,
+               pa.delete_flag,
+               pa.attribute_status,
+               pa.create_by,
+               pa.create_time,
+               pa.tenant_id,
+               pa.remarks,
+               pa.is_unit_required,
+               u.real_name
+        from sys_product_attribute pa
+        left join sys_product_name pat on pa.product_name_id = pat.product_name_id
+        left join sys_user u on pa.create_by = u.user_id
+    </sql>
+    <!--查询单个-->
+    <select id="getProductAttributeById" resultMap="BaseResultMapVo">
+        <include refid="selectProductAttributePageVo"/>
+        <where>
+            pa.attribute_id = #{attributeId}
+        </where>
+    </select>
+
+    <!--查询列表-->
+    <select id="getProductAttributeList" resultMap="BaseResultMapVo">
+        <include refid="selectProductAttributePageVo"/>
+        <where>pa.delete_flag = 0
+            <if test="attribute.productName != null and attribute.productName != ''">
+                AND pat.product_name = #{attribute.productName}
+            </if>
+            <if test="attribute.productNameId!= null">
+                and pa.product_name_id =#{attribute.productNameId}
+            </if>
+            <if test="attribute.productModel != null and attribute.productModel != ''">
+                AND pa.product_model = #{attribute.productModel}
+            </if>
+            <if test="attribute.keyword != null and attribute.keyword != ''">
+                and ( pa.attribute_code like concat('%',#{attribute.keyword},'%')
+                or pa.attribute_name like concat('%',#{attribute.keyword},'%')
+                or pat.product_name like concat('%',#{attribute.keyword},'%')
+                or pa.product_model like concat('%',#{attribute.keyword},'%'))
+            </if>
+            <if test="attribute.attributeStatus != null ">
+                and pa.attribute_status=#{attribute.attributeStatus}
+            </if>
+        </where>
+    </select>
+
+    <!-- 映射查询，用于根据attribute_id查询sys_product_attribute_unit -->
+    <select id="selectSysProductAttributeUnitById" resultType="com.huake.erp.model.system.entity.SysProductAttributeUnit">
+        SELECT
+            attribute_unit_id,
+            attribute_id,
+            attribute_unit_name,
+            attribute_unit_en_name
+        FROM sys_product_attribute_unit
+        WHERE attribute_id = #{attribute_id}
+    </select>
+
+    <!-- 映射查询，用于根据attribute_id查询sys_product_attribute_param -->
+    <select id="selectSysProductAttributeParamById" resultType="com.huake.erp.model.system.entity.SysProductAttributeParam">
+        SELECT
+            attribute_param_id,
+            attribute_id,
+            attribute_param_name,
+            attribute_param_en_name
+        FROM sys_product_attribute_param
+        WHERE attribute_id = #{attribute_id}
+    </select>
+
+</mapper>
+

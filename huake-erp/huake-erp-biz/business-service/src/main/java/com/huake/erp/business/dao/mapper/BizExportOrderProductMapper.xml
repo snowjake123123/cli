@@ -1,0 +1,458 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizExportOrderProductMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.BizExportOrderProduct">
+        <result column="id" property="id"/>
+        <result column="export_od_id" property="exportOdId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="pd_code" property="pdCode"/>
+        <result column="pd_en_name" property="pdEnName"/>
+        <result column="pd_en_model" property="pdEnModel"/>
+        <result column="specs_en_name" property="specsEnName"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="pd_cn_model" property="pdCnModel"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="unit_price" property="unitPrice"/>
+        <result column="quantity" property="quantity"/>
+        <result column="inventory_quantity" property="inventoryQuantity"/>
+        <result column="replenishment_quantity" property="replenishmentQuantity"/>
+        <result column="receipt_quantity" property="receiptQuantity"/>
+        <result column="normal_outbound_quantity" property="normalOutboundQuantity"/>
+        <result column="giveaway_outbound_quantity" property="giveawayOutboundQuantity"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result column="meter_unit_en_name" property="meterUnitEnName"/>
+        <result column="order_amount" property="orderAmount"/>
+        <result column="base_currency_order_amount" property="baseCurrencyOrderAmount"/>
+        <result column="currency_name" property="currencyName"/>
+        <result column="giveaway_count" property="giveawayCount"/>
+        <result column="overshort_ratio" property="overshortRatio"/>
+        <result column="stock_up" property="stockUp"/>
+        <result column="remark" property="remark"/>
+        <result column="quotation_id" property="quotationId"/>
+        <result column="quotation_code" property="quotationCode"/>
+        <result column="quotation_validity" property="quotationValidity"/>
+        <result column="supplier_type" property="supplierType" jdbcType="INTEGER"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="brand_id" property="brandId"/>
+        <result column="history_spu_snapshot_id" property="historySpuSnapshotId"/>
+        <result column="brand_name_cn" property="brandNameCn"/>
+        <result column="brand_name_en" property="brandNameCn"/>
+        <result column="product_type" property="productType"/>
+    </resultMap>
+
+    <!-- 根据产品ID集统计购买的客户数 -->
+    <select id="sumCustomerByPdIds" resultType="java.lang.Integer">
+        SELECT
+        COUNT(DISTINCT t1.`customer_id`)
+        FROM
+        `biz_export_order_base` t1
+        JOIN `biz_export_order_product` t2 ON t1.`id` = t2.`export_od_id`
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = t2.spu_snapshot_id
+        <where>
+            t1.`delete_flag` = 0 AND t1.`org_id` = #{orgId} AND t1.`document_status` IN (2, 3, 4, -1, -2, 8)
+            <if test="orderDateBegin !=null">
+                AND t1.`document_date` <![CDATA[ < ]]> #{orderDateBegin}
+            </if>
+            AND bpss.`pd_id` IN
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 通过【产品ID集】查询成功转化为出口订单的订单个数 -->
+    <select id="listOrderPdNumByPdIds" resultType="java.util.Map">
+        SELECT
+        bpss.`pd_id`,
+        COUNT(t1.`id`) total_num
+        FROM
+        `biz_export_order_base` t1
+        JOIN `biz_export_order_product` t2 ON t1.`id` = t2.`export_od_id`
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = t2.spu_snapshot_id
+        <where>
+            t1.`delete_flag` = 0 AND t1.`org_id` = #{orgId} AND t1.`document_status` IN (2, 3, 4, -1, -2, 8) AND
+            t1.`source` = 1
+            <if test="orderDateBegin !=null and orderDateEnd != null">
+                AND t1.`document_date` BETWEEN #{orderDateBegin} AND #{orderDateEnd}
+            </if>
+            AND bpss.`pd_id` IN
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+        </where>
+        GROUP BY bpss.`pd_id`
+    </select>
+
+    <!--
+        条件查询产品ID集
+        服务于产品销量分析报表，定制化接口
+    -->
+    <select id="listPdId" resultType="java.lang.Long">
+        SELECT
+        DISTINCT bpss.`pd_id`
+        FROM
+        `biz_export_order_base` t1
+        left JOIN `biz_export_order_product` t2 ON t1.`id` = t2.`export_od_id`
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = t2.spu_snapshot_id
+        left join pd_info_spu spu on spu.pd_id = bpss.`pd_id`
+        left join sys_brand sb on sb.brand_id = spu.`brand_id`
+        <!-- 供货商查询时关联SKU表和供货商档案表 -->
+        <if test="analysisReqVo.supplierName != null and analysisReqVo.supplierName != ''">
+            left join pd_info_sku sku on sku.pd_id = spu.pd_id
+            left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+        </if>
+        <where>
+            t1.`delete_flag` = 0 AND t1.`org_id` = #{analysisReqVo.orgId} AND t1.`document_status` IN (2, 3, 4, -1, -2, 8)
+            <if test="analysisReqVo.orderDateBegin !=null and analysisReqVo.orderDateEnd != null">
+                AND t1.`document_date` BETWEEN #{analysisReqVo.orderDateBegin} AND #{analysisReqVo.orderDateEnd}
+            </if>
+            <if test="analysisReqVo.keyword != null and analysisReqVo.keyword != ''">
+                AND (bpss.`pd_code` LIKE CONCAT('%', #{analysisReqVo.keyword}, '%')
+                OR bpss.`pd_cn_name` LIKE CONCAT('%', #{analysisReqVo.keyword}, '%')
+                OR bpss.`pd_cn_model` LIKE CONCAT('%', #{analysisReqVo.keyword}, '%')
+                OR bpss.`specs_cn_name` LIKE CONCAT('%', #{analysisReqVo.keyword}, '%'))
+            </if>
+            <!-- 高级查询条件：产品名称 -->
+            <if test="analysisReqVo.pdCnName != null and analysisReqVo.pdCnName != ''">
+                AND bpss.`pd_cn_name` LIKE CONCAT('%', #{analysisReqVo.pdCnName}, '%')
+            </if>
+            <!-- 高级查询条件：产品规格 -->
+            <if test="analysisReqVo.specsCnName != null and analysisReqVo.specsCnName != ''">
+                AND bpss.`specs_cn_name` LIKE CONCAT('%', #{analysisReqVo.specsCnName}, '%')
+            </if>
+            <!-- 高级查询条件：产品型号 -->
+            <if test="analysisReqVo.pdCnModel != null and analysisReqVo.pdCnModel != ''">
+                AND bpss.`pd_cn_model` LIKE CONCAT('%', #{analysisReqVo.pdCnModel}, '%')
+            </if>
+            <!-- 高级查询条件：供货商名称 -->
+            <if test="analysisReqVo.supplierName != null and analysisReqVo.supplierName != ''">
+                AND bsab.`supplier_name` LIKE CONCAT('%', #{analysisReqVo.supplierName}, '%')
+            </if>
+            <choose>
+                <when test="analysisReqVo.containBrandNameCnNull != null">
+                    AND (COALESCE(sb.`brand_name_cn`, '') = ''
+                    <if test="analysisReqVo.brandIds != null and analysisReqVo.brandIds.size() > 0">
+                        OR spu.`brand_id` IN
+                        <foreach collection="analysisReqVo.brandIds" item="brandId" open="(" close=")"
+                                 separator=",">
+                            #{brandId}
+                        </foreach>
+                    </if>
+                    )
+                </when>
+                <otherwise>
+                    <if test="analysisReqVo.brandIds != null and analysisReqVo.brandIds.size() > 0">
+                        AND spu.`brand_id` IN
+                        <foreach collection="analysisReqVo.brandIds" item="brandId" open="(" close=")"
+                                 separator=",">
+                            #{brandId}
+                        </foreach>
+                    </if>
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+
+    <!--
+        条件查询订单及订单产品信息
+        服务于产品销量分析报表，定制化接口
+    -->
+    <select id="listOrderPdInfo" resultType="com.huake.erp.business.vo.resp.SaleOrderPdInfoVo">
+        SELECT
+        t1.`id` AS `order_id`,
+        t1.`customer_id`,
+        t1.`document_date` AS orderDate,
+        t2.`currency_name` AS currencyType,
+        t2.`id` AS `order_product_id`,
+        spu.`pd_id`,
+        spu.`pd_code`,
+        spu.`pd_cn_name`,
+        spu.`pd_cn_model`,
+        spu.`specs_cn_name`,
+        spu.`brand_id`,
+        sb.`brand_name_cn`,
+        t2.`quantity`,
+        t2.`giveaway_count`,
+        ifnull(t2.`order_amount`, 0) AS `order_amount`,
+        t2.`base_currency_order_amount` AS `base_currency_amount`
+        FROM
+        `biz_export_order_base` t1
+        left JOIN `biz_export_order_product` t2 ON t1.`id` = t2.`export_od_id`
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = t2.spu_snapshot_id
+        left join pd_info_spu spu on spu.pd_id = bpss.pd_id
+        left join sys_brand sb on sb.brand_id = spu.brand_id
+        <where>
+            t1.`delete_flag` = 0 AND t1.`org_id` = #{analysisReqVo.orgId} AND t1.`document_status` IN (2, 3, 4, -1, -2, 8)
+            <if test="analysisReqVo.orderDateBegin !=null and analysisReqVo.orderDateEnd != null">
+                AND t1.`document_date` BETWEEN #{analysisReqVo.orderDateBegin} AND #{analysisReqVo.orderDateEnd}
+            </if>
+            AND t2.`id` > #{maxOrderProductId}
+            AND bpss.`pd_id` IN
+            <foreach collection="analysisReqVo.pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+        </where>
+        ORDER BY `order_product_id` ASC
+    </select>
+
+    <select id="pageExportOrderProduct" resultMap="BaseResultMap">
+        select
+        beop.id,
+        beop.export_od_id,
+        beop.history_spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_en_name,
+        bpss.pd_cn_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        beop.unit_price,
+        beop.quantity,
+        bpss.meter_unit_name,
+        bpss.meter_unit_en_name,
+        bpss.meter_unit_symbol,
+        beop.order_amount,
+        beop.base_currency_order_amount,
+        beop.currency_name,
+        beop.giveaway_count,
+        beop.overshort_ratio,
+        beop.stock_up,
+        beop.remark,
+        beop.tenant_id,
+        beop.quotation_id,
+        beop.quotation_code,
+        beop.quotation_validity,
+        beop.supplier_type,
+        bpss.`brand_id`,
+        bpss.`brand_name_cn`,
+        bpss.`brand_name_en`,
+        beop.`product_type`
+        from
+        biz_export_order_product beop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            <if test="record.exportOdId != null">
+                beop.export_od_id = #{record.exportOdId}
+            </if>
+        </where>
+    </select>
+    <select id="selectQuotationIdsByExportOdIds" resultType="java.lang.Long">
+        SELECT
+        distinct quotation_id
+        FROM biz_export_order_product
+        <where>
+            and export_od_id in
+            <foreach collection="exportOdIds" item="exportOdId" open="(" separator="," close=")">
+                #{exportOdId}
+            </foreach>
+        </where>
+    </select>
+    <select id="selectProductCountByOrderId" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        SELECT export_od_id as order_id, COALESCE(SUM(quantity), CAST(0 AS DECIMAL(30, 6))) + COALESCE(SUM(giveaway_count), CAST(0 AS DECIMAL(30, 6))) as product_count
+        FROM biz_export_order_product
+        WHERE export_od_id IN
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        GROUP BY export_od_id;
+    </select>
+
+    <select id="findProductNum" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        SELECT beop.export_od_id as order_id,
+        SUM(beop.base_currency_order_amount) as order_currency_amount,
+        COALESCE(SUM(quantity), CAST(0 AS DECIMAL(30, 6))) + COALESCE(SUM(giveaway_count), CAST(0 AS DECIMAL(30, 6))) as product_count
+        FROM biz_export_order_product beop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        WHERE export_od_id IN
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        <if test="advanced.productCode != null">
+            AND bpss.pd_code like concat('%', #{advanced.productCode}, '%')
+        </if>
+        <if test="advanced.productCnName != null">
+            AND bpss.pd_cn_name like concat('%', #{advanced.productCnName}, '%')
+        </if>
+        <if test="advanced.productCnMode != null">
+            AND bpss.pd_cn_model = #{advanced.productCnMode}
+        </if>
+        GROUP BY export_od_id;
+    </select>
+
+    <!-- 出口订单备货记录-供货计划单分支
+         拆单后一个销售订单对应多张非作废供货计划单（t3.status != 5 即排除 BizOrderStatusEnum.CANCELLED=5）；
+         orderNum 取普通数量与赠品数量之和的 MAX，避免拆单关联重复累计订单数量 -->
+    <select id="getWarehousingRecordWithSupply" resultType="com.huake.erp.business.vo.resp.trace.BizProductEntryTraceVo">
+        SELECT bpss.`pd_id`,
+               bpss.`pd_code`,
+               t5.sku_pd_id,
+               t5.sku_pd_code,
+               bpss.`pd_cn_name`,
+               bpss.`pd_en_name`,
+               bpss.`pd_cn_model`,
+               bpss.`pd_en_model`,
+               bpss.`specs_cn_name`,
+               bpss.`specs_en_name`,
+               bpss.`meter_unit_name`,
+               bpss.`meter_unit_en_name`,
+               t1.`id`                                                                    AS `order_id`,
+               MAX(ifnull(t2.`quantity`, 0) + ifnull(t2.`giveaway_count`, 0))                 as orderNum,
+               product_sku.`stock_up`,
+               SUM(case when product_sku.stock_up = 0 then ifnull(product_sku.sku_normal_quantity, 0) + ifnull(product_sku.sku_giveaway_quantity, 0) else 0 end)  AS `lockQuantity`,
+               SUM(case when product_sku.stock_up != 0 then ifnull(product_sku.sku_normal_quantity, 0) + ifnull(product_sku.sku_giveaway_quantity, 0) else 0 end) AS `replenishmentQuantity`,
+               GROUP_CONCAT(DISTINCT t4.supply_plan_id)                                   as supplyPlanIds
+        FROM `biz_export_order_base` t1
+                 LEFT JOIN `biz_export_order_product` t2 ON t1.`id` = t2.`export_od_id`
+                 LEFT JOIN `biz_supply_plan_base` t3
+                           ON t3.`source_order_id` = t1.`id` and t3.delete_flag = 0
+                           and t3.status != 5
+                 LEFT JOIN `biz_supply_plan_product` t4 ON t4.`supply_plan_id` = t3.`id` and t4.spu_snapshot_id = t2.spu_snapshot_id
+                 LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = t4.product_id
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = t4.spu_snapshot_id
+                 LEFT JOIN biz_product_sku_snapshot t5 ON t5.`sku_snapshot_id` = product_sku.`sku_snapshot_id`
+        where t1.delete_flag = 0
+          and t1.id = #{orderId}
+            group by bpss.`pd_id`, bpss.`pd_code`, t5.sku_pd_id, t5.sku_pd_code,
+                 bpss.`pd_cn_name`, bpss.`pd_en_name`, bpss.`pd_cn_model`, bpss.`pd_en_model`,
+                 bpss.`specs_cn_name`, bpss.`specs_en_name`,
+                 bpss.`meter_unit_name`, bpss.`meter_unit_en_name`,
+                 product_sku.`stock_up`, t1.`id`
+    </select>
+
+    <!--出口订单备货记录-无供货计划单分支-->
+    <select id="getWarehousingRecordWithOutSupply" resultType="com.huake.erp.business.vo.resp.trace.BizProductEntryTraceVo">
+        SELECT bpss.`pd_id`,
+               bpss.`pd_code`,
+               case
+                   when t3.order_id is not null then bpsk.sku_pd_id
+                   when t5.`id` is not null then bpsk2.sku_pd_id end   as sku_pd_id,
+               case
+                   when t3.order_id is not null then bpsk.sku_pd_code
+                   when t5.`id` is not null then bpsk2.sku_pd_code end as sku_pd_code,
+               bpss.`pd_cn_name`,
+               bpss.`pd_en_name`,
+               bpss.`pd_cn_model`,
+               bpss.`pd_en_model`,
+               bpss.`specs_cn_name`,
+               bpss.`specs_en_name`,
+               bpss.`meter_unit_name`,
+               bpss.`meter_unit_en_name`,
+               t1.`id`                                                 AS `order_id`,
+               ifnull(t2.`quantity`, 0) + ifnull(t2.`giveaway_count`, 0) as orderNum,
+               t2.`stock_up`,
+               t2.`inventory_quantity`                                 AS `lockQuantity`,
+               t2.`replenishment_quantity`                             AS `replenishmentQuantity`
+        FROM `biz_export_order_base` t1
+                 LEFT JOIN `biz_export_order_product` t2 ON t2.`export_od_id` = t1.`id`
+                 left join `biz_purchase_order_base` t3 on t3.source_order_id = t1.`id`
+                 left join `biz_purchase_order_product` t4 on t4.purchase_id = t3.order_id and t3.delete_flag = 0
+                 left join `biz_product_spu_snapshot` bpss on bpss.spu_snapshot_id = t4.spu_snapshot_id
+                 left join `biz_product_sku_snapshot` bpsk on bpsk.sku_snapshot_id = t4.sku_snapshot_id
+                 left join `biz_production_order_base` t5 on t5.`source_order_id` = t1.`id` and t5.delete_flag = 0
+                 left join `biz_production_order_product` t6 on t6.order_id = t5.`id`
+                 left join `biz_product_sku_snapshot` bpsk2 on bpsk2.sku_snapshot_id = t6.sku_snapshot_id
+        where t1.delete_flag = 0
+          and t1.id = #{orderId}
+        group by bpss.`pd_id`, bpsk.sku_pd_id, bpsk2.sku_pd_id
+    </select>
+    <select id="getProductByExportOrderIds" resultType="com.huake.erp.business.entity.BizExportOrderProduct">
+        select * from biz_export_order_product
+        WHERE export_od_id IN
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+    </select>
+    <select id="selectProductByOrderPdId" resultType="com.huake.erp.business.entity.BizExportOrderProduct">
+        select beop.*, bpss.*  from biz_export_order_product beop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            <if test="orderIds != null and orderIds.size() > 0">
+                and beop.export_od_id in
+                <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                    #{orderId}
+                </foreach>
+            </if>
+            <if test="pdIds != null and pdIds.size() > 0">
+                and bpss.pd_id in
+                <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                    #{pdId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="selectPdIdAndUnitPrice" resultType="com.huake.erp.business.entity.BizExportOrderProduct">
+        SELECT beop.*, bpss.pd_id
+        FROM biz_export_order_product beop
+                 LEFT JOIN biz_product_spu_snapshot bpss on beop.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE beop.export_od_id IN
+        <foreach collection="exportOrderIdList" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <select id="selectQuantityAndGiftByOrderIds" resultType="com.huake.erp.business.entity.BizExportOrderProduct">
+        select export_od_id, quantity, giveaway_count
+        from biz_export_order_product
+        where export_od_id in
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <select id="getAllProductInfosBySaleOrderId" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductAndCostRespVo$ProductRespVo">
+        select beop.id,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol,
+               beop.quantity standard_count,
+               beop.giveaway_count,
+               beop.unit_price as pd_unit_price,
+               beop.order_amount as pd_amount,
+               beop.base_currency_order_amount as base_currency_product_amount,
+               ifnull(beop.normal_outbound_quantity, 0) + ifnull(beop.giveaway_outbound_quantity, 0) as outbound_quantity
+        from biz_export_order_product beop
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        where beop.export_od_id = #{orderId}
+    </select>
+
+
+    <select id="getAllProductInfosBySaleOrderIds" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductAndCostRespVo$ProductRespVo">
+        select  beop.export_od_id as order_id,
+                beop.id,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol,
+               beop.quantity standard_count,
+               beop.giveaway_count,
+               beop.unit_price as pd_unit_price,
+               beop.order_amount as pd_amount,
+               beop.base_currency_product_amount,
+               ifnull(beop.normal_outbound_quantity, 0) + ifnull(beop.giveaway_outbound_quantity, 0) as outbound_quantity
+        from biz_export_order_product beop
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        where beop.export_od_id in
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+    </select>
+
+</mapper>

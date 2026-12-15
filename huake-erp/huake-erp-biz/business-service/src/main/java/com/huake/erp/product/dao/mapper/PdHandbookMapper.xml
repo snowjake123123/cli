@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdHandbookMapper">
+
+    <!-- 产品手册回收站清空物理删除数据 -->
+    <delete id="physicsDel">
+        DELETE FROM
+        pd_handbook
+        WHERE id IN
+        <foreach collection="handbookIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <!-- 分页查询 -->
+    <select id="listPage" resultType="com.huake.erp.product.vo.resp.PdHandbookPageVo">
+        SELECT
+        *
+        FROM
+        (SELECT ph.id AS id,
+        ph.related_id AS relatedId,
+        ph.file_code AS fileCode,
+        ph.file_name AS fileName,
+        ph.file_type_name AS fileTypeName,
+        ph.file_type_id AS fileTypeId,
+        ph.language_version AS languageVersion,
+        sfr.file_name AS fileRealName,
+        ph.create_by AS createBy,
+        ph.create_name AS createName,
+        ph.create_time AS createTime
+        FROM pd_handbook ph
+        INNER JOIN pd_handbook_category phc ON ph.id = phc.handbook_id
+        LEFT JOIN doc_category_authorize dca ON ph.id = dca.obj_id AND dca.obj_type = 3
+        LEFT JOIN sys_file_related sfr ON sfr.related_id = ph.related_id and sfr.obj_id = ph.id
+        WHERE
+        ph.org_id = #{reqVo.orgId}
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND phc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+            AND ph.create_by IN
+            <foreach collection="reqVo.userIds" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.status != null">
+            AND ph.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.startTime != null">
+            AND ph.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND ph.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.languageVersions != null and reqVo.languageVersions.size() > 0">
+            AND (
+            <foreach collection="reqVo.languageVersions" item="languageVersion" separator=" OR ">
+                <if test="languageVersion == '-1'">
+                    ph.language_version IS NULL
+                </if>
+                <if test="languageVersion != '-1'">
+                    ph.language_version = #{languageVersion}
+                </if>
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.fileTypeIds != null and reqVo.fileTypeIds.size() > 0">
+            AND ph.file_type_id IN
+            <foreach collection="reqVo.fileTypeIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.deptOrUserIds != null and reqVo.deptOrUserIds.size() > 0">
+            AND (dca.id is null
+            or dca.dept_or_user_id IN
+            <foreach collection="reqVo.deptOrUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+        </if>
+        and ph.delete_flag = 0
+        GROUP BY ph.id) t
+        <where>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (t.fileCode LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR t.fileName LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR t.fileRealName LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR t.createName LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            </if>
+        </where>
+        ORDER BY t.createTime ${reqVo.sortMark}
+    </select>
+
+    <!-- 根据分类id查询手册数量 -->
+    <select id="selectCountByCategoryId" resultType="java.lang.Long">
+        SELECT
+        COUNT(1)
+        FROM
+        pd_handbook ph
+        LEFT JOIN pd_handbook_category phc ON ph.id = phc.handbook_id
+        WHERE ph.delete_flag = 0
+        AND phc.category_id = #{categoryId}
+        <if test="authIds != null and authIds.size() > 0">
+            AND ph.id IN
+            <foreach collection="authIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+    </select>
+
+    <!-- 校验文件重名 -->
+    <select id="verifyHbFileName" resultType="java.lang.Long">
+        SELECT count(1)
+        FROM pd_handbook ph
+        LEFT JOIN pd_handbook_category phc ON phc.handbook_id = ph.id
+        WHERE ph.org_id = #{orgId}
+        AND ph.delete_flag = 0
+        <if test="handbookVo.fileName != null and handbookVo.fileName != ''">
+            AND ph.file_name = #{handbookVo.fileName}
+        </if>
+        <if test="handbookVo.categoryIds != null and handbookVo.categoryIds.size() > 0">
+            AND phc.category_id IN
+            <foreach collection="handbookVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="id != null">
+            AND ph.id != #{id}
+        </if>
+        and status != 2
+    </select>
+
+    <!-- 根据分类id集合获取分类下所有变更过权限的产品手册id -->
+    <select id="listAlteredHandbookByCategoryIds" resultType="com.huake.erp.product.entity.PdHandbook">
+        SELECT ph.id,
+        ph.related_id,
+        ph.file_code,
+        ph.file_name,
+        ph.status,
+        ph.delete_flag,
+        ph.tenant_id,
+        ph.create_by,
+        ph.create_name,
+        ph.create_time,
+        ph.update_by,
+        ph.update_time,
+        ph.org_id
+        FROM pd_handbook ph
+        LEFT JOIN pd_handbook_category phc ON phc.handbook_id = ph.id
+        LEFT JOIN doc_category_authorize dca ON phc.handbook_id = dca.dept_or_user_id
+        WHERE dca.id IS NOT NULL
+        AND dca.org_id = #{orgId}
+        <if test="categoryIds != null and categoryIds.size() > 0">
+            AND phc.category_id IN
+            <foreach collection="categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        GROUP BY ph.id
+    </select>
+</mapper>

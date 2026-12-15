@@ -1,0 +1,410 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.inq.InqSaleInquiryMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.inq.InqSaleInquiry">
+        <id column="inquiry_id" property="inquiryId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="sheet_code" property="sheetCode" />
+        <result column="sheet_time" property="sheetTime" />
+        <result column="sheet_status" property="sheetStatus" />
+        <result column="completed_date" property="completedDate" />
+        <result column="quotation_status" property="quotationStatus" />
+        <result column="total_product_count" property="totalProductCount" />
+        <result column="quoted_product_count" property="quotedProductCount" />
+        <result column="quoted_count" property="quotedCount" />
+        <result column="pur_inquiry_id" property="purInquiryId" />
+        <result column="pur_inquiry_code" property="purInquiryCode" />
+        <result column="quotation_validity" property="quotationValidity" />
+        <result column="customer_id" property="customerId" />
+        <result column="original_customer_id" property="originalCustomerId" />
+        <result column="customer_name" property="customerName" />
+        <result column="customer_code" property="customerCode" />
+        <result column="deal_status" property="dealStatus" />
+        <result column="country_id" property="countryId" />
+        <result column="country_name" property="countryName" />
+        <result column="settlement_method_id" property="settlementMethodId" />
+        <result column="abbreviation" property="abbreviation" />
+        <result column="settlement_method_cn_name" property="settlementMethodCnName" />
+        <result column="currency_id" property="currencyId" />
+        <result column="currency_name" property="currencyName" />
+        <result column="delivery_date_type" property="deliveryDateType" />
+        <result column="delivery_date" property="deliveryDate" />
+        <result column="delivery_day" property="deliveryDay" />
+        <result column="org_id" property="orgId" />
+        <result column="prepared_by" property="preparedBy" />
+        <result column="prepared_name" property="preparedName" />
+        <result column="source" property="source" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        inq.delete_flag,
+        inq.tenant_id,
+        inq.create_by,
+        inq.create_time,
+        inq.update_by,
+        inq.update_time,
+        inq.inquiry_id,
+        inq.sheet_code,
+        inq.sheet_time,
+        inq.sheet_status,
+        inq.completed_date,
+        inq.quotation_status,
+        inq.total_product_count,
+        inq.quoted_product_count,
+        inq.quoted_count,
+        inq.pur_inquiry_id,
+        inq.pur_inquiry_code,
+        inq.quotation_validity,
+        inq.customer_id,
+        inq.original_customer_id,
+        inq.customer_name,
+        inq.customer_code,
+        ifnull(base.deal_status, inq.deal_status) as deal_status,
+        inq.country_id,
+        inq.country_name,
+        inq.settlement_method_id,
+        inq.abbreviation,
+        inq.currency_id,
+        inq.currency_name,
+        inq.delivery_date_type,
+        inq.delivery_date,
+        inq.delivery_day,
+        inq.org_id,
+        inq.prepared_by,
+        inq.prepared_name,
+        inq.source,
+        CASE WHEN red.flag_id IS NULL THEN 0 ELSE 1 END AS red_flag
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.business.vo.resp.inq.InqSaleInquiryPageRespVo">
+        select
+        <include refid="Base_Column_List" />
+        from biz_inq_sale_inquiry inq
+        left join biz_bill_red_flag red on red.bill_id = inq.inquiry_id and red.user_id = #{reqVo.userId}
+        left join crm_customer_base base on inq.customer_id = base.customer_id
+        <where>
+            <include refid="base_query" />
+            <if test="reqVo.redFlag != null and reqVo.redFlag == 1">
+                and red.flag_id IS NOT NULL
+            </if>
+        </where>
+        <include refid="base_order_sql" />
+    </select>
+
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+            distinct inq.prepared_by as user_id, ifnull(us.real_name, '') as real_name
+        from biz_inq_sale_inquiry inq
+        left join sys_user us on us.user_id = inq.prepared_by
+        <where>
+            <include refid="base_query" />
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and us.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(us.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN prepared_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(us.real_name, '') = '' then 9999 else 10000 end,
+        inq.create_time desc
+    </select>
+
+    <select id="funnelParticipant" resultType="com.huake.erp.user.entity.SysUser">
+        select
+            distinct ifnull(person.user_id, -99) as user_id, ifnull(us.real_name, '') as real_name
+        from biz_inq_sale_inquiry inq
+        left join biz_inq_inquiry_person person on person.sale_inquiry_id = inq.inquiry_id
+        left join sys_user us on us.user_id = person.user_id
+        <where>
+            <include refid="base_query" />
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and us.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(us.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN person.user_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(us.real_name, '') = '' then 9999 else 10000 end,
+        inq.create_time desc
+    </select>
+    <select id="funnelCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+            distinct inq.create_by as user_id, ifnull(us.real_name, '') as real_name
+        from biz_inq_sale_inquiry inq
+        left join sys_user us on us.user_id = inq.create_by
+        <where>
+            <include refid="base_query" />
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and us.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(us.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN inq.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(us.real_name, '') = '' then 9999 else 10000 end,
+        inq.create_time desc
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select
+        count(*)
+        from
+        biz_inq_sale_inquiry inq
+        <where>
+            <if test="reqVo.orderId != null">
+                AND inq.inquiry_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND inq.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            and inq.delete_flag = 0
+        </where>
+    </select>
+    <select id="getById" resultType="com.huake.erp.business.entity.inq.InqSaleInquiry">
+        select
+            inq.delete_flag,
+            inq.tenant_id,
+            inq.create_by,
+            inq.create_time,
+            inq.update_by,
+            inq.update_time,
+            inq.inquiry_id,
+            inq.sheet_code,
+            inq.sheet_time,
+            inq.sheet_status,
+            inq.completed_date,
+            inq.quotation_status,
+            inq.total_product_count,
+            inq.quoted_product_count,
+            inq.quoted_count,
+            inq.pur_inquiry_id,
+            inq.pur_inquiry_code,
+            inq.quotation_validity,
+            inq.customer_id,
+            inq.original_customer_id,
+            inq.customer_name,
+            inq.customer_code,
+            ifnull(base.deal_status, inq.deal_status) as deal_status,
+            inq.country_id,
+            inq.country_name,
+            inq.settlement_method_id,
+            inq.settlement_method_cn_name,
+            inq.abbreviation,
+            inq.currency_id,
+            inq.currency_name,
+            inq.delivery_date_type,
+            inq.delivery_date,
+            inq.delivery_day,
+            inq.org_id,
+            inq.prepared_by,
+            inq.prepared_name,
+            inq.source
+        from biz_inq_sale_inquiry inq
+        left join crm_customer_base base on inq.customer_id = base.customer_id
+        <where>
+            inq.inquiry_id = #{inquiryId}
+            and inq.delete_flag = 0
+        </where>
+    </select>
+
+    <!--模糊搜索以及漏斗查询sql-->
+    <sql id="base_query">
+        inq.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            and inq.org_id = #{reqVo.orgId}
+        </if>
+        <include refid="permission_sql" />
+        <if test="reqVo.sheetTimeStart != null">
+            and inq.sheet_time >= #{reqVo.sheetTimeStart}
+        </if>
+        <if test="reqVo.sheetTimeEnd != null">
+            and inq.sheet_time <![CDATA[ <= ]]> #{reqVo.sheetTimeEnd}
+        </if>
+        <if test="reqVo.sheetStatusList != null and reqVo.sheetStatusList.size() > 0">
+            and inq.sheet_status in
+            <foreach item="item" collection="reqVo.sheetStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and inq.prepared_by in
+            <foreach item="item" collection="reqVo.preparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.quotationStatusList != null and reqVo.quotationStatusList.size() > 0">
+            and inq.quotation_status in
+            <foreach item="item" collection="reqVo.quotationStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.dealStatusList != null and reqVo.dealStatusList.size() > 0">
+            and (IFNULL(base.deal_status, inq.deal_status) in
+            <foreach item="item"
+                     collection="reqVo.dealStatusList"
+                     separator=","
+                     open="("
+                     close=")"
+                     index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.dealStatusList.contains('-99')">
+                or IFNULL(base.deal_status, inq.deal_status) is null
+                or IFNULL(base.deal_status, inq.deal_status) = ''
+            </if>)
+        </if>
+        <if test="reqVo.participantList != null and reqVo.participantList.size() > 0">
+            and inq.inquiry_id in (
+                select person.sale_inquiry_id
+                from biz_inq_inquiry_person person
+                <where>
+                    person.user_id in
+                    <foreach item="item" collection="reqVo.participantList" separator="," open="(" close=")" index="">
+                        #{item}
+                    </foreach>
+                </where>
+                <if test="reqVo.participantList.contains(-99L)">
+                    union all
+                    select inquiry_id
+                    from biz_inq_sale_inquiry
+                    <where>
+                        inquiry_id not in (select distinct sale_inquiry_id from biz_inq_inquiry_person)
+                    </where>
+                </if>
+            )
+        </if>
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            and inq.create_by in
+            <foreach item="item" collection="reqVo.createByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <include refid="base_like_query" />
+    </sql>
+
+    <!--模糊查询sql-->
+    <sql id="base_like_query">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+                inq.sheet_code like concat('%', #{reqVo.keyword}, '%')
+                or exists(
+                    select 1
+                    from biz_inq_sale_inquiry_product_spu pspu
+                    <where>
+                        pspu.sale_inquiry_id = inq.inquiry_id
+                        and pspu.is_quoted != 2
+                        and (
+                        pspu.pd_cn_name like concat('%', #{reqVo.keyword}, '%')
+                        or pspu.pd_cn_model like concat('%', #{reqVo.keyword}, '%')
+                        )
+                    </where>
+                )
+                or inq.customer_name like concat('%', #{reqVo.keyword}, '%')
+                or inq.customer_code like concat('%', #{reqVo.keyword}, '%')
+                or inq.prepared_name like concat('%', #{reqVo.keyword}, '%')
+                or exists(
+                    select 1
+                    from biz_inq_inquiry_person person
+                    inner join sys_user pus on person.user_id = pus.user_id
+                    <where>
+                        person.sale_inquiry_id = inq.inquiry_id
+                        and pus.real_name like concat('%', #{reqVo.keyword}, '%')
+                    </where>
+                )
+                or exists(
+                    select 1
+                    from sys_contact contact
+                    <where>
+                        inq.customer_id = contact.module_id
+                        and contact.module_name = 'customer'
+                        and contact.contact_name like concat('%', #{reqVo.keyword}, '%')
+                        and contact.delete_flag = 0
+                    </where>
+                )
+            )
+        </if>
+    </sql>
+
+    <!--排序sql-->
+    <sql id="base_order_sql">
+        order by
+        <if test="reqVo.quotationCountSort != null and reqVo.quotationCountSort == 'asc'">
+            inq.quoted_count asc,
+        </if>
+        <if test="reqVo.quotationCountSort != null and reqVo.quotationCountSort == 'desc'">
+            inq.quoted_count desc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'asc'">
+            inq.create_time asc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'desc'">
+            inq.create_time desc,
+        </if>
+        <if test="reqVo.updateTimeSort != null and reqVo.updateTimeSort == 'asc'">
+            inq.update_time asc,
+        </if>
+        <if test="reqVo.updateTimeSort != null and reqVo.updateTimeSort == 'desc'">
+            inq.update_time desc,
+        </if>
+        <if test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'asc'">
+            inq.sheet_time asc,
+        </if>
+        <if test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'desc'">
+            inq.sheet_time desc,
+        </if>
+        inq.sheet_status,
+        inq.update_time desc,
+        inq.sheet_time,
+        inq.sheet_time desc
+    </sql>
+
+    <!--权限sql-->
+    <sql id="permission_sql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            AND (
+                inq.prepared_by IN
+                <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                OR inq.create_by IN
+                <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            )
+        </if>
+    </sql>
+</mapper>

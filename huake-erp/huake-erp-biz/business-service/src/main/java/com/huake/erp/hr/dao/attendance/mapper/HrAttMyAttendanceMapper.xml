@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttMyAttendanceMapper">
+    <resultMap id="day_application" type="com.huake.erp.hr.vo.resp.attendance.HrAttMyApplicationGroupRespVo" autoMapping="true">
+        <id column="apply_id" property="applyId"/>
+        <result column="start_time" property="startTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="end_time" property="endTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <!-- 不连接覆盖或行程明细，只按EXISTS判断归属，确保每张申请一条；时长直接读取单据快照。 -->
+    <select id="selectDayApplications" resultMap="day_application">
+        SELECT a.id AS apply_id, a.apply_type, a.source, l.leave_type_id, l.leave_type_name, a.start_time, a.end_time,
+               CASE a.apply_type WHEN 1 THEN l.duration_text WHEN 2 THEN o.duration_text
+                    WHEN 3 THEN t.duration_text WHEN 4 THEN ot.duration_text END AS duration_text
+        FROM hr_att_apply a
+        LEFT JOIN hr_att_leave l ON l.apply_id = a.id AND l.org_id = a.org_id AND a.apply_type = 1
+        LEFT JOIN hr_att_out o ON o.apply_id = a.id AND o.org_id = a.org_id AND a.apply_type = 2
+        LEFT JOIN hr_att_travel t ON t.apply_id = a.id AND t.org_id = a.org_id AND a.apply_type = 3
+        LEFT JOIN hr_att_overtime ot ON ot.apply_id = a.id AND ot.org_id = a.org_id AND a.apply_type = 4
+        WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId} AND a.user_id = #{userId}
+          AND a.business_status = 3 AND a.apply_type IN (1, 2, 3, 4)
+          AND <include refid="com.huake.erp.hr.dao.attendance.HrAttApplyMapper.display_application_day_match"/>
+        ORDER BY a.start_time, a.id
+    </select>
+
+    <select id="selectExtraSummary" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttMyMonthSummaryRespVo">
+        SELECT COALESCE(SUM(CASE WHEN e.field_flag = 1 AND e.count_result_flag = 1 AND e.event_type IN (1, 2)
+                   AND EXISTS (
+                       SELECT 1
+                       FROM hr_att_day_node n
+                       JOIN hr_att_day_result d ON d.org_id = n.org_id AND d.employee_id = n.employee_id
+                           AND d.user_id = n.user_id AND d.attendance_date = n.attendance_date
+                           AND d.group_version_id &lt;=&gt; n.group_version_id
+                       WHERE n.org_id = e.org_id AND n.employee_id = e.employee_id AND n.user_id = e.user_id
+                           AND n.attendance_date = e.attendance_date AND n.evidence_id = e.id AND n.evidence_type = 3
+                           AND n.valid_flag = 1 AND COALESCE(n.exempt_flag, 0) = 0 AND n.node_scene = 1
+                           AND n.shift_scheduled_time IS NOT NULL
+                   ) THEN 1 ELSE 0 END), 0) AS field_punch_count,
+               COALESCE(SUM(CASE WHEN e.event_type = 3 THEN 1 ELSE 0 END), 0) AS patch_count,
+               (SELECT COALESCE(SUM(t.half_days), 0) * 0.5 FROM (
+                    SELECT a.id, r.attendance_date,
+                           MAX(CASE WHEN s.start_date &lt; r.attendance_date OR s.start_half = 1 THEN 1 ELSE 0 END)
+                           + MAX(CASE WHEN s.end_date &gt; r.attendance_date OR s.end_half = 2 THEN 1 ELSE 0 END) AS half_days
+                    FROM hr_att_apply a
+                    JOIN hr_att_travel_segment s ON s.apply_id = a.id AND s.org_id = a.org_id
+                    JOIN hr_att_day_result r ON r.employee_id = a.employee_id AND r.user_id = a.user_id AND r.org_id = a.org_id
+                        AND r.attendance_date BETWEEN s.start_date AND s.end_date
+                    WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId} AND a.user_id = #{userId}
+                        AND a.apply_type = 3 AND a.business_status = 3 AND a.source = 1 AND r.source = 1
+                        AND r.attendance_date &gt;= #{from} AND r.attendance_date &lt; #{to}
+                    GROUP BY a.id, r.attendance_date
+               ) t) AS travel_days
+        FROM hr_att_punch_event e
+        WHERE e.org_id = #{orgId} AND e.employee_id = #{employeeId} AND e.user_id = #{userId}
+            AND e.valid_status = 1 AND e.attendance_date &gt;= #{from} AND e.attendance_date &lt; #{to}
+    </select>
+    <!-- 只有单日、已通过的导入整单可直接补充；跨日时长没有分日依据时不能重复累计。 -->
+    <select id="selectApplicationDurationDays" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttImportedDayDurationDto">
+        SELECT DATE(a.start_time) AS biz_date, a.apply_type,
+               SUM(a.duration_minutes) AS minutes,
+               SUM(t.duration_half_days) * 0.5 AS travel_days
+        FROM hr_att_apply a
+        LEFT JOIN hr_att_travel t ON t.apply_id = a.id AND t.org_id = a.org_id AND a.apply_type = 3
+        WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId} AND a.user_id = #{userId}
+          AND a.source = 2 AND a.business_status = 3 AND a.apply_type IN (2, 3, 4)
+          AND a.start_time &gt;= #{from} AND a.start_time &lt; #{to} AND a.end_time &gt; a.start_time
+          AND a.end_time &lt;= DATE_ADD(DATE(a.start_time), INTERVAL 1 DAY)
+        GROUP BY DATE(a.start_time), a.apply_type
+    </select>
+
+    <!-- 日总分钟优先；分类依赖冻结覆盖及来源快照，不把一天总量重复分配给多个假期。 -->
+    <select id="selectLeaves" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttMyLeaveStatRespVo">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.imported_leave_entries"/>,
+        typed_days AS (
+            SELECT f.tenant_id, f.biz_date, f.leave_type_id, MAX(f.leave_type_name) AS leave_type_name,
+                   SUM(f.minutes) AS minutes
+            FROM (<include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.confirm_leave_day_facts"/>) f
+            GROUP BY f.tenant_id, f.biz_date, f.leave_type_id, CASE WHEN f.leave_type_id IS NULL THEN f.leave_type_name END
+        ), day_totals AS (
+            SELECT tenant_id, biz_date, COUNT(*) AS type_count, SUM(minutes) AS minutes
+            FROM typed_days GROUP BY tenant_id, biz_date
+        ), resolved_days AS (
+            SELECT f.tenant_id, f.leave_type_id, f.leave_type_name,
+                   CASE WHEN r.leave_minutes IS NULL THEN f.minutes
+                        WHEN r.leave_minutes = 0 THEN 0
+                        WHEN totals.type_count = 1 THEN r.leave_minutes
+                        WHEN r.leave_minutes = totals.minutes THEN f.minutes END AS minutes
+            FROM typed_days f
+            INNER JOIN day_totals totals ON totals.biz_date = f.biz_date AND totals.tenant_id = f.tenant_id
+            LEFT JOIN hr_att_day_result r ON r.org_id = #{orgId} AND r.user_id = #{userId}
+                AND r.employee_id = #{employeeId} AND r.attendance_date = f.biz_date
+        )
+        SELECT leave_type_id, MAX(leave_type_name) AS leave_type_name,
+               ROUND(SUM(minutes) / 60, 2) AS duration_hours,
+               MAX(CASE WHEN minutes IS NULL THEN 1 ELSE 0 END) AS incomplete
+        FROM resolved_days
+        GROUP BY leave_type_id, CASE WHEN leave_type_id IS NULL THEN leave_type_name END
+        ORDER BY leave_type_id, leave_type_name
+    </select>
+</mapper>

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.PerfEvaluationFunnelMapper">
+
+    <select id="getMyEvaluation" resultType="java.lang.String">
+        <include refid="distinct_column_sql">
+            <property name="column" value="${paramVo.columnName}"/>
+        </include>
+        <where>
+            <if test="paramVo.userId != null">
+                and eval.assessor_id = #{paramVo.userId}
+                and eval.appraiser_id = #{paramVo.userId}
+            </if>
+            <include refid="base_where_sql"/>
+            and eval.evaluation_status in (0, 1)
+        </where>
+        <include refid="order_sort" />
+    </select>
+
+    <select id="getToBeEvaluation" resultType="java.lang.String">
+        <include refid="distinct_column_sql">
+            <property name="column" value="${paramVo.columnName}"/>
+        </include>
+        <where>
+            <if test="paramVo.userId != null">
+                and eval.appraiser_id = #{paramVo.userId}
+                and eval.assessor_id != #{paramVo.userId}
+            </if>
+            <include refid="base_where_sql"/>
+            and eval.evaluation_status in (0, 1)
+        </where>
+        <include refid="order_sort" />
+    </select>
+
+    <select id="getEvaluation" resultType="java.lang.String">
+        <include refid="distinct_column_sql">
+            <property name="column" value="${paramVo.columnName}"/>
+        </include>
+        <where>
+            ${paramVo.params.dataScope}
+            <include refid="base_where_sql"/>
+        </where>
+        <include refid="order_sort" />
+    </select>
+
+    <!--局部开始日期-->
+    <sql id="distinct_column_sql">
+        select
+            distinct ifnull(nullif(${column}, ''), '空') as ${column}
+        from
+        perf_evaluation eval, perf_scheme_base base
+    </sql>
+
+    <sql id="order_sort">
+        order by
+        case when ${paramVo.columnName} = ''
+            then 0
+            else 1
+        end,
+        ${paramVo.columnName}
+    </sql>
+
+    <!-- 基础查询条件 -->
+    <sql id="base_where_sql">
+        and eval.scheme_id = base.id
+        and eval.org_id = #{paramVo.orgId}
+        <if test="paramVo.startDate != null">
+            and eval.create_time >= #{paramVo.startDate}
+        </if>
+        <if test="paramVo.endDate != null">
+            and eval.create_time &lt;= #{paramVo.endDate}
+        </if>
+        <if test="paramVo.evaluationStatusList != null and paramVo.evaluationStatusList.size() > 0">
+            and eval.evaluation_status in
+            <foreach collection="paramVo.evaluationStatusList" item="evaluationStatus" open="(" close=")" separator=",">
+                #{evaluationStatus}
+            </foreach>
+        </if>
+        <if test="paramVo.keyword != null and paramVo.keyword != ''">
+            and (
+                eval.evaluation_name like concat('%', #{paramVo.keyword}, '%')
+                or exists (
+                    select 1 from sys_user us
+                    <where>
+                        us.user_id in (eval.assessor_id, eval.appraiser_id)
+                        and us.real_name like concat('%', #{paramVo.keyword}, '%')
+                    </where>
+                )
+                or base.cycle_time_str like concat('%', #{paramVo.keyword}, '%')
+                or eval.evaluation_code like concat('%', #{paramVo.keyword}, '%')
+            )
+        </if>
+        and eval.delete_flag = 0
+    </sql>
+</mapper>

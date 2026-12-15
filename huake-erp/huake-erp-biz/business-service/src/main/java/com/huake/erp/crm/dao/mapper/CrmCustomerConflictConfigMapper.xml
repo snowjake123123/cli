@@ -1,0 +1,712 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmCustomerConflictConfigMapper">
+
+    <!-- 检测客户简称重复 -->
+    <select id="checkCustomerShortNameConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'CUSTOMER_SHORT_NAME' as `field`,
+            '客户简称' as `field_name`,
+            ccb.customer_short_name as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM crm_customer_base ccb
+        WHERE ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND ccb.customer_short_name IS NOT NULL
+          AND ccb.customer_short_name != ''
+        GROUP BY ccb.customer_short_name
+        HAVING customer_count > 1
+    </select>
+
+    <sql id="split_website">
+        WITH region_temp AS (
+            SELECT
+                REGEXP_REPLACE(
+                        REGEXP_REPLACE(
+                                REGEXP_REPLACE(TRIM(jt.single_website_raw), '^(https?|ftp)://', ''),
+                                '^www\\.', ''),
+                        '/+$', '') AS single_website,
+                ccd.customer_id AS customer_id
+            FROM crm_customer_detail ccd
+                     INNER JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+                     JOIN JSON_TABLE(
+                    CONCAT('[', REPLACE(JSON_QUOTE(ccd.website), ';', '","'), ']'),
+                    '$[*]' COLUMNS ( single_website_raw VARCHAR(512) PATH '$' )
+                          ) jt
+            WHERE ccb.org_id = #{orgId}
+              AND ccb.delete_flag = 0
+              AND ccb.recycle_type = 0
+              AND ccd.delete_flag = 0
+              AND ccd.website IS NOT NULL
+              AND ccd.website != ''
+              AND jt.single_website_raw != ''
+              AND jt.single_website_raw IS NOT NULL
+        )
+    </sql>
+
+    <!-- 检测公司网址重复 -->
+    <select id="checkWebsiteConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        <include refid="split_website"/>
+        SELECT
+            'WEBSITE' as `field`,
+            '公司网址' as `field_name`,
+            single_website  as conflict_value,
+            COUNT(distinct customer_id) as customer_count
+        FROM region_temp
+        where region_temp.single_website != ''
+        AND region_temp.single_website IS NOT NULL
+        GROUP BY single_website
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测公司总机重复 -->
+    <select id="checkTelephoneConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'TELEPHONE' as `field`,
+            '公司总机' as `field_name`,
+            ccd.telephone as conflict_value,
+            COUNT(distinct ccd.customer_id) as customer_count
+        FROM crm_customer_detail ccd
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+        WHERE ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND ccd.delete_flag = 0
+          AND ccd.telephone IS NOT NULL
+          AND ccd.telephone != ''
+        GROUP BY ccd.telephone
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测证件号码重复 -->
+    <select id="checkCertificatesNoConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'CERTIFICATES_NO' as `field`,
+            '证件号码' as `field_name`,
+            ccd.certificates_no as conflict_value,
+            COUNT(distinct ccd.customer_id) as customer_count
+        FROM crm_customer_detail ccd
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+        WHERE ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND ccd.delete_flag = 0
+          AND ccd.certificates_no IS NOT NULL
+          AND ccd.certificates_no != ''
+        GROUP BY ccd.certificates_no
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测联系邮箱重复 -->
+    <select id="checkCommonMailConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'COMMON_MAIL' as `field`,
+            '联系邮箱' as `field_name`,
+            sc.common_mail as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM sys_contact sc
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE
+            sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND sc.common_mail IS NOT NULL
+          AND sc.common_mail != ''
+        GROUP BY sc.common_mail
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测备用邮箱重复 -->
+    <select id="checkAlternativeMailConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'ALTERNATIVE_MAIL' as `field`,
+            '备用邮箱' as `field_name`,
+            sc.alternative_mail as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM sys_contact sc
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE  sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND sc.alternative_mail IS NOT NULL
+          AND sc.alternative_mail != ''
+        GROUP BY sc.alternative_mail
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测联系电话重复 -->
+    <select id="checkPhoneConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'PHONE' as `field`,
+            '联系电话' as `field_name`,
+            ctfv.clean_value as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM contact_type_filed_value ctfv
+        INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND ctfv.contact_type_code = 'PHONE'
+          AND ctfv.clean_value IS NOT NULL
+          AND ctfv.clean_value != ''
+        GROUP BY ctfv.clean_value
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测固定座机重复 -->
+    <select id="checkLandlinePhoneConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'LANDLINE_PHONE' as `field`,
+            '固定座机' as `field_name`,
+            ctfv.clean_value as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM contact_type_filed_value ctfv
+        INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND ctfv.contact_type_code = 'LANDLINE_PHONE'
+          AND ctfv.clean_value IS NOT NULL
+          AND ctfv.clean_value != ''
+        GROUP BY ctfv.clean_value
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测工作电话重复 -->
+    <select id="checkWorkPhoneConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'WORK_PHONE' as `field`,
+            '工作电话' as `field_name`,
+            ctfv.clean_value as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM contact_type_filed_value ctfv
+        INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND ctfv.contact_type_code = 'WORK_PHONE'
+          AND ctfv.clean_value IS NOT NULL
+          AND ctfv.clean_value != ''
+        GROUP BY ctfv.clean_value
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测WhatsApp重复 -->
+    <select id="checkWhatsAppConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'WHATSAPP' as `field`,
+            'WhatsApp' as `field_name`,
+            ctfv.value as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM contact_type_filed_value ctfv
+        INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND ctfv.contact_type_code = 'WHATSAPP'
+          AND ctfv.value IS NOT NULL
+          AND ctfv.value != ''
+        GROUP BY ctfv.value
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测微信重复 -->
+    <select id="checkWechatConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'WECHAT' as `field`,
+            '微信' as `field_name`,
+            ctfv.value as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM contact_type_filed_value ctfv
+        INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND ctfv.contact_type_code = 'WECHAT'
+          AND ctfv.value IS NOT NULL
+          AND ctfv.value != ''
+        GROUP BY ctfv.value
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 检测Trademanager重复 -->
+    <select id="checkTradeManagerConflict" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictItemVo">
+        SELECT
+            'TRADE_MANAGER' as `field`,
+            'Trademanager' as `field_name`,
+            ctfv.value as conflict_value,
+            COUNT(distinct ccb.customer_id) as customer_count
+        FROM contact_type_filed_value ctfv
+        INNER JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+        WHERE sc.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND sc.delete_flag = 0
+          AND sc.contact_status = 0
+          AND sc.module_name = 'Customer'
+          AND ctfv.contact_type_code = 'TRADE_MANAGER'
+          AND ctfv.value IS NOT NULL
+          AND ctfv.value != ''
+        GROUP BY ctfv.value
+        HAVING customer_count > 1
+    </select>
+
+    <!-- 查询客户主表重复扫描明细 -->
+    <select id="selectBaseDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+        WITH base_source AS (
+            SELECT
+                'CUSTOMER_SHORT_NAME' AS fieldCode,
+                ccb.customer_short_name AS conflictValue,
+                ccb.customer_id AS customerId
+            FROM crm_customer_base ccb
+            WHERE ccb.org_id = #{orgId}
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.delete_flag = 0
+              AND ccb.recycle_type = 0
+              AND ccb.customer_short_name IS NOT NULL
+              AND ccb.customer_short_name != ''
+        ),
+        base_unique AS (
+            SELECT DISTINCT fieldCode, conflictValue, customerId
+            FROM base_source
+        ),
+        base_duplicate AS (
+            SELECT fieldCode, conflictValue
+            FROM base_unique
+            GROUP BY fieldCode, conflictValue
+            HAVING COUNT(*) > 1
+        )
+        SELECT bu.fieldCode, bu.conflictValue, bu.customerId
+        FROM base_unique bu
+        INNER JOIN base_duplicate bd
+            ON bd.fieldCode = bu.fieldCode
+           AND bd.conflictValue = bu.conflictValue
+    </select>
+
+    <!-- 查询客户总机重复扫描明细 -->
+    <select id="selectTelephoneDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+        SELECT
+            'TELEPHONE' AS fieldCode,
+            source.conflictValue,
+            source.customerId
+        FROM (
+            SELECT
+                ccd.telephone AS conflictValue,
+                ccb.customer_id AS customerId
+            FROM crm_customer_detail ccd FORCE INDEX (idx_dup_detail_telephone)
+            STRAIGHT_JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+            WHERE ccd.tenant_id = #{tenantId}
+              AND ccd.delete_flag = 0
+              AND ccd.telephone IS NOT NULL
+              AND ccd.telephone != ''
+              AND ccb.org_id = #{orgId}
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.delete_flag = 0
+              AND ccb.recycle_type = 0
+            GROUP BY ccd.telephone, ccb.customer_id
+        ) source
+        INNER JOIN (
+            SELECT
+                ccd.telephone AS conflictValue
+            FROM crm_customer_detail ccd FORCE INDEX (idx_dup_detail_telephone)
+            STRAIGHT_JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+            WHERE ccd.tenant_id = #{tenantId}
+              AND ccd.delete_flag = 0
+              AND ccd.telephone IS NOT NULL
+              AND ccd.telephone != ''
+              AND ccb.org_id = #{orgId}
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.delete_flag = 0
+              AND ccb.recycle_type = 0
+            GROUP BY ccd.telephone
+            HAVING COUNT(DISTINCT ccb.customer_id) > 1
+        ) duplicate_value
+            ON duplicate_value.conflictValue = source.conflictValue
+    </select>
+
+    <!-- 查询客户证件号重复扫描明细 -->
+    <select id="selectCertificatesNoDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+        SELECT
+            'CERTIFICATES_NO' AS fieldCode,
+            source.conflictValue,
+            source.customerId
+        FROM (
+            SELECT
+                ccd.certificates_no AS conflictValue,
+                ccb.customer_id AS customerId
+            FROM crm_customer_detail ccd FORCE INDEX (idx_dup_detail_certificates)
+            STRAIGHT_JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+            WHERE ccd.tenant_id = #{tenantId}
+              AND ccd.delete_flag = 0
+              AND ccd.certificates_no IS NOT NULL
+              AND ccd.certificates_no != ''
+              AND ccb.org_id = #{orgId}
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.delete_flag = 0
+              AND ccb.recycle_type = 0
+            GROUP BY ccd.certificates_no, ccb.customer_id
+        ) source
+        INNER JOIN (
+            SELECT
+                ccd.certificates_no AS conflictValue
+            FROM crm_customer_detail ccd FORCE INDEX (idx_dup_detail_certificates)
+            STRAIGHT_JOIN crm_customer_base ccb ON ccb.customer_id = ccd.customer_id
+            WHERE ccd.tenant_id = #{tenantId}
+              AND ccd.delete_flag = 0
+              AND ccd.certificates_no IS NOT NULL
+              AND ccd.certificates_no != ''
+              AND ccb.org_id = #{orgId}
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.delete_flag = 0
+              AND ccb.recycle_type = 0
+            GROUP BY ccd.certificates_no
+            HAVING COUNT(DISTINCT ccb.customer_id) > 1
+        ) duplicate_value
+            ON duplicate_value.conflictValue = source.conflictValue
+    </select>
+
+    <!-- 查询客户网址重复扫描明细 -->
+    <select id="selectWebsiteDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+        WITH website_source AS (
+            SELECT
+                'WEBSITE' AS fieldCode,
+                cwn.website_norm AS conflictValue,
+                cwn.customer_id AS customerId
+            FROM crm_customer_website_clean cwn
+            INNER JOIN crm_customer_base ccb ON ccb.customer_id = cwn.customer_id
+            WHERE cwn.org_id = #{orgId}
+              AND cwn.tenant_id = #{tenantId}
+              AND cwn.website_norm IS NOT NULL
+              AND cwn.website_norm != ''
+              AND ccb.org_id = #{orgId}
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.delete_flag = 0
+              AND ccb.recycle_type = 0
+        ),
+        website_unique AS (
+            SELECT DISTINCT fieldCode, conflictValue, customerId
+            FROM website_source
+        ),
+        website_duplicate AS (
+            SELECT fieldCode, conflictValue
+            FROM website_unique
+            GROUP BY fieldCode, conflictValue
+            HAVING COUNT(*) > 1
+        )
+        SELECT wu.fieldCode, wu.conflictValue, wu.customerId
+        FROM website_unique wu
+        INNER JOIN website_duplicate wd
+            ON wd.fieldCode = wu.fieldCode
+           AND wd.conflictValue = wu.conflictValue
+    </select>
+
+    <!-- 查询常用邮箱重复扫描明细 -->
+    <select id="selectCommonMailDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+            WITH ranked_duplicate_customers AS (
+            SELECT
+                'COMMON_MAIL' AS fieldCode,
+                conflictValue,
+                customerId,
+                DENSE_RANK() OVER (PARTITION BY conflictValue ORDER BY customerId) AS dr
+            FROM (
+                SELECT
+                    sc.common_mail AS conflictValue,
+                    ccb.customer_id AS customerId
+                FROM sys_contact sc FORCE INDEX (idx_dup_contact_common)
+                STRAIGHT_JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+                  AND sc.tenant_id = #{tenantId}
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND sc.common_mail IS NOT NULL
+                  AND sc.common_mail != ''
+                  AND ccb.org_id = #{orgId}
+                  AND ccb.tenant_id = #{tenantId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                GROUP BY sc.common_mail, ccb.customer_id
+            ) source
+        )
+        SELECT fieldCode, conflictValue, customerId
+        FROM ranked_duplicate_customers
+        WHERE conflictValue IN (
+            SELECT conflictValue
+            FROM ranked_duplicate_customers
+            GROUP BY conflictValue
+            HAVING MAX(dr) > 1
+        );
+    </select>
+
+    <!-- 查询备用邮箱重复扫描明细 -->
+    <select id="selectAlternativeMailDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+        WITH ranked_duplicate_customers AS (
+            SELECT
+                'ALTERNATIVE_MAIL' AS fieldCode,
+                conflictValue,
+                customerId,
+                DENSE_RANK() OVER (PARTITION BY conflictValue ORDER BY customerId) AS dr
+            FROM (
+                SELECT
+                    sc.alternative_mail AS conflictValue,
+                    ccb.customer_id AS customerId
+                FROM sys_contact sc FORCE INDEX (idx_dup_contact_alternative)
+                STRAIGHT_JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+                WHERE sc.org_id = #{orgId}
+            AND sc.tenant_id = #{tenantId}
+            AND sc.delete_flag = 0
+            AND sc.contact_status = 0
+            AND sc.module_name = 'Customer'
+            AND sc.alternative_mail IS NOT NULL
+            AND sc.alternative_mail != ''
+            AND ccb.org_id = #{orgId}
+            AND ccb.tenant_id = #{tenantId}
+            AND ccb.delete_flag = 0
+            AND ccb.recycle_type = 0
+            GROUP BY sc.alternative_mail, ccb.customer_id
+            ) source
+        )
+        SELECT fieldCode, conflictValue, customerId
+        FROM ranked_duplicate_customers
+        WHERE conflictValue IN (
+            SELECT conflictValue
+            FROM ranked_duplicate_customers
+            GROUP BY conflictValue
+            HAVING MAX(dr) > 1
+        );
+    </select>
+
+    <!-- 查询联系人电话类扩展字段重复扫描明细 -->
+    <select id="selectContactPhoneTypeDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+        WITH base AS (
+            SELECT
+                ctfv.contact_type_code AS fieldCode,
+                ctfv.clean_value       AS conflictValue,
+                ccb.customer_id        AS customerId
+            FROM contact_type_filed_value ctfv
+            JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+            JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+            WHERE ctfv.org_id = #{orgId}
+            AND ctfv.tenant_id = #{tenantId}
+            AND ctfv.module_name = 'Customer'
+            AND ctfv.contact_type_code IN ('PHONE', 'LANDLINE_PHONE', 'WORK_PHONE')
+            AND ctfv.clean_value IS NOT NULL
+            AND ctfv.clean_value != ''
+            AND sc.org_id = #{orgId}
+            AND sc.tenant_id = #{tenantId}
+            AND sc.delete_flag = 0
+            AND sc.contact_status = 0
+            AND sc.module_name = 'Customer'
+            AND ccb.org_id = #{orgId}
+            AND ccb.tenant_id = #{tenantId}
+            AND ccb.delete_flag = 0
+            AND ccb.recycle_type = 0
+            GROUP BY ctfv.contact_type_code, ctfv.clean_value, ccb.customer_id
+        ),
+        ranked AS (
+            SELECT
+            fieldCode,
+            conflictValue,
+            customerId,
+            DENSE_RANK() OVER (PARTITION BY fieldCode, conflictValue ORDER BY customerId) AS dr
+            FROM base
+        )
+        SELECT fieldCode, conflictValue, customerId
+        FROM ranked
+        WHERE (fieldCode, conflictValue) IN (
+            SELECT fieldCode, conflictValue
+            FROM ranked
+            GROUP BY fieldCode, conflictValue
+            HAVING MAX(dr) > 1
+        );
+    </select>
+
+    <!-- 查询联系人社交类扩展字段重复扫描明细 -->
+    <select id="selectContactSocialTypeDuplicateScanItems" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateCustomerScanItemVo">
+        WITH base AS (
+            SELECT
+                ctfv.contact_type_code AS fieldCode,
+                ctfv.value             AS conflictValue,
+                ccb.customer_id        AS customerId
+            FROM contact_type_filed_value ctfv
+            JOIN sys_contact sc ON sc.contact_id = ctfv.contact_id
+            JOIN crm_customer_base ccb ON ccb.customer_id = sc.module_id
+            WHERE ctfv.org_id = #{orgId}
+            AND ctfv.tenant_id = #{tenantId}
+            AND ctfv.module_name = 'Customer'
+            AND ctfv.contact_type_code IN ('WHATSAPP', 'WECHAT', 'TRADE_MANAGER')
+            AND ctfv.value IS NOT NULL
+            AND ctfv.value != ''
+            AND sc.org_id = #{orgId}
+            AND sc.tenant_id = #{tenantId}
+            AND sc.delete_flag = 0
+            AND sc.contact_status = 0
+            AND sc.module_name = 'Customer'
+            AND ccb.org_id = #{orgId}
+            AND ccb.tenant_id = #{tenantId}
+            AND ccb.delete_flag = 0
+            AND ccb.recycle_type = 0
+            GROUP BY ctfv.contact_type_code, ctfv.value, ccb.customer_id
+        ),
+        ranked AS (
+            SELECT
+            fieldCode,
+            conflictValue,
+            customerId,
+            DENSE_RANK() OVER (PARTITION BY fieldCode, conflictValue ORDER BY customerId) AS dr
+            FROM base
+        )
+        SELECT fieldCode, conflictValue, customerId
+        FROM ranked
+        WHERE (fieldCode, conflictValue) IN (
+            SELECT fieldCode, conflictValue
+            FROM ranked
+            GROUP BY fieldCode, conflictValue
+            HAVING MAX(dr) > 1
+        );
+    </select>
+
+    <!-- 检测公司网址字段冲突（输入框失去焦点时） -->
+    <select id="countWebsite" resultType="java.lang.Long">
+        SELECT count(DISTINCT cwn.customer_id)
+        FROM crm_customer_website_clean cwn
+        INNER JOIN crm_customer_base ccb ON ccb.customer_id = cwn.customer_id
+        WHERE cwn.org_id = #{orgId}
+          AND ccb.org_id = #{orgId}
+          AND ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND cwn.website_norm IN
+          <foreach collection="websiteList" item="website" open="(" close=")" separator=",">
+              #{website}
+          </foreach>
+        <if test="excludeCustomerId != null">
+            AND cwn.customer_id != #{excludeCustomerId}
+        </if>
+    </select>
+
+    <!-- 检测单个字段冲突（输入框失去焦点时） -->
+    <select id="countSingleField" resultType="java.lang.Long">
+        SELECT count(DISTINCT ccb.customer_id)
+        FROM crm_customer_base ccb
+        <choose>
+            <!-- 客户简称 -->
+            <when test="fieldCode == 'CUSTOMER_SHORT_NAME'">
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND ccb.customer_short_name = #{fieldValue}
+                  <if test="excludeCustomerId != null">
+                      AND ccb.customer_id != #{excludeCustomerId}
+                  </if>
+            </when>
+            <!-- 公司总机 -->
+            <when test="fieldCode == 'TELEPHONE'">
+                INNER JOIN crm_customer_detail ccd ON ccd.customer_id = ccb.customer_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND ccd.telephone = #{fieldValue}
+                  <if test="excludeCustomerId != null">
+                      AND ccb.customer_id != #{excludeCustomerId}
+                  </if>
+            </when>
+            <!-- 证件号码 -->
+            <when test="fieldCode == 'CERTIFICATES_NO'">
+                INNER JOIN crm_customer_detail ccd ON ccd.customer_id = ccb.customer_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND ccd.certificates_no = #{fieldValue}
+                  <if test="excludeCustomerId != null">
+                      AND ccb.customer_id != #{excludeCustomerId}
+                  </if>
+            </when>
+            <!-- 联系邮箱 -->
+            <when test="fieldCode == 'COMMON_MAIL'">
+                INNER JOIN sys_contact sc ON sc.module_id = ccb.customer_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND sc.common_mail = #{fieldValue}
+                  <if test="excludeCustomerId != null">
+                      AND ccb.customer_id != #{excludeCustomerId}
+                  </if>
+            </when>
+            <!-- 备用邮箱 -->
+            <when test="fieldCode == 'ALTERNATIVE_MAIL'">
+                INNER JOIN sys_contact sc ON sc.module_id = ccb.customer_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND sc.alternative_mail = #{fieldValue}
+                  <if test="excludeCustomerId != null">
+                      AND ccb.customer_id != #{excludeCustomerId}
+                  </if>
+            </when>
+            <!-- 联系人扩展字段 -->
+            <when test="fieldCode == 'PHONE' or fieldCode == 'LANDLINE_PHONE' or fieldCode == 'WORK_PHONE' or fieldCode == 'WHATSAPP' or fieldCode == 'WECHAT' or fieldCode == 'TRADE_MANAGER'">
+                INNER JOIN sys_contact sc ON sc.module_id = ccb.customer_id
+                INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+                WHERE ccb.org_id = #{orgId}
+                  AND ccb.delete_flag = 0
+                  AND ccb.recycle_type = 0
+                  AND sc.delete_flag = 0
+                  AND sc.contact_status = 0
+                  AND sc.module_name = 'Customer'
+                  AND ctfv.contact_type_code = #{fieldCode}
+                  <choose>
+                      <when test="fieldCode == 'PHONE' or fieldCode == 'LANDLINE_PHONE' or fieldCode == 'WORK_PHONE'">
+                            AND ctfv.clean_value = #{fieldValue}
+                      </when>
+                      <otherwise>AND ctfv.value = #{fieldValue}</otherwise>
+                  </choose>
+                  <if test="excludeCustomerId != null">
+                      AND ccb.customer_id != #{excludeCustomerId}
+                  </if>
+            </when>
+        </choose>
+    </select>
+
+</mapper>

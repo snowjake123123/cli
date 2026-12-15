@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.SaleQuotaParamMapper">
+
+    <sql id="Base_Column_List">
+        id, `year`, user_id, dept_id, seniority_months_confirm, monthly_salary, welfare_coef, commission_coef,
+        cost_alloc_coef, avg_gross_rate, target_net_rate, growth_coef,
+        monthly_challenge_coef, labor_cost_coef, create_by, create_time,
+        update_by, update_time, delete_flag, org_id, tenant_id
+    </sql>
+    <sql id="List_Column">
+        p.id, p.`year`, p.user_id, su.real_name as userName, p.dept_id, p.dept_name,
+        (SELECT GROUP_CONCAT(p.post_name) FROM sys_user_post up
+        LEFT JOIN sys_post p ON up.post_id = p.post_id
+        WHERE up.user_id = su.user_id
+        AND p.delete_flag = 0) as postName,
+        p.seniority_months_confirm, p.last_year_receive_total_confirm, p.last_job_months_confirm, p.monthly_salary, p.welfare_coef, p.commission_coef,
+        p.cost_alloc_coef, p.post_performance_coef, p.avg_gross_rate, p.target_net_rate, p.growth_coef,
+        p.monthly_challenge_coef, p.labor_cost_coef, p.create_by, p.create_time,
+        p.update_by, p.update_time, p.delete_flag, p.org_id, p.tenant_id
+    </sql>
+    <select id="getList" resultType="com.huake.erp.business.vo.resp.SaleQuotaParamPageRespVo">
+        SELECT
+        <include refid="List_Column"/>, IFNULL(emp.status, 0) AS status
+        FROM sale_quota_param p
+        left join sys_user su ON p.user_id = su.user_id
+        LEFT JOIN sale_quota_emp emp ON emp.user_id = p.user_id
+            AND emp.dept_id = p.dept_id
+            AND emp.`year` = p.`year`
+            AND emp.org_id = p.org_id
+            AND emp.type = 1
+            AND emp.delete_flag = 0
+        <where>
+            p.delete_flag = 0 AND p.org_id = #{orgId}
+            <if test="year != null">
+                AND p.year = #{year}
+            </if>
+        </where>
+    </select>
+    <select id="selectUserByYear" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT DISTINCT p.user_id, su.real_name
+        FROM sale_quota_param p
+        left join sys_user su ON p.user_id = su.user_id
+        <where>
+            p.delete_flag = 0 AND p.`year` = #{year} AND p.dept_id = #{deptId}
+            AND p.org_id = #{orgId} AND su.delete_flag = 0 AND su.user_status = 0
+        </where>
+    </select>
+    <select id="getUserSeniority" resultType="com.huake.erp.business.vo.resp.SaleQuotaParamVo">
+        SELECT su.user_id, su.real_name as userName, su.hire_date, su.user_status, su.user_status as status,
+        (SELECT GROUP_CONCAT(p.post_name) FROM sys_user_post up
+        LEFT JOIN sys_post p ON up.post_id = p.post_id
+        WHERE up.user_id = su.user_id
+        AND p.delete_flag = 0) as postName
+        FROM sys_user su
+        <where>
+            su.delete_flag = 0
+            AND su.org_id = #{orgId}
+            AND su.user_id IN
+            <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </where>
+    </select>
+
+
+    <select id="selectDeptByYear" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        SELECT DISTINCT p.dept_id, p.dept_name
+        FROM sale_quota_param p
+        <where>
+            p.delete_flag = 0 AND p.org_id = #{orgId}
+            AND p.`year` = #{year}
+        </where>
+    </select>
+
+    <select id="selectDataScopeDeptByYear" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        SELECT DISTINCT p.dept_id, p.dept_name
+        FROM sale_quota_param p
+        <where>
+            p.delete_flag = 0 AND p.org_id = #{orgId}
+            AND p.`year` = #{year}
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+</mapper>

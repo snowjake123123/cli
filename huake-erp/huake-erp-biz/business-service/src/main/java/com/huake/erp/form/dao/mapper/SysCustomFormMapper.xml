@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.form.dao.SysCustomFormMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.form.entity.SysCustomForm">
+        <id column="id" property="id"/>
+        <result column="form_name" property="formName"/>
+        <result column="catalog_id" property="catalogId"/>
+        <result column="form_status" property="formStatus"/>
+        <result column="form_source" property="formSource"/>
+        <result column="description" property="description"/>
+        <result column="is_approval" property="isApproval"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormPageRespVo">
+        <id column="id" property="id"/>
+        <result column="form_name" property="formName"/>
+        <result column="description" property="description"/>
+        <result column="form_status" property="formStatus"/>
+        <result column="form_source" property="formSource"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <resultMap id="CreateByFunnelResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormCreateByFunnelRespVo">
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <result column="count_num" property="count"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,
+        form_name,
+        catalog_id,
+        form_status,
+        form_source,
+        description,
+        is_approval,
+        delete_flag,
+        tenant_id,
+        org_id,
+        create_by,
+        create_time,
+        update_by,
+        update_time
+    </sql>
+
+    <sql id="PageWhere">
+        f.org_id = #{orgId}
+        and f.delete_flag = 0
+        and u.delete_flag = 0
+        and exists (
+            select 1
+            from sys_custom_form_auth a
+            where a.org_id = #{orgId}
+            and a.form_id = f.id
+            and a.auth_type = 2
+            and a.delete_flag = 0
+            and (
+                <choose>
+                    <when test="maintainerReachUserIds != null and maintainerReachUserIds.size() > 0">
+                        (a.auth_target_type = 'USER'
+                        and a.auth_target_id in
+                        <foreach collection="maintainerReachUserIds" item="item" open="(" separator="," close=")">
+                            #{item}
+                        </foreach>
+                        )
+                        or (
+                            a.auth_target_type = 'ROLE'
+                            and exists (
+                                select 1
+                                from sys_user_role sur
+                                         inner join sys_user ru on ru.user_id = sur.user_id
+                                where sur.role_id = a.auth_target_id
+                                  and ru.org_id = #{orgId}
+                                  and ru.delete_flag = 0
+                                  and sur.user_id in
+                                  <foreach collection="maintainerReachUserIds" item="item" open="(" separator="," close=")">
+                                      #{item}
+                                  </foreach>
+                            )
+                        )
+                    </when>
+                    <otherwise>
+                        1 = 2
+                    </otherwise>
+                </choose>
+            )
+        )
+        <if test="record.catalogId != null">
+            and f.catalog_id = #{record.catalogId}
+        </if>
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+                f.form_name like concat('%', #{record.keyword}, '%')
+                or u.real_name like concat('%', #{record.keyword}, '%')
+            )
+        </if>
+        <if test="record.formSourceList != null and record.formSourceList.size() > 0">
+            and f.form_source in
+            <foreach collection="record.formSourceList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="record.formStatusList != null and record.formStatusList.size() > 0">
+            and f.form_status in
+            <foreach collection="record.formStatusList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+    </sql>
+
+    <select id="page" resultMap="PageResultMap">
+        select f.id,
+               f.form_name,
+               f.description,
+               f.form_status,
+               f.form_source,
+               u.real_name as create_name,
+               f.create_time
+        from sys_custom_form f
+                 left join sys_user u on u.user_id = f.create_by
+        <where>
+            <include refid="PageWhere"/>
+        </where>
+        <if test="record.createByList != null and record.createByList.size() > 0">
+            and f.create_by in
+            <foreach collection="record.createByList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        order by f.create_time desc, f.id desc
+    </select>
+
+    <select id="createByFunnel" resultMap="CreateByFunnelResultMap">
+        select f.create_by,
+               max(u.real_name) as create_name,
+               count(1) as count_num
+        from sys_custom_form f
+                 left join sys_user u on u.user_id = f.create_by
+        <where>
+            <include refid="PageWhere"/>
+        </where>
+        <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+            and u.real_name like concat('%', #{record.funnelKeyword}, '%')
+        </if>
+        group by f.create_by
+        order by count_num desc, create_name asc
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from sys_custom_form f
+        left join sys_user u on u.user_id = f.create_by
+        <where>
+            <if test="id != null">
+                f.id = #{id} and
+            </if>
+            <include refid="PageWhere"/>
+        </where>
+    </select>
+
+</mapper>

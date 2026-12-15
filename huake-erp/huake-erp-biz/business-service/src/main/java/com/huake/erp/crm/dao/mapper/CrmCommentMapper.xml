@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmCommentMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.vo.resp.CrmCommentPageVo">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="customerId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="commentContent" column="comment_content" jdbcType="VARCHAR"/>
+        <result property="userAvatar" column="userAvatar" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="createName" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateName" column="updateName" jdbcType="VARCHAR"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="commonSql">
+        SELECT cc.id,
+               cc.customer_id,
+               cc.comment_content,
+               cc.delete_flag,
+               cc.create_by,
+               u1.real_name as createName,
+               cc.create_time,
+               cc.update_by,
+               u2.real_name as updateName,
+               cc.update_time
+        FROM crm_comment cc
+                 left join sys_user u1 on cc.create_by = u1.user_id
+                 left join sys_user u2 on cc.update_by = u2.user_id
+    </sql>
+
+    <!-- 分页查询列表 -->
+    <select id="page" resultMap="BaseResultMap">
+        <include refid="commonSql"/>
+        <where>
+            <if test="comment.customerId != null">
+                AND cc.customer_id = #{comment.customerId}
+            </if>
+            AND cc.delete_flag = 0
+        </where>
+        ORDER BY cc.create_time DESC
+    </select>
+
+    <!-- 查询全部列表 -->
+    <select id="findAll" resultMap="BaseResultMap">
+        <include refid="commonSql"/>
+        <where>
+            <if test="comment.customerId != null">
+                AND cc.customer_id = #{comment.customerId}
+            </if>
+            and cc.delete_flag = 0
+        </where>
+        ORDER BY cc.create_time DESC
+    </select>
+
+    <!-- 根据id查询单条记录 -->
+    <select id="findById" resultMap="BaseResultMap">
+        <include refid="commonSql"/>
+        WHERE cc.delete_flag = 0
+        AND cc.id = #{id}
+    </select>
+
+    <!-- 根据客户ids批量删除客户相关点评 -->
+    <update id="batchDeleteByCustomerId">
+        UPDATE crm_comment cc
+        SET cc.delete_flag = 1
+        WHERE cc.customer_id in
+        <foreach collection="customerIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+</mapper>

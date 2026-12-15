@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsOutputInvoiceRelationOrderProductMapper">
+
+    <delete id="physicalDelProducts">
+        DELETE FROM fms_output_invoice_relation_order_product WHERE invoice_id = #{invoiceId} and invoice_source = #{invoiceType};
+    </delete>
+
+    <select id="selectPdHistoryProductNum" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceRelationOrderProductNumResp">
+        SELECT
+            order_id,
+            bpss2.sku_pd_id,
+            CONCAT(IFNULL(order_id, ''),'-', IFNULL(bpss2.sku_pd_id, '')) as key_str,
+            IFNULL(SUM(CASE
+                WHEN fii.bill_status = 3  THEN invoicing_num
+                WHEN fii.bill_status IN (1, 2) THEN foirop.unvoiced_num
+                ELSE 0
+            end), 0) as product_num
+        FROM
+            fms_output_invoice_relation_order_product foirop
+        LEFT JOIN fms_input_invoice fii on fii.invoice_id = foirop.invoice_id
+        LEFT JOIN biz_product_spu_snapshot bpss on foirop.spu_snapshot_id = bpss.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bpss2 on bpss2.sku_snapshot_id = foirop.sku_snapshot_id
+        where order_id in
+        <foreach collection="purchaseIds" item="purchaseId" index="index" open="(" close=")" separator=",">
+            #{purchaseId}
+        </foreach>
+        AND fii.bill_status != 5
+        HAVING product_num > 0
+        GROUP BY order_id, bpss2.sku_pd_id;
+    </select>
+    <select id="getAllProducts"  resultType="com.huake.erp.fms.entity.FmsOutputInvoiceRelationOrderProduct">
+        SELECT *
+        FROM fms_output_invoice_relation_order_product
+        WHERE invoice_source = 49
+    </select>
+
+    <select id="getAllProductsAmdSaleOrderId"  resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceRelationOrderProductResp">
+        SELECT foirop.*, fiiro.sale_order_id
+        FROM fms_output_invoice_relation_order_product foirop
+                 LEFT JOIN fms_input_invoice_relation_order fiiro on  foirop.order_id = fiiro.source_order_id
+        where foirop.invoice_source = 50 and foirop.invoice_id = fiiro.invoice_id;
+    </select>
+
+    <update id="updateProductSnapshot">
+        <foreach collection="products" item="item" index="index" separator=";">
+            update fms_output_invoice_relation_order_product set spu_snapshot_id = #{item.spuSnapshotId}
+            where id = #{item.id}
+        </foreach>
+    </update>
+
+    <update id="updateProductSpuAndSkuSnapshot">
+        <foreach collection="products" item="item" index="index" separator=";">
+            update fms_output_invoice_relation_order_product set spu_snapshot_id = #{item.spuSnapshotId}, sku_snapshot_id = #{item.skuSnapshotId}
+            where id = #{item.id}
+        </foreach>
+    </update>
+    <select id="getOutputProductsByInvoiceId" resultType="com.huake.erp.fms.entity.FmsOutputInvoiceRelationOrderProduct">
+        SELECT foirop.id,
+               order_id,
+               order_code,
+               invoice_id,
+               invoice_source,
+               bpss.spu_snapshot_id,
+               bpss.pd_id,
+               bpss.pd_code,
+               foirop.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               unit_price,
+               count,
+               giveaway_count,
+               unvoiced_num,
+               giveaway_unvoiced_num,
+               foirop.meter_unit_name,
+               amount,
+               invoicing_num,
+               giveaway_invoicing_num,
+               billing_amount,
+               tax_rate_cn_name,
+               tax_rate,
+               tax_amount,
+               total_price_tax
+        FROM fms_output_invoice_relation_order_product foirop
+                 LEFT JOIN biz_product_spu_snapshot bpss on foirop.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE invoice_source =  #{invoiceSource} AND foirop.is_relation = 1 AND invoice_id = #{invoiceId}
+    </select>
+
+    <select id="getOutputAllProductsBySourceId" resultType="com.huake.erp.fms.entity.FmsOutputInvoiceRelationOrderProduct">
+        SELECT foirop.id,
+               order_id,
+               order_code,
+               invoice_id,
+               invoice_source,
+               bpss.spu_snapshot_id,
+               bpss.pd_id,
+               bpss.pd_code,
+               foirop.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               unit_price,
+               count,
+               giveaway_count,
+               unvoiced_num,
+               giveaway_unvoiced_num,
+               foirop.meter_unit_name,
+               amount,
+               invoicing_num,
+               giveaway_invoicing_num,
+               billing_amount,
+               tax_rate_cn_name,
+               tax_rate,
+               tax_amount,
+               total_price_tax
+        FROM fms_output_invoice_relation_order_product foirop
+                 LEFT JOIN biz_product_spu_snapshot bpss on foirop.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE invoice_source =  #{invoiceSource} AND invoice_id = #{invoiceId}
+    </select>
+
+    <select id="getInputProductsByInvoiceId" resultType="com.huake.erp.fms.entity.FmsOutputInvoiceRelationOrderProduct">
+        SELECT foirop.id,
+               order_id,
+               order_code,
+               invoice_id,
+               invoice_source,
+               bpss.spu_snapshot_id,
+               bpss.pd_id,
+               bpss.pd_code,
+               IFNULL(foirop.pd_cn_name, bpss.pd_cn_name) as pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               bpss2.sku_snapshot_id,
+               bpss2.sku_pd_id,
+               bpss2.sku_pd_code,
+               unit_price,
+               count,
+               giveaway_count,
+               unvoiced_num,
+               giveaway_unvoiced_num,
+               foirop.meter_unit_name,
+               amount,
+               invoicing_num,
+               giveaway_invoicing_num,
+               billing_amount,
+               tax_rate_cn_name,
+               tax_rate,
+               tax_amount,
+               total_price_tax
+        FROM fms_output_invoice_relation_order_product foirop
+                 LEFT JOIN biz_product_spu_snapshot bpss on foirop.spu_snapshot_id = bpss.spu_snapshot_id
+                 LEFT JOIN biz_product_sku_snapshot bpss2 on bpss2.sku_snapshot_id = foirop.sku_snapshot_id
+        WHERE invoice_source =  #{invoiceSource} AND foirop.is_relation = 1 AND invoice_id = #{invoiceId}
+        order by order_id;
+    </select>
+
+    <select id="getInputAllProductsBySourceId" resultType="com.huake.erp.fms.entity.FmsOutputInvoiceRelationOrderProduct">
+        SELECT foirop.id,
+               order_id,
+               order_code,
+               invoice_id,
+               invoice_source,
+               bpss.spu_snapshot_id,
+               bpss.pd_id,
+               bpss.pd_code,
+               IFNULL(foirop.pd_cn_name, bpss.pd_cn_name) as pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               bpss2.sku_pd_id,
+               bpss2.sku_pd_code,
+               unit_price,
+               count,
+               giveaway_count,
+               unvoiced_num,
+               giveaway_unvoiced_num,
+               foirop.meter_unit_name,
+               amount,
+               invoicing_num,
+               giveaway_invoicing_num,
+               billing_amount,
+               tax_rate_cn_name,
+               tax_rate,
+               tax_amount,
+               total_price_tax
+        FROM fms_output_invoice_relation_order_product foirop
+                 LEFT JOIN biz_product_spu_snapshot bpss on foirop.spu_snapshot_id = bpss.spu_snapshot_id
+                 LEFT JOIN biz_product_sku_snapshot bpss2 on bpss2.sku_snapshot_id = foirop.sku_snapshot_id
+        WHERE invoice_source =  #{invoiceSource} AND invoice_id = #{invoiceId}
+        order by order_id;
+    </select>
+
+</mapper>

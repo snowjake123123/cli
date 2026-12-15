@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysMeteringUnitMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysMeteringUnit">
+        <!--@Table sys_metering_unit-->
+        <id property="unitId" column="unit_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="unitNameCn" column="unit_name_cn" jdbcType="VARCHAR"/>
+        <result property="unitNameEn" column="unit_name_en" jdbcType="VARCHAR"/>
+        <result property="unitSymbol" column="unit_symbol" jdbcType="VARCHAR"/>
+        <result property="minRatio" column="min_ratio" jdbcType="DECIMAL"/>
+        <!--        <result property="unitType" column="unit_type" jdbcType="INTEGER"/>-->
+        <result property="unitTypeName" column="unit_type_name" jdbcType="VARCHAR"/>
+        <result property="unitStatus" column="unit_status" jdbcType="INTEGER"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="isBuildIn" column="is_build_in" jdbcType="BOOLEAN"/>
+    </resultMap>
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.model.system.vo.resp.SysMeteringUnitPageVo">
+        <!--@Table sys_metering_unit-->
+        <id property="unitId" column="unit_id" jdbcType="BIGINT"/>
+        <result property="unitNameCn" column="unit_name_cn" jdbcType="VARCHAR"/>
+        <result property="unitNameEn" column="unit_name_en" jdbcType="VARCHAR"/>
+        <result property="unitSymbol" column="unit_symbol" jdbcType="VARCHAR"/>
+        <result property="minRatio" column="min_ratio" jdbcType="DECIMAL"/>
+        <!--        <result property="unitType" column="unit_type" jdbcType="INTEGER"/>-->
+        <result property="unitTypeName" column="unit_type_name" jdbcType="VARCHAR"/>
+        <result property="unitStatus" column="unit_status" jdbcType="INTEGER"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="isBuildIn" column="is_build_in" jdbcType="BOOLEAN"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+    <sql id="selectCustomerVo">
+        select smu.unit_id,
+               smu.unit_name_cn,
+               smu.unit_name_en,
+               smu.unit_symbol,
+               smu.min_ratio,
+               smu.unit_status,
+               smu.remarks,
+               smu.create_by,
+               smu.create_time,
+               u.real_name,
+               smu.unit_type,
+               smu.unit_type_name,
+               smu.is_build_in,
+               smu.delete_flag,
+               smu.sort sort
+        from sys_metering_unit smu
+                 left join sys_user u on smu.create_by = u.user_id
+    </sql>
+    <sql id="selectBuildInVo">
+        select mu.unit_id,
+               mu.unit_name_cn,
+               mu.unit_name_en,
+               mu.unit_symbol,
+               mu.min_ratio,
+               IFNULL(sbidr.is_enabled, 0) as unit_status,
+               mu.remarks,
+               -1                             create_by,
+               mu.create_time,
+               '系统预置'                     real_name,
+               mu.unit_type,
+               mu.unit_type_name,
+               mu.is_build_in,
+               mu.delete_flag,
+               IFNULL(sbidr.sort, mu.sort) as sort
+        from m_metering_unit mu
+                 left join sys_build_in_data_relate sbidr
+                           on mu.unit_id = sbidr.data_id
+                               and sbidr.org_id = #{meteringUnit.orgId}
+                               and sbidr.data_type = 2
+    </sql>
+    <sql id="selectBuildInVoById">
+        select mu.unit_id,
+               mu.unit_name_cn,
+               mu.unit_name_en,
+               mu.unit_symbol,
+               mu.min_ratio,
+               mu.unit_status,
+               mu.remarks,
+               -1         create_by,
+               mu.create_time,
+               '系统预置' real_name,
+               mu.unit_type,
+               mu.unit_type_name,
+               mu.is_build_in,
+               mu.delete_flag,
+               mu.sort
+        from m_metering_unit mu
+    </sql>
+    <sql id="selectAll">
+        select *
+        from (
+        <include refid="selectCustomerVo"/>
+        union all
+        <include refid="selectBuildInVo"/>
+        <where>
+            mu.unit_status=0
+        </where>
+        ) smua
+    </sql>
+    <sql id="selectAllById">
+        select *
+        from (
+        <include refid="selectCustomerVo"/>
+        union all
+        <include refid="selectBuildInVoById"/>
+        ) smua
+    </sql>
+    <!--查询单个-->
+    <select id="selectMeteringUnitById" resultMap="BaseResultMapVo">
+        <include refid="selectAllById"/>
+        <where>smua.unit_id = #{unitId} and smua.delete_flag=0</where>
+    </select>
+    <sql id="selectCondition">
+        <if test="meteringUnit.keyword != null and meteringUnit.keyword != ''">
+            and (mu.unit_name_cn like concat('%',#{meteringUnit.keyword},'%')
+            or mu.unit_name_en like concat('%',#{meteringUnit.keyword},'%'))
+        </if>
+        <if test="meteringUnit.unitStatus != null and meteringUnit.unitStatus != ''">
+            and mu.unit_status = #{meteringUnit.unitStatus}
+        </if>
+    </sql>
+
+    <!--列表-->
+    <select id="selectMeteringUnitList" resultMap="BaseResultMapVo">
+        <include refid="selectAll"/>
+        <where>smua.delete_flag = 0
+            <if test="meteringUnit.unitTypeNames != null and meteringUnit.unitTypeNames.size() > 0">
+                and(
+                <foreach collection="meteringUnit.unitTypeNames" separator="or" item="type">
+                    find_in_set(#{type}, smua.unit_type_name)
+                </foreach>
+                )
+            </if>
+            <if test="meteringUnit.isBuildIn !=null ">
+                and smua.is_build_in= #{meteringUnit.isBuildIn}
+            </if>
+            <if test="meteringUnit.unitNames != null and meteringUnit.unitNames.size() >0">
+                and smua.unit_name_cn in
+                <foreach collection=" meteringUnit.unitNames" close=")" open="(" item="unitName" separator=",">
+                    #{unitName}
+                </foreach>
+            </if>
+            <if test="meteringUnit.keyword != null and meteringUnit.keyword != ''">
+                and (smua.unit_name_cn like concat('%',#{meteringUnit.keyword},'%')
+                or smua.unit_name_en like concat('%',#{meteringUnit.keyword},'%'))
+            </if>
+            <if test="meteringUnit.unitStatus != null">
+                and smua.unit_status = #{meteringUnit.unitStatus}
+            </if>
+
+        </where>
+        order by smua.unit_status,smua.sort desc,smua.create_time desc
+    </select>
+    <select id="selectBuildIn" resultType="java.lang.Long">
+        select count(0)
+        from m_metering_unit
+        <where>delete_flag=0
+            <if test="meteringUnit.unitNameCn != null and meteringUnit.unitNameCn !=''">
+                and unit_name_cn = #{meteringUnit.unitNameCn}
+            </if>
+            <if test="meteringUnit.unitId != null  and meteringUnit.unitId != 0 ">
+                and unit_id != #{meteringUnit.unitId}
+            </if>
+            <if test="meteringUnit.unitNameEn != null and meteringUnit.unitNameEn !=''">
+                and unit_name_en = #{meteringUnit.unitNameEn}
+            </if>
+        </where>
+    </select>
+    <select id="selectUnitCnNameMapByIds" resultType="java.util.Map">
+        select * from (select unit_id,unit_name_cn from sys_metering_unit where delete_flag=0 and org_id = #{orgId}
+        union all
+        select unit_id,unit_name_cn from m_metering_unit where delete_flag=0 ) as m
+        <where>
+            <if test="unitIds !=null and unitIds.size >0">
+                and m.unit_id in
+                <foreach collection="unitIds" item="id" separator="," open="(" close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="selectUnitCnNameMap" resultType="java.util.Map">
+        select *
+        from (select unit_id, unit_name_cn
+              from sys_metering_unit
+              where delete_flag = 0
+                and org_id = #{orgId}
+              union all
+              select unit_id, unit_name_cn
+              from m_metering_unit
+              where delete_flag = 0) as m
+    </select>
+    <select id="getMaxSort" resultType="java.lang.Integer">
+        select ifnull(max(m.sort), 0)
+        from (select sort
+              from sys_metering_unit
+              where delete_flag = 0
+                and org_id = #{orgId}
+              union
+              select ifnull(sbidr.sort, mmu.sort) as sort
+              from m_metering_unit mmu
+                       left join sys_build_in_data_relate sbidr
+                                 on mmu.unit_id = sbidr.data_id and sbidr.org_id = #{orgId}
+                                     and sbidr.data_type = 2
+              where delete_flag = 0) as m
+    </select>
+</mapper>
+

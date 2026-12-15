@@ -1,0 +1,526 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizOaAnnouncementMapper">
+
+    <sql id="base_query">
+        <where>
+            t.delete_flag = 0
+            <if test="reqVo.onlyVisible != null and reqVo.onlyVisible">
+                AND t.status = 3
+                AND t.publish_time &lt;= NOW()
+                AND (t.expire_time IS NULL OR t.expire_time &gt;= NOW())
+            </if>
+            <if test="reqVo.orgId != null">
+                AND t.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.categoryList != null and reqVo.categoryList.size() > 0">
+                AND t.content_category IN
+                <foreach collection="reqVo.categoryList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.announceLevelList != null and reqVo.announceLevelList.size() > 0">
+                AND t.announce_level IN
+                <foreach collection="reqVo.announceLevelList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.noticeAttrList != null and reqVo.noticeAttrList.size() > 0">
+                AND t.notice_attr IN
+                <foreach collection="reqVo.noticeAttrList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+                AND t.flow_status IN
+                <foreach collection="reqVo.flowStatusList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.scopeTypeList != null and reqVo.scopeTypeList.size() > 0">
+                AND t.scope_type IN
+                <foreach collection="reqVo.scopeTypeList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.creatorList != null and reqVo.creatorList.size() > 0">
+                AND t.create_by IN
+                <foreach collection="reqVo.creatorList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.statusList != null and reqVo.statusList.size() > 0">
+                AND t.status IN
+                <foreach collection="reqVo.statusList" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.timeType != null and reqVo.timeType == 1">
+                <if test="reqVo.timeStart != null">
+                    AND t.publish_time &gt;= #{reqVo.timeStart}
+                </if>
+                <if test="reqVo.timeEnd != null">
+                    AND t.publish_time &lt;= #{reqVo.timeEnd}
+                </if>
+            </if>
+            <if test="reqVo.timeType != null and reqVo.timeType == 2">
+                <if test="reqVo.timeStart != null">
+                    AND t.create_time &gt;= #{reqVo.timeStart}
+                </if>
+                <if test="reqVo.timeEnd != null">
+                    AND t.create_time &lt;= #{reqVo.timeEnd}
+                </if>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (t.title LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                     OR t.notice_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                     OR su.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                     OR t.create_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                     )
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND (su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%'))
+            </if>
+            <if test="reqVo.ignorePermission != null and !reqVo.ignorePermission">
+                <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+                    <choose>
+                        <!-- 数据权限为空集合时仅允许通过接收人快照命中，避免 AND false OR ... 的优先级问题。 -->
+                        <when test="reqVo.params.dataScope.contains('false')">
+                            AND (
+                            <if test="reqVo.includeRecipientPermission != null and reqVo.includeRecipientPermission">
+                                EXISTS (
+                                    SELECT 1
+                                    FROM biz_oa_announcement_read ar
+                                    WHERE ar.announcement_id = t.announcement_id
+                                      AND ar.publish_version = t.publish_version
+                                      AND ar.user_id = #{reqVo.userId}
+                                      AND ar.delete_flag = 0
+                                      AND t.status = 3
+                                )
+                            </if>
+                            <if test="reqVo.includeRecipientPermission == null or !reqVo.includeRecipientPermission">
+                                1 = 0
+                            </if>
+                            )
+                        </when>
+                        <otherwise>
+                            ${reqVo.params.dataScope}
+                            <if test="reqVo.includeRecipientPermission != null and reqVo.includeRecipientPermission">
+                                OR EXISTS (
+                                    SELECT 1
+                                    FROM biz_oa_announcement_read ar
+                                    WHERE ar.announcement_id = t.announcement_id
+                                      AND ar.publish_version = t.publish_version
+                                      AND ar.user_id = #{reqVo.userId}
+                                      AND ar.delete_flag = 0
+                                      AND t.status = 3
+                                )
+                            </if>
+                            )
+                        </otherwise>
+                    </choose>
+                </if>
+            </if>
+        </where>
+    </sql>
+
+    <select id="visiblePage" resultType="com.huake.erp.business.vo.resp.BizOaAnnouncementPageRespVo">
+        SELECT
+        t.announcement_id,
+        t.notice_code,
+        t.title,
+        t.content_category,
+        t.notice_attr,
+        t.announce_level,
+        t.is_pin,
+        t.pin_time,
+        t.is_read_confirm,
+        t.scope_type,
+        t.scope_desc,
+        t.publisher_id,
+        t.publisher_name,
+        t.publish_time,
+        t.create_time,
+        t.status,
+        t.publish_version,
+        t.create_by,
+        t.create_name,
+        t.create_time,
+        t.flow_status,
+        CASE WHEN t.status IN (3, 6) AND t.expire_time IS NOT NULL AND t.expire_time &lt; NOW()
+             THEN 1 ELSE 0 END AS expired,
+        CASE WHEN t.status = 7 AND t.deleted_time IS NOT NULL
+             THEN DATEDIFF(DATE_ADD(t.deleted_time, INTERVAL 30 DAY), CURDATE()) ELSE NULL END AS remain_days,
+        tr.read_flag as current_user_read,
+        tr.confirm_flag as current_user_confirm
+        FROM biz_oa_announcement t
+        left join sys_user su on su.user_id = t.create_by
+        INNER JOIN biz_oa_announcement_read tr ON tr.announcement_id = t.announcement_id AND tr.publish_version = t.publish_version AND tr.user_id = #{reqVo.userId} AND tr.delete_flag = 0
+        <include refid="base_query"/>
+        AND t.publish_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+        <choose>
+            <when test="reqVo.publishTimeOrder != null and reqVo.publishTimeOrder.toLowerCase() == 'asc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.publish_time ASC, t.create_time ASC
+            </when>
+            <when test="reqVo.publishTimeOrder != null and reqVo.publishTimeOrder.toLowerCase() == 'desc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.publish_time DESC, t.create_time DESC
+            </when>
+            <when test="reqVo.createTimeOrder != null and reqVo.createTimeOrder.toLowerCase() == 'asc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.create_time ASC
+            </when>
+            <when test="reqVo.createTimeOrder != null and reqVo.createTimeOrder.toLowerCase() == 'desc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.create_time DESC
+            </when>
+            <otherwise>
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.announce_level DESC, t.publish_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="visiblePageApp" resultType="com.huake.erp.business.vo.resp.BizOaAnnouncementPageRespVo">
+        SELECT
+        t.announcement_id,
+        t.notice_code,
+        t.title,
+        t.content,
+        t.content_category,
+        t.notice_attr,
+        t.announce_level,
+        t.is_pin,
+        t.pin_time,
+        t.is_read_confirm,
+        t.scope_type,
+        t.scope_desc,
+        t.publisher_id,
+        t.publisher_name,
+        t.publish_time,
+        t.create_time,
+        t.status,
+        t.publish_version,
+        t.create_by,
+        t.create_name,
+        t.create_time,
+        t.flow_status,
+        CASE WHEN t.status = 3 AND t.expire_time IS NOT NULL AND t.expire_time &lt; NOW()
+             THEN 1 ELSE 0 END AS expired,
+        CASE WHEN t.status = 7 AND t.deleted_time IS NOT NULL
+             THEN DATEDIFF(DATE_ADD(t.deleted_time, INTERVAL 30 DAY), CURDATE()) ELSE NULL END AS remain_days,
+        tr.read_flag as current_user_read,
+        tr.confirm_flag as current_user_confirm,
+        (SELECT COUNT(1) FROM biz_oa_announcement_read r
+            WHERE r.announcement_id = t.announcement_id AND r.publish_version = t.publish_version AND r.delete_flag = 0) AS read_total,
+        (SELECT COUNT(1) FROM biz_oa_announcement_read r
+            WHERE r.announcement_id = t.announcement_id AND r.publish_version = t.publish_version AND r.delete_flag = 0 AND r.read_flag = 1) AS read_count
+        FROM biz_oa_announcement t
+        left join sys_user su on su.user_id = t.create_by
+        INNER JOIN biz_oa_announcement_read tr ON tr.announcement_id = t.announcement_id AND tr.publish_version = t.publish_version AND tr.user_id = #{reqVo.userId} AND tr.delete_flag = 0
+        <include refid="base_query"/>
+        AND t.publish_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+        <choose>
+            <when test="reqVo.publishTimeOrder != null and reqVo.publishTimeOrder.toLowerCase() == 'asc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.publish_time ASC, t.create_time ASC
+            </when>
+            <when test="reqVo.publishTimeOrder != null and reqVo.publishTimeOrder.toLowerCase() == 'desc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.publish_time DESC, t.create_time DESC
+            </when>
+            <when test="reqVo.createTimeOrder != null and reqVo.createTimeOrder.toLowerCase() == 'asc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.create_time ASC
+            </when>
+            <when test="reqVo.createTimeOrder != null and reqVo.createTimeOrder.toLowerCase() == 'desc'">
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.create_time DESC
+            </when>
+            <otherwise>
+                ORDER BY t.pin_time IS NULL ASC, t.pin_time DESC, t.announce_level DESC, t.publish_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 分页查询（管理视图/接收人视图共用） -->
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.BizOaAnnouncementPageRespVo">
+        SELECT
+        t.announcement_id,
+        t.notice_code,
+        t.title,
+        t.content_category,
+        t.notice_attr,
+        t.announce_level,
+        t.is_pin,
+        t.pin_time,
+        t.is_read_confirm,
+        t.scope_type,
+        t.scope_desc,
+        t.publisher_name,
+        t.publish_time,
+        t.create_time,
+        t.status,
+        t.publish_version,
+        t.create_by,
+        t.create_name,
+        t.deleted_time,
+        t.create_time,
+        t.flow_status,
+        CASE WHEN t.status IN (3, 6) AND t.expire_time IS NOT NULL AND t.expire_time &lt; NOW()
+             THEN 1 ELSE 0 END AS expired,
+        CASE WHEN t.status = 7 AND t.deleted_time IS NOT NULL
+             THEN DATEDIFF(DATE_ADD(t.deleted_time, INTERVAL 30 DAY), CURDATE()) ELSE NULL END AS remain_days,
+        (SELECT COUNT(1) FROM biz_oa_announcement_read r
+            WHERE r.announcement_id = t.announcement_id AND r.publish_version = t.publish_version AND r.delete_flag = 0) AS read_total,
+        (SELECT COUNT(1) FROM biz_oa_announcement_read r
+            WHERE r.announcement_id = t.announcement_id AND r.publish_version = t.publish_version AND r.delete_flag = 0 AND r.read_flag = 1) AS read_count
+        FROM biz_oa_announcement t
+        left join sys_user su on su.user_id = t.create_by
+        <include refid="base_query"/>
+        <choose>
+            <when test="reqVo.publishTimeOrder != null and reqVo.publishTimeOrder.toLowerCase() == 'asc'">
+                ORDER BY CASE WHEN t.status = 3 AND t.is_pin = 1 AND t.pin_time IS NOT NULL THEN 0 ELSE 1 END,
+                         CASE WHEN t.status = 3 AND t.is_pin = 1 THEN t.pin_time END DESC,
+                         t.publish_time ASC,
+                         t.create_time ASC
+            </when>
+            <when test="reqVo.publishTimeOrder != null and reqVo.publishTimeOrder.toLowerCase() == 'desc'">
+                ORDER BY CASE WHEN t.status = 3 AND t.is_pin = 1 AND t.pin_time IS NOT NULL THEN 0 ELSE 1 END,
+                         CASE WHEN t.status = 3 AND t.is_pin = 1 THEN t.pin_time END DESC,
+                         t.publish_time DESC,
+                         t.create_time DESC
+            </when>
+            <when test="reqVo.createTimeOrder != null and reqVo.createTimeOrder.toLowerCase() == 'asc'">
+                ORDER BY CASE WHEN t.status = 3 AND t.is_pin = 1 AND t.pin_time IS NOT NULL THEN 0 ELSE 1 END,
+                         CASE WHEN t.status = 3 AND t.is_pin = 1 THEN t.pin_time END DESC,
+                         t.create_time ASC,
+                         t.publish_time ASC
+            </when>
+            <when test="reqVo.createTimeOrder != null and reqVo.createTimeOrder.toLowerCase() == 'desc'">
+                ORDER BY CASE WHEN t.status = 3 AND t.is_pin = 1 AND t.pin_time IS NOT NULL THEN 0 ELSE 1 END,
+                         CASE WHEN t.status = 3 AND t.is_pin = 1 THEN t.pin_time END DESC,
+                         t.create_time DESC,
+                         t.publish_time DESC
+            </when>
+            <otherwise>
+                ORDER BY
+                -- 1.置顶全局置顶优先 0置顶在前，1其余在后
+                  CASE WHEN t.status = 3 AND t.is_pin = 1 AND t.pin_time IS NOT NULL THEN 0 ELSE 1 END ASC,
+                  -- 2.置顶组内：置顶时间倒序
+                  CASE WHEN t.status = 3 AND t.is_pin = 1 THEN t.pin_time END DESC,
+                  -- 3.非置顶数据：状态分组顺序
+                  CASE t.status
+                    WHEN 1 THEN 1
+                    WHEN 4 THEN 1
+                    WHEN 2 THEN 2
+                    WHEN 3 THEN 3
+                    WHEN 6 THEN 4
+                    WHEN 7 THEN 5
+                    ELSE 99
+                  END ASC,
+                  -- 4.各个状态分组内部时间：已发布\已归档\已删除 用publish_time 倒序，其余create_time 降序
+                  CASE WHEN t.status in (3, 6, 7) THEN t.publish_time ELSE t.create_time END DESC,
+                  -- 5.主键兜底，保证排序确定性
+                  t.announcement_id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 公告详情 -->
+    <select id="detail" resultType="com.huake.erp.business.vo.resp.BizOaAnnouncementDetailVo">
+        SELECT t.announcement_id,
+               t.notice_code,
+               t.title,
+               t.content_category,
+               t.notice_attr,
+               t.announce_level,
+               t.content,
+               t.scope_type,
+               t.scope_desc,
+               t.publish_type,
+               t.publish_time,
+               t.publisher_id,
+               t.publisher_name,
+               t.valid_start_time,
+               t.expire_time,
+               t.is_pin,
+               t.pin_time,
+               t.is_read_confirm,
+               t.status,
+               t.publish_version,
+               t.flow_status,
+               t.publisher_name,
+               t.audit_name,
+               t.audit_time,
+               t.archive_name,
+               t.archive_date,
+               t.deleted_time,
+               t.create_by,
+               t.create_time,
+               CASE
+                   WHEN t.status IN (3, 6) AND t.expire_time IS NOT NULL AND t.expire_time &lt; NOW()
+                       THEN 1
+                   ELSE 0 END            AS expired,
+               (SELECT COUNT(1)
+                FROM biz_oa_announcement_read r
+                WHERE r.announcement_id = t.announcement_id
+                  AND r.publish_version = t.publish_version
+                  AND r.delete_flag = 0) AS read_total,
+               (SELECT COUNT(1)
+                FROM biz_oa_announcement_read r
+                WHERE r.announcement_id = t.announcement_id
+                  AND r.publish_version = t.publish_version
+                  AND r.delete_flag = 0
+                  AND r.read_flag = 1)   AS read_count,
+               (SELECT r.read_flag
+                FROM biz_oa_announcement_read r
+                WHERE r.announcement_id = t.announcement_id
+                  AND r.publish_version = t.publish_version
+                  AND r.user_id = #{userId}
+                  AND r.delete_flag = 0     LIMIT 1) AS current_user_read,
+        (SELECT r.confirm_flag FROM biz_oa_announcement_read r
+            WHERE r.announcement_id = t.announcement_id AND r.publish_version = t.publish_version
+              AND r.user_id = #{userId} AND r.delete_flag = 0 LIMIT 1) AS current_user_confirm, (SELECT count (1) > 0
+            FROM biz_oa_announcement_read r
+            WHERE r.announcement_id = t.announcement_id
+            AND r.publish_version = t.publish_version
+            AND r.user_id =
+               #{userId}
+            AND r.delete_flag = 0) as containCurrentUser
+        FROM biz_oa_announcement t
+        WHERE t.announcement_id = #{announcementId} AND t.delete_flag = 0
+    </select>
+
+    <!-- 全体人员（按组织） -->
+    <select id="selectAllOrgUsers" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT user_id, real_name
+        FROM sys_user
+        WHERE org_id = #{orgId}
+          AND delete_flag = 0
+          AND user_status = 0
+    </select>
+
+    <!-- 按部门查用户 -->
+    <select id="selectUsersByDeptIds" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT su.user_id, su.real_name
+        FROM sys_user_dept ud
+        JOIN sys_user su ON su.user_id = ud.user_id
+            AND su.delete_flag = 0 AND su.user_status = 0
+        WHERE ud.dept_id IN
+        <foreach collection="deptIds" item="deptId" index="index" open="(" close=")" separator=",">
+            #{deptId}
+        </foreach>
+        <if test="orgId != null">AND su.org_id = #{orgId}</if>
+    </select>
+
+    <!-- 按用户ID查用户 -->
+    <select id="selectUsersByUserIds" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT user_id, real_name
+        FROM sys_user
+        WHERE user_id IN
+        <foreach collection="userIds" item="uid" index="index" open="(" close=")" separator=",">
+            #{uid}
+        </foreach>
+        AND delete_flag = 0 AND user_status = 0
+        <if test="orgId != null">AND org_id = #{orgId}</if>
+    </select>
+
+    <!-- 按角色ID查用户 -->
+    <select id="selectUsersByRoleIds" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT su.user_id, su.real_name
+        FROM sys_user_role ur
+        JOIN sys_user su ON su.user_id = ur.user_id
+            AND su.delete_flag = 0 AND su.user_status = 0
+        WHERE ur.role_id IN
+        <foreach collection="roleIds" item="roleId" index="index" open="(" close=")" separator=",">
+            #{roleId}
+        </foreach>
+        <if test="tenantId != null">
+            AND (ur.tenant_id IS NULL OR ur.tenant_id = #{tenantId})
+        </if>
+        <if test="orgId != null">AND su.org_id = #{orgId}</if>
+    </select>
+
+    <select id="countValidDeptIds" resultType="int">
+        SELECT COUNT(DISTINCT dept_id) FROM sys_dept
+        WHERE dept_id IN
+        <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">#{deptId}</foreach>
+          AND org_id = #{orgId} AND dept_status = 0 AND delete_flag = 0
+    </select>
+
+    <select id="countValidRoleIds" resultType="int">
+        SELECT COUNT(DISTINCT role_id) FROM sys_role
+        WHERE role_id IN
+        <foreach collection="roleIds" item="roleId" open="(" close=")" separator=",">#{roleId}</foreach>
+          AND org_id = #{orgId} AND role_status = 0 AND delete_flag = 0
+    </select>
+
+    <!-- 查询已到发布时间的待发布公告ID（用于定时任务到点发布） -->
+    <select id="selectPendingTimedIds" resultType="java.lang.Long">
+        SELECT announcement_id
+        FROM biz_oa_announcement
+        WHERE status = 4
+          AND delete_flag = 0
+          AND publish_time IS NOT NULL
+          and publish_time BETWEEN DATE_SUB(NOW(), INTERVAL 10 SECOND ) and NOW()
+    </select>
+
+    <!-- 查询回收站中已超过保留期(30自然日)的记录ID，用于物理清理 -->
+    <select id="selectRecycleExpiredIds" resultType="java.lang.Long">
+        SELECT announcement_id
+        FROM biz_oa_announcement
+        WHERE status = 7
+          AND delete_flag = 0
+          AND deleted_time IS NOT NULL
+          AND deleted_time &lt; DATE_SUB(NOW(), INTERVAL #{days} DAY)
+    </select>
+
+    <select id="queryById" resultType="com.huake.erp.business.entity.BizOaAnnouncement">
+        SELECT *
+        FROM biz_oa_announcement
+        WHERE announcement_id = #{id}
+          AND delete_flag = 0
+    </select>
+
+    <!-- 定时任务发布：不依赖当前用户、租户或 MyBatis-Plus 自动填充上下文。 -->
+    <update id="publishByScheduler">
+        UPDATE biz_oa_announcement
+        SET publish_version  = #{publishVersion},
+            status           = 3,
+            publish_time     = #{publishTime},
+            valid_start_time = #{validStartTime},
+            version          = version + 1,
+            update_time      = NOW()
+        WHERE announcement_id = #{announcementId}
+          AND status = 4
+          AND version = #{expectedVersion}
+          AND delete_flag = 0
+    </update>
+
+    <!-- 创建人漏斗筛选 -->
+    <select id="funnelCreator" resultType="com.huake.erp.model.base.vo.UserIdName">
+        select
+        distinct t.create_by as user_id, su.real_name as real_name
+        from
+        biz_oa_announcement t
+        left join sys_user su on t.create_by = su.user_id
+        <include refid="base_query"/>
+    </select>
+
+    <!-- 工作台未读公告数 -->
+    <select id="countUnread" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM biz_oa_announcement t
+                 JOIN biz_oa_announcement_read r ON r.announcement_id = t.announcement_id
+            AND r.publish_version = t.publish_version
+            AND r.user_id = #{userId} AND r.delete_flag = 0
+        WHERE t.delete_flag = 0
+          AND t.status = 3
+          AND t.publish_time &lt;= NOW()
+          AND (t.expire_time IS NULL OR t.expire_time &gt;= NOW())
+          AND r.read_flag = 0
+    </select>
+
+    <!-- 物理删除主表记录（回收站满期清理，绕过逻辑删除） -->
+    <delete id="physicalDeleteByIds">
+        DELETE FROM biz_oa_announcement
+        WHERE announcement_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+</mapper>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutboundDeliveryParcelMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsOutboundDeliveryParcel">
+        <id column="parcel_id" property="parcelId" />
+        <result column="parcel_group_id" property="parcelGroupId" />
+        <result column="parcel_code" property="parcelCode" />
+    </resultMap>
+
+    <resultMap id="MobileParcelResultMap" type="com.huake.erp.wms.vo.resp.WmsMobilePackingPdParcelsResp">
+        <result property="parcelGroupId" column="parcel_group_id" jdbcType="TIMESTAMP"/>
+        <result property="parcelGroupCode" column="parcel_group_code" jdbcType="VARCHAR"/>
+        <result property="parcelGroupCopyNum" column="parcel_group_copy_num" jdbcType="INTEGER"/>
+        <result property="parcelGroupUnitName" column="parcel_group_unit_name" jdbcType="VARCHAR"/>
+        <result property="length" column="length" jdbcType="VARCHAR"/>
+        <result property="width" column="width" jdbcType="VARCHAR"/>
+        <result property="height" column="height" jdbcType="DECIMAL"/>
+        <result property="volume" column="volume" jdbcType="VARCHAR"/>
+        <result property="netWeight" column="net_weight" jdbcType="DECIMAL"/>
+        <result property="grossWeight" column="gross_weight" jdbcType="DECIMAL"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+        <collection property="relations" ofType="com.huake.erp.wms.vo.req.WmsProductParcelGroupRelation">
+            <id property="packingProductId" column="packing_product_id" jdbcType="BIGINT"/>
+            <result property="packingNum" column="packing_num" jdbcType="DECIMAL"/>
+            <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+            <result property="initNum" column="init_num" jdbcType="DECIMAL"/>
+            <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        parcel_id, parcel_group_id, parcel_code
+    </sql>
+
+    <select id="getParcelsByBillProduct" resultMap="MobileParcelResultMap">
+        SELECT wpp.*, w.outbound_delivery_product_id as packing_product_id, bpss.pd_code, wppr.packing_num, bpss.pd_cn_name
+        FROM wms_outbound_delivery_parcel_group wpp
+        LEFT JOIN wms_outbound_delivery_parcel_group_relation wppr on wpp.parcel_group_id = wppr.parcel_group_id
+        LEFT JOIN wms_outbound_delivery_product w on wppr.outbound_delivery_product_id = w.outbound_delivery_product_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = w.spu_snapshot_id
+        WHERE w.bill_id = #{billId}
+        <if test="packingProductId != null">
+            AND wpp.parcel_group_id IN (
+                SELECT parcel_group_id
+                FROM wms_outbound_delivery_parcel_group_relation
+                WHERE outbound_delivery_product_id = #{packingProductId}
+            )
+        </if>
+        ORDER BY wpp.parcel_group_code DESC
+    </select>
+
+</mapper>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmFollowupOrderMapper">
+    <sql id="recordedOrderAction">
+        where action.source_id = #{orderId} and action.source_type = #{sourceType} and action.action_type = 5
+          and action.tenant_id = base.tenant_id and action.org_id = base.org_id
+          and action.valid_status = 1 and action.delete_flag = 0
+        order by action.source_version desc, action.id desc limit 1 for update
+    </sql>
+
+    <select id="selectOrder" resultType="com.huake.erp.crm.entity.CrmFollowupAction">
+        select base.customer_id, base.org_id, base.tenant_id, #{orderId} as source_id,
+               #{sourceType} as source_type, 5 as action_type,
+               (select action.id from crm_followup_action action
+                <include refid="recordedOrderAction"/>) as id,
+               (select action.user_id from crm_followup_action action
+                <include refid="recordedOrderAction"/>) as user_id,
+               (select action.charge_user_id from crm_followup_action action
+                <include refid="recordedOrderAction"/>) as charge_user_id,
+               (select action.assignment_version from crm_followup_action action
+                <include refid="recordedOrderAction"/>) as assignment_version,
+               case when base.delete_flag = 0
+                    <choose>
+                        <when test="sourceType == 13">
+                            and ((base.document_status in (-2, -1, 2, 3, 4, 8) and base.flow_state in (0, 1, 6))
+                              or (base.document_status = 1 and base.flow_state in (0, 1) and base.submit_date is not null))
+                        </when>
+                        <otherwise>
+                            and ((base.order_status in (-2, -1, 2, 3, 4, 8) and base.flow_status in (0, 1, 6))
+                              or (base.order_status = 1 and base.flow_status in (0, 1) and base.submit_date is not null))
+                        </otherwise>
+                    </choose>
+                    then coalesce((select action.effective_at from crm_followup_action action
+                        <include refid="recordedOrderAction"/>), base.submit_date) end as effective_at,
+               coalesce((select action.source_version from crm_followup_action action
+                        <include refid="recordedOrderAction"/>),
+                        (select action.source_version + 1 from crm_followup_action action
+                         where action.source_id = #{orderId} and action.source_type = #{sourceType} and action.action_type = 5
+                           and action.tenant_id = base.tenant_id and action.org_id = base.org_id and action.delete_flag = 0
+                         order by action.source_version desc, action.id desc limit 1 for update), 1) as source_version
+        from
+        <choose>
+            <when test="sourceType == 12">biz_domestic_order_base</when>
+            <when test="sourceType == 13">biz_export_order_base</when>
+            <otherwise>biz_ecommerce_order_base</otherwise>
+        </choose> base
+        where <choose><when test="sourceType == 13">base.id</when><otherwise>base.order_id</otherwise></choose> = #{orderId}
+        <if test="sourceType != 12 and sourceType != 13">and base.order_type = #{sourceType}</if>
+        for update
+    </select>
+    <select id="lockDealStatus" resultType="java.lang.String">
+        select deal_status from crm_customer_base
+        where customer_id = #{order.customerId} and org_id = #{order.orgId} and tenant_id = #{order.tenantId}
+          and delete_flag = 0
+        for update
+    </select>
+</mapper>

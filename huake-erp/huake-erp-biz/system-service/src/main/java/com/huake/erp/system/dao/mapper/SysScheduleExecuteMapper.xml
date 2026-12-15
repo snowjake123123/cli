@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysScheduleExecuteMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysScheduleExecute">
+        <!--@Table sys_schedule_execute-->
+        <id property="executeId" column="execute_id" jdbcType="BIGINT"/>
+        <result property="scheduleId" column="schedule_id" jdbcType="BIGINT"/>
+        <result property="targetType" column="target_type" jdbcType="INTEGER"/>
+        <result property="targetCode" column="target_code" jdbcType="VARCHAR"/>
+        <result property="targetShowStr" column="target_show_str" jdbcType="VARCHAR"/>
+        <result property="scheduleType" column="schedule_type" jdbcType="INTEGER"/>
+        <result property="scheduleContent" column="schedule_content" jdbcType="VARCHAR"/>
+        <result property="scheduleContentI18n" column="schedule_content_i18n" typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler"/>
+        <result property="executeTime" column="execute_time" jdbcType="TIMESTAMP"/>
+        <result property="remindTime" column="remind_time" jdbcType="TIMESTAMP"/>
+        <result property="executeStatus" column="execute_status" jdbcType="BOOLEAN"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <collection property="remindUsers" ofType="com.huake.erp.model.base.vo.UserIdName">
+            <id property="userId" column="user_id" jdbcType="BIGINT"/>
+            <result property="realName" column="user_name" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!--  更新提醒状态  -->
+    <update id="updateExecuteStatus">
+        update sys_schedule_execute set execute_status = #{executeStatus}
+        <where>
+            <choose>
+                <when test="executeIds != null and executeIds.size()> 0">
+                    execute_id in
+                    <foreach collection="executeIds" item="executeId" open="(" separator="," close=")">
+                        #{executeId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+    <delete id="deleteScheduleExecutePlan">
+        delete from sys_schedule_execute
+        <where>
+            <choose>
+                <when test="scheduleIds != null and scheduleIds.size > 0">
+                    schedule_id in
+                    <foreach collection="scheduleIds" item="scheduleId" open="(" separator="," close=")">
+                        #{scheduleId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+
+    <!--查询当前时间（精确到分钟 前后1min内）需要提醒的所有日程-->
+    <select id="getNeedRemindSchedule" resultMap="BaseResultMap">
+        select
+        sse.execute_id,
+        sse.schedule_id,
+        ssr.target_type,
+        ssr.target_code,
+        ssr.target_show_str,
+        ssr.schedule_type,
+        ssr.schedule_content,
+        ssr.schedule_content_i18n,
+        sse.execute_time,
+        sse.remind_time,
+        sse.execute_status,
+        sse.tenant_id,
+        ifnull(sse.org_id, ssr.org_id) as org_id,
+        ssu.user_id,
+        ssu.user_name
+        from sys_schedule_execute sse
+        left join sys_schedule_info ssr on sse.schedule_id = ssr.schedule_id
+        left join sys_schedule_user ssu on ssr.schedule_id = ssu.schedule_id
+        <where>
+            ssr.delete_flag = 0 and ssr.is_remind = 1 and sse.execute_status = false and ssu.user_schedule_status = 0
+            and sse.remind_time BETWEEN DATE_SUB(NOW(), INTERVAL 60 second) and DATE_SUB(NOW(), INTERVAL -60 second)
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomOrgBindMapper">
+
+    <sql id="orgBindColumns">
+        org_bind_id
+        , org_id, corp_app_id, corp_id, bind_status, bind_time, activate_time,
+        unbind_time, unbind_reason, last_full_sync_time, sync_status, delete_flag, tenant_id,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="countValidByOrgId" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM wecom_org_bind
+        WHERE org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+          AND bind_status IN (0, 1, 2)
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectOneValidByOrgId" resultType="com.huake.erp.wecom.entity.WecomOrgBind">
+        SELECT
+        <include refid="orgBindColumns"/>
+        FROM wecom_org_bind
+        WHERE org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+          AND bind_status IN (0, 1, 2)
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="countValidByCorpAppId" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM wecom_org_bind
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND bind_status IN (0, 1, 2)
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectOneValidByCorpAppId" resultType="com.huake.erp.wecom.entity.WecomOrgBind">
+        SELECT
+        <include refid="orgBindColumns"/>
+        FROM wecom_org_bind
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND bind_status IN (0, 1, 2)
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdAndTenant" resultType="com.huake.erp.wecom.entity.WecomOrgBind">
+        SELECT
+        <include refid="orgBindColumns"/>
+        FROM wecom_org_bind
+        WHERE org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0 LIMIT 1
+    </select>
+
+    <select id="selectOverviewCount"
+            resultType="com.huake.erp.wecom.dto.WecomOrgBindOverviewCountDto">
+        SELECT (SELECT COUNT(1)
+                FROM wecom_internal_user internal_user
+                WHERE internal_user.corp_app_id = org_bind.corp_app_id
+                  AND internal_user.tenant_id = org_bind.tenant_id
+--                   AND internal_user.is_active = 1
+                  AND internal_user.delete_flag = 0)     AS internal_user_total,
+               (SELECT COUNT(DISTINCT internal_user_bind.internal_user_id)
+                FROM wecom_internal_user_bind internal_user_bind
+                         INNER JOIN wecom_internal_user internal_user
+                                    ON internal_user.internal_user_id = internal_user_bind.internal_user_id
+                WHERE internal_user_bind.org_bind_id = org_bind.org_bind_id
+                  AND internal_user_bind.match_status = 1
+                  AND internal_user_bind.sys_user_id IS NOT NULL
+                  AND internal_user_bind.tenant_id = org_bind.tenant_id
+                  AND internal_user_bind.delete_flag = 0
+                  AND internal_user.corp_app_id = org_bind.corp_app_id
+                  AND internal_user.tenant_id = org_bind.tenant_id
+                  AND internal_user.is_active = 1
+                  AND internal_user.delete_flag = 0)     AS internal_user_matched,
+               (SELECT COUNT(1)
+                FROM wecom_external_customer external_customer
+                WHERE external_customer.corp_app_id = org_bind.corp_app_id
+                  AND external_customer.tenant_id = org_bind.tenant_id
+--                   AND external_customer.external_status = 0
+                  AND external_customer.delete_flag = 0) AS external_customer_total,
+               (SELECT COUNT(DISTINCT relation.external_customer_id)
+                FROM wecom_external_customer_relation relation
+                         INNER JOIN wecom_external_customer external_customer
+                                    ON external_customer.external_customer_id = relation.external_customer_id
+                WHERE relation.org_bind_id = org_bind.org_bind_id
+                  AND relation.relation_status = 1
+                  AND relation.tenant_id = org_bind.tenant_id
+                  AND relation.delete_flag = 0
+                  AND external_customer.corp_app_id = org_bind.corp_app_id
+                  AND external_customer.tenant_id = org_bind.tenant_id
+--                   AND external_customer.external_status = 0
+                  AND external_customer.delete_flag = 0) AS external_customer_matched
+        FROM wecom_org_bind org_bind
+        WHERE org_bind.org_bind_id = #{orgBindId}
+          AND org_bind.tenant_id = #{tenantId}
+          AND org_bind.delete_flag = 0 LIMIT 1
+    </select>
+
+    <!-- 使用原状态作为更新条件，避免重复回调反复激活和创建首次同步任务。 -->
+    <update id="activatePendingBind">
+        UPDATE wecom_org_bind
+        SET bind_status   = #{activeStatus},
+            bind_time     = #{activateTime},
+            activate_time = #{activateTime},
+            update_by     = #{updateBy},
+            update_time   = #{activateTime}
+        WHERE org_bind_id = #{orgBindId}
+          AND corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND bind_status = #{pendingStatus}
+          AND delete_flag = 0
+    </update>
+
+    <update id="updateSyncStatus">
+        UPDATE wecom_org_bind
+        SET sync_status = #{syncStatus},
+        <if test="lastFullSyncTime != null">
+            last_full_sync_time = #{lastFullSyncTime},
+        </if>
+            update_by = #{updateBy},
+            update_time = #{updateTime}
+        WHERE org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="resetForTrustedDomainChange">
+        UPDATE wecom_org_bind
+        SET bind_status   = #{pendingStatus},
+            bind_time     = NULL,
+            activate_time = NULL,
+            update_by     = #{updateBy},
+            update_time   = #{updateTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND bind_status IN (1, 2)
+          AND delete_flag = 0
+    </update>
+
+</mapper>

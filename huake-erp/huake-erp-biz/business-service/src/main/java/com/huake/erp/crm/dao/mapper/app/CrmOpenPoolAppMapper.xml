@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.app.CrmOpenPoolAppMapper">
+
+    <resultMap id="PageResultMap" type="com.huake.erp.crm.vo.resp.app.CrmCustomerOpenPoolPageRespVo">
+        <result column="customer_id" property="customerId"/>
+        <result column="customer_code" property="customerCode"/>
+        <result column="customer_name" property="customerName"/>
+        <result column="customer_level" property="customerLevel"/>
+        <result column="customer_short_name" property="customerShortName"/>
+        <result column="deal_status" property="dealStatus"/>
+        <result column="deal_status_name" property="dealStatusName"/>
+        <result column="trace_status" property="traceStatus"/>
+        <result column="trace_status_name" property="traceStatusName"/>
+        <result column="country_name" property="countryName"/>
+        <result column="release_date" property="releaseDate"/>
+        <result column="reason" property="reason"/>
+        <result column="user_id" property="userId"/>
+        <result column="user_name" property="realName"/>
+    </resultMap>
+
+    <select id="page" resultMap="PageResultMap">
+        select
+        base.customer_id,
+        base.customer_code,
+        base.customer_name,
+        base.customer_level,
+        base.customer_short_name,
+        base.deal_status,
+        base.trace_status,
+        base.trace_status_name,
+        base.contact_time,
+        base.star_level,
+        base.star_level_name,
+        openPool.create_time release_date,
+        openPool.reason,
+        detail.country_name,
+        chargeUser.user_id,
+        chargeUser.user_name
+        from crm_customer_base base
+        inner join crm_open_pool openPool on base.customer_id = openPool.customer_id and openPool.delete_flag = 0
+        left join crm_customer_detail detail on detail.customer_id = openPool.customer_id
+        left join crm_charge_user chargeUser on chargeUser.customer_id = openPool.customer_id
+                                                    and chargeUser.delete_flag = 1 and chargeUser.is_last_person_charge
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0 ">
+            inner join crm_open_pool_dept_relation copdr
+            ON copdr.customer_id = base.customer_id
+            and copdr.dept_id in
+            <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <where>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.customerLevel != null">
+                and base.customer_level = #{reqVo.customerLevel}
+            </if>
+            <if test="reqVo.dealStatus != null and reqVo.dealStatus.trim() != ''">
+                and base.deal_status = #{reqVo.dealStatus}
+            </if>
+            <if test="reqVo.traceStatus != null and reqVo.traceStatus.trim() != ''">
+                and base.trace_status_name = #{reqVo.traceStatus}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword.trim() != ''">
+                and
+                (
+                base.customer_code like concat('%',#{reqVo.keyword},'%')
+                or base.customer_name like concat('%',#{reqVo.keyword},'%')
+                or base.customer_short_name like concat('%',#{reqVo.keyword},'%')
+                or detail.country_name like concat('%',#{reqVo.keyword},'%')
+                or detail.focus_product like concat('%', #{reqVo.keyword}, '%')
+                or exists(
+                    select 1
+                    from sys_contact contact
+                    left join contact_type_filed_value ctfv ON ctfv.contact_id = contact.contact_id
+                    <where>
+                        contact.module_id = base.customer_id
+                        and contact.delete_flag = 0
+                        and ((ctfv.contact_type_code IN ( 'PHONE', 'LANDLINE_PHONE', 'WORK_PHONE','WHATSAPP','WECHAT','TRADE_MANAGER' )
+                        AND ctfv.`value` LIKE concat('%',#{reqVo.keyword}, '%'))
+                        or contact.common_mail like concat('%', #{reqVo.keyword}, '%')
+                        or contact.alternative_mail like concat('%', #{reqVo.keyword}, '%')
+                        or contact.contact_name like concat('%', #{reqVo.keyword}, '%')
+                        )
+                    </where>
+                    )
+                or base.customer_id in (
+                    select bi.customer_id
+                    from crm_base_industry bi
+                    inner join pd_main_industry ind ON ind.industry_id = bi.industry_id
+                    and ind.delete_flag = 0
+                    and ind.name like concat('%', #{reqVo.keyword}, '%')
+                    <where>
+                        bi.customer_id = base.customer_id
+                    </where>
+                )
+                )
+            </if>
+            and base.delete_flag = 0
+            and base.recycle_type = 0
+            and base.customer_status = 1
+        </where>
+        order by base.contact_time desc, base.customer_id desc
+    </select>
+
+</mapper>

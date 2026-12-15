@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.SaleQuotaDeptMapper">
+
+    <select id="page" resultType="com.huake.erp.business.vo.resp.SaleQuotaParamPageRespVo">
+        SELECT
+        *
+        FROM sale_quota_param
+        WHERE delete_flag = 0
+        <if test="query.year != null">AND year = #{query.year}</if>
+        <if test="query.userId != null">AND user_id = #{query.userId}</if>
+        <if test="query.orgId != null">AND org_id = #{query.orgId}</if>
+        <if test="query.tenantId != null">AND tenant_id = #{query.tenantId}</if>
+    </select>
+    <select id="queryList" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        SELECT sqd.id,
+        sqd.parent_id,
+        sqd.dept_id,
+        sqd.dept_name,
+        <if test="isNewVs != null and isNewVs == 0">
+            sqd.dept_leader,
+            sqd.dept_status,
+            su.real_name as leader_name,
+        </if>
+        <if test="isNewVs != null and isNewVs == 1">
+            sd.dept_leader,
+            if(sd.dept_status is null, 2, sd.dept_status) as dept_status,
+            su1.real_name as leader_name,
+        </if>
+        sqd.is_leaf,
+        sqd.company_quota_id,
+        sqd.year,
+        sqd.performance_quota,
+        sqd.challenge_quota,
+        sqd.performance_quota_default,
+        sqd.challenge_quota_default,
+        sqd.unassigned_challenge_quota,
+        sqd.unassigned_task_quota,
+        sqd.last_year_order_total,
+        sqd.last_year_receive_total,
+        sqd.challenge_factor,
+        sqd.allocated_quota,
+        sqd.create_time,
+        sqd.update_time,
+        sqd.create_by,
+        sqd.update_by,
+        sqd.tenant_id,
+        sqd.org_id
+        FROM sale_quota_dept sqd
+        left join sys_dept sd on sqd.dept_id = sd.dept_id
+        left join sys_user su on sqd.dept_leader = su.user_id
+        left join sys_user su1 on sd.dept_leader = su1.user_id
+        WHERE sqd.delete_flag = 0
+        <if test="year != null">
+            AND sqd.year = #{year}
+        </if>
+        <if test="companyQuotaId != null">
+            AND sqd.company_quota_id = #{companyQuotaId}
+        </if>
+    </select>
+    <select id="queryLeafs" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        select distinct
+        t.dept_id,
+        t.year,
+        t.dept_name,
+        t.dept_leader,
+        u.real_name AS leader_name,
+        t.is_leaf
+        from
+        sale_quota_dept t
+        left join sys_user u on t.dept_leader = u.user_id
+        <where>
+            t.delete_flag = 0 and t.company_quota_id = #{versionId}
+            <if test="reqVo.deptId != null">
+                AND(t.parent_id = #{reqVo.deptId} or (t.is_leaf is TRUE and t.dept_id = #{reqVo.deptId}) )
+            </if>
+            <if test="reqVo.year != null">
+                AND t.`year` = #{reqVo.year}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND t.org_id = #{reqVo.orgId}
+            </if>
+        </where>
+    </select>
+    <select id="queryLatestPerYearDeptQuotaList" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        SELECT sqd.*
+        FROM sale_quota_dept sqd
+        WHERE sqd.delete_flag = 0
+        AND sqd.dept_id in
+        <foreach item="deptId" collection="deptIds" separator="," open="(" close=")">
+            #{deptId}
+        </foreach>
+        and sqd.company_quota_id = #{versionId}
+        ORDER BY sqd.`year` DESC, sqd.dept_id
+    </select>
+    <select id="getLastSaleQuotaDeptByDeptId" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        SELECT *
+        FROM sale_quota_dept
+        WHERE delete_flag = 0
+          AND dept_id = #{reqVo.deptId}
+          AND org_id = #{reqVo.orgId}
+          AND year = #{reqVo.year}
+          AND company_quota_id = #{reqVo.companyId}
+        ORDER BY is_leaf DESC
+        LIMIT 1
+    </select>
+    <select id="queryFirstDeptQuota" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        SELECT *
+        FROM sale_quota_dept sqd
+                 INNER JOIN sys_dept sd on sqd.dept_id = sd.dept_id and sd.dept_status = 0
+        WHERE sqd.delete_flag = 0
+          AND sqd.company_quota_id = #{companyId}
+          AND (sqd.parent_id = 0 or sqd.parent_id IS NULL or NOT EXISTS(
+            -- 子查询：判断当前节点的父节点是否存在于表中（有效父节点）
+                SELECT 1
+                FROM sale_quota_dept sqd_parent
+                WHERE sqd_parent.delete_flag = 0
+                  AND sqd_parent.dept_id = sqd.parent_id
+            ))
+        ORDER BY sqd.create_time ASC
+    </select>
+    <select id="querySubDepts" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        WITH RECURSIVE sub_dept AS (
+        -- 初始查询：目标节点的直接子节点（含本部）
+        SELECT *
+        FROM sale_quota_dept
+        WHERE delete_flag = 0
+        AND dept_id in
+        <foreach item="deptId" collection="deptIds" separator="," open="(" close=")">
+            #{deptId}
+        </foreach>
+        and company_quota_id = #{companyId}
+        UNION ALL
+        -- 递归查询：子节点的子节点（含本部）
+        SELECT sqd.*
+        FROM sale_quota_dept sqd
+        INNER JOIN sub_dept sd ON sqd.parent_id = sd.dept_id and sd.parent_id != sd.dept_id
+        WHERE sqd.delete_flag = 0
+        and sqd.company_quota_id = #{companyId})
+        SELECT DISTINCT *
+        FROM sub_dept;
+    </select>
+    <select id="querySubDeptIds" resultType="java.lang.Long">
+        WITH RECURSIVE sub_dept AS (
+            -- 初始查询：目标节点的直接子节点（含本部）
+            SELECT dept_id, parent_id, is_leaf, tenant_id
+            FROM sale_quota_dept
+            WHERE delete_flag = 0
+              AND parent_id = #{deptId}
+              and company_quota_id = #{companyId}
+            UNION ALL
+            -- 递归查询：子节点的子节点（含本部）
+            SELECT sqd.dept_id, sqd.parent_id, sqd.is_leaf, sqd.tenant_id
+            FROM sale_quota_dept sqd
+                     INNER JOIN sub_dept sd ON sqd.parent_id = sd.dept_id and sd.parent_id != sd.dept_id
+            WHERE sqd.delete_flag = 0
+              and sqd.company_quota_id = #{companyId})
+        SELECT DISTINCT dept_id
+        FROM sub_dept
+        WHERE is_leaf = 1;
+    </select>
+    <select id="querySubList" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        WITH RECURSIVE sub_dept AS (
+        -- 初始查询：目标节点
+        SELECT *
+        FROM sale_quota_dept
+        WHERE delete_flag = 0
+        <if test="deptId != null and deptId != 0">
+            AND dept_id = #{deptId}
+        </if>
+        and company_quota_id = #{companyId}
+        UNION ALL
+        -- 递归查询：子节点的子节点（含本部）
+        SELECT sqd.*
+        FROM sale_quota_dept sqd
+        INNER JOIN sub_dept sd ON sqd.parent_id = sd.dept_id and sd.parent_id != sd.dept_id
+        WHERE sqd.delete_flag = 0
+        and sqd.company_quota_id = #{companyId})
+        SELECT DISTINCT *
+        FROM sub_dept
+    </select>
+    <select id="getParentDepts" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        <!--根据部门id集合获取父节点信息-->
+        with recursive region_temp as (select *
+        from sale_quota_dept
+        where dept_id in
+        <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+            #{deptId}
+        </foreach>
+        and delete_flag = 0
+        and company_quota_id = #{versionId}
+        union all
+        select t.*
+        from sale_quota_dept t
+        inner join region_temp on region_temp.parent_id = t.dept_id and t.delete_flag = 0 and t.dept_id != t.parent_id
+        where t.delete_flag = 0 and t.company_quota_id = #{versionId})
+        select *
+        from region_temp sqd
+        WHERE sqd.dept_id != sqd.parent_id
+    </select>
+
+    <select id="selectMigrationDeptRows" resultType="com.huake.erp.business.entity.SaleQuotaDept">
+        SELECT id, parent_id, dept_id, is_leaf, company_quota_id, `year`, performance_quota,
+               challenge_quota, performance_quota_default, challenge_quota_default, allocated_quota,
+               unassigned_task_quota, unassigned_challenge_quota
+        FROM sale_quota_dept
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND `year` = #{year}
+          AND company_quota_id = #{companyQuotaId}
+          AND dept_id IN
+        <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+            #{deptId}
+        </foreach>
+    </select>
+
+    <update id="batchUpdateMigrationDerived">
+        UPDATE sale_quota_dept
+        SET allocated_quota = CASE id
+        <foreach collection="rows" item="item">
+            WHEN #{item.id} THEN #{item.allocatedQuota}
+        </foreach>
+        ELSE allocated_quota END,
+        unassigned_task_quota = CASE id
+        <foreach collection="rows" item="item">
+            WHEN #{item.id} THEN #{item.unassignedTaskQuota}
+        </foreach>
+        ELSE unassigned_task_quota END,
+        unassigned_challenge_quota = CASE id
+        <foreach collection="rows" item="item">
+            WHEN #{item.id} THEN #{item.unassignedChallengeQuota}
+        </foreach>
+        ELSE unassigned_challenge_quota END,
+        update_time = NOW()
+        WHERE delete_flag = 0
+          AND id IN
+        <foreach collection="rows" item="item" open="(" close=")" separator=",">
+            #{item.id}
+        </foreach>
+    </update>
+
+</mapper>

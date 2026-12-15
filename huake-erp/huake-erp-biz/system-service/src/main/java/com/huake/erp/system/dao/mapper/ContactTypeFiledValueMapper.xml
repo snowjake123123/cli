@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.ContactTypeFiledValueMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.ContactTypeFiledValue">
+        <!--@Table contact_type_filed_value-->
+        <result property="id" column="id" jdbcType="INTEGER"/>
+        <result property="contactId" column="contact_id" jdbcType="INTEGER"/>
+        <result property="moduleName" column="module_name" jdbcType="VARCHAR"/>
+        <result property="auxId" column="aux_id" jdbcType="INTEGER"/>
+        <result property="auxName" column="aux_name" jdbcType="VARCHAR"/>
+        <result property="contactTypeCode" column="contact_type_code" jdbcType="VARCHAR"/>
+        <result property="value" column="value" jdbcType="VARCHAR"/>
+        <result property="cleanValue" column="clean_value" jdbcType="VARCHAR"/>
+        <result property="orgId" column="org_id" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="INTEGER"/>
+    </resultMap>
+    <insert id="insertBatch">
+        insert into contact_type_filed_value
+        (id,contact_id,module_name,aux_id,aux_name,contact_type_code,`value`,clean_value,org_id,tenant_id) values
+        <foreach collection="list" item="item" index="index" separator=",">
+            (#{item.id},#{item.contactId},#{item.moduleName},#{item.auxId},#{item.auxName},
+            #{item.contactTypeCode},#{item.value},#{item.cleanValue},#{item.orgId},#{item.tenantId})
+        </foreach>
+    </insert>
+    <update id="batchReplaceImportVo">
+        replace into contact_type_filed_value
+        (id,contact_id,module_name,aux_id,aux_name,contact_type_code,`value`,org_id,tenant_id) values
+        <foreach collection="list" item="item" index="index" separator=",">
+            (#{item.id},#{item.contactId},#{item.moduleName},#{item.auxId},#{item.auxName},
+            #{item.contactTypeCode},#{item.value},#{item.orgId},#{item.tenantId})
+        </foreach>
+    </update>
+    <delete id="deleteBatchByContactIds">
+        delete from contact_type_filed_value where contact_id in
+        <foreach collection="contactIds" item="contactId" index="index" open="(" separator="," close=")">
+            #{contactId}
+        </foreach>
+    </delete>
+    <select id="selectListByContactIds" resultType="com.huake.erp.model.system.entity.ContactTypeFiledValue">
+        select * from contact_type_filed_value where contact_id in
+        <foreach collection="contactIds" item="item" index="index" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </select>
+    <select id="getDuplicateContactTypeFiledValue" resultType="com.huake.erp.model.system.entity.ContactTypeFiledValue">
+        select ctfv.* from contact_type_filed_value ctfv
+        left join sys_contact contact on ctfv.contact_id = contact.contact_id
+        <if test="moduleName != null and moduleName != '' and moduleName == 'Customer'">
+        INNER JOIN crm_customer_base ccb on ccb.customer_id = contact.module_id
+        AND ccb.recycle_type = 0 AND ccb.delete_flag = 0 and ccb.org_id = #{orgId}
+        </if>
+        <where>
+            <if test="orgId != null">
+                and contact.org_id = #{orgId}
+                and ctfv.org_id = #{orgId}
+            </if>
+            and contact.contact_status = 0
+            <if test="values != null and values.size() > 0">
+                and
+                <foreach collection="values" item="value" index="index" open="(" separator="or" close=")">
+                    <choose>
+                        <when test="value.contactTypeCode == 'PHONE' or value.contactTypeCode == 'LANDLINE_PHONE' or value.contactTypeCode == 'WORK_PHONE'">
+                            (ctfv.contact_type_code = #{value.contactTypeCode} and ctfv.clean_value = #{value.cleanValue})
+                        </when>
+                        <otherwise>
+                            (ctfv.contact_type_code = #{value.contactTypeCode} and ctfv.`value` = #{value.value})
+                        </otherwise>
+                    </choose>
+                </foreach>
+            </if>
+            <if test="moduleName != null and moduleName != ''">
+                and contact.module_name = #{moduleName}
+            </if>
+            <if test="excludeModuleId != null">
+                and contact.module_id != #{excludeModuleId}
+            </if>
+            <if test="ignoreContactIds != null and ignoreContactIds.size() > 0">
+                and ctfv.contact_id not in
+                <foreach collection="ignoreContactIds" item="item" index="index" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and contact.delete_flag = 0
+        </where>
+    </select>
+    <select id="countContactTypeFiledValue" resultType="java.lang.Long">
+        select count(ctfv.id) from contact_type_filed_value ctfv
+        inner join sys_contact contact on ctfv.contact_id = contact.contact_id
+            and contact.delete_flag = 0
+            and contact.contact_status = 0
+        <if test="reqVo.moduleName != null and reqVo.moduleName != '' and reqVo.moduleName == 'Customer'">
+        INNER JOIN crm_customer_base ccb on ccb.customer_id = contact.module_id
+        AND ccb.recycle_type = 0 AND ccb.delete_flag = 0 and ccb.org_id = #{reqVo.orgId}
+        </if>
+        <where>
+            <if test="reqVo.orgId != null">
+                and contact.org_id = #{reqVo.orgId}
+                and ctfv.org_id = #{reqVo.orgId}
+            </if>
+            <choose>
+                <when test="reqVo.contactTypeCode == 'PHONE' or reqVo.contactTypeCode == 'LANDLINE_PHONE' or reqVo.contactTypeCode == 'WORK_PHONE'">
+                    and ctfv.contact_type_code in ('PHONE', 'LANDLINE_PHONE', 'WORK_PHONE')
+                    and clean_value = #{reqVo.cleanValue}
+                </when>
+                <otherwise>
+                    and ctfv.contact_type_code = #{reqVo.contactTypeCode} and ctfv.`value` = #{reqVo.value}
+                </otherwise>
+            </choose>
+            <if test="reqVo.contactId != null">
+                and ctfv.contact_id != #{reqVo.contactId}
+            </if>
+            <if test="excludeModuleId != null">
+                and contact.module_id != #{excludeModuleId}
+            </if>
+        </where>
+    </select>
+
+</mapper>
+

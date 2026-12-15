@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailReceiveClueMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailReceiveClue">
+        <id property="mailId" column="mail_id" jdbcType="BIGINT"/>
+        <result property="sourceMailId" column="source_mail_id" jdbcType="BIGINT"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="fromAddress" column="from_address" jdbcType="VARCHAR"/>
+        <result property="sendDate" column="send_date" jdbcType="TIMESTAMP"/>
+        <result property="isSeen" column="is_seen" jdbcType="BOOLEAN"/>
+        <result property="seenTime" column="seen_time" jdbcType="TIMESTAMP"/>
+        <result property="isDeal" column="is_deal" jdbcType="BOOLEAN"/>
+        <result property="isReplay" column="is_replay" jdbcType="BOOLEAN"/>
+        <result property="dispensePerson" column="dispense_person" jdbcType="VARCHAR"/>
+        <result property="redFlag" column="red_flag" jdbcType="BOOLEAN"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="TINYINT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!-- 批量插入线索邮件信息 -->
+    <insert id="saveMailReceiveClues">
+        insert into mail_receive_clue(mail_id, source_mail_id, account_id, from_address, send_date, is_seen, seen_time, is_deal, is_replay,
+        dispense_person, red_flag, remarks, delete_flag, create_by, create_time, update_by, update_time, org_id, tenant_id)
+        values
+        <foreach collection="records" item="item" separator=",">
+            (#{item.mailId}, #{item.sourceMailId}, #{item.accountId}, #{item.fromAddress}, #{item.sendDate},
+            #{item.isSeen}, #{item.seenTime}, #{item.isDeal}, #{item.isReplay}, #{item.dispensePerson}, #{item.redFlag}, #{item.remarks},
+            #{item.deleteFlag}, #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime},
+            #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <!-- 根据原始邮件ID查询线索邮件 -->
+    <select id="selectBySourceMailId" resultMap="BaseResultMap">
+        select *
+        from mail_receive_clue
+        where source_mail_id = #{sourceMailId}
+          and delete_flag = 0
+    </select>
+
+    <!-- 根据邮箱账户ID查询线索邮件 -->
+    <select id="selectByAccountId" resultMap="BaseResultMap">
+        select *
+        from mail_receive_clue
+        where account_id = #{accountId}
+          and delete_flag = 0
+        order by create_time desc
+    </select>
+
+    <!-- 分页查询线索邮件 -->
+    <select id="selectPageByCondition" resultMap="BaseResultMap">
+        select * from mail_receive_clue
+        where delete_flag = 0
+        <if test="accountId != null">
+            and account_id = #{accountId}
+        </if>
+        <if test="isSeen != null">
+            and is_seen = #{isSeen}
+        </if>
+        <if test="isDeal != null">
+            and is_deal = #{isDeal}
+        </if>
+        <if test="isReplay != null">
+            and is_replay = #{isReplay}
+        </if>
+        order by create_time desc
+    </select>
+
+    <!-- 更新线索邮件处理状态 -->
+    <update id="updateDealStatus">
+        update mail_receive_clue
+        set is_deal     = #{isDeal},
+            update_time = now()
+        where mail_id = #{mailId}
+          and delete_flag = 0
+    </update>
+
+    <!-- 更新线索邮件已读状态 -->
+    <update id="updateSeenStatus">
+        update mail_receive_clue
+        set is_seen     = #{isSeen},
+            update_time = now()
+        where mail_id = #{mailId}
+          and delete_flag = 0
+    </update>
+
+    <!-- 更新线索邮件回复状态 -->
+    <update id="updateReplayStatus">
+        update mail_receive_clue
+        set is_replay   = #{isReplay},
+            update_time = now()
+        where mail_id = #{mailId}
+          and delete_flag = 0
+    </update>
+
+    <!-- 根据组织ID统计线索邮件数量 -->
+    <select id="countByOrgId" resultType="int">
+        select count(*)
+        from mail_receive_clue
+        where org_id = #{orgId}
+          and delete_flag = 0
+    </select>
+
+    <!-- 根据分发人查询线索邮件 -->
+    <select id="selectByDispensePerson" resultMap="BaseResultMap">
+        select *
+        from mail_receive_clue
+        where dispense_person = #{dispensePerson}
+          and delete_flag = 0
+        order by create_time desc
+    </select>
+
+    <!-- 根据邮箱地址和用户ID查询线索邮件 -->
+    <select id="getClueMailsByEmailsAndUserIds" resultMap="BaseResultMap">
+        select mrc.* from mail_receive_clue mrc
+        left join mail_contacts mrc2 on mrc.source_mail_id = mrc2.mail_id
+        where mrc.delete_flag = 0
+        and mrc.account_id in
+        <foreach collection="userIds" item="userId" separator="," open="(" close=")">
+            #{userId}
+        </foreach>
+        and (mrc2.contact_address in
+        <foreach collection="emails" item="email" separator="," open="(" close=")">
+            #{email}
+        </foreach>
+        or mrc.from_address in
+        <foreach collection="emails" item="email" separator="," open="(" close=")">
+            #{email}
+        </foreach>
+        )
+    </select>
+
+    <!-- 根据邮箱地址和用户ID查询要删除的线索邮件ID列表 -->
+    <select id="getClueMailIdsByEmailsAndUserIds" resultType="java.lang.Long">
+        select mrc.mail_id from mail_receive_clue mrc
+        left join mail_contacts mrc2 on mrc.source_mail_id = mrc2.mail_id
+        where mrc.delete_flag = 0
+        and mrc.account_id in
+        <foreach collection="userIds" item="userId" separator="," open="(" close=")">
+            #{userId}
+        </foreach>
+        and (mrc2.contact_address in
+        <foreach collection="emails" item="email" separator="," open="(" close=")">
+            #{email}
+        </foreach>
+        or mrc.from_address in
+        <foreach collection="emails" item="email" separator="," open="(" close=")">
+            #{email}
+        </foreach>
+        )
+    </select>
+
+    <!-- 物理删除线索邮件 -->
+    <delete id="physicsDeleteByMailIds">
+        delete from mail_receive_clue
+        where mail_id in
+        <foreach collection="mailIds" item="mailId" open="(" separator="," close=")">
+            #{mailId}
+        </foreach>
+    </delete>
+
+    <!-- 线索邮件分页查询 -->
+    <select id="getClueMailPage" resultType="com.huake.erp.mail.vo.receive.MailDetailVo">
+        select
+        distinct mrc.mail_id,
+        1 as mail_type,
+        mrc.is_deal,
+        false as is_recycle,
+        mrc.is_replay,
+        false as is_deprecated,
+        true as is_dispense,
+        3 as dispense_type,
+        false as is_be_dispense,
+        null as be_dispense_type,
+        mrc.account_id,
+        mri.subject,
+        mrc.from_address,
+        mri.from_person,
+        mri.replay_to,
+        mri.priority,
+        mrc.send_date,
+        mrc.is_seen,
+        mrc.seen_time,
+        mri.has_attachment,
+        mrc.red_flag,
+        mrc.remarks
+        from mail_receive_clue mrc
+        left join mail_info mri on mrc.source_mail_id = mri.mail_id
+
+        <if test="condition.receiveAddress != null and condition.receiveAddress != ''">
+            inner join mail_contacts mrc_contacts on mrc_contacts.mail_id = mri.mail_id
+        </if>
+        <where>
+            mrc.org_id = #{condition.orgId} and mrc.delete_flag = 0
+            <if test="condition.isDispense != null">
+                and false
+            </if>
+            <!-- 时间条件 -->
+            <choose>
+                <when test="condition.startTime != null and condition.endTime != null">
+                    AND mrc.send_date between #{condition.startTime} and #{condition.endTime}
+                </when>
+                <otherwise>
+                    <if test="condition.startTime != null">
+                        AND mrc.send_date <![CDATA[ >= ]]> #{condition.startTime}
+                    </if>
+                    <if test="condition.endTime != null">
+                        AND mrc.send_date <![CDATA[ <= ]]> #{condition.endTime}
+                    </if>
+                </otherwise>
+            </choose>
+            <!-- 账户ID条件 -->
+            <if test="condition.accountIds != null and condition.accountIds.size() > 0">
+                and mrc.account_id in
+                <foreach collection="condition.accountIds" item="accountId" separator="," open="(" close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="condition.isDeal != null">
+                and mrc.is_deal = #{condition.isDeal}
+            </if>
+            <if test="condition.isRedFlag != null">
+                and mrc.red_flag = #{condition.isRedFlag}
+            </if>
+            <if test="condition.isSeen != null">
+                and mrc.is_seen = #{condition.isSeen}
+            </if>
+            <!-- 地址条件 -->
+            <if test="condition.fromAddress != null and condition.fromAddress != ''">
+                and mrc.from_address = #{condition.fromAddress}
+            </if>
+            <if test="condition.receiveAddress != null and condition.receiveAddress != ''">
+                and exists (select 1 from mail_contacts mrco where mrco.mail_id = mri.mail_id
+                and mrco.contact_address = #{condition.receiveAddress})
+            </if>
+            <if test="condition.remarksStatus == 1">
+                and (mrc.remarks is null or trim(mrc.remarks) = '')
+            </if>
+            <if test="condition.remarksStatus == 2">
+                and mrc.remarks is not null and trim(mrc.remarks) != ''
+            </if>
+            <if test="condition.remarksContent != null and condition.remarksContent != ''">
+                and mrc.remarks like concat('%', #{condition.remarksContent}, '%')
+            </if>
+            <!-- 关键字搜索 (正文搜索已移除，因正文可能存储在OSS) -->
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                mri.subject like concat('%',#{condition.keyword},'%')
+                or mrc.from_address like concat('%',#{condition.keyword},'%')
+                or mri.receive_address like concat('%',#{condition.keyword},'%')
+                or mri.cc_address like concat('%',#{condition.keyword},'%')
+                or mrc.dispense_person like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+        </where>
+        order by mrc.red_flag desc, mrc.send_date desc
+    </select>
+
+    <!-- 查询用户所有的线索未读数 -->
+    <select id="getUserClueMailUnReadNum" resultType="java.lang.Integer">
+        select count(1)
+        from mail_receive_clue mrc
+        where mrc.is_seen = 0 and mrc.delete_flag = 0
+        and mrc.account_id = #{userId}
+    </select>
+
+    <!--根据线索邮件ID查询线索邮件信息-->
+    <select id="query4MailsByClueMailIds" resultType="com.huake.erp.mail.entity.MailInfo">
+        select
+        mrc.mail_id as mailId,
+        mri.subject as subject, mrc.is_deal as isDeal, mrc.account_id as accountId,
+        mri.send_date as sendDate,
+        mri.from_address as fromAddress,
+        mri.replay_to as replayTo,
+        3 as dispenseType
+        from mail_receive_clue mrc
+        left join mail_info mri on mri.mail_id = mrc.source_mail_id
+        where mrc.delete_flag = 0 and mri.delete_flag = 0
+        and mrc.mail_id in
+        <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+            #{mailId}
+        </foreach>
+    </select>
+
+    <select id="selectReferencedMailIds" resultType="java.lang.Long">
+        SELECT DISTINCT mrc.source_mail_id
+        FROM mail_receive_clue mrc
+        INNER JOIN mail_info mi ON mrc.source_mail_id = mi.mail_id
+        WHERE mi.account_id = #{accountId}
+          AND mrc.delete_flag = 0
+    </select>
+
+    <delete id="deleteByAccountId">
+        delete from mail_receive_clue where account_id = #{accountId}
+    </delete>
+
+</mapper>

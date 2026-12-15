@@ -1,0 +1,213 @@
+= AI 云记、名片和邮件 AI 的组织边界
+
+== 身份与可见范围
+
+请求使用 Spring Security 已认证的业务账号，校验登录上下文中的租户、组织、用户以及租户管理员标识。邮件 AI 还要求内部 Feign 标识。简略的内部用户头无法证明管理员状态，调用方须透传有效用户令牌。云记读取、参与者可见、数据权限和关联对象均限于当前租户及组织。后台处理在认领云记后核对有效组织账号，再以记录人的身份执行。
+
+本分支的云记通过参与者表记录共享范围。只有存在其他显式参与者的历史云记才可作为共享建议的依据，且创建人相同、当前云记的参与者均可阅读。个人云记也保存建议，创建人可以用自己可见的已完成纪要作为依据。替他人生成时，历史引用同时受操作人与创建人的权限限制。读取缓存时重新核对引用的访问范围，旧缓存或失权时隐藏整份建议。
+
+智能顾问提示词的业务字段只取已知业务类型的中文标签，缺少或无法识别类型时显示「未关联」。
+
+业务详情通过 `/by-object` 先验证业务对象权限，再取最多 200 条未删除的关联云记。会议主持人、创建人、受邀人员和受邀部门下的成员可读会议纪要。其他业务对象仅向有云记详情权限的用户返回正文。旧客户端提交的会议名单不写入云记参与者表。
+
+`/page` 和 `/by-object` 卡片返回 viewable、editable、retryable、retryAction。重试行为与素材及阶段对应，有逐字稿时为 RESUMMARIZE，有可用音频或视频源时为 RETRANSCRIBE。概览的一次聚合查询共用列表的 keyword、contextType、onlyMine 筛选。创建人名称按 create_by 批量读取，缺失时使用历史快照。
+
+== 会话、媒体与计费
+
+实时转写和审计使用相同的租户、组织、用户与完整客户端录音号计算 SHA-256，取前 40 个十六进制字符，添加 `fn-rec-`。分段请求追加段号，积分查询使用相同前缀。旧审计里的客户端录音号缺少可验证归属，不能安全合并历史分段积分。直传票与成功提交回执也按这三个身份字段隔离，升级前未提交的直传须重新取票。
+
+上传可提供 `partCount` 校验非空分段数。合并后的秒数优先使用实际探测结果。导入音频以及缺少时长的录音使用签名对象地址探测，失败时用大小和典型码率向上估算。视频抽轨后的估算以 48 kbps 输出为准。ffmpeg 与 ffprobe 共享实例级并发限制，默认 2。MP3 以 16 kHz 单声道解码，动态扩容至 40 分钟。直传文件按 ETag 分片复制到私有对象，在快照上复检视频文件头。1 MiB 及以上的网页 WAV 录音尝试转为 48 kbps MP3，转换失败时继续使用私有 WAV。
+
+录音提交时重新校验自动关联的业务对象。目标已进回收站或操作人已失去目标权限时，记录警告，云记主表的 contextType、contextId、contextName 均留空。录音作为待归档云记继续处理，仍按原规则写入幂等回执。
+
+APP 录音号与直传对象键各自按操作人隔离。处理中返回 SUBMITTING。云记和幂等回执在同一事务内写入，Redis 回执丢失时从审计记录恢复。后台阶段以状态、阶段时间、重试批次和本次租约的到期时间作为更新条件。转写查询暂时失败只延后轮询，超过等待上限会尝试取消任务。
+
+内部声纹按员工 ID 识别，外部声纹按姓名识别。删除本人声纹同时清除对应云记说话人的特征，历史显示名保留。登记和删除共用组织锁行。
+
+会议回写沿用会议编辑人范围，并在更新会议的同一条 SQL 中核对云记关联、将要填充的字段和权限依据。现场录音的创建审计是写入会议起止时间的依据。导入音视频保存 IMPORT 来源。云记删除提交后清理 OSS；到期任务按对象快照清理音频和导入源文件。
+
+== 2026-11-23 云记后端修复文件清单
+
+本次使用 JDK 17 和 Maven 3.9.6 执行 business-service 及其依赖模块的 test 阶段，显式启用 `business.skipTests=false`，按 `*FlashNote*,*Voiceprint*,*Speaker*` 选取测试。14 个测试类共 59 项通过，失败、错误、跳过均为 0。65 秒立体声 MP3 使用本机 ffmpeg 生成并完整解码。外部 HTTP、OSS 和数据库行为通过单元测试替身验证。
+
+.云记业务实现（相对于 huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/）
+[source,text]
+----
+controller/FlashNoteController.java
+dao/FlashNoteAdvisorMapper.java
+dao/FlashNoteAuditLogMapper.java
+dao/FlashNoteMapper.java
+dao/FlashNoteRelationTargetMapper.java
+dao/FlashNoteSpeakerMapper.java
+dao/FlashNoteVoiceprintMapper.java
+service/FlashNoteAdvisorService.java
+service/FlashNoteAuditService.java
+service/FlashNoteIngestService.java
+service/FlashNoteLinkService.java
+service/FlashNoteMeetingWriter.java
+service/FlashNotePermissionService.java
+service/FlashNoteQueryService.java
+service/FlashNoteRelationWriter.java
+service/FlashNoteService.java
+service/FlashNoteStage.java
+service/FlashNoteStorage.java
+service/FlashNoteSummaryService.java
+service/FlashNoteTranscriptService.java
+service/jhai/JhAiFlashNoteEngine.java
+service/media/FlashNoteMediaService.java
+service/pipeline/FlashNotePipeline.java
+service/relation/FlashNoteRelationService.java
+service/voice/SpeakerResolver.java
+service/voice/VoiceprintEngine.java
+service/voice/VoiceprintPhraseVerifier.java
+service/voice/VoiceprintService.java
+task/FlashNoteCleanTask.java
+vo/req/FlashNoteUploadReq.java
+vo/resp/FlashNoteCardResp.java
+----
+
+.云记回归测试（相对于 huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/）
+[source,text]
+----
+service/FlashNoteAdvisorServiceTest.java
+service/FlashNoteIngestServiceTest.java
+service/FlashNoteQueryServiceTest.java
+service/jhai/JhAiFlashNoteEngineTest.java
+service/media/FlashNoteMediaServiceTest.java
+service/pipeline/FlashNotePipelineTest.java
+service/voice/SpeakerResolverTest.java
+service/voice/VoiceprintServiceTest.java
+----
+
+.其他模块与本文档
+[source,text]
+----
+huake-erp-biz/file-service/src/main/java/com/huake/erp/file/util/OssUtil.java
+huake-erp-model/base-response/src/main/java/com/huake/erp/model/base/msg/FlashNoteErrorCode.java
+huake-erp-model/business-model/src/main/java/com/huake/erp/flashnote/entity/FlashNote.java
+huake-erp-model/business-model/src/main/java/com/huake/erp/flashnote/entity/FlashNoteRelation.java
+huake-erp-starter/src/main/resources/i18n/error-code/flashnote.properties
+huake-erp-starter/src/main/resources/i18n/error-code/flashnote_en.properties
+project-doc/AI/TDD/组织身份与云记录音处理.adoc
+----
+
+== 名片与邮件
+
+名片文件须有本组织的附件关系或位于本租户、本组织的存储目录。幂等键前缀为 `card-ocr-租户-组织-`，余下位置填充文件键与语言的 SHA-256 十六进制摘要，使总长符合 jh-ai 的 64 字符上限。OCR 使用既有 Fastjson2 解析链，模型输出格式错误返回业务错误码。
+
+邮件 AI 按当前组织筛选档案、邮件、分发关系和附件。自定义文件夹中发件地址与邮箱账号相同的邮件视作发件，按收件人匹配，其他邮件按发件人匹配。
+
+== 本次核验
+
+离线 Maven 编译成功，Checkstyle 违规数为 0。传入四个模块的 skipTests=false 后，六个模块的 Surefire 仍跳过执行，改用 JUnit Platform Console 1.8.2 扫描对应模块的测试类。business-service 的 Surefire 执行 382 项，另用 Vintage 执行 3 项 JUnit 4 测试。独立重跑的云记与邮件 AI 两个测试包共 47 项通过，包含在 business-service 的计数内。
+
+[cols="2,1,1,1,1,1",options="header"]
+|===
+|模块 |执行 |通过 |断言失败 |错误 |跳过
+|common-tools |1 |1 |0 |0 |0
+|file-service |1 |1 |0 |0 |0
+|security-service |12 |12 |0 |0 |0
+|user-service |6 |6 |0 |0 |0
+|edm-service |5 |5 |0 |0 |0
+|business-model |1 |1 |0 |0 |0
+|business-service |385 |345 |23 |17 |0
+|===
+
+在独立的 a52589439a 源码副本中重跑，按测试类、方法和失败类型逐项核对，工作树的 40 个失败均可复现。涉及 HrAttDayRuleSingleDayTest、HrAttPunchFactMatcherTest、HrAttPunchNeedResolverTest、HrAttDayNodeCoverComposerTest、HrAttDayBatchRecalcServiceTest、MigrationSourceFragmentDispatchServiceTest 和 MigrationCostRepairTaskServiceTest。
+
+== 变更文件清单
+
+.huake-erp-biz/business-service（44 个文件）
+[source,text]
+----
+huake-erp-biz/business-service/src/main/java/com/huake/erp/common/ai/mail/MailAiContextController.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/common/ai/mail/MailAiContextMapper.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/common/ai/mail/MailAiContextService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/common/ai/mail/mapper/MailAiContextMapper.xml
+huake-erp-biz/business-service/src/main/java/com/huake/erp/common/service/BusinessMailAddressTipService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/controller/FlashNoteController.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/dao/FlashNoteMapper.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/dao/FlashNoteRelationTargetMapper.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteAdvisorService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteAuditService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteConfigService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteIngestService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteLinkService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteMeetingWriter.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNotePermissionService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNotePointsService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteSummaryService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/FlashNoteTranscriptService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/jhai/JhAiFlashNoteEngine.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/media/FlashNoteMediaService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/pipeline/FlashNotePipeline.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/relation/FlashNoteRelationService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/voice/PersonResolver.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/voice/SpeakerResolver.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/voice/VoiceprintEngine.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/voice/VoiceprintPeopleService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/voice/VoiceprintPhraseVerifier.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/service/voice/VoiceprintService.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/task/FlashNoteCleanTask.java
+huake-erp-biz/business-service/src/main/java/com/huake/erp/flashnote/vo/req/FlashNoteUploadReq.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/common/ai/mail/MailAiContextControllerTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/common/ai/mail/MailAiContextServiceTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/FlashNoteAdvisorServiceTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/FlashNoteIngestServiceTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/FlashNoteMeetingWriterTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/FlashNotePermissionServiceTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/FlashNoteServiceTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/FlashNoteTranscriptServiceTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/jhai/JhAiFlashNoteEngineTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/media/FlashNoteMediaServiceTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/pipeline/FlashNotePipelineTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/voice/SpeakerResolverTest.java
+huake-erp-biz/business-service/src/test/java/com/huake/erp/flashnote/service/voice/VoiceprintServiceTest.java
+----
+
+.huake-erp-biz/edm-service（5 个文件）
+[source,text]
+----
+huake-erp-biz/edm-service/src/main/java/com/huake/erp/edm/marketing/exhibition/ocr/JhAiBusinessCardOcrClient.java
+huake-erp-biz/edm-service/src/main/java/com/huake/erp/edm/marketing/exhibition/ocr/model/BusinessCardOcrRequest.java
+huake-erp-biz/edm-service/src/main/java/com/huake/erp/edm/marketing/exhibition/service/MarketingExhibitionBusinessCardOcrService.java
+huake-erp-biz/edm-service/src/test/java/com/huake/erp/edm/marketing/exhibition/ocr/JhAiBusinessCardOcrClientTest.java
+huake-erp-biz/edm-service/src/test/java/com/huake/erp/edm/marketing/exhibition/service/MarketingExhibitionBusinessCardOcrServiceTest.java
+----
+
+.huake-erp-biz/file-service（3 个文件）
+[source,text]
+----
+huake-erp-biz/file-service/src/main/java/com/huake/erp/file/util/MimeTypes.java
+huake-erp-biz/file-service/src/main/java/com/huake/erp/file/util/OssUtil.java
+huake-erp-biz/file-service/src/test/java/com/huake/erp/file/util/MimeTypesTest.java
+----
+
+.huake-erp-biz/user-service（3 个文件）
+[source,text]
+----
+huake-erp-biz/user-service/src/main/java/com/huake/erp/user/internal/ai/AiInternalSignFilter.java
+huake-erp-biz/user-service/src/main/java/com/huake/erp/user/internal/ai/AiInternalSignProperties.java
+huake-erp-biz/user-service/src/test/java/com/huake/erp/user/internal/ai/AiInternalSignFilterTest.java
+----
+
+.huake-erp-common/common-tools（2 个文件）
+[source,text]
+----
+huake-erp-common/common-tools/src/main/java/com/huake/erp/common/tools/util/SecurityUtil.java
+huake-erp-common/common-tools/src/test/java/com/huake/erp/common/tools/util/SecurityUtilTest.java
+----
+
+.huake-erp-model/business-model（2 个文件）
+[source,text]
+----
+huake-erp-model/business-model/src/main/java/com/huake/erp/common/vo/BusinessTipArchiveRespVo.java
+huake-erp-model/business-model/src/test/java/com/huake/erp/common/vo/BusinessTipArchiveRespVoTest.java
+----
+
+.project-doc/AI（1 个文件）
+[source,text]
+----
+project-doc/AI/TDD/组织身份与云记录音处理.adoc
+----

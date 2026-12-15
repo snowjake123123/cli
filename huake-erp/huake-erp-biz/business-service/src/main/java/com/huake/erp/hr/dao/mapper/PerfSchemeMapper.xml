@@ -1,0 +1,817 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.PerfSchemeMapper">
+
+    <sql id="query_page_list_condition">
+        <if test="reqVo.startTime != null">
+            AND psb.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND psb.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.schemeType != null and reqVo.schemeType.size() > 0">
+            AND psb.type IN
+            <foreach collection="reqVo.schemeType" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.status != null and reqVo.status.size() > 0">
+            AND psb.status IN
+            <foreach collection="reqVo.status" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND psec.dept_id IN
+            <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.postIds != null and reqVo.postIds.size() > 0">
+            AND psec.post_id IN
+            <foreach collection="reqVo.postIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.cycleTypes != null and reqVo.cycleTypes.size() > 0">
+            AND psb.cycle_type IN
+            <foreach collection="reqVo.cycleTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStatuses != null and reqVo.flowStatuses.size() > 0">
+            AND psb.flow_status IN
+            <foreach collection="reqVo.flowStatuses" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.appealStatuses != null and reqVo.appealStatuses.size() > 0">
+            AND psb.appeal_status IN
+            <foreach collection="reqVo.appealStatuses" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+    </sql>
+
+    <update id="updateDistributeStatus">
+        UPDATE perf_scheme_base
+        SET is_distribute = true
+        WHERE id IN
+        <foreach collection="schemeIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+    <update id="batchUpdateReviewStatus">
+        UPDATE perf_scheme_base
+        SET appeal_status = #{appealStatus}
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+    <update id="updateAllHistorical">
+        UPDATE perf_scheme_base
+        SET type = 3
+    </update>
+
+    <!-- 分页查询 -->
+    <select id="findList" resultType="com.huake.erp.hr.vo.resp.scheme.PerfSchemePageVo">
+        SELECT
+            t2.id AS id,
+            t2.code AS code,
+            t2.name AS name,
+            t2.type AS type,
+            t2.status AS status,
+            t2.assessmentObject AS assessmentObject,
+            t2.dept_status,
+            t2.delete_flag,
+            t2.cycle_type AS cycleType,
+            t2.flow_status AS flowStatus,
+            t2.create_time AS createTime,
+            t2.update_time AS updateTime,
+            t2.create_by AS createBy,
+            t2.cycle_time_str AS cycleTimeStr,
+            t2.evaluate_time AS evaluateTime
+        FROM(
+        SELECT
+                t1.id,
+                t1.code,
+                t1.name,
+                t1.type,
+                t1.status,
+                group_concat(DISTINCT t1.assessmentObject) AS assessmentObject,
+                t1.dept_status,
+                t1.delete_flag,
+                t1.cycle_type,
+                t1.flow_status,
+                t1.create_time,
+                t1.update_time,
+                t1.create_by,
+                t1.cycle_time_str,
+                t1.evaluate_time,
+                SUM(CASE WHEN t1.type = 2 AND t1.dept_status = 0 THEN 1 ELSE 0 END) AS normal_count,
+                SUM(CASE WHEN t1.type = 2 AND t1.delete_flag = 0 THEN 1 ELSE 0 END) AS not_deleted_count
+        FROM (
+        SELECT psb.id,
+               psb.code,
+               psb.name,
+               psb.type,
+               psb.status,
+               psec.post_name AS assessmentObject,
+                0 as dept_status,
+                0 as delete_flag,
+               psb.cycle_type,
+               psb.flow_status,
+               psb.create_time,
+               psb.update_time,
+               psb.create_by,
+               psb.cycle_time_str,
+               psb.evaluate_time
+        FROM perf_scheme_base psb
+            LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+            LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 1
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+                    <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                    OR
+                 psccr.user_id = #{reqVo.currentUserId}
+            <if test="reqVo.deptPostList != null and reqVo.deptPostList.size() > 0">
+                    OR
+                    <foreach collection="reqVo.deptPostList" item="list" open="(" close=")" separator="OR">
+                        (psec.dept_id = #{list.deptId} AND psec.post_id = #{list.postId})
+                    </foreach>
+            </if>
+            )
+        </if>
+        <include refid="query_page_list_condition"/>
+        UNION ALL
+        SELECT psb.id,
+               psb.code,
+               psb.name,
+               psb.type,
+               psb.status,
+               psec.dept_name AS assessmentObject,
+                sd.dept_status,
+                sd.delete_flag,
+               psb.cycle_type,
+               psb.flow_status,
+               psb.create_time,
+               psb.update_time,
+               psb.create_by,
+               psb.cycle_time_str,
+               psb.evaluate_time
+        FROM perf_scheme_base psb
+            LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+            LEFT JOIN sys_dept sd ON psec.dept_id = sd.dept_id
+            LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 2
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR psccr.user_id = #{reqVo.currentUserId}
+            OR sd.dept_leader IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+        </if>
+        <include refid="query_page_list_condition"/>
+        UNION ALL
+        SELECT psb.id,
+        psb.code,
+        psb.name,
+        psb.type,
+        psb.status,
+        su.real_name AS assessmentObject,
+        0 as dept_status,
+        0 as delete_flag,
+        psb.cycle_type,
+        psb.flow_status,
+        psb.create_time,
+        psb.update_time,
+        psb.create_by,
+        psb.cycle_time_str,
+        psb.evaluate_time
+        FROM perf_scheme_base psb
+        LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+        LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        LEFT JOIN sys_user su ON psec.user_id = su.user_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 3
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+                     OR psccr.user_id = #{reqVo.currentUserId}
+                     OR psec.user_id IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+        </if>
+        <include refid="query_page_list_condition"/>) t1
+        GROUP BY t1.id) t2
+        <where>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (t2.name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t2.assessmentObject LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t2.cycle_time_str LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t2.code LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.sortMark != null and reqVo.sortMark != '' and reqVo.sortField == 1">
+                t2.evaluate_time ${reqVo.sortMark}
+            </when>
+            <when test="reqVo.sortMark != null and reqVo.sortMark != '' and reqVo.sortField == 2">
+                t2.create_time ${reqVo.sortMark}
+            </when>
+            <otherwise>
+                t2.status,
+                CASE
+                    WHEN t2.type = 2 AND t2.not_deleted_count = 0 THEN 2
+                    WHEN t2.type = 2 AND t2.normal_count = 0 THEN 1
+                        ELSE 0
+                    END ASC,
+                t2.update_time DESC, t2.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--绩效指标查询  查询考核对象是部门+岗位，再+自己创建的-->
+    <sql id="query_indicator">
+        select
+        info.indicator_id        AS id,
+        info.appraisal_indicator AS itemName,
+        1                        AS type,
+        info.weight_or_score     AS weightOrScore,
+        info.property            AS property
+        from perf_indicator_base_info info
+        left join perf_indicator_category category on info.category_id = category.category_id
+        <where>
+            info.org_id = #{reqVo.orgId}
+            <include refid="permission_sql" />
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and info.appraisal_indicator like concat('%',#{reqVo.keyword},'%')
+            </if>
+            <if test="reqVo.assessType != null and reqVo.assessType.size() > 0">
+                AND info.appraisal_type IN
+                <foreach collection="reqVo.assessType" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="reqVo.type != null">
+                AND info.appraisal_rule = #{reqVo.type}
+            </if>
+            <if test="reqVo.property != null and reqVo.property.size() > 0">
+                AND info.property IN
+                <foreach collection="reqVo.property" item="property" open="(" close=")" separator=",">
+                    #{property}
+                </foreach>
+            </if>
+            and info.delete_flag = 0
+            AND info.status = 1
+        </where>
+    </sql>
+
+    <sql id="query_task">
+        SELECT DISTINCT
+        task.task_id AS id,
+        task.title AS itemName,
+        2 AS type,
+        NULL AS weightOrScore,
+        NULL AS property
+        FROM co_task_manage task
+        left join co_task_participant part on task.task_id = part.task_id
+        left join sys_user user on part.user_id = user.user_id
+        <where>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND task.title LIKE concat('%', #{reqVo.keyword}, '%')
+            </if>
+            <if test="reqVo.orgId != null">
+                and task.org_id = #{reqVo.orgId}
+            </if>
+            and task.delete_flag = 0
+        </where>
+    </sql>
+
+    <sql id="query_plan">
+        SELECT DISTINCT plan.plan_id AS id,
+        plan.title AS itemName,
+        3 AS type,
+        NULL AS weightOrScore,
+        NULL AS property
+        FROM co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        LEFT JOIN co_plan_participants p ON plan.plan_id = p.plan_id
+        left join sys_user user on p.user_id = user.user_id
+        <where>
+            plan.org_id = #{reqVo.orgId}
+            AND plan.state IN (5, 6, 7)
+            AND plan.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND plan.title LIKE concat('%', #{reqVo.keyword}, '%')
+            </if>
+            <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                and (
+                plan.create_by in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                or exists (
+                select 1 from co_plan_participants pp
+                <where>
+                    pp.plan_id = plan.plan_id and pp.type in (0,1,2)
+                    and pp.user_id in
+                    <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="pullDownItemList" resultType="com.huake.erp.hr.vo.resp.scheme.PerfSchemeItemRespVo">
+        SELECT
+        *
+        FROM (
+        <include refid="query_indicator"/>
+        UNION ALL
+        <include refid="query_task"/>
+        UNION ALL
+        <include refid="query_plan"/>
+        ) t1
+    </select>
+
+    <select id="getDistributeData" resultType="com.huake.erp.hr.entity.scheme.PerfSchemeBase">
+        SELECT id,
+               code,
+               status,
+               name,
+               type,
+               instance_id,
+               flow_status,
+               cycle_type,
+               cycle_time,
+               cycle_time_str,
+               evaluate_time,
+               rule_value,
+               delete_flag,
+               org_id,
+               tenant_id,
+               create_by,
+               create_name,
+               create_time,
+               update_by,
+               update_time
+        FROM perf_scheme_base
+        WHERE delete_flag = 0
+          AND status = 3
+          AND is_distribute = FALSE
+    </select>
+
+    <select id="selectBaseByIds" resultType="com.huake.erp.hr.entity.scheme.PerfSchemeBase">
+        select
+        id,
+        code,
+        status,
+        name,
+        type,
+        instance_id,
+        flow_status,
+        cycle_type,
+        cycle_time,
+        cycle_time_str,
+        evaluate_time,
+        rule_value,
+        delete_flag,
+        org_id,
+        tenant_id,
+        create_by,
+        create_name,
+        create_time,
+        update_by,
+        update_time
+        FROM perf_scheme_base
+        <where>
+            id in
+            <foreach collection="schemeIds" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            and delete_flag = 0
+        </where>
+
+    </select>
+
+    <select id="kpiDownList" resultType="com.huake.erp.hr.vo.resp.scheme.PerfSchemeItemRespVo">
+        select
+        info.indicator_id AS id,
+        info.code AS code,
+        info.appraisal_indicator AS itemName,
+        info.by_law AS byLaw,
+        category.category_name AS categoryName,
+        info.appraisal_type AS type,
+        info.appraisal_cycle AS appraisalCycle,
+        info.property AS property,
+        info.weight_or_score AS weightOrScore,
+        info.appraisal_notes AS appraisalNotes
+        from perf_indicator_base_info info
+        left join perf_indicator_category category on info.category_id = category.category_id
+        <where>
+            info.org_id = #{reqVo.orgId}
+            <include refid="permission_sql" />
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and info.appraisal_indicator like concat('%',#{reqVo.keyword},'%')
+            </if>
+            <if test="reqVo.assessType != null and reqVo.assessType.size() > 0">
+                AND info.appraisal_type IN
+                <foreach collection="reqVo.assessType" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="reqVo.type != null">
+                AND info.appraisal_rule = #{reqVo.type}
+            </if>
+            <if test="reqVo.property != null and reqVo.property.size() > 0">
+                AND info.property IN
+                <foreach collection="reqVo.property" item="property" open="(" close=")" separator=",">
+                    #{property}
+                </foreach>
+            </if>
+            <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+                AND info.category_id IN
+                <foreach collection="reqVo.categoryIdList" item="categoryId" open="(" close=")" separator=",">
+                    #{categoryId}
+                </foreach>
+            </if>
+            and info.delete_flag = 0
+            AND info.status = 1
+        </where>
+        order by info.indicator_id desc
+    </select>
+
+    <!--权限调整-->
+    <sql id="permission_sql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            info.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            <if test="reqVo.deptIdsPermission != null and reqVo.deptIdsPermission.size() > 0">
+                or exists (
+                select 1 from perf_indicator_appraisal_object obj
+                <where>
+                    obj.indicator_id = info.indicator_id
+                    and obj.obj_id in
+                    <foreach collection="reqVo.deptIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+            </if>
+            <if test="reqVo.postIdsPermission != null and reqVo.postIdsPermission.size() > 0">
+                or exists (
+                select 1 from perf_indicator_appraisal_object obj
+                <where>
+                    obj.indicator_id = info.indicator_id
+                    and obj.obj_id in
+                    <foreach collection="reqVo.postIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+            </if>
+            )
+        </if>
+    </sql>
+
+    <select id="categoryFunnel" resultType="com.huake.erp.hr.entity.PerfIndicatorCategory">
+        SELECT DISTINCT
+            pic.category_id as categoryId,
+            pic.category_name AS categoryName
+        FROM perf_indicator_category pic
+        LEFT JOIN perf_indicator_base_info info ON info.category_id = pic.category_id
+        <where>
+            info.org_id = #{reqVo.orgId}
+            AND info.status = 1
+            <if test="reqVo.type != null">
+                AND info.appraisal_rule = #{reqVo.type}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND info.appraisal_indicator LIKE concat('%', #{reqVo.keyword}, '%')
+            </if>
+            <if test="authUserIds != null and authUserIds.size() > 0">
+                AND info.create_by IN
+                <foreach collection="authUserIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            AND info.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getDataTotal" resultType="java.lang.Long">
+        SELECT
+            sum(DISTINCT t1.total) AS total
+        FROM (
+        SELECT
+            count(DISTINCT psb.id) AS total
+        FROM perf_scheme_base psb
+        LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+        LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 1
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR
+            psccr.user_id = #{reqVo.currentUserId}
+            <if test="reqVo.deptPostList != null and reqVo.deptPostList.size() > 0">
+                OR
+                <foreach collection="reqVo.deptPostList" item="list" open="(" close=")" separator="OR">
+                    (psec.dept_id = #{list.deptId} AND psec.post_id = #{list.postId})
+                </foreach>
+            </if>
+            )
+        </if>
+        UNION ALL
+        SELECT
+            count(DISTINCT psb.id) AS total
+        FROM perf_scheme_base psb
+        LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+        LEFT JOIN sys_dept sd ON psec.dept_id = sd.dept_id
+        LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 2
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR psccr.user_id = #{reqVo.currentUserId}
+            OR sd.dept_leader IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+        </if>
+        UNION ALL
+        SELECT
+            count(DISTINCT psb.id) AS total
+        FROM perf_scheme_base psb
+        LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+        LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 3
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR psccr.user_id = #{reqVo.currentUserId}
+            OR psec.user_id IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+        </if>) t1
+    </select>
+
+    <select id="categoryByDept" resultType="com.huake.erp.hr.vo.resp.scheme.PerfSchemeCategoryRespVo">
+        SELECT
+            t2.categoryId AS categoryId,
+            t2.categoryName AS categoryName,
+            t2.dataNum AS dataNum
+        FROM(
+        SELECT
+            t1.categoryId,
+            t1.categoryName,
+            count(DISTINCT t1.id) AS dataNum
+        FROM (
+        SELECT
+            psec.dept_id AS categoryId,
+            psec.dept_name AS categoryName,
+            psb.id AS id
+        FROM perf_scheme_base psb
+        LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+        LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 1
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR
+            psccr.user_id = #{reqVo.currentUserId}
+            <if test="reqVo.deptPostList != null and reqVo.deptPostList.size() > 0">
+                OR
+                <foreach collection="reqVo.deptPostList" item="list" open="(" close=")" separator="OR">
+                    (psec.dept_id = #{list.deptId} AND psec.post_id = #{list.postId})
+                </foreach>
+            </if>
+            )
+        </if>
+        UNION ALL
+        SELECT
+            psec.dept_id AS categoryId,
+            psec.dept_name AS categoryName,
+            psb.id AS id
+        FROM perf_scheme_base psb
+        LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+        LEFT JOIN sys_dept sd ON psec.dept_id = sd.dept_id
+        LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 2
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR psccr.user_id = #{reqVo.currentUserId}
+            OR sd.dept_leader IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+        </if>
+        UNION ALL
+        SELECT
+            psec.dept_id AS categoryId,
+            psec.dept_name AS categoryName,
+            psb.id AS id
+        FROM perf_scheme_base psb
+        LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+        LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+        WHERE psb.delete_flag = 0
+        AND psb.org_id = #{reqVo.orgId}
+        AND psb.type = 3
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (psb.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR psccr.user_id = #{reqVo.currentUserId}
+            OR psec.user_id IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+        </if>) t1
+        WHERE t1.categoryId IS NOT NULL
+        GROUP BY t1.categoryId) t2
+    </select>
+
+    <select id="listDeptAndPostByUserIds" resultType="com.huake.erp.hr.vo.resp.scheme.PerfSchemeDeptPostVo">
+        SELECT DISTINCT
+            sud.dept_id,
+            sup.post_id
+        FROM sys_user_post sup
+                 INNER JOIN sys_post_dept spd ON sup.post_id = spd.post_id
+                 INNER JOIN sys_user_dept sud ON spd.dept_id = sud.dept_id AND sup.user_id = sud.user_id
+        WHERE sup.user_id IN
+        <foreach collection="authIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="getAll" resultType="com.huake.erp.hr.entity.scheme.PerfSchemeBase">
+        SELECT
+            *
+        FROM perf_scheme_base
+        WHERE delete_flag = 0 and is_distribute = false
+    </select>
+
+    <select id="selectUndistributedScheme" resultType="com.huake.erp.hr.entity.scheme.PerfSchemeBase">
+        SELECT id, cycle_type, cycle_time, evaluate_time, status
+        FROM perf_scheme_base
+        WHERE org_id = #{orgId} AND is_distribute = false AND delete_flag = 0
+        FOR UPDATE
+    </select>
+
+    <select id="schemeSettingVerify" resultType="com.huake.erp.hr.vo.resp.scheme.SchemeCyclePersonnelInfo">
+        SELECT psb.cycle_time,
+               psb.cycle_time_str,
+               su.real_name AS userName
+        FROM perf_scheme_exam_candidate psec
+                 INNER JOIN perf_scheme_base psb ON psb.id = psec.scheme_id
+                 LEFT JOIN perf_evaluation pe ON pe.scheme_id = psb.id AND pe.evaluation_status != 6
+                 LEFT JOIN sys_user su  ON psec.user_id = su.user_id
+        WHERE psb.delete_flag = 0
+          AND psb.status = 3
+          AND psb.org_id = #{orgId}
+          AND psb.cycle_type = #{cycleType}
+          AND psb.cycle_time = #{cycleTime}
+          AND psec.user_id IN
+        <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT sum(co) > 0
+        FROM(
+            SELECT count(*) co
+            FROM perf_scheme_base psb
+            LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+            LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+            <where>
+                <if test="reqVo.ids != null and reqVo.ids.size() > 0">    and psb.id in
+                    <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+                AND psb.org_id = #{reqVo.orgId}
+                <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                    AND (psb.create_by IN
+                    <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                    OR
+                    psccr.user_id = #{reqVo.currentUserId}
+                    <if test="reqVo.deptPostList != null and reqVo.deptPostList.size() > 0">
+                        OR
+                        <foreach collection="reqVo.deptPostList" item="list" open="(" close=")" separator="OR">
+                            (psec.dept_id = #{list.deptId} AND psec.post_id = #{list.postId})
+                        </foreach>
+                    </if>
+                    )
+                </if>
+                AND psb.delete_flag = 0
+                AND psb.type = 1
+            </where>
+            UNION ALL
+            SELECT count(*) co
+            FROM perf_scheme_base psb
+            LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+            LEFT JOIN sys_dept sd ON psec.dept_id = sd.dept_id
+            LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+            <where>
+                <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+                    and psb.id in
+                    <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+                AND psb.org_id = #{reqVo.orgId}
+                <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                    AND (psb.create_by IN
+                    <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                    OR psccr.user_id = #{reqVo.currentUserId}
+                    OR sd.dept_leader IN
+                    <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>)
+                </if>
+                AND psb.delete_flag = 0
+                AND psb.type = 2
+            </where>
+            UNION ALL
+            SELECT count(*) co
+            FROM perf_scheme_base psb
+            LEFT JOIN perf_scheme_exam_candidate psec ON psb.id = psec.scheme_id
+            LEFT JOIN perf_scheme_carbon_copy_recipient psccr ON psb.id = psccr.scheme_id
+            LEFT JOIN sys_user su ON psec.user_id = su.user_id
+            <where>
+                <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+                    and psb.id in
+                    <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+                AND psb.org_id = #{reqVo.orgId}
+                AND psb.delete_flag = 0
+                <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                    AND (psb.create_by IN
+                    <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                    OR psccr.user_id = #{reqVo.currentUserId}
+                    OR psec.user_id IN
+                    <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>)
+                </if>
+                AND psb.type = 3
+            </where>
+        ) tmp
+    </select>
+</mapper>

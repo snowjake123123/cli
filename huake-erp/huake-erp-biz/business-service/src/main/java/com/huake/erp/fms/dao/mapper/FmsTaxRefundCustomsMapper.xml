@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundCustomsDeclarationMapper">
+    <resultMap id="pageMap" type="com.huake.erp.fms.customs.vo.resp.CustomsDeclarationPageRespVo">
+        <id property="id" column="id"/>
+        <result property="customsNo" column="customs_no"/>
+        <result property="exportDate" column="export_date"/>
+        <result property="contractNo" column="contract_no"/>
+        <result property="tradeType" column="trade_type"/>
+        <result property="tradeMode" column="trade_mode"/>
+        <result property="transportName" column="transport_name"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="salesPreparedBy" column="sales_prepared_by"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createName" column="create_name"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="salesPreparedName" column="sales_prepared_name"/>
+        <result property="formInvoiceNo" column="form_invoice_no"/>
+        <result property="systemCustomsNo" column="system_customs_no"/>
+        <result property="outputInvoiceNo" column="output_invoice_no"/>
+        <result property="inputInvoiceNo" column="input_invoice_no"/>
+        <result property="remark" column="remark"/>
+        <result property="declarationStatus" column="declaration_status"/>
+        <result property="taxRefundBatchNo" column="tax_refund_batch_no"/>
+        <result property="goodsAmount" column="goods_amount"/>
+        <result property="matchStatus" column="match_status"/>
+        <result property="importTaskId" column="import_task_id"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+    <select id="findPage" resultMap="pageMap">
+        select d.id,d.customs_no,d.export_date,d.contract_no,d.trade_type,d.trade_mode,d.transport_name,d.goods_amount,
+               d.customer_id,d.customer_name,d.sales_prepared_by,d.sales_prepared_name,d.form_invoice_no,d.system_customs_no,
+               d.output_invoice_no,d.input_invoice_no,d.remark,d.declaration_status,d.tax_refund_batch_no,
+               d.match_status,d.import_task_id,d.create_by,d.create_time,cu.real_name create_name
+        from fms_tax_refund_customs_declaration d
+        left join sys_user cu on cu.user_id = d.create_by and cu.delete_flag = 0
+        <where>
+            <include refid="pageWhere"/>
+        </where>
+        <include refid="pageOrder"/>
+    </select>
+
+    <sql id="funnelWhere">
+        <where>
+            <include refid="pageWhere"/>
+        </where>
+    </sql>
+    <sql id="pageWhere">
+        d.delete_flag = 0 and d.org_id = #{req.orgId}
+        <if test="req.tradeTypeList != null and req.tradeTypeList.size() > 0">
+            and d.trade_type in <foreach collection="req.tradeTypeList" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <if test="req.tradeModeList != null and req.tradeModeList.size() > 0">
+            and (d.trade_mode in
+            <foreach collection="req.tradeModeList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+            <if test="req.tradeModeList.contains(0L)">
+                or (d.trade_mode is null or d.trade_mode = '')
+            </if>
+            )
+        </if>
+        <if test="req.salesPreparedByList != null and req.salesPreparedByList.size() > 0">
+            and (
+                exists (
+                    select 1
+                    from fms_tax_refund_customs_sales_order_rel sor_filter
+                    where sor_filter.tenant_id = d.tenant_id
+                      and sor_filter.org_id = d.org_id
+                      and sor_filter.customs_declaration_id = d.id
+                      and sor_filter.delete_flag = 0
+                      and sor_filter.sales_prepared_by in
+                      <foreach collection="req.salesPreparedByList" item="item" open="(" separator="," close=")">
+                          #{item}
+                      </foreach>
+                )
+                <if test="req.salesPreparedByList.contains(0L)">
+                    or not exists (
+                        select 1
+                        from fms_tax_refund_customs_sales_order_rel sor_unmatched
+                        where sor_unmatched.tenant_id = d.tenant_id
+                          and sor_unmatched.org_id = d.org_id
+                          and sor_unmatched.customs_declaration_id = d.id
+                          and sor_unmatched.delete_flag = 0
+                          and sor_unmatched.sales_prepared_by is not null
+                    )
+                </if>
+            )
+        </if>
+        <if test="req.customerIdList != null and req.customerIdList.size() > 0">
+            and (
+                exists (
+                    select 1
+                    from fms_tax_refund_customs_sales_order_rel sor_filter
+                    where sor_filter.tenant_id = d.tenant_id
+                      and sor_filter.org_id = d.org_id
+                      and sor_filter.customs_declaration_id = d.id
+                      and sor_filter.delete_flag = 0
+                      and sor_filter.customer_id in
+                      <foreach collection="req.customerIdList" item="item" open="(" separator="," close=")">
+                          #{item}
+                      </foreach>
+                )
+                <if test="req.customerIdList.contains(0L)">
+                    or not exists (
+                        select 1
+                        from fms_tax_refund_customs_sales_order_rel sor_unmatched
+                        where sor_unmatched.tenant_id = d.tenant_id
+                          and sor_unmatched.org_id = d.org_id
+                          and sor_unmatched.customs_declaration_id = d.id
+                          and sor_unmatched.delete_flag = 0
+                          and sor_unmatched.customer_id is not null
+                    )
+                </if>
+            )
+        </if>
+        <if test="req.matchStatusList != null and req.matchStatusList.size() > 0">
+            and d.match_status in <foreach collection="req.matchStatusList" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <if test="req.declarationStatusList != null and req.declarationStatusList.size() > 0">
+            and d.declaration_status in <foreach collection="req.declarationStatusList" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <if test="req.createByList != null and req.createByList.size() > 0">
+            and (d.create_by in
+            <foreach collection="req.createByList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+            <if test="req.createByList.contains(0L)">
+                or d.create_by is null
+            </if>)
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            and (d.customs_no like concat('%',#{req.keyword},'%')
+                or d.contract_no like concat('%',#{req.keyword},'%')
+                or d.customer_name like concat('%',#{req.keyword},'%')
+                or d.system_customs_no like concat('%',#{req.keyword},'%')
+                or d.output_invoice_no like concat('%',#{req.keyword},'%')
+                or d.input_invoice_no like concat('%',#{req.keyword},'%')
+                or exists (
+                    select 1
+                    from fms_tax_refund_customs_sales_order_rel sor_keyword
+                    where sor_keyword.tenant_id = d.tenant_id
+                      and sor_keyword.org_id = d.org_id
+                      and sor_keyword.customs_declaration_id = d.id
+                      and sor_keyword.delete_flag = 0
+                      and (sor_keyword.customer_name like concat('%',#{req.keyword},'%')
+                           or sor_keyword.sales_prepared_name like concat('%',#{req.keyword},'%'))
+                )
+                or exists (
+                    select 1
+                    from fms_tax_refund_customs_related_document rd
+                    where rd.org_id = d.org_id
+                      and rd.tenant_id = d.tenant_id
+                      and rd.customs_declaration_id = d.id
+                      and rd.delete_flag = 0
+                      and rd.relation_type in ('SYSTEM_CUSTOMS_DOCUMENT', 'OUTPUT_INVOICE_STUB', 'INPUT_INVOICE_STUB')
+                      and rd.relation_no like concat('%',#{req.keyword},'%')
+                )
+            )
+        </if>
+        <choose>
+            <when test="req.dateType == 1">
+                <if test="req.startDate != null">
+                and d.create_time &gt;= #{req.startDate}</if>
+                <if test="req.endDate != null">and d.create_time &lt; #{req.endDate}</if>
+            </when>
+            <otherwise>
+                <if test="req.startDate != null">and d.export_date &gt;= #{req.startDate}</if>
+                <if test="req.endDate != null">and d.export_date &lt; #{req.endDate}</if>
+            </otherwise>
+        </choose>
+        <if test="req.startDate == null and req.exportDateStart != null">
+            and d.export_date &gt;= #{req.exportDateStart}
+        </if>
+        <if test="req.endDate == null and req.exportDateEnd != null">
+            and d.export_date &lt; #{req.exportDateEnd}
+        </if>
+        <if test="req.importTaskId != null">
+            and d.import_task_id = #{req.importTaskId}
+        </if>
+    </sql>
+    <sql id="pageOrder">
+        <choose>
+            <when test="req.sorts != null and req.sorts.size() > 0">
+                order by
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'exportDate' and sort.sortValue == 'asc'">
+                            d.export_date asc
+                        </when>
+                        <when test="sort.sortKey == 'exportDate' and sort.sortValue == 'desc'">
+                            d.export_date desc
+                        </when>
+                        <when test="sort.sortKey == 'createTime' and sort.sortValue == 'asc'">
+                            d.create_time asc
+                        </when>
+                        <when test="sort.sortKey == 'createTime' and sort.sortValue == 'desc'">
+                            d.create_time desc
+                        </when>
+                        <when test="sort.sortKey == 'goodsAmount' and sort.sortValue == 'asc'">
+                            d.goods_amount asc
+                        </when>
+                        <when test="sort.sortKey == 'goodsAmount' and sort.sortValue == 'desc'">
+                            d.goods_amount desc
+                        </when>
+                    </choose>
+                </foreach>
+                , d.id desc
+                </when>
+                <otherwise>
+                    order by d.match_status asc, d.create_time desc, d.id desc
+                </otherwise>
+        </choose>
+    </sql>
+
+
+    <select id="customerFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct IFNULL(sor.customer_id, 0) id, sor.customer_name value
+        from fms_tax_refund_customs_declaration d
+        left join fms_tax_refund_customs_sales_order_rel sor
+               on sor.tenant_id = d.tenant_id
+              and sor.org_id = d.org_id
+              and sor.customs_declaration_id = d.id
+              and sor.delete_flag = 0
+              and sor.customer_id is not null
+        <include refid="funnelWhere"/>
+        <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+            and sor.customer_name like concat('%',#{req.funnelKeyword},'%')
+        </if>
+        order by d.create_time desc
+    </select>
+
+
+    <select id="salesPreparedFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct IFNULL(sor.sales_prepared_by, 0) AS id, sor.sales_prepared_name as value
+        from fms_tax_refund_customs_declaration d
+        left join fms_tax_refund_customs_sales_order_rel sor
+               on sor.tenant_id = d.tenant_id
+              and sor.org_id = d.org_id
+              and sor.customs_declaration_id = d.id
+              and sor.delete_flag = 0
+              and sor.sales_prepared_by is not null
+        <include refid="funnelWhere"/>
+        <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+            and sor.sales_prepared_name like concat('%',#{req.funnelKeyword},'%')
+        </if>
+        order by d.create_time desc
+    </select>
+
+    <select id="tradeModeFunnel" resultType="com.huake.erp.fms.customs.vo.req.CustomsDeclarationTradeModeVo">
+        select distinct IFNULL(d.trade_mode, '0') id, d.trade_mode value
+        from fms_tax_refund_customs_declaration d
+        <include refid="funnelWhere"/>
+        <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+            and d.trade_mode like concat('%',#{req.funnelKeyword},'%')
+        </if>
+        order by d.create_time desc
+    </select>
+
+    <select id="createUserFunnel" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct IFNULL(d.create_by, 0) AS user_id, cu.real_name real_name
+        from fms_tax_refund_customs_declaration d
+        left join sys_user cu on cu.user_id=d.create_by and cu.org_id=#{req.orgId} and cu.delete_flag=0
+        <include refid="funnelWhere"/>
+        <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+            and cu.real_name like concat('%',#{req.funnelKeyword},'%')
+        </if>
+        order by d.create_time desc
+    </select>
+
+    <select id="selectByCustomsNo" resultType="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsDeclaration">
+        select *
+        from fms_tax_refund_customs_declaration
+        where delete_flag = 0
+          and org_id = #{orgId}
+          and customs_no = #{customsNo} limit 1
+    </select>
+    <select id="selectByIdsAndOrg" resultType="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsDeclaration">
+        select *
+        from fms_tax_refund_customs_declaration
+        where delete_flag = 0 and org_id = #{orgId} and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="lockByIdsAndOrg" resultType="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsDeclaration">
+        select *
+        from fms_tax_refund_customs_declaration
+        where tenant_id = #{tenantId}
+          and org_id = #{orgId}
+          and delete_flag = 0
+          and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        order by id
+        for update
+    </select>
+    <update id="updateMatchStatus">
+        update fms_tax_refund_customs_declaration
+        set match_status = #{status},
+            version      = version + 1
+        where id = #{id}
+          and org_id = #{orgId}
+          and delete_flag = 0
+    </update>
+
+    <update id="updateEstimatedRefundAmount">
+        update fms_tax_refund_customs_declaration
+        set estimated_refund_amount = #{estimatedRefundAmount},
+            version                 = version + 1
+        where id = #{id}
+          and org_id = #{orgId}
+          and delete_flag = 0
+    </update>
+    <update id="updateMatchInfo">
+        update fms_tax_refund_customs_declaration
+        set match_status        = #{declaration.matchStatus},
+            customer_name       = #{declaration.customerName},
+            customer_id         = #{declaration.customerId},
+            sales_prepared_by   = #{declaration.salesPreparedBy},
+            sales_prepared_name = #{declaration.salesPreparedName},
+            system_customs_no   = #{declaration.systemCustomsNo},
+            output_invoice_no   = #{declaration.outputInvoiceNo},
+            input_invoice_no    = #{declaration.inputInvoiceNo},
+            estimated_refund_amount = #{declaration.estimatedRefundAmount},
+            version             = version + 1
+        where id = #{declaration.id}
+          and org_id = #{declaration.orgId}
+          and delete_flag = 0
+    </update>
+    <update id="updateManualMatchInfoByVersion">
+        update fms_tax_refund_customs_declaration
+        set match_status             = #{declaration.matchStatus},
+            customer_name            = #{declaration.customerName},
+            customer_id              = #{declaration.customerId},
+            sales_prepared_by        = #{declaration.salesPreparedBy},
+            sales_prepared_name      = #{declaration.salesPreparedName},
+            system_customs_no        = #{declaration.systemCustomsNo},
+            output_invoice_no        = #{declaration.outputInvoiceNo},
+            input_invoice_no         = #{declaration.inputInvoiceNo},
+            estimated_refund_amount  = #{declaration.estimatedRefundAmount},
+            version                  = version + 1
+        where id = #{declaration.id}
+          and org_id = #{declaration.orgId}
+          and version = #{expectedVersion}
+          and delete_flag = 0
+    </update>
+    <update id="updateRemark">
+        update fms_tax_refund_customs_declaration
+        set remark      = #{remark},
+            update_by   = #{updateBy},
+            update_time = now()
+        where id = #{id}
+          and org_id = #{orgId}
+          and delete_flag = 0
+    </update>
+    <update id="logicalDeleteByIds">
+        update fms_tax_refund_customs_declaration
+        set delete_flag = 1
+        where org_id = #{orgId} and delete_flag = 0 and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+    <delete id="physicalDeleteByIds">
+        delete from fms_tax_refund_customs_declaration
+        where org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+    <select id="countReportedByIds" resultType="int">
+        select count(1) from fms_tax_refund_customs_declaration
+        where org_id = #{orgId} and delete_flag = 0 and declaration_status &gt; 0 and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="selectByCustomsNos" resultType="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsDeclaration">
+        select *
+        from fms_tax_refund_customs_declaration
+        where delete_flag = 0 and org_id = #{orgId} and customs_no in
+        <foreach collection="customsNos" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </select>
+    <update id="updateDeclarationRefundInfo">
+        update fms_tax_refund_customs_declaration
+        set declaration_status   = #{declarationStatus},
+            declaration_period   = #{declarationPeriod},
+            tax_refund_batch_no  = #{taxRefundBatchNo},
+            version              = version + 1
+        where id = #{id}
+          and org_id = #{orgId}
+          and delete_flag = 0
+    </update>
+</mapper>

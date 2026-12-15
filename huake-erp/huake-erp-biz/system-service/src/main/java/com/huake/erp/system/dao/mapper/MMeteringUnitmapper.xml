@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.MMeteringUnitMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.buildin.MMeteringUnit">
+        <!--@Table sys_metering_unit-->
+        <id property="unitId" column="unit_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="unitNameCn" column="unit_name_cn" jdbcType="VARCHAR"/>
+        <result property="unitNameEn" column="unit_name_en" jdbcType="VARCHAR"/>
+        <result property="unitSymbol" column="unit_symbol" jdbcType="VARCHAR"/>
+        <result property="minRatio" column="min_ratio" jdbcType="DECIMAL"/>
+        <!--        <result property="unitType" column="unit_type" jdbcType="INTEGER"/>-->
+        <result property="unitTypeName" column="unit_type_name" jdbcType="VARCHAR"/>
+        <result property="unitStatus" column="unit_status" jdbcType="INTEGER"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="isBuildIn" column="is_build_in" jdbcType="BOOLEAN"/>
+    </resultMap>
+
+    <sql id="selectBuildInVo">
+        select mu.unit_id,
+               mu.unit_name_cn,
+               mu.unit_name_en,
+               mu.unit_symbol,
+               mu.min_ratio,
+               mu.unit_status,
+               mu.remarks,
+               mu.create_by,
+               mu.create_time,
+               '系统预置' real_name,
+               mu.is_build_in,
+               mu.unit_type,
+               mu.unit_type_name,
+               mu.delete_flag
+        from m_metering_unit mu
+    </sql>
+    <!--查询单个-->
+    <select id="selectMeteringUnitById" resultMap="BaseResultMap">
+        <include refid="selectBuildInVo"/>
+        <where>mu.unit_id = #{unitId} and mu.delete_flag=0</where>
+    </select>
+    <sql id="selectCondition">
+        <if test="meteringUnit.keyword != null and meteringUnit.keyword != ''">
+            and (mu.unit_name_cn like concat('%',#{meteringUnit.keyword},'%')
+            or mu.unit_name_en like concat('%',#{meteringUnit.keyword},'%'))
+        </if>
+        <if test="meteringUnit.unitStatus != null and meteringUnit.unitStatus != ''">
+            and mu.unit_status = #{meteringUnit.unitStatus}
+        </if>
+    </sql>
+
+    <!--列表-->
+    <select id="selectMeteringUnitList" resultMap="BaseResultMap">
+        <include refid="selectBuildInVo"/>
+        <where>
+            mu.delete_flag = 0
+            <if test="meteringUnit.unitNames != null and meteringUnit.unitNames.size() >0">
+                and mu.unit_name_cn in
+                <foreach collection=" meteringUnit.unitNames" close=")" open="(" item="unitName" separator=",">
+                    #{unitName}
+                </foreach>
+            </if>
+            <if test="meteringUnit.keyword != null and meteringUnit.keyword != ''">
+                and (mu.unit_name_cn like concat('%',#{meteringUnit.keyword},'%')
+                or mu.unit_name_en like concat('%',#{meteringUnit.keyword},'%'))
+            </if>
+            <if test="meteringUnit.unitStatus != null">
+                and mu.unit_status = #{meteringUnit.unitStatus}
+            </if>
+        </where>
+        order by mu.sort desc,mu.create_time desc
+    </select>
+    <select id="selectBuildIn" resultType="java.lang.Long">
+        select count(0)
+        from m_metering_unit
+        <where>delete_flag=0
+            <if test="meteringUnit.unitId != null and meteringUnit.unitId != 0 ">
+                and unit_id !=#{meteringUnit.unitId}
+            </if>
+            # and unit_type = #{meteringUnit.unitType}
+            and unit_name_cn = #{meteringUnit.unitNameCn}
+            and unit_name_en = #{meteringUnit.unitNameEn}
+        </where>
+    </select>
+</mapper>
+

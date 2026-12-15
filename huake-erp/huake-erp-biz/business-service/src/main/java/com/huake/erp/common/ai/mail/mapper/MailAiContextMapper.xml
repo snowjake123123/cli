@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 邮件智能建议取往来邮件（REQ-0007 R-18、R-19、R-21）。
+     与客户/业务伙伴「邮件跟进」同口径：同组织、收件箱/发件箱/自定义文件夹、排除草稿/回收/删除/作废；
+     再按地址精确过滤：发出的邮件该地址是收件人（contact_type=1），收到的邮件该地址是发件人（contact_type=4），抄送密送不算。
+     只取原邮件（分发副本按原邮件去重）；uk_mail_contacts(mail_id, contact_type, contact_address) 保证每封最多命中一行，不用去重。 -->
+<mapper namespace="com.huake.erp.common.ai.mail.MailAiContextMapper">
+
+    <!-- 固定先按地址取联系人、再回查邮件（STRAIGHT_JOIN）：优化器常反过来先扫整个组织的邮件、逐封比对地址，
+         大组织里查一个地址要好几秒；按地址先查，代价只随该地址的邮件量增长，与组织大小无关 -->
+    <sql id="base">
+        FROM ${erp_mail}.mail_contacts mc
+        STRAIGHT_JOIN ${erp_mail}.mail_info info ON info.mail_id = mc.mail_id
+        INNER JOIN ${erp_mail}.mail_account account ON account.account_id = info.account_id AND account.delete_flag = 0
+            AND account.tenant_id = #{q.tenantId} AND account.org_id = #{q.orgId}
+        WHERE mc.contact_address = #{q.address}
+          AND mc.contact_type = IF(info.folder_type = 2 OR (info.folder_type = 6 AND info.from_address = account.account_no), 1, 4)
+          AND info.tenant_id = #{q.tenantId} AND info.org_id = #{q.orgId}
+          AND info.folder_type IN (1, 2, 6)
+          AND info.delete_flag = 0 AND info.is_recycle = 0 AND info.is_draft = 0
+          AND info.is_deprecated = 0 AND info.dispense_type != 3
+          <include refid="scope"/>
+    </sql>
+
+    <!-- 范围：customer = 客户关联邮件 + 归并到该客户的邮件；partner（供货商/承运商/服务商）= 同组织含该地址的邮件；
+         own = 本人名下邮箱账号的邮件 + 分发给本人的邮件 -->
+    <sql id="scope">
+        <choose>
+            <when test="q.scope == 'customer'">
+                AND (EXISTS (SELECT 1 FROM crm_mail_relation r WHERE r.mail_id = info.mail_id AND r.customer_id = #{q.archiveId}
+                             AND r.org_id = info.org_id AND r.tenant_id = info.tenant_id)
+                  OR EXISTS (SELECT 1 FROM ${erp_mail}.mail_merger mm WHERE mm.mail_id = info.mail_id
+                             AND mm.org_id = info.org_id AND mm.tenant_id = info.tenant_id
+                             AND mm.source_bill_id = #{q.archiveId} AND mm.source_bill_type = #{q.mergerBillType})
+                  OR EXISTS (SELECT 1 FROM ${erp_mail}.mail_receive_dispense d
+                             INNER JOIN ${erp_mail}.mail_merger mm ON mm.mail_id = d.dispense_id
+                             WHERE d.tenant_id = info.tenant_id AND d.org_id = info.org_id AND d.source_mail_id = info.mail_id
+                             AND mm.org_id = info.org_id AND mm.tenant_id = info.tenant_id
+                             AND mm.source_bill_id = #{q.archiveId} AND mm.source_bill_type = #{q.mergerBillType}))
+            </when>
+            <when test="q.scope == 'own'">
+                AND (account.user_id = #{q.userId}
+                  OR EXISTS (SELECT 1 FROM ${erp_mail}.mail_receive_dispense d
+                             INNER JOIN ${erp_mail}.mail_account da ON da.account_id = d.dispense_account_id AND da.delete_flag = 0
+                             WHERE d.tenant_id = info.tenant_id AND d.org_id = info.org_id AND d.source_mail_id = info.mail_id AND da.user_id = #{q.userId} AND da.org_id = #{q.orgId} AND da.tenant_id = #{q.tenantId}))
+            </when>
+        </choose>
+    </sql>
+
+    <!-- 数够 cap 封就停，不把往来多的地址全数一遍 -->
+    <select id="countUpTo" resultType="int">
+        SELECT COUNT(*) FROM (SELECT 1 <include refid="base"/> LIMIT #{cap}) t
+    </select>
+
+    <select id="listMailIds" resultType="java.lang.Long">
+        SELECT info.mail_id <include refid="base"/>
+        ORDER BY COALESCE(info.received_date, info.send_date) DESC
+        LIMIT #{q.limit}
+    </select>
+
+    <!-- 被回复的邮件：分发副本换成原邮件；须在本人范围或所选档案范围内（不限方向，只要该地址出现在邮件里）。
+         本人范围不限文件夹（可以从回收站里回复自己的邮件）；档案范围和往来列表同口径，不带出别人已删除、作废的邮件 -->
+    <select id="resolveReplyMail" resultType="java.lang.Long">
+        SELECT info.mail_id
+        FROM ${erp_mail}.mail_info info
+        INNER JOIN ${erp_mail}.mail_account account ON account.account_id = info.account_id AND account.delete_flag = 0
+            AND account.tenant_id = #{q.tenantId} AND account.org_id = #{q.orgId}
+        WHERE info.mail_id = COALESCE((SELECT d.source_mail_id FROM ${erp_mail}.mail_receive_dispense d
+                                       WHERE d.tenant_id = #{q.tenantId} AND d.org_id = #{q.orgId} AND d.dispense_id = #{replyMailId}), #{replyMailId})
+          AND info.tenant_id = #{q.tenantId} AND info.org_id = #{q.orgId} AND info.delete_flag = 0
+          AND (account.user_id = #{q.userId}
+            OR EXISTS (SELECT 1 FROM ${erp_mail}.mail_receive_dispense d
+                       INNER JOIN ${erp_mail}.mail_account da ON da.account_id = d.dispense_account_id AND da.delete_flag = 0
+                       WHERE d.tenant_id = info.tenant_id AND d.org_id = info.org_id AND d.source_mail_id = info.mail_id AND da.user_id = #{q.userId} AND da.org_id = #{q.orgId} AND da.tenant_id = #{q.tenantId})
+            <if test="q.scope != 'own'">
+                OR (EXISTS (SELECT 1 FROM ${erp_mail}.mail_contacts mc WHERE mc.mail_id = info.mail_id AND mc.contact_address = #{q.address})
+                    AND info.folder_type IN (1, 2, 6)
+                    AND info.is_recycle = 0 AND info.is_draft = 0
+                    AND info.is_deprecated = 0 AND info.dispense_type != 3
+                    <include refid="scope"/>)
+            </if>
+          )
+    </select>
+
+    <select id="listAttachments" resultType="com.huake.erp.common.ai.mail.MailAiContextMapper$Attachment">
+        SELECT obj_id AS mailId, COALESCE(NULLIF(obj_file_name, ''), file_name) AS name
+        FROM sys_file_related
+        WHERE tenant_id = #{q.tenantId} AND org_id = #{q.orgId} AND obj_type = #{objType} AND obj_id IN
+        <foreach collection="mailIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY related_id
+    </select>
+</mapper>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttTravelExpenseMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO hr_att_travel_expense
+        (id, apply_id, expense_id, expense_code, expense_type, expense_status, settled_flag,
+         create_by, create_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{item.id}, #{item.applyId}, #{item.expenseId}, #{item.expenseCode}, #{item.expenseType},
+             #{item.expenseStatus}, #{item.settledFlag}, #{item.createBy}, #{item.createTime},
+             #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <sql id="linkableExpenseColumns">
+        fea.apply_id AS expense_id,
+        fea.apply_code AS expense_code,
+        fea.apply_status AS expense_status,
+        CASE WHEN fea.payment_status = 1 THEN 1 ELSE 0 END AS settled_flag,
+        fea.payment_status,
+        fea.approval_status,
+        fea.apply_amount,
+        fea.apply_reason,
+        fea.create_name,
+        fea.dept_name,
+        fea.create_time
+    </sql>
+
+    <select id="selectLinkableExpensePage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttTravelExpensePageRespVo">
+        SELECT
+        <include refid="linkableExpenseColumns"/>
+        FROM fms_expense_apply fea
+        WHERE fea.delete_flag = 0
+          AND fea.org_id = #{condition.orgId}
+          AND fea.bill_type = 45
+          AND fea.apply_status != 4
+          <if test="condition.applyStatusList != null and condition.applyStatusList.size() > 0">
+              AND fea.apply_status IN
+              <foreach collection="condition.applyStatusList" item="status" open="(" separator="," close=")">
+                  #{status}
+              </foreach>
+          </if>
+          <if test="condition.paymentStatusList != null and condition.paymentStatusList.size() > 0">
+              AND fea.payment_status IN
+              <foreach collection="condition.paymentStatusList" item="payment" open="(" separator="," close=")">
+                  #{payment}
+              </foreach>
+          </if>
+          <if test="condition.keyword != null and condition.keyword != ''">
+              AND (fea.apply_code LIKE concat('%', #{condition.keyword}, '%')
+                   OR fea.apply_reason LIKE concat('%', #{condition.keyword}, '%')
+                   OR fea.create_name LIKE concat('%', #{condition.keyword}, '%'))
+          </if>
+          AND NOT EXISTS (
+              SELECT 1 FROM hr_att_travel_expense hte
+              INNER JOIN hr_att_apply ha ON ha.id = hte.apply_id AND ha.org_id = hte.org_id
+              WHERE hte.expense_id = fea.apply_id
+                AND hte.org_id = fea.org_id
+                AND ha.business_status IN (2, 3)
+                <if test="condition.excludeApplyId != null">
+                    AND hte.apply_id != #{condition.excludeApplyId}
+                </if>
+          )
+          <!-- 数据范围过滤 -->
+          ${condition.params.dataScope}
+        ORDER BY fea.create_time DESC, fea.apply_id DESC
+    </select>
+
+    <select id="selectExpenseForUpdate" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttTravelExpensePageRespVo">
+        SELECT
+        <include refid="linkableExpenseColumns"/>
+        FROM fms_expense_apply fea
+        WHERE fea.apply_id = #{expenseId}
+          AND fea.org_id = #{condition.orgId}
+          AND fea.bill_type = 45
+          AND fea.delete_flag = 0
+          AND fea.apply_status != 4
+          ${condition.params.dataScope}
+        FOR UPDATE
+    </select>
+
+    <select id="selectLinkedAppliesForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttApply">
+        SELECT ha.id, ha.business_status
+        FROM hr_att_travel_expense hte
+        INNER JOIN hr_att_apply ha ON ha.id = hte.apply_id AND ha.org_id = hte.org_id
+        WHERE hte.expense_id = #{expenseId}
+          AND hte.org_id = #{orgId}
+        ORDER BY ha.id
+        FOR UPDATE
+    </select>
+</mapper>

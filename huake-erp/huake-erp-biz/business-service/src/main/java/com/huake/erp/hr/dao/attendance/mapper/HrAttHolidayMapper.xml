@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttHolidayMapper">
+
+    <resultMap id="generation_holiday" type="com.huake.erp.hr.entity.attendance.HrAttHoliday" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="start_date" property="startDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result column="end_date" property="endDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+    </resultMap>
+    <resultMap id="generation_date" type="com.huake.erp.hr.entity.attendance.HrAttHolidayDate" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="holiday_date" property="holidayDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+    </resultMap>
+
+    <!--
+      分页查询字段：列表展示所需；节日日期/调休日期集合由 Service 批量查明细回填。
+      操作人为 -1 表示由系统（法定生成/权威修订）写入，展示「系统创建」，
+      写法参考 HrGradeChannelMapper.getPage（判断各自字段，不共用 create_by）：
+      创建人看 create_by，更新人看 update_by，系统生成行两列都返回「系统创建」。
+    -->
+    <sql id="record_columns">
+        h.id, h.holiday_name, h.source, h.status, h.start_date, h.end_date,
+        h.create_time, h.update_time,
+        IF(h.create_by = -1, '系统创建', cu.real_name) AS create_name,
+        IF(h.update_by = -1, '系统创建', uu.real_name) AS update_name
+    </sql>
+
+    <!-- 分页基础条件：组织/年份过滤 + keyword 模糊（节日名称）；租户条件由拦截器统一处理 -->
+    <sql id="page_base_where">
+        h.org_id = #{reqVo.orgId}
+        AND h.year = #{reqVo.year}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND h.holiday_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+        </if>
+    </sql>
+
+    <!-- 静态漏斗：来源（1法定生成 2手动新建），前端固定选项多选 -->
+    <sql id="funnel_where">
+        <if test="reqVo.sources != null and reqVo.sources.size() > 0">
+            AND h.source IN
+            <foreach collection="reqVo.sources" item="sourceItem" open="(" separator="," close=")">
+                #{sourceItem}
+            </foreach>
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND h.status IN
+            <foreach collection="reqVo.statuses" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 分页查询节假日（默认开始日期倒序、同一开始日期法定在前手动在后；支持白名单排序） -->
+    <select id="selectHolidayPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttHolidayPageRespVo">
+        SELECT <include refid="record_columns"/>
+        FROM hr_att_holiday h
+        LEFT JOIN sys_user cu ON cu.user_id = h.create_by
+        LEFT JOIN sys_user uu ON uu.user_id = h.update_by
+        WHERE <include refid="page_base_where"/>
+        <include refid="funnel_where"/>
+        <!-- 排序白名单：仅 startDate / holidayName / createTime，方向只输出 ASC/DESC；未传或未命中白名单时回落默认排序 -->
+        ORDER BY
+        <if test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+            <foreach collection="reqVo.sorts" item="sort">
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'startDate'">
+                    h.start_date
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'holidayName'">
+                    h.holiday_name
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                    h.create_time
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+            </foreach>
+        </if>
+        h.start_date DESC, h.source ASC, h.id DESC
+    </select>
+
+    <!-- 同年度同名统计（唯一性校验，同一年份内名称唯一） -->
+    <select id="countSameNameOfYear" resultType="int">
+        SELECT COUNT(1) FROM hr_att_holiday
+        WHERE org_id = #{orgId}
+          AND year = #{year}
+          AND holiday_name = #{holidayName}
+        <if test="excludeId != null">
+            AND id != #{excludeId}
+        </if>
+    </select>
+
+    <!-- 闭区间重叠校验（启用/停用一视同仁；修改时按 id 排除自身） -->
+    <select id="selectOverlap" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttHolidayOverlapRespVo">
+        SELECT id, holiday_name,
+               GREATEST(start_date, #{startDate}) AS overlap_start,
+               LEAST(end_date, #{endDate}) AS overlap_end
+        FROM hr_att_holiday
+        WHERE org_id = #{orgId}
+          AND start_date &lt;= #{endDate}
+          AND end_date &gt;= #{startDate}
+        <if test="excludeId != null">
+            AND id != #{excludeId}
+        </if>
+        ORDER BY start_date ASC
+        LIMIT 1
+    </select>
+
+    <!-- ==================== 法定生成任务专用（Mapper 方法已声明忽略租户，条件显式携带 org_id） ==================== -->
+
+    <select id="lockGenerationOrg" resultType="java.lang.Long">
+        SELECT tenant_id FROM sys_organization WHERE org_id = #{orgId} AND delete_flag = 0 FOR UPDATE
+    </select>
+
+    <!-- 一次取得组织全部主记录，年度计划同时校验手动名称及跨年份区间。 -->
+    <select id="selectGenerationHolidays" resultMap="generation_holiday">
+        SELECT id, version_no, holiday_name, `year`, source, status,
+               start_date, end_date, remark,
+               create_by, create_time, update_by, update_time,
+               org_id, tenant_id
+        FROM hr_att_holiday
+        WHERE org_id = #{orgId}
+        ORDER BY start_date, id
+    </select>
+
+    <select id="selectGenerationDates" resultMap="generation_date">
+        SELECT d.id, d.holiday_id, d.holiday_date, d.date_kind, d.org_id, d.tenant_id, h.holiday_name
+        FROM hr_att_holiday_date d
+        JOIN hr_att_holiday h ON h.id = d.holiday_id AND h.org_id = d.org_id
+        WHERE d.org_id = #{orgId}
+        ORDER BY d.holiday_id, d.holiday_date, d.id
+    </select>
+
+    <!-- 父子记录整批装配后一次插入，避免逐节日访问数据库。 -->
+    <insert id="insertHolidays">
+        INSERT INTO hr_att_holiday
+            (id, version_no, holiday_name, `year`, source, status, start_date, end_date, remark,
+             create_by, create_time, update_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.id}, #{row.versionNo}, #{row.holidayName}, #{row.year}, #{row.source}, #{row.status},
+             #{row.startDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler},
+             #{row.endDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler},
+             #{row.remark, jdbcType=VARCHAR}, #{row.createBy, jdbcType=BIGINT}, #{row.createTime},
+             #{row.updateBy, jdbcType=BIGINT}, #{row.updateTime, jdbcType=TIMESTAMP}, #{row.orgId}, #{row.tenantId})
+        </foreach>
+    </insert>
+
+    <insert id="insertGenerationDates">
+        INSERT INTO hr_att_holiday_date
+            (id, holiday_id, holiday_date, date_kind, create_by, create_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.id}, #{row.holidayId},
+             #{row.holidayDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler},
+             #{row.dateKind}, #{row.createBy}, #{row.createTime}, #{row.orgId}, #{row.tenantId})
+        </foreach>
+    </insert>
+
+    <!-- 不触碰status、version_no、创建审计及组织身份。 -->
+    <update id="updateHolidays">
+        UPDATE hr_att_holiday
+        SET holiday_name = CASE id
+            <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.holidayName}</foreach> END,
+            start_date = CASE id
+            <foreach collection="rows" item="row">
+                WHEN #{row.id} THEN #{row.startDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+            </foreach> END,
+            end_date = CASE id
+            <foreach collection="rows" item="row">
+                WHEN #{row.id} THEN #{row.endDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+            </foreach> END,
+            update_by = -1,
+            update_time = CASE id
+            <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.updateTime}</foreach> END
+        WHERE org_id = #{orgId} AND source = 1 AND id IN
+        <foreach collection="rows" item="row" open="(" separator="," close=")">#{row.id}</foreach>
+    </update>
+
+    <delete id="deleteGenerationDates">
+        DELETE FROM hr_att_holiday_date WHERE org_id = #{orgId} AND holiday_id IN
+        <foreach collection="holidayIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+</mapper>

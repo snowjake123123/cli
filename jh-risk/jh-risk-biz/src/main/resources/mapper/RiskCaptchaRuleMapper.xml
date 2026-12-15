@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskCaptchaRuleMapper">
+
+    <!--  人机交互验证规则分页查询(JOIN 模块名/限额)  -->
+    <select id="selectCaptchaRulePage" resultType="com.huake.erp.risk.model.vo.resp.RiskCaptchaRuleRespVo">
+        SELECT
+        cr.rule_id AS ruleId,
+        cr.module_id AS moduleId,
+        cr.window_seconds AS windowSeconds,
+        cr.threshold_count AS thresholdCount,
+        cr.challenge_type AS challengeType,
+        cr.enabled AS enabled,
+        cr.remarks AS remarks,
+        cr.org_id AS orgId,
+        cr.tenant_id AS tenantId,
+        cr.create_by AS createBy,
+        cr.create_time AS createTime,
+        cr.update_by AS updateBy,
+        cr.update_time AS updateTime,
+        rm.module_name AS moduleName,
+        rm.default_limit AS defaultLimit,
+        CASE cr.challenge_type
+        WHEN 'SLIDER' THEN '滑块验证'
+        WHEN 'IMAGE' THEN '图片验证码'
+        ELSE cr.challenge_type END AS challengeTypeDesc
+        FROM risk_captcha_rule cr
+        LEFT JOIN risk_module rm ON rm.module_id = cr.module_id AND rm.delete_flag = 0
+        <where>
+            AND cr.delete_flag = 0
+            <if test="vo.orgId != null">
+                AND cr.org_id = #{vo.orgId}
+            </if>
+            <if test="vo.keyword != null and vo.keyword != ''">
+                AND rm.module_name LIKE CONCAT('%', #{vo.keyword}, '%')
+            </if>
+            <if test="vo.enabled != null">
+                AND cr.enabled = #{vo.enabled}
+            </if>
+            <if test="vo.moduleIds != null and vo.moduleIds.size() > 0">
+                AND cr.module_id IN
+                <foreach collection="vo.moduleIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            </if>
+        </where>
+        ORDER BY cr.update_time DESC, cr.rule_id DESC
+    </select>
+
+</mapper>

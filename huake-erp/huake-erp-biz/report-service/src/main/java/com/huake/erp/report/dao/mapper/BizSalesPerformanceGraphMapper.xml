@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.BizSalesPerformanceGraphMapper">
+
+    <!-- 获取销售业绩曲线图数据结果集 -->
+    <select id="getCrmAssetVal" resultType="com.huake.erp.business.vo.resp.BizCrmAssetVal">
+        SELECT COALESCE(SUM(t.totalAmount), 0) AS totalTransaction,
+        m.month_num AS month
+        FROM (SELECT 1 AS month_num
+        UNION ALL
+        SELECT 2
+        UNION ALL
+        SELECT 3
+        UNION ALL
+        SELECT 4
+        UNION ALL
+        SELECT 5
+        UNION ALL
+        SELECT 6
+        UNION ALL
+        SELECT 7
+        UNION ALL
+        SELECT 8
+        UNION ALL
+        SELECT 9
+        UNION ALL
+        SELECT 10
+        UNION ALL
+        SELECT 11
+        UNION ALL
+        SELECT 12) m
+        LEFT JOIN (SELECT bdob.base_currency_total_order_amount AS totalAmount,
+        bdob.order_date AS orderDate
+        FROM crm_customer_base cub
+        INNER JOIN crm_charge_user ccu
+        ON cub.customer_id = ccu.customer_id AND ccu.delete_flag = 0
+        <if test="reqVo.dataScopeType == 3">
+            AND ccu.user_id IN
+            <foreach collection="reqVo.userIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN sys_user_dept sud ON ccu.user_id = sud.user_id
+        <if test="reqVo.dataScopeType == 2">
+            AND sud.dept_id IN
+            <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN biz_domestic_order_base bdob
+        ON cub.customer_id = bdob.customer_id
+        <if test="reqVo.dataScopeType == 1">
+            AND bdob.create_by = #{reqVo.userId}
+        </if>
+        WHERE cub.customer_status = 0
+        AND cub.deal_status = 1
+        AND bdob.order_status = 3
+        AND cub.org_id = #{reqVo.orgId}
+        ${reqVo.params.dataScope}
+        GROUP BY bdob.order_id
+        UNION ALL
+        SELECT beob.base_currency_order_amount AS totalAmount,
+        beob.document_date AS orderDate
+        FROM crm_customer_base cub
+        INNER JOIN crm_charge_user ccu
+        ON cub.customer_id = ccu.customer_id AND ccu.delete_flag = 0
+        <if test="reqVo.dataScopeType == 3">
+            AND ccu.user_id IN
+            <foreach collection="reqVo.userIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN sys_user_dept sud ON ccu.user_id = sud.user_id
+        <if test="reqVo.dataScopeType == 2">
+            AND sud.dept_id IN
+            <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN biz_export_order_base beob
+        ON cub.customer_id = beob.customer_id
+        <if test="reqVo.dataScopeType == 1">
+            AND beob.create_by = #{reqVo.userId}
+        </if>
+        WHERE cub.customer_status = 0
+        AND cub.deal_status = 1
+        AND beob.document_status = 3
+        AND cub.org_id = #{reqVo.orgId}
+        ${reqVo.params.dataScope}
+        GROUP BY beob.id) t ON MONTH(t.orderDate) = m.month_num
+        <if test="reqVo.timeParam != null and reqVo.timeParam != ''">
+            AND YEAR(t.orderDate) = #{reqVo.timeParam}
+        </if>
+        <if test="reqVo.month != null and reqVo.month != ''">
+            AND MONTH(t.orderDate) = #{reqVo.month}
+        </if>
+        GROUP BY m.month_num
+    </select>
+
+    <!-- 到账业绩金额 -->
+    <select id="getReceivedPerformances" resultType="com.huake.erp.business.vo.resp.BizReceivedPerformance">
+        SELECT COALESCE(SUM(t.receiptAmount), 0) AS receivedAmount, m.month_num AS month, t.createBy AS createBy
+        FROM (SELECT 1 AS month_num
+        UNION ALL
+        SELECT 2
+        UNION ALL
+        SELECT 3
+        UNION ALL
+        SELECT 4
+        UNION ALL
+        SELECT 5
+        UNION ALL
+        SELECT 6
+        UNION ALL
+        SELECT 7
+        UNION ALL
+        SELECT 8
+        UNION ALL
+        SELECT 9
+        UNION ALL
+        SELECT 10
+        UNION ALL
+        SELECT 11
+        UNION ALL
+        SELECT 12) m
+        LEFT JOIN (SELECT bdob.receipt_amount AS receiptAmount,
+        bdob.order_date AS orderDate,
+        bdob.create_by AS createBy
+        FROM biz_domestic_order_base bdob
+        INNER JOIN sys_user_dept sud ON bdob.create_by = sud.user_id
+        <if test="reqVo.dataScopeType == 2">
+            AND sud.dept_id IN
+            <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        WHERE bdob.receipt_status IN (1, 2, 3)
+        AND bdob.org_id = #{reqVo.orgId}
+        <if test="reqVo.dataScopeType == 1">
+            AND bdob.create_by = #{reqVo.userId}
+        </if>
+        <if test="reqVo.dataScopeType == 3">
+            AND bdob.create_by IN
+            <foreach collection="reqVo.userIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        GROUP BY bdob.order_id
+        UNION ALL
+        SELECT beob.receipt_amount AS receiptAmount,
+        beob.document_date AS orderDate,
+        beob.create_by AS createBy
+        FROM biz_export_order_base beob
+        INNER JOIN sys_user_dept sud ON beob.create_by = sud.user_id
+        <if test="reqVo.dataScopeType == 2">
+            AND sud.dept_id IN
+            <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        WHERE beob.receipt_status IN (1, 2, 3)
+        AND beob.org_id = #{reqVo.orgId}
+        <if test="reqVo.dataScopeType == 1">
+            AND beob.create_by = #{reqVo.userId}
+        </if>
+        <if test="reqVo.dataScopeType == 3">
+            AND beob.create_by IN
+            <foreach collection="reqVo.userIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        GROUP BY beob.id
+        ) t ON MONTH(t.orderDate) = m.month_num
+        <if test="reqVo.timeParam != null and reqVo.timeParam != ''">
+            AND YEAR(t.orderDate) = #{reqVo.timeParam}
+        </if>
+        <if test="reqVo.month != null and reqVo.month != ''">
+            AND MONTH(t.orderDate) = #{reqVo.month}
+        </if>
+        ${reqVo.params.dataScope}
+        GROUP BY m.month_num
+    </select>
+</mapper>

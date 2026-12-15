@@ -1,0 +1,934 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmOrderRecordsMapper">
+    <select id="getConsultList" resultType="com.huake.erp.business.vo.resp.BizSaleInquirySheetPageVO">
+        select bais.inquiry_id,
+        bais.sheet_code,
+        bais.sheet_time,
+        bais.sheet_status,
+        group_concat(su.real_name) receivedName,
+        bais.create_name,
+        ccb.deal_status,
+        ccb.business_type AS businessType,
+        ccb.business_type_name AS businessName,
+        bais.prepared_name AS preparedName
+        from biz_sale_inquiry_sheet bais
+        left join biz_sale_inquiry_receive_relate bsirr on bais.inquiry_id = bsirr.inquiry_id
+        left join sys_user su on bsirr.user_id = su.user_id
+        left join crm_customer_base ccb on bais.customer_id = ccb.customer_id
+        where bais.customer_id = #{selVo.customerId}
+        and bais.delete_flag = 0
+        <if test="selVo.sheetStatus != null and selVo.sheetStatus.size() > 0">
+            AND bais.sheet_status IN
+            <foreach collection="selVo.sheetStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="selVo.dealStatus != null and selVo.dealStatus.size() > 0">
+            AND ccb.deal_status IN
+            <foreach collection="selVo.dealStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="selVo.businessType != null and selVo.businessType.size() > 0">
+            AND ccb.business_type IN
+            <foreach collection="selVo.businessType" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="selVo.startTime != null">
+            AND bais.sheet_time &gt;= #{selVo.startTime}
+        </if>
+        <if test="selVo.endTime != null">
+            AND bais.sheet_time &lt;= #{selVo.endTime}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            AND (bais.sheet_code LIKE concat('%', #{selVo.keyword}, '%')
+            OR bais.receive_name LIKE concat('%', #{selVo.keyword}, '%')
+            OR bais.create_name LIKE concat('%', #{selVo.keyword}, '%'))
+        </if>
+        GROUP BY bais.inquiry_id
+        order by bais.sheet_time desc
+    </select>
+
+    <!-- 客户档案-销售询价记录(新)-按订单 -->
+     <select id="getInquiryByOrder" resultType="com.huake.erp.business.vo.resp.inq.InqSaleInquiryRecordVo">
+         SELECT isi.inquiry_id,
+         isi.sheet_code,
+         isi.sheet_time,
+         isi.sheet_status,
+         isi.prepared_by,
+         isi.prepared_name,
+         isi.quotation_status,
+         isi.quoted_count as quotation_count,
+         isi.customer_id,
+         isi.customer_code,
+         isi.country_id,
+         isi.country_name,
+         isi.deal_status,
+         group_concat(DISTINCT su.real_name SEPARATOR '、') as participant_str
+         FROM biz_inq_sale_inquiry isi
+         left join biz_inq_sale_inquiry_product_spu isips ON isips.sale_inquiry_id = isi.inquiry_id
+         left join biz_inq_inquiry_person iip on iip.sale_inquiry_id = isi.inquiry_id
+         left join sys_user su on su.user_id = iip.user_id
+         WHERE isi.delete_flag = 0 and isi.customer_id = #{reqVo.customerId}
+         <if test="reqVo.sheetStatus != null and reqVo.sheetStatus.size() != 0">
+             AND isi.sheet_status in
+             <foreach collection="reqVo.sheetStatus" item="status" index="index" open="(" close=")" separator=",">
+                 #{status}
+             </foreach>
+         </if>
+         <if test="reqVo.quotationStatus != null and reqVo.quotationStatus.size() != 0">
+             AND isi.quotation_status in
+             <foreach collection="reqVo.quotationStatus" item="status" index="index" open="(" close=")" separator=",">
+                 #{status}
+             </foreach>
+         </if>
+         <if test="reqVo.startTime != null">
+             AND isi.sheet_time >= #{reqVo.startTime}
+         </if>
+         <if test="reqVo.endTime != null">
+             AND isi.sheet_time <![CDATA[ <= ]]> #{reqVo.endTime}
+         </if>
+         <if test="reqVo.keyword != null and reqVo.keyword != ''">
+             AND (isi.sheet_code like concat('%', #{reqVo.keyword}, '%')
+             OR isi.customer_code like concat('%', #{reqVo.keyword}, '%')
+             OR isi.country_name like concat('%', #{reqVo.keyword}, '%')
+             OR isi.prepared_name like concat('%', #{reqVo.keyword}, '%')
+             OR su.real_name like concat('%', #{reqVo.keyword}, '%')
+             )
+         </if>
+         GROUP BY isi.inquiry_id
+         ORDER BY
+         <choose>
+             <when test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'asc'">
+                 isi.sheet_time asc
+             </when>
+             <when test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'desc'">
+                 isi.sheet_time desc
+             </when>
+             <otherwise>
+                 isi.update_time DESC
+             </otherwise>
+         </choose>
+    </select>
+
+    <!-- 客户档案-销售询价记录(新)-按产品 -->
+    <select id="getInquiryByPd" resultType="com.huake.erp.business.vo.resp.BizConsultProductPageVo">
+        select
+            isi.sheet_time,
+            isips.pd_id,
+            isips.pd_code,
+            isips.pd_cn_name,
+            isips.pd_cn_model,
+            isips.specs_cn_name,
+            isipc.count,
+            isips.meter_unit_name
+        from biz_inq_sale_inquiry isi
+        inner JOIN biz_inq_sale_inquiry_product_spu isips ON isips.sale_inquiry_id = isi.inquiry_id
+        left JOIN biz_inq_sale_inquiry_pd_count isipc ON isipc.inquiry_id = isi.inquiry_id AND isipc.inquiry_product_id = isips.inquiry_product_id
+        inner JOIN pd_info_spu pib ON isips.pd_id = pib.pd_id
+        where isi.customer_id = #{selVo.customerId} and isi.delete_flag = 0
+        <if test="selVo.startTime != null">
+            AND isi.sheet_time &gt;= #{selVo.startTime}
+        </if>
+        <if test="selVo.endTime != null">
+            AND isi.sheet_time &lt;= #{selVo.endTime}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            AND (isips.pd_code LIKE concat('%', #{selVo.keyword}, '%')
+            OR isips.pd_cn_name LIKE concat('%', #{selVo.keyword}, '%')
+            OR isips.specs_cn_name LIKE concat('%', #{selVo.keyword}, '%'))
+        </if>
+        GROUP BY isi.inquiry_id, isips.pd_id
+        order by isi.create_time desc
+    </select>
+
+    <select id="getQuoteList" resultType="com.huake.erp.business.vo.resp.BizSaleQuotationSheetPageVo">
+        select
+        bsqs.quotation_id,
+        bsqs.sheet_time,
+        bsqs.sheet_code,
+        bsqs.quotation_type,
+        bsqs.sheet_status,
+        bsqs.customer_id,
+        bsqs.create_name,
+        bsqs.total_order_amount,
+        bsqs.currency_name,
+        bsqs.quotation_validity,
+        bsqs.instance_id,
+        bsqs.flow_state as flowState,
+        bsqs.base_currency_amount
+        from biz_sale_quotation_sheet bsqs
+        where bsqs.delete_flag = 0
+        and bsqs.customer_id=#{selVo.customerId}
+        <if test="selVo.flowStatus != null and selVo.flowStatus.size() > 0">
+            AND bsqs.flow_state IN
+            <foreach collection="selVo.flowStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="selVo.sheetStatus != null and selVo.sheetStatus.size() > 0">
+            AND bsqs.sheet_status IN
+            <foreach collection="selVo.sheetStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="selVo.startTime != null">
+            AND bsqs.sheet_time &gt;= #{selVo.startTime}
+        </if>
+        <if test="selVo.endTime != null">
+            AND bsqs.sheet_time &lt;= #{selVo.endTime}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            AND (bsqs.sheet_code LIKE concat('%', #{selVo.keyword}, '%')
+            OR bsqs.create_name LIKE concat('%', #{selVo.keyword}, '%'))
+        </if>
+        order by bsqs.sheet_time desc
+    </select>
+    <select id="getDomesticOrderList" resultType="com.huake.erp.business.vo.resp.BizSalePageVo">
+        SELECT bdob.order_id,
+               bdob.order_date,
+               bdob.order_code,
+               bdob.order_status,
+               bdob.prepared_name,
+               12                 orderType,
+               bdob.total_order_amount,
+               bdob.currency_type currency,
+               bdob.delivery_date,
+               bdob.remark,
+               bdob.flow_status   flowState
+        FROM biz_domestic_order_base bdob
+        where bdob.customer_id = #{customerId}
+          and bdob.delete_flag = 0
+          and bdob.order_status in (3, 2)
+        order by bdob.order_date desc
+    </select>
+
+    <!--查询销售记录-->
+    <sql id="saleOrderListBase">
+        select beob.id orderId,
+        beob.code orderCode,
+        beob.document_date orderDate,
+        beob.document_status orderStatus,
+        beob.currency_name currency,
+        13 orderType,
+        beob.delivery_date,
+        beob.total_order_amount totalOrderAmount,
+        beob.base_currency_order_amount as baseCurrencyAmount,
+        beob.create_name preparedName,
+        beob.flow_state as flowState,
+        beob.remark,
+        beob.customer_id as customerId,
+        beob.create_name,
+        null as deliveryDateType,
+        null as deliveryDay
+        from biz_export_order_base beob
+        where customer_id = #{selVo.customerId}
+        and delete_flag = 0
+        union all
+        SELECT bdob.order_id,
+        bdob.order_code orderCode,
+        bdob.order_date orderDate,
+        bdob.order_status orderStatus,
+        bdob.currency_type currency,
+        12 orderType,
+        bdob.delivery_date,
+        bdob.total_order_amount,
+        bdob.base_currency_total_order_amount as baseCurrencyAmount,
+        bdob.prepared_name as preparedName,
+        bdob.flow_status as flowState,
+        bdob.remark,
+        bdob.customer_id as customerId,
+        us.real_name as create_name,
+        null as deliveryDateType,
+        null as deliveryDay
+        FROM biz_domestic_order_base bdob
+        left join sys_user us on bdob.create_by = us.user_id
+        where bdob.customer_id = #{selVo.customerId}
+        and bdob.delete_flag = 0
+        union all
+        <!-- 电商订单数据（135跨境/136在线，一张表经 order_type 区分）：客户精确关联取 customer_id，不设状态条件 -->
+        SELECT ecob.order_id,
+        ecob.order_code orderCode,
+        ecob.order_date orderDate,
+        ecob.order_status orderStatus,
+        ecob.currency_name currency,
+        ecob.order_type orderType,
+        ecob.delivery_date,
+        ecob.total_order_amount totalOrderAmount,
+        ecob.base_currency_total_order_amount as baseCurrencyAmount,
+        ecob.prepared_name as preparedName,
+        ecob.flow_status as flowState,
+        ecob.remark,
+        ecob.customer_id as customerId,
+        ecob.prepared_name create_name,
+        ecob.delivery_date_type as deliveryDateType,
+        ecob.day as deliveryDay
+        FROM biz_ecommerce_order_base ecob
+        where ecob.customer_id = #{selVo.customerId}
+        and ecob.delete_flag = 0
+    </sql>
+
+    <sql id="saleOrderListSearchCondition">
+        <!-- 订单类型过滤(12内销 13出口 135跨境 136在线)，列表与本位币总额共用 -->
+        <if test="selVo.orderTypes != null and selVo.orderTypes.size() > 0">
+            AND bb.orderType IN
+            <foreach collection="selVo.orderTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="selVo.sheetStatus != null and selVo.sheetStatus.size() > 0">
+            AND bb.orderStatus IN
+            <foreach collection="selVo.sheetStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="selVo.flowStatus != null and selVo.flowStatus.size() > 0">
+            AND bb.flowState IN
+            <foreach collection="selVo.flowStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="selVo.startTime != null">
+            AND bb.orderDate &gt;= #{selVo.startTime}
+        </if>
+        <if test="selVo.endTime != null">
+            AND bb.orderDate &lt;= #{selVo.endTime}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            AND (
+                bb.orderCode LIKE concat('%', #{selVo.keyword}, '%')
+                or
+                bb.create_name LIKE concat('%', #{selVo.keyword}, '%')
+                OR
+                EXISTS (
+                    SELECT 1
+                    FROM (
+                        SELECT beop.export_od_id as order_id, bpss.pd_cn_name, bpss.pd_cn_model
+                        FROM biz_export_order_product beop
+                        INNER JOIN biz_product_spu_snapshot bpss ON beop.spu_snapshot_id = bpss.spu_snapshot_id
+                        UNION ALL
+                        SELECT bdop.order_id, bpss.pd_cn_name, bpss.pd_cn_model
+                        FROM biz_domestic_order_product bdop
+                        INNER JOIN biz_product_spu_snapshot bpss ON bdop.spu_snapshot_id = bpss.spu_snapshot_id
+                        UNION ALL
+                        SELECT ecop.order_id, bpss.pd_cn_name, bpss.pd_cn_model
+                        FROM biz_ecommerce_order_product ecop
+                        INNER JOIN biz_product_spu_snapshot bpss ON ecop.spu_snapshot_id = bpss.spu_snapshot_id
+                    ) product_rel
+                    WHERE product_rel.order_id = bb.orderId
+                    AND (
+                    product_rel.pd_cn_name LIKE CONCAT('%', #{selVo.keyword}, '%')
+                    OR product_rel.pd_cn_model LIKE CONCAT('%', #{selVo.keyword}, '%')
+                    )
+                )
+            )
+        </if>
+    </sql>
+
+    <select id="getSaleOrderList" resultType="com.huake.erp.business.vo.resp.BizSalePageVo">
+        select * from (
+        <include refid="saleOrderListBase"/>
+        ) bb
+        <where>
+            <include refid="saleOrderListSearchCondition"/>
+        </where>
+        order by
+        <if test="selVo.sortMark != null and selVo.sortMark != ''">
+            bb.delivery_date ${selVo.sortMark},
+        </if>
+        bb.orderDate desc,
+        bb.orderId desc,
+        bb.orderType desc
+    </select>
+    <select id="getSaleOrderTotalBaseCurrencyAmount" resultType="java.math.BigDecimal">
+        SELECT SUM(IFNULL(bb.baseCurrencyAmount, 0))
+        FROM (
+        <include refid="saleOrderListBase"/>
+        ) bb
+        <where>
+            AND bb.orderStatus != 5
+            <include refid="saleOrderListSearchCondition"/>
+        </where>
+    </select>
+    <select id="getProductByDomesticOrderId" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductPageVo">
+        select bdop.id,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_cn_model,
+               bpss.specs_cn_name,
+               bdop.unit_price,
+               (bdop.count + ifnull(bdop.giveaway_count, 0)) as count,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol,
+               bdop.order_amount,
+               bdob.currency_type     ccyName,
+               ifnull(bdop.normal_outbound_quantity, 0) + ifnull(bdop.giveaway_outbound_quantity, 0) actualAmount,
+               bdop.over_short_ratio  overShortRatio
+        from biz_domestic_order_product bdop
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+                 left join biz_domestic_order_base bdob on bdop.order_id = bdob.order_id
+        where bdop.order_id = #{orderId}
+    </select>
+
+    <select id="getProductByExportOrderId" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductPageVo">
+        select beop.id,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_cn_model,
+               bpss.specs_cn_name,
+               beop.unit_price,
+               (beop.quantity + ifnull(beop.giveaway_count, 0)) count,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol,
+               beop.order_amount,
+               beop.currency_name     ccyName,
+               ifnull(beop.normal_outbound_quantity, 0) + ifnull(beop.giveaway_outbound_quantity, 0) actualAmount,
+               beop.overshort_ratio   overShortRatio
+        from biz_export_order_product beop
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        where beop.export_od_id = #{orderId}
+    </select>
+
+    <select id="getProductByEcommerceOrderId" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductPageVo">
+        select beop.id,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_cn_model,
+               bpss.specs_cn_name,
+               beop.unit_price,
+               beop.count,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol,
+               beop.order_amount,
+               beob.currency_name ccyName,
+               null               actualAmount,
+               null               overShortRatio
+        from biz_ecommerce_order_product beop
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+                 left join biz_ecommerce_order_base beob on beop.order_id = beob.order_id
+        where beop.order_id = #{orderId}
+    </select>
+
+    <select id="getProductByAfterSalesOrderId" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductPageVo">
+        select baso.id,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_cn_model,
+               bpss.specs_cn_name,
+               null as            unit_price,
+               null as            count,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol,
+               SUM(IFNULL(basopsk.wait_receive_amount, 0)) AS order_amount,
+               'CNY' as ccyName,
+               null               actualAmount,
+               null               overShortRatio
+        from biz_after_sales_order_product_spu basops
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = basops.spu_snapshot_id
+                 left join biz_after_sales_order_product_sku basopsk on basopsk.bill_product_spu_id = basops.id
+                 left join biz_after_sales_order baso on baso.id = basops.bill_id
+        where baso.id = 2067504784868716545
+        GROUP BY  bpss.pd_id
+    </select>
+
+    <select id="getSaleListClassifyWithProduct"
+            resultType="com.huake.erp.business.vo.resp.SaleClassifyWithProductPageVo">
+        SELECT res.pd_id,
+        pib.pd_code,
+        pib.pd_cn_name,
+        pib.pd_cn_model,
+        pib.specs_cn_name,
+        SUM(res.count) total_sales,
+        SUM(res.outbound_quantity),
+        count(res.order_id) purchases_num,
+        SUM(res.base_currency_product_amount) total_amount,
+        GROUP_CONCAT(DISTINCT res.meter_unit_name) AS meter_unit_name,
+        MAX(res.orderDate) AS lastPurchaseDate
+        FROM (
+        SELECT bdob.order_id,
+        bpss.pd_id,
+        (bdop.count + ifnull(bdop.giveaway_count, 0)) count,
+        bdop.base_currency_product_amount,
+        ifnull(bdop.normal_outbound_quantity, 0) + ifnull(bdop.giveaway_outbound_quantity, 0) as  outbound_quantity,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        bdob.order_date orderDate,
+        bpss.pd_code,
+        bpss.pd_cn_name
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdop.id IS NOT NULL
+            AND bdob.order_status in (-2, -1, 2, 3, 4, 8)
+            AND bdob.customer_id = #{selVo.customerId}
+        </where>
+        UNION ALL
+        SELECT beob.id order_id, bpss.pd_id,
+        (bdop.quantity + ifnull(bdop.giveaway_count, 0)) count,
+        bdop.base_currency_order_amount base_currency_product_amount,
+        ifnull(bdop.normal_outbound_quantity, 0) + ifnull(bdop.giveaway_outbound_quantity, 0) as outbound_quantity,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        beob.document_date orderDate,
+        bpss.pd_code,
+        bpss.pd_cn_name
+        FROM biz_export_order_base beob
+        LEFT JOIN biz_export_order_product bdop on beob.id = bdop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdop.id IS NOT NULL
+            AND beob.document_status in (-2, -1, 2, 3, 4, 8)
+            and beob.delete_flag = 0
+            AND beob.customer_id = #{selVo.customerId}
+        </where>
+        UNION ALL
+        <!-- 电商订单数据（135跨境/136在线）：状态集照抄现有口径，电商当前可达状态仅 {2,3} 会命中；
+             电商产品行无本位币金额列，按主表订单金额与本位币订单金额比例换算；无出库数量列，取 0 -->
+        SELECT ecob.order_id, bpss.pd_id,
+        ecop.count,
+        ecop.order_amount * ecob.base_currency_total_order_amount / NULLIF(ecob.total_order_amount, 0) base_currency_product_amount,
+        0 as outbound_quantity,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        ecob.order_date orderDate,
+        bpss.pd_code,
+        bpss.pd_cn_name
+        FROM biz_ecommerce_order_base ecob
+        LEFT JOIN biz_ecommerce_order_product ecop on ecob.order_id = ecop.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = ecop.spu_snapshot_id
+        <where>
+            ecop.id IS NOT NULL
+            AND ecob.order_status in (-2, -1, 2, 3, 4, 8)
+            AND ecob.delete_flag = 0
+            AND ecob.customer_id = #{selVo.customerId}
+        </where>
+        ) res
+        LEFT JOIN pd_info_spu pib on pib.pd_id = res.pd_id
+        <where>pib.delete_flag = 0
+            <if test="selVo.startTime != null">
+                AND res.orderDate &gt;= #{selVo.startTime}
+            </if>
+            <if test="selVo.endTime != null">
+                AND res.orderDate &lt;= #{selVo.endTime}
+            </if>
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                AND (pib.pd_code LIKE concat('%', #{selVo.keyword}, '%')
+                OR pib.pd_cn_name LIKE concat('%', #{selVo.keyword}, '%')
+                OR pib.pd_cn_model LIKE concat('%', #{selVo.keyword}, '%')
+                OR pib.specs_cn_name LIKE concat('%', #{selVo.keyword}, '%')
+                )
+            </if>
+        </where>
+        GROUP BY res.pd_id
+        order by lastPurchaseDate Desc, res.pd_id Desc
+    </select>
+
+    <select id="getSaleListClassifyTotalAmountWithProduct" resultType="java.math.BigDecimal">
+        SELECT SUM(IFNULL(res.base_currency_product_amount, 0)) AS total_amount
+        FROM (
+        <!-- 国内订单数据 -->
+        SELECT
+            bdob.order_id,
+            bpss.pd_id,
+            bdop.base_currency_product_amount,
+            bdob.order_date AS orderDate
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop
+        ON bdob.order_id = bdop.order_id
+        LEFT JOIN biz_product_spu_snapshot bpss
+        ON bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdop.id IS NOT NULL
+            AND bdob.order_status IN (2, 3, 4)
+            AND bdob.customer_id = #{selVo.customerId}
+        </where>
+
+        UNION ALL
+
+        <!-- 出口订单数据 -->
+        SELECT
+            beob.id AS order_id,
+            bpss.pd_id,
+            bdop.base_currency_order_amount AS base_currency_product_amount,
+            beob.document_date AS orderDate
+        FROM biz_export_order_base beob
+        LEFT JOIN biz_export_order_product bdop
+        ON beob.id = bdop.export_od_id
+        LEFT JOIN biz_product_spu_snapshot bpss
+        ON bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdop.id IS NOT NULL
+            AND beob.document_status IN (2, 3, 4)
+            AND beob.delete_flag = 0
+            AND beob.customer_id = #{selVo.customerId}
+        </where>
+
+        UNION ALL
+
+        <!-- 电商订单数据（135跨境/136在线）：状态集照抄现有口径，电商当前可达状态仅 {2,3} 会命中；本位币金额按主表比例换算 -->
+        SELECT
+            ecob.order_id,
+            bpss.pd_id,
+            ecop.order_amount * ecob.base_currency_total_order_amount / NULLIF(ecob.total_order_amount, 0) AS base_currency_product_amount,
+            ecob.order_date AS orderDate
+        FROM biz_ecommerce_order_base ecob
+        LEFT JOIN biz_ecommerce_order_product ecop
+        ON ecob.order_id = ecop.order_id
+        LEFT JOIN biz_product_spu_snapshot bpss
+        ON bpss.spu_snapshot_id = ecop.spu_snapshot_id
+        <where>
+            ecop.id IS NOT NULL
+            AND ecob.order_status IN (2, 3, 4)
+            AND ecob.delete_flag = 0
+            AND ecob.customer_id = #{selVo.customerId}
+        </where>
+        ) res
+        LEFT JOIN pd_info_spu pib
+        ON pib.pd_id = res.pd_id
+        <where>
+            pib.delete_flag = 0
+            <if test="selVo.startTime != null">
+                AND res.orderDate &gt;= #{selVo.startTime}
+            </if>
+            <if test="selVo.endTime != null">
+                AND res.orderDate &lt;= #{selVo.endTime}
+            </if>
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                AND (
+                pib.pd_code LIKE concat('%', #{selVo.keyword}, '%')
+                OR pib.pd_cn_name LIKE concat('%', #{selVo.keyword}, '%')
+                OR pib.pd_cn_model LIKE concat('%', #{selVo.keyword}, '%')
+                OR pib.specs_cn_name LIKE concat('%', #{selVo.keyword}, '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <select id="getSaleProductInfoPage" resultType="com.huake.erp.business.vo.resp.SaleProductInfoPageVo">
+        select
+            *
+        from
+        (
+            SELECT
+                bdob.order_id, bdob.order_code, 12 as orderType, bdob.order_date, bdob.order_status,
+                (bdop.count + ifnull(bdop.giveaway_count, 0)) as quantity, bdop.unit_price,
+                bdop.order_amount, bdop.base_currency_product_amount as baseCurrencyOrderAmount
+            FROM biz_domestic_order_base bdob
+            LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+            left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+            <where>
+                bdob.customer_id = #{selVo.customerId}
+                and bpss.pd_id = #{selVo.pdId}
+                and bdop.id IS NOT NULL
+                AND bdob.order_status in (-2, -1, 2, 3, 4, 8)
+                and bdob.delete_flag = 0
+                <if test="selVo.sheetStatus != null and selVo.sheetStatus.size() > 0">
+                    and bdob.order_status in
+                    <foreach collection="selVo.sheetStatus" item="sheetStatus" open="(" separator="," close=")">
+                        #{sheetStatus}
+                    </foreach>
+                </if>
+                <if test="selVo.startTime != null">
+                    AND bdob.order_date &gt;= #{selVo.startTime}
+                </if>
+                <if test="selVo.endTime != null">
+                    AND bdob.order_date &lt;= #{selVo.endTime}
+                </if>
+            </where>
+            UNION ALL
+            SELECT beob.id, beob.code as order_code, 13 as orderType, beob.document_date as order_date, beob.document_status as order_status,
+                (bdop.quantity + ifnull(bdop.giveaway_count, 0)) as quantity, bdop.unit_price,
+                bdop.order_amount, bdop.base_currency_order_amount
+            FROM biz_export_order_base beob
+            LEFT JOIN biz_export_order_product bdop on beob.id = bdop.export_od_id
+            left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+            <where>
+                beob.customer_id = #{selVo.customerId}
+                and bpss.pd_id = #{selVo.pdId}
+                and beob.document_status in (-2, -1, 2, 3, 4, 8)
+                and beob.delete_flag = 0
+                <if test="selVo.sheetStatus != null and selVo.sheetStatus.size() > 0">
+                    and beob.document_status in
+                    <foreach collection="selVo.sheetStatus" item="sheetStatus" open="(" separator="," close=")">
+                        #{sheetStatus}
+                    </foreach>
+                </if>
+                <if test="selVo.startTime != null">
+                    AND beob.document_date &gt;= #{selVo.startTime}
+                </if>
+                <if test="selVo.endTime != null">
+                    AND beob.document_date &lt;= #{selVo.endTime}
+                </if>
+            </where>
+            UNION ALL
+            <!-- 电商订单数据（135跨境/136在线）：orderType 取表内 order_type 列；状态集照抄现有口径，电商当前可达状态仅 {2,3} 会命中 -->
+            SELECT ecob.order_id, ecob.order_code, ecob.order_type as orderType, ecob.order_date, ecob.order_status,
+                ecop.count as quantity, ecop.unit_price,
+                ecop.order_amount, ecop.order_amount * ecob.base_currency_total_order_amount / NULLIF(ecob.total_order_amount, 0) as baseCurrencyOrderAmount
+            FROM biz_ecommerce_order_base ecob
+            LEFT JOIN biz_ecommerce_order_product ecop on ecob.order_id = ecop.order_id
+            left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = ecop.spu_snapshot_id
+            <where>
+                ecob.customer_id = #{selVo.customerId}
+                and bpss.pd_id = #{selVo.pdId}
+                and ecop.id IS NOT NULL
+                AND ecob.order_status in (-2, -1, 2, 3, 4, 8)
+                and ecob.delete_flag = 0
+                <if test="selVo.sheetStatus != null and selVo.sheetStatus.size() > 0">
+                    and ecob.order_status in
+                    <foreach collection="selVo.sheetStatus" item="sheetStatus" open="(" separator="," close=")">
+                        #{sheetStatus}
+                    </foreach>
+                </if>
+                <if test="selVo.startTime != null">
+                    AND ecob.order_date &gt;= #{selVo.startTime}
+                </if>
+                <if test="selVo.endTime != null">
+                    AND ecob.order_date &lt;= #{selVo.endTime}
+                </if>
+            </where>
+        ) res
+        <where>
+            <!-- 单据类型过滤(12内销 13出口 135跨境 136在线) -->
+            <if test="selVo.orderTypes != null and selVo.orderTypes.size() > 0">
+                AND res.orderType IN
+                <foreach collection="selVo.orderTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+        </where>
+        <choose>
+            <when test="selVo.orderDataSort != null and selVo.orderDataSort == 'asc'">
+                order by res.order_date asc
+            </when>
+            <otherwise>
+                order by res.order_date desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getConsultListBypd" resultType="com.huake.erp.business.vo.resp.BizConsultProductPageVo">
+        select pib.pd_id,
+        pib.pd_code,
+        if(pib.pd_cn_name is not null, pib.pd_cn_name, bsip.pd_cn_name) as pdCnName,
+        if(pib.pd_cn_model is not null, pib.pd_cn_model, bsip.pd_cn_model) as pdCnModel,
+        if(pib.specs_cn_name is not null , pib.specs_cn_name, bsip.specs_cn_name) as specsCnName,
+        any_value(bsip.meter_unit_name) meterUnitName,
+        SUM(bsip.pd_number) count
+        from biz_sale_inquiry_sheet bais
+        left join biz_sale_inquiry_product bsip on bais.inquiry_id=bsip.inquiry_id
+        LEFT JOIN pd_info_spu pib ON bsip.pd_id = pib.pd_id
+        where bais.customer_id = #{selVo.customerId}
+        and bais.delete_flag = 0
+        <if test="selVo.startTime != null">
+            AND bais.sheet_time &gt;= #{selVo.startTime}
+        </if>
+        <if test="selVo.endTime != null">
+            AND bais.sheet_time &lt;= #{selVo.endTime}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            AND (pib.pd_code LIKE concat('%', #{selVo.keyword}, '%')
+            OR pib.pd_cn_name LIKE concat('%', #{selVo.keyword}, '%'))
+        </if>
+        group by
+        case when pib.pd_id is not null then pib.pd_id else pib.pd_cn_name end,
+        pib.pd_code,
+        if(pib.pd_cn_name is not null, pib.pd_cn_name, bsip.pd_cn_name),
+        if(pib.pd_cn_model is not null, pib.pd_cn_model, bsip.pd_cn_model),
+        if(pib.specs_cn_name is not null , pib.specs_cn_name, bsip.specs_cn_name)
+    </select>
+    <select id="getQuoteListByPd" resultType="com.huake.erp.business.vo.resp.BizQuoteProductPageVo">
+        SELECT pib.pd_id,
+        pib.pd_cn_name,
+        pib.pd_code,
+        pib.pd_cn_model,
+        pib.specs_cn_name,
+        any_value(bpss.meter_unit_name) meterUnitName,
+        any_value( bpss.meter_unit_symbol) meterUnitSymbol,
+        bsqp.unit_price unitPrice,
+        SUM(bsqp.pd_num) count,
+        count(bsqs.quotation_id) times,
+        bsqs.sheet_time quoteDate
+        FROM
+        biz_sale_quotation_product bsqp
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bsqp.spu_snapshot_id
+        LEFT JOIN biz_sale_quotation_sheet bsqs ON bsqp.quotation_id = bsqs.quotation_id
+        LEFT JOIN pd_info_spu pib ON bpss.pd_id = pib.pd_id
+        WHERE
+        bsqs.customer_id = #{selVo.customerId}
+        AND bsqs.delete_flag = 0
+        and (bsqs.sheet_status = 3
+        or (bsqs.sheet_status = 1 and bsqs.flow_state = 1))
+        <if test="selVo.startTime != null">
+            AND bsqs.sheet_time &gt;= #{selVo.startTime}
+        </if>
+        <if test="selVo.endTime != null">
+            AND bsqs.sheet_time &lt;= #{selVo.endTime}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            AND (pib.pd_code LIKE concat('%', #{selVo.keyword}, '%')
+            OR pib.pd_cn_name LIKE concat('%', #{selVo.keyword}, '%'))
+        </if>
+        AND bsqs.create_time = (
+            SELECT MAX(bsqs2.create_time)
+            FROM biz_sale_quotation_sheet bsqs2
+            INNER JOIN biz_sale_quotation_product bsqp2 ON bsqp2.quotation_id = bsqs2.quotation_id
+            INNER JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bsqp2.spu_snapshot_id
+            WHERE bsqs2.customer_id = #{selVo.customerId}
+            AND bsqs2.delete_flag = 0
+            AND (bsqs2.sheet_status = 3 OR (bsqs2.sheet_status = 1 AND bsqs2.flow_state = 1))
+            AND bpss.pd_id = pib.pd_id
+        )
+        GROUP BY
+        pib.pd_id, bsqp.unit_price, bsqs.sheet_time;
+    </select>
+    <!-- 出运记录 -->
+    <select id="listShipmentRecord" resultType="com.huake.erp.crm.vo.resp.CrmShipmentRecordRespVo">
+        SELECT wodb.bill_id AS billId,
+        wodb.bill_code AS billCode,
+        wodb.bill_date AS billDate,
+        wodb.bill_status AS billStatus,
+        wodb.order_type AS orderType,
+        wodb.prepared_name AS createName,
+        wodb.approval_status AS approvalStatus,
+        wodb.actual_shipping_date AS deliveryDate,
+        wodb.remarks AS remarks,
+        wodb.source_bill_id AS sourceBillId
+        FROM wms_outbound_delivery_base wodb
+        WHERE wodb.order_type IN (12, 13)
+        AND wodb.delete_flag = 0
+        AND wodb.org_id = #{reqVo.orgId}
+        AND wodb.customer_id = #{reqVo.id}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (wodb.bill_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR wodb.prepared_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.billStatus != null and reqVo.billStatus.size() > 0">
+            AND wodb.bill_status IN
+            <foreach collection="reqVo.billStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.approvalStatus != null and reqVo.approvalStatus.size() > 0">
+            AND wodb.approval_status IN
+            <foreach collection="reqVo.approvalStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.startTime != null">
+            AND wodb.bill_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND wodb.bill_date &lt;= #{reqVo.endTime}
+        </if>
+        ORDER BY
+        <if test="reqVo.sortMark != null and reqVo.sortMark != ''">
+            wodb.actual_shipping_date ${reqVo.sortMark},
+        </if>
+        wodb.bill_date DESC
+    </select>
+    <sql id="queryAfterSales">
+        SELECT baso.id                    AS id,
+               baso.bill_code             AS billCode,
+               baso.bill_date             AS billDate,
+               40                         AS billType,
+               baso.bill_status           AS billStatus,
+               baso.flow_state            AS flowState,
+               baso.create_name           AS createName,
+               baso.contact_name          AS contactName,
+               baso.source_bill_id        AS sourceBillId,
+               baso.source_bill_code      AS sourceBillCode,
+               baso.source_bill_type      AS sourceBillType,
+               baso.source_bill_type_name AS sourceBillTypeName
+        FROM biz_after_sales_order baso
+        WHERE baso.delete_flag = 0
+          AND baso.org_id = #{reqVo.orgId}
+          AND baso.customer_id = #{reqVo.id}
+    </sql>
+    <sql id="querySaleReturn">
+        SELECT bsro.id                    AS id,
+               bsro.bill_code             AS billCode,
+               bsro.bill_date             AS billDate,
+               41                         AS billType,
+               bsro.bill_status           AS billStatus,
+               bsro.flow_state            AS flowState,
+               bsro.create_name           AS createName,
+               bsro.contact_name          AS contactName,
+               bsro.source_bill_id        AS sourceBillId,
+               bsro.source_bill_code      AS sourceBillCode,
+               bsro.source_bill_type      AS sourceBillType,
+               bsro.source_bill_type_name AS sourceBillTypeName
+        FROM biz_sale_return_order bsro
+        WHERE bsro.delete_flag = 0
+          AND bsro.org_id = #{reqVo.orgId}
+          AND bsro.customer_id = #{reqVo.id}
+          AND bsro.source_bill_type != 40
+    </sql>
+    <!-- 售后记录 -->
+    <select id="listAfterSalesRecord" resultType="com.huake.erp.crm.vo.resp.CrmAfterSalesRecordRespVo">
+        SELECT
+        id,
+        billCode,
+        billDate,
+        billType,
+        billStatus,
+        flowState,
+        createName,
+        contactName,
+        sourceBillId,
+        sourceBillCode,
+        sourceBillType,
+        sourceBillTypeName
+        FROM (
+        <include refid="queryAfterSales"/>
+        UNION ALL
+        <include refid="querySaleReturn"/>
+        ) tmp
+        <where>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (tmp.billCode LIKE concat('%', #{reqVo.keyword}, '%')
+                OR tmp.createName LIKE concat('%', #{reqVo.keyword}, '%')
+                OR tmp.sourceBillCode LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.startTime != null">
+                AND tmp.billDate &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND tmp.billDate &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.billStatus != null and reqVo.billStatus.size() > 0">
+                AND tmp.billStatus IN
+                <foreach collection="reqVo.billStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.flowStatus != null and reqVo.flowStatus.size() > 0">
+                AND tmp.flowState IN
+                <foreach collection="reqVo.flowStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.billTypes != null and reqVo.billTypes.size() > 0">
+                AND tmp.billType IN
+                <foreach collection="reqVo.billTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY tmp.billDate ${reqVo.sortMark}
+    </select>
+    <!-- 获取本位币总额 -->
+    <select id="getTotalBaseCurrencyAmount" resultType="java.math.BigDecimal">
+        SELECT SUM(bsqs.base_currency_amount)
+        FROM biz_sale_quotation_sheet bsqs
+        WHERE bsqs.delete_flag = 0
+          AND bsqs.customer_id = #{customerId}
+    </select>
+</mapper>

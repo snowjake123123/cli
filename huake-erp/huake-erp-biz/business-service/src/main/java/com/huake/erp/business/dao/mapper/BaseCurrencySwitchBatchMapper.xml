@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BaseCurrencySwitchBatchMapper">
+    <!-- UPDATE 取得批次行锁，恢复先改4后读审计，防止旧执行页在恢复快照之后提交。 -->
+    <update id="touchExecuting">
+        UPDATE biz_base_currency_switch_batch SET update_time = NOW()
+        WHERE id = #{batch.id} AND tenant_id = #{batch.tenantId} AND org_id = #{batch.orgId}
+          AND status = 2 AND delete_flag = 0
+    </update>
+
+    <!-- 本表正常数据标志为0，与既有批次查询和实际DDL保持一致。 -->
+    <select id="selectVisibleRecords" resultType="com.huake.erp.business.vo.resp.OrgBaseCurrencySwitchRecordRespVo">
+        SELECT b.id AS switch_id, b.from_currency_name AS from_currency, b.to_currency_name AS to_currency,
+               b.status, b.scheduled_time, b.start_time,
+               CASE WHEN b.start_time IS NOT NULL THEN b.end_time END AS end_time,
+               CASE WHEN b.start_time IS NOT NULL THEN
+                   GREATEST(TIMESTAMPDIFF(SECOND, b.start_time, COALESCE(b.end_time, NOW())), 0)
+               END AS duration_seconds,
+               COALESCE(b.operator_id, b.create_by) AS operator_id, u.real_name AS operator_name
+        FROM biz_base_currency_switch_batch b
+        LEFT JOIN sys_user u ON u.user_id = COALESCE(b.operator_id, b.create_by)
+            AND u.org_id = b.org_id AND u.delete_flag = 0
+        WHERE b.org_id = #{orgId} AND b.delete_flag = 0 AND b.status IN (1, 3, 4, 5, 7)
+        ORDER BY b.create_time DESC, b.id DESC
+    </select>
+</mapper>

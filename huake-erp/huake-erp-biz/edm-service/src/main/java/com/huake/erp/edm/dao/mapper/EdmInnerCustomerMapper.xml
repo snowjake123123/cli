@@ -1,0 +1,710 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.EdmInnerCustomerMapper">
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.EdmInnerCustomer">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="customerId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="groupId" column="group_id" jdbcType="BIGINT"/>
+        <result property="customerCode" column="customer_code" jdbcType="VARCHAR"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="contactName" column="contact_name" jdbcType="VARCHAR"/>
+        <result property="email" column="email" jdbcType="VARCHAR"/>
+        <result property="countryId" column="country_id" jdbcType="BIGINT"/>
+        <result property="countryName" column="country_name" jdbcType="VARCHAR"/>
+        <result property="traceStatusName" column="trace_status_name" jdbcType="VARCHAR"/>
+        <result property="customerLevel" column="customer_level" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <sql id="EdmInnerCustomerColumns">
+        id, customer_id, group_id, customer_name, customer_code, contact_name, email, country_id, country_name,
+        trace_status_name, customer_level, create_by, create_time, update_by, update_time, org_id, tenant_id, delete_flag
+    </sql>
+
+    <sql id="Base_Column_List">
+        base.customer_id, base.customer_code, base.customer_name, base.customer_short_name, base.deal_status, base.trace_status, base.trace_status_name,
+        base.customer_level, base.customer_source, base.customer_type, base.business_type, base.create_by, base.create_name,
+        base.create_time, base.update_by, base.update_time, base.business_type_name, base.customer_source_name, base.customer_type_name,
+        base.contact_time
+    </sql>
+
+    <sql id="Crm_Base_Column_List">
+        crm.customer_id, crm.customer_code, crm.customer_name, crm.customer_short_name, crm.deal_status, crm.trace_status, crm.trace_status_name,
+        crm.customer_level, crm.customer_source, crm.customer_type, crm.business_type, crm.create_by, crm.create_name,
+        crm.create_time, crm.update_by, crm.update_time, crm.business_type_name, crm.customer_source_name, crm.customer_type_name,
+        crm.contact_time
+    </sql>
+
+    <insert id="batchInsert">
+        INSERT INTO edm_inner_customer (<include refid="EdmInnerCustomerColumns"/>) VALUES
+        <foreach collection="innerCustomers" item="item" index="index" separator=",">
+            (
+            #{item.id},
+            #{item.customerId},
+            #{item.groupId},
+            #{item.customerName},
+            #{item.customerCode},
+            #{item.contactName},
+            #{item.email},
+            #{item.countryId},
+            #{item.countryName},
+            #{item.traceStatusName},
+            #{item.customerLevel},
+            #{item.createBy},
+            #{item.createTime},
+            #{item.updateBy},
+            #{item.updateTime},
+            #{item.orgId},
+            #{item.tenantId},
+            #{item.deleteFlag}
+            )
+        </foreach>
+    </insert>
+    <update id="updateEdmInnerCustomerById">
+        update edm_inner_customer
+        <set>
+            group_id = #{groupId},
+            name = #{name},
+            contact_name = #{contactName},
+            email = #{email},
+            country_id = #{countryId},
+                        country_name = #{countryName},
+            update_by = #{updateBy},
+                        update_time = #{updateTime}
+        </set>
+        where id = #{id}
+    </update>
+    <delete id="deleteByGroupIds">
+        delete from edm_inner_customer
+        <where>
+            <if test="groupIds != null and groupIds.size() > 0">
+                group_id in
+                <foreach collection="groupIds" item="groupId" open="(" close=")" separator=",">
+                    #{groupId}
+                </foreach>
+            </if>
+        </where>
+    </delete>
+    <select id="getEdmInnerCustomersByGroupIds" resultMap="BaseResultMap">
+        select
+        <include refid="EdmInnerCustomerColumns"/>
+        from edm_inner_customer
+        <where>
+            <if test="groupIds != null and groupIds.size() > 0">
+                group_id in
+                <foreach collection="groupIds" item="groupId" open="(" close=")" separator=",">
+                    #{groupId}
+                </foreach>
+            </if>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getAvailableCustomersByGroupIds" resultMap="BaseResultMap">
+        select
+        <include refid="EdmInnerCustomerColumns"/>
+        from edm_inner_customer
+        <where>
+            <if test="groupIds != null and groupIds.size() > 0">
+                group_id in
+                <foreach collection="groupIds" item="groupId" open="(" close=")" separator=",">
+                    #{groupId}
+                </foreach>
+            </if>
+            and customer_id in (SELECT customer_id from crm_customer_base where customer_status in (0,1,2)
+            and recycle_type = 0 and delete_flag = 0 and org_id = #{orgId})
+            and delete_flag = 0
+        </where>
+        GROUP BY customer_id
+    </select>
+
+    <select id="selectPageAllCustomers" resultType="com.huake.erp.crm.vo.resp.CrmCustomerListVo">
+        select * from (
+            select
+            distinct crm.*
+            <include refid="advancedContactSelectSql" />
+            from (
+            <trim suffixOverrides="union all">
+                <include refid="privateCustomerSql"/>
+                union all
+                <include refid="openSeaSql"/>
+                union all
+                <if test="record.advancedChargeUser == null">
+                    <include refid="otherSql"/>
+                    union all
+                </if>
+            </trim>
+            ) crm
+            order by contact_time desc, customer_id desc
+        ) temp
+        <where>
+            <include refid="advancedContactWhereSql"/>
+        </where>
+    </select>
+
+    <select id="updatePage" resultType="com.huake.erp.crm.vo.resp.CrmCustomerListVo">
+        select * from (
+            select
+            distinct crm.*
+            <include refid="advancedContactSelectSql" />
+            ,(CASE WHEN crm.customer_id NOT IN (
+            SELECT ec.customer_id FROM edm_inner_customer ec where ec.group_id = #{record.groupId} and ec.org_id = #{record.orgId} and ec.delete_flag = 0
+            ) THEN 1 ELSE 2 END) AS row_num
+            from (
+            <trim suffixOverrides="union all">
+                <include refid="privateCustomerSql"/>
+                union all
+                <include refid="openSeaSql"/>
+                union all
+                <if test="record.advancedChargeUser == null">
+                    <include refid="otherSql"/>
+                    union all
+                </if>
+            </trim>
+            ) crm
+            order by row_num, contact_time desc, customer_id desc
+        ) temp
+        <where>
+            <include refid="advancedContactWhereSql"/>
+        </where>
+    </select>
+
+    <select id="pageByGroupId" resultType="com.huake.erp.model.edm.entity.EdmInnerCustomer">
+        select
+        <include refid="EdmInnerCustomerColumns"/>
+        from edm_inner_customer
+        <where>
+            <if test="record.groupId != null">
+                and group_id = #{record.groupId}
+            </if>
+            <if test="record.orgId != null">
+                and org_id = #{record.orgId}
+            </if>
+            and delete_flag = 0
+            <if test="record.keyword != null and record.keyword != ''">
+                and (customer_name like concat('%',#{record.keyword},'%')
+                or customer_code like concat('%',#{record.keyword},'%')
+                or country_name like concat('%',#{record.keyword},'%'))
+            </if>
+        </where>
+    </select>
+
+    <select id="selectPageCustomerEmail" resultType="com.huake.erp.crm.vo.resp.CrmBanCustomerListVo">
+        select
+        distinct *
+        from (
+        <trim suffixOverrides="union all">
+            <include refid="privateCustomerSql"/>
+            union all
+            <include refid="openSeaSql"/>
+            union all
+            <include refid="otherSql"/>
+            union all
+        </trim>
+        ) crm
+        order by contact_time desc, customer_id desc
+    </select>
+    <select id="getCustomerByCustomerIds" resultType="com.huake.erp.model.edm.entity.EdmInnerCustomer">
+        select
+        base.customer_id, base.customer_code, base.customer_name, base.trace_status_name,
+        base.customer_level, detail.country_id, detail.country_name
+        from crm_customer_base base inner join crm_customer_detail detail on base.customer_id = detail.customer_id
+        <where>
+            <if test="customerIds != null and customerIds.size() > 0">
+                base.customer_id in
+                <foreach collection="customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+            and base.customer_status in (0,1,2)
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            and base.org_id = #{orgId}
+        </where>
+    </select>
+
+    <select id="listByAdvancePage" resultType="com.huake.erp.crm.vo.resp.CrmCustomerListVo">
+        select * from (
+        select
+        distinct <include refid="Crm_Base_Column_List" />
+        <include refid="advancedContactSelectSql" />
+        from (
+        <trim suffixOverrides="union all">
+            <include refid="privateCustomerSql"/>
+            union all
+            <include refid="openSeaSql"/>
+            union all
+            <if test="record.advancedChargeUser == null">
+                <include refid="otherSql"/>
+                union all
+            </if>
+        </trim>
+        ) crm
+        ) temp
+        <where>
+            <include refid="advancedContactWhereSql"/>
+        </where>
+        limit #{pageNum}, #{pageSize}
+    </select>
+
+    <select id="countByAdvancePage" resultType="java.lang.Integer">
+        select count(temp.customer_id) from (
+        select
+        distinct <include refid="Crm_Base_Column_List" />
+        <include refid="advancedContactSelectSql" />
+        from (
+        <trim suffixOverrides="union all">
+            <include refid="privateCustomerSql"/>
+            union all
+            <include refid="openSeaSql"/>
+            union all
+            <if test="record.advancedChargeUser == null">
+                <include refid="otherSql"/>
+                union all
+            </if>
+        </trim>
+        ) crm
+        ) temp
+        <where>
+            <include refid="advancedContactWhereSql"/>
+        </where>
+    </select>
+
+    <!--私海客户查询-->
+    <sql id="privateCustomerSql">
+        select
+        <include refid="Base_Column_List" />
+        from crm_customer_base base
+        <include refid="userAllSql"/>
+        <include refid="banKeywordJoinSql"/>
+        <where>
+            <if test="record.orgId != null">
+                and base.org_id = #{record.orgId}
+            </if>
+            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.pageSearchKeySql"/>
+            <include refid="baseAdvancedSql" />
+            <include refid="funnelScreeningSql" />
+            <if test="record.customerIds != null and record.customerIds.size() > 0">
+                and base.customer_id in
+                <foreach collection="record.customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+            and base.customer_status = 0
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <include refid="banKeywordWhereSql"/>
+        </where>
+    </sql>
+
+    <!--漏斗筛选-->
+    <sql id="funnelScreeningSql">
+        <if test="record.dealStatusList != null and record.dealStatusList.size() > 0">
+            and base.deal_status in
+            <foreach collection="record.dealStatusList" item="dealStatus" open="(" separator=","
+                     close=")">
+                #{dealStatus}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 公海客户查询 -->
+    <sql id="openSeaSql">
+        select
+        <include refid="Base_Column_List" />
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        <include refid="banKeywordJoinSql"/>
+        <where>
+            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.pageSearchKeySql"/>
+            <include refid="baseAdvancedSql" />
+            <include refid="advancedChargeUserSql" />
+            <include refid="deptSql" />
+            <include refid="funnelScreeningSql" />
+            <if test="record.customerIds != null and record.customerIds.size() > 0">
+                and base.customer_id in
+                <foreach collection="record.customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+            and base.customer_status = 1
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="record.orgId != null">
+                and base.org_id = #{record.orgId}
+            </if>
+            <include refid="banKeywordWhereSql"/>
+        </where>
+    </sql>
+
+    <!--客户池 客户查询-->
+    <sql id="otherSql">
+        select
+        <include refid="Base_Column_List" />
+        from crm_customer_base base
+        <include refid="banKeywordJoinSql"/>
+        <where>
+            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.pageSearchKeySql"/>
+            <include refid="baseAdvancedSql" />
+            <include refid="funnelScreeningSql" />
+            <if test="record.customerIds != null and record.customerIds.size() > 0">
+                and base.customer_id in
+                <foreach collection="record.customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+            and base.customer_status = 2
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="record.orgId != null">
+                and base.org_id = #{record.orgId}
+            </if>
+            <include refid="banKeywordWhereSql"/>
+        </where>
+    </sql>
+
+    <!-- 基础数据 高级搜索查询 -->
+    <sql id="baseAdvancedSql">
+        <if test="record.advancedBase != null and record.advancedBase.size() > 0">
+            <foreach collection="record.advancedBase" item="advanced">
+                <!-- /** customerCode-客户编码，dealStatus-成交状态，traceStatus-跟进状态，customerSource-客户来源，" +
+             "customerLevel-客户等级，customerTypeName-客户类型，businessTypeName-业务类型，chargeUser-分管人，regionName-地理区域，" +
+             "countryName-国家，cityName-城市，createName-创建人，focusProduct-关注产品，mainIndustrys-关注行业，contactTime-联系时间"+
+             "hasEmail-是否有邮箱，banCustomer-屏蔽客户 **/
+                    条件：0-包含，1-不包含，2-介于，3-小于，4-大于，5-小于等于，6-大于等于-->
+                <choose>
+                    <when test="advanced.key == 'banCustomer'">
+                        and
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_in_value">
+                            <property name="field" value="base.customer_id"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'customerCode'">
+                        and
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                            <property name="field" value="base.customer_code"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'dealStatus'">
+                        and
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.in_value">
+                            <property name="field" value="base.deal_status"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'traceStatus'">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.trace_status"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'customerSource'">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.customer_source_name"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'customerLevel'">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.customer_level"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'customerTypeName'">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.customer_type"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'businessTypeName'">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.business_type_name"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'createName'">
+                        and
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_string_value">
+                            <property name="field" value="base.create_name"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'contactTime'">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_time_value">
+                            <property name="field" value="base.contact_time"/>
+                        </include>
+                    </when>
+                </choose>
+            </foreach>
+        </if>
+        <!-- 详情高级查询条件 -->
+        <if test="record.advancedDetail != null and record.advancedDetail.size() > 0">
+            and exists( select 1 from crm_customer_detail detail
+            <where>
+                base.customer_id = detail.customer_id
+                <foreach collection="record.advancedDetail" item="advanced">
+                    <choose>
+                        <when test="advanced.key == 'regionName'">
+                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                                <property name="field" value="detail.region_name"/>
+                            </include>
+                        </when>
+                        <when test="advanced.key == 'countryName'">
+                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                                <property name="field" value="detail.country_name"/>
+                            </include>
+                        </when>
+                        <when test="advanced.key == 'cityName'">
+                            <if test="advanced.value != null and advanced.value.size() > 0">
+                                <choose>
+                                    <when test="advanced.condition == 0">
+                                        and (
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                            <property name="field" value="detail.city_name"/>
+                                        </include>
+                                        or
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                            <property name="field" value="detail.province_name"/>
+                                        </include>
+                                        or
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                            <property name="field" value="detail.business_address"/>
+                                        </include>
+                                        )
+                                    </when>
+                                    <otherwise>
+                                        and (
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                            <property name="field" value="detail.city_name"/>
+                                        </include>
+                                        and
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                            <property name="field" value="detail.province_name"/>
+                                        </include>
+                                        and
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                            <property name="field" value="detail.business_address"/>
+                                        </include>
+                                        )
+                                    </otherwise>
+                                </choose>
+                            </if>
+                        </when>
+                        <when test="advanced.key == 'focusProduct'">
+                            <if test="advanced.value != null and advanced.value.size() > 0">
+                                <choose>
+                                    <when test="advanced.condition == 0">
+                                        and (
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                            <property name="field" value="detail.focus_product"/>
+                                        </include>
+                                        or
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                            <property name="field" value="detail.company_profile"/>
+                                        </include>
+                                        or
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                            <property name="field" value="detail.business_scope"/>
+                                        </include>
+                                        )
+                                    </when>
+                                    <otherwise>
+                                        and (
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                            <property name="field" value="detail.focus_product"/>
+                                        </include>
+                                        and
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                            <property name="field" value="detail.company_profile"/>
+                                        </include>
+                                        and
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                            <property name="field" value="detail.business_scope"/>
+                                        </include>
+                                        )
+                                    </otherwise>
+                                </choose>
+                            </if>
+                        </when>
+                    </choose>
+                </foreach>
+            </where>
+            )
+        </if>
+        <!-- 主营行业高级查询条件 -->
+        <if test="record.advancedIndustry != null and record.advancedIndustry.value !=null and record.advancedIndustry.value.size() > 0">
+            <choose>
+                <when test="record.advancedIndustry.condition == 0">
+                    and exists(
+                    select 1
+                    from crm_customer_detail detail
+                    <where>
+                        base.customer_id = detail.customer_id
+                        and (detail.company_profile LIKE concat( '%', #{record.advancedIndustry.value[0]}, '%' )
+                        OR detail.business_scope LIKE concat( '%', #{record.advancedIndustry.value[0]}, '%' )
+                    </where>
+                    )
+                    union all
+                    select 1 from crm_base_industry bi
+                    inner join pd_main_industry ind ON ind.industry_id = bi.industry_id
+                    <where>
+                        base.customer_id = bi.customer_id
+                        and ind.delete_flag = 0
+                        and ind.name like concat('%', #{record.advancedIndustry.value[0]}, '%'))
+                    </where>
+                </when>
+                <otherwise>
+                    and not exists(
+                    select 1
+                    from crm_customer_detail detail
+                    <where>
+                        base.customer_id = detail.customer_id
+                        and (detail.company_profile LIKE concat( '%', #{record.advancedIndustry.value[0]}, '%' )
+                        OR detail.business_scope LIKE concat( '%', #{record.advancedIndustry.value[0]}, '%' ))
+                    </where>
+                    union all
+                    select 1
+                    from crm_base_industry bi
+                    inner join pd_main_industry ind ON ind.industry_id = bi.industry_id
+                    <where>
+                        base.customer_id = bi.customer_id
+                        and ind.delete_flag = 0
+                        and ind.name like concat('%', #{record.advancedIndustry.value[0]}, '%')
+                    </where>
+                    )
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <sql id="banKeywordJoinSql">
+        <if test="record.banKeyword != null and record.banKeyword != ''">
+            left join sys_contact contact on contact.module_id = base.customer_id
+            and contact.delete_flag = 0
+            and((contact.common_mail is not null and contact.common_mail != '' )
+                     or (contact.alternative_mail is not null and contact.alternative_mail != '' ))
+        </if>
+    </sql>
+
+    <sql id="banKeywordWhereSql">
+        <if test="record.banKeyword != null and record.banKeyword != ''">
+            and (base.customer_name like concat('%',#{record.banKeyword},'%')
+            or contact.common_mail like concat('%',#{record.banKeyword},'%')
+            or contact.alternative_mail like concat('%',#{record.banKeyword},'%'))
+        </if>
+    </sql>
+
+    <sql id="advancedContactSelectSql">
+        <if test="record.advancedContact != null and record.advancedContact.value != null and record.advancedContact.value.size() > 0 ">
+            ,(select count(*) from sys_contact
+            <where>
+                module_id in (crm.customer_id)
+                and ((common_mail is not null and common_mail !='') or (alternative_mail is not null and alternative_mail !=''))
+            </where>
+             ) as contactCount
+        </if>
+    </sql>
+
+    <sql id="advancedContactWhereSql">
+        <if test="record.advancedContact != null and record.advancedContact.value != null and record.advancedContact.value.size() > 0 ">
+            <choose>
+                <when test="record.advancedContact.value[0] == 1">
+                    and contactCount > 0
+                </when>
+                <when test="record.advancedContact.value[0] == 2">
+                    and contactCount = 0
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+    <!--高級搜索全部客户-->
+    <sql id="advanced_all_user_sql">
+        <if test="record.advancedChargeUser != null">
+            and us.user_id
+            <choose>
+                <when test="record.advancedChargeUser.condition != null and record.advancedChargeUser.condition == 0">
+                    in
+                    <foreach collection="record.advancedChargeUser.value" item="value" open="(" separator="," close=")">
+                        #{value}
+                    </foreach>
+                </when>
+                <when test="record.advancedChargeUser.condition != null and record.advancedChargeUser.condition == 1">
+                    not in
+                    <foreach collection="record.advancedChargeUser.value" item="value" open="(" separator="," close=")">
+                        #{value}
+                    </foreach>
+                </when>
+            </choose>
+        </if>
+    </sql>
+    <!--私海客户全部客户-->
+    <sql id="userAllSql">
+        inner join (
+        select
+        us.id, us.customer_id, us.release_date, us.user_id
+        ,ROW_NUMBER() OVER (PARTITION BY us.customer_id ORDER BY
+        field(us.user_id, #{record.currentUserId}) desc,
+        CASE
+        WHEN us.release_date IS NULL THEN 1
+        ELSE 0
+        END ASC,
+        us.release_date asc) AS row_num
+        from crm_charge_user us
+        <where>
+            <if test="record.orgId != null">
+                and us.org_id = #{record.orgId}
+            </if>
+            ${record.params.dataScope}
+            <include refid="advanced_all_user_sql"/>
+            and us.delete_flag = 0
+        </where>
+        ) us on us.customer_id = base.customer_id and us.row_num = 1
+    </sql>
+
+    <sql id="advancedChargeUserSql">
+        <if test="record.advancedChargeUser != null">
+            and base.customer_id in
+            (
+            select customer_id
+            from crm_charge_user us
+            <where>
+                <if test="record.orgId != null">
+                    and us.org_id = #{record.orgId}
+                </if>
+                and us.user_id
+                <choose>
+                    <when test="record.advancedChargeUser.condition != null and record.advancedChargeUser.condition == 0">
+                        in
+                        <foreach collection="record.advancedChargeUser.value" item="value" open="(" separator="," close=")">
+                            #{value}
+                        </foreach>
+                    </when>
+                    <when test="record.advancedChargeUser.condition != null and record.advancedChargeUser.condition == 1">
+                        not in
+                        <foreach collection="record.advancedChargeUser.value" item="value" open="(" separator="," close=")">
+                            #{value}
+                        </foreach>
+                    </when>
+                </choose>
+                and us.is_last_person_charge and us.delete_flag = 1
+            </where>
+            )
+        </if>
+    </sql>
+
+    <sql id="deptSql">
+        <if test="record.deptIds != null and record.deptIds.size() > 0">
+            and base.customer_id in
+            (
+            select customer_id
+            from crm_open_pool_dept_relation
+            <where>
+                and dept_id in
+                <foreach collection="record.deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </where>
+            )
+        </if>
+    </sql>
+</mapper>

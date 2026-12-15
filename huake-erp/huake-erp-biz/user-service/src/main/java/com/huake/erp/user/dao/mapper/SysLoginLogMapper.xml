@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysLoginLogMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysLoginLog">
+        <!--@Table sys_login_log-->
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="userName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="userCode" column="user_code" jdbcType="VARCHAR"/>
+        <result property="ip" column="ip" jdbcType="VARCHAR"/>
+        <result property="loginType" column="login_type" jdbcType="INTEGER"/>
+        <result property="loginDate" column="login_date" jdbcType="TIMESTAMP"/>
+        <result property="remark" column="remark" jdbcType="VARCHAR"/>
+        <result property="city" column="city" jdbcType="VARCHAR"/>
+        <result property="province" column="province" jdbcType="VARCHAR"/>
+        <result property="isRisk" column="is_risk" jdbcType="VARCHAR"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="warningFrequency" column="warning_frequency" jdbcType="INTEGER"/>
+    </resultMap>
+    <delete id="cleanByOrgId">
+        delete
+        from sys_login_log
+        where org_id = #{orgId}
+          and login_date <![CDATA[ < ]]> #{date}
+    </delete>
+    <select id="selectOrgLogList" resultType="com.huake.erp.user.entity.SysLoginLog">
+        select sll.*, su.real_name as userName, su.user_code,
+        CONCAT( ifnull(sll.ip,''), '(', sll.province,ifnull(sll.city,''), ')' ) as ipAddress
+        -- ifnull(CONCAT( ifnull(sll.ip,''), '(', sll.province,ifnull(sll.city,''), ')' ),sll.ip) as ipAddress
+        from sys_login_log sll
+        left join sys_user su on su.user_id = sll.user_id
+        <where>
+            <if test="reqVo.orgId !=null">
+                and sll.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.loginTypeList !=null and reqVo.loginTypeList.size() > 0 ">
+                and sll.login_type in
+                <foreach item="loginType" index="index" collection="reqVo.loginTypeList"
+                         separator="," open="(" close=")">
+                    #{loginType}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword !=null and reqVo.keyword !=''">
+                and ( su.real_name like concat('%',#{reqVo.keyword},'%')
+                or su.user_code like concat('%',#{reqVo.keyword},'%'))
+            </if>
+            <!-- 数据权限过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        order by sll.login_date desc
+    </select>
+    <select id="selectUserEarlyWarningLogList" resultType="com.huake.erp.user.entity.SysLoginLog">
+        select id,
+        user_id,
+        ip,
+        login_type,
+        login_date,
+        remark,
+        is_risk,
+        org_id,
+        tenant_id,
+        warning_frequency,
+        province,
+        city
+        from sys_login_log
+        <where>
+            is_risk is true and login_date >= #{date}
+            <if test="orgId !=null">
+                and org_id = #{orgId}
+            </if>
+            <if test="userId !=null">
+                and user_id = #{userId}
+            </if>
+            <if test="city !=null and city !=''">
+                and (#{city} like CONCAT(city,'%')
+                or city like CONCAT(#{city}'%'))
+            </if>
+            <if test="province !=null and province !=''">
+                and (#{province} like CONCAT(province,'%')
+                or province like CONCAT(#{province}'%'))
+            </if>
+
+        </where>
+        order by login_date desc
+    </select>
+    <select id="getOneByIp" resultType="com.huake.erp.user.entity.IpLocation">
+        select province, city
+        from sys_login_log
+        where ip = #{ip}
+          and province is not null
+          and province != ''
+          and province != '未知'
+        order by login_date desc
+            limit 1
+    </select>
+</mapper>
+

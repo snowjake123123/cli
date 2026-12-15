@@ -1,0 +1,791 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.co.dao.CoConferenceMgtMapper">
+
+    <sql id="page_list_column">
+       ccbi.id,
+       ccbi.code,
+       ccbi.conference_theme,
+       ccbi.status,
+       ccbi.conference_type,
+       ccbi.conference_type_name,
+       ccbi.appointment_start_time,
+       ccbi.appointment_end_time,
+       ccbi.conference_place,
+       ccbi.conference_place_name,
+       ccbi.conference_level,
+       ccbi.moderator_id,
+       ccbi.moderator_name,
+       GROUP_CONCAT(DISTINCT CASE
+                                 WHEN ccud.dept_or_usr_type = 1 THEN dept_or_usr_name
+                                 ELSE NULL
+           END) AS conferee_name_str,
+       GROUP_CONCAT(DISTINCT CASE
+                                 WHEN ccud.dept_or_usr_type = 0 THEN dept_or_usr_name
+                                 ELSE NULL
+           END) AS dept_name_str,
+       ccbi.create_by,
+       ccbi.create_name,
+       ccbi.create_time,
+       ccbi.update_time
+    </sql>
+
+    <!-- 公共查询条件：关键字搜索 -->
+    <sql id="common_keyword_condition">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (ccbi.code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR ccbi.conference_theme LIKE concat('%', #{reqVo.keyword}, '%')
+                OR ccbi.moderator_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR ccbi.create_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR EXISTS (
+                    SELECT 1 FROM co_conference_user_dept sub_ccud
+                    <where>
+                        sub_ccud.conference_id = ccbi.id
+                        AND sub_ccud.dept_or_usr_name LIKE concat( '%', #{reqVo.keyword}, '%' )
+                        AND sub_ccud.dept_or_usr_type = 0
+                    </where>
+                )
+            )
+        </if>
+    </sql>
+
+    <!-- 公共查询条件：时间范围筛选 -->
+    <sql id="common_time_condition">
+        <choose>
+            <when test="reqVo.timeType == 0">
+                <if test="reqVo.startTime != null">
+                    AND ccbi.create_time &gt;= #{reqVo.startTime}
+                </if>
+                <if test="reqVo.endTime != null">
+                    AND ccbi.create_time &lt;= #{reqVo.endTime}
+                </if>
+            </when>
+            <when test="reqVo.timeType == 1">
+                <if test="reqVo.startTime != null">
+                    AND ccbi.appointment_start_time &gt;= #{reqVo.startTime}
+                </if>
+                <if test="reqVo.endTime != null">
+                    AND ccbi.appointment_start_time &lt;= #{reqVo.endTime}
+                </if>
+            </when>
+            <when test="reqVo.timeType == 2">
+                <if test="reqVo.startTime != null">
+                    AND ccbi.appointment_end_time &gt;= #{reqVo.startTime}
+                </if>
+                <if test="reqVo.endTime != null">
+                    AND ccbi.appointment_end_time &lt;= #{reqVo.endTime}
+                </if>
+            </when>
+        </choose>
+    </sql>
+
+    <!-- 公共查询条件：简化关键字搜索（仅搜索编码和主题） -->
+    <sql id="common_simple_keyword_condition">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (ccbi.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR ccbi.conference_theme LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+
+    <select id="selfPageList" resultType="com.huake.erp.co.vo.resp.CoConferencePageVo">
+        SELECT
+        *
+        FROM(SELECT
+        <include refid="page_list_column"/>
+        FROM co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        <where>
+            ccbi.delete_flag = 0 AND ccbi.org_id = #{reqVo.orgId}
+            <include refid="common_keyword_condition"/>
+            <include refid="common_time_condition"/>
+            <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+                AND ccbi.status IN
+                <foreach collection="reqVo.statuses" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.conferenceType != null and reqVo.conferenceType.size() > 0">
+                AND (ccbi.conference_type IN
+                <foreach collection="reqVo.conferenceType" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+                <if test="reqVo.conferenceTypeContainsNegativeOne">
+                    OR ccbi.conference_type IS NULL
+                </if>)
+            </if>
+            <if test="reqVo.conferenceLevel != null and reqVo.conferenceLevel.size() > 0">
+                AND ccbi.conference_level IN
+                <foreach collection="reqVo.conferenceLevel" item="level" open="(" close=")" separator=",">
+                    #{level}
+                </foreach>
+            </if>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND (
+                <if test="reqVo.includeNullModerator">
+                    ccbi.moderator_id IS NULL
+                    OR
+                </if>
+                ccbi.moderator_id IN
+                <foreach collection="reqVo.userIds" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                )
+            </if>
+            <if test="reqVo.confereeIds != null and reqVo.confereeIds.size() > 0">
+                AND EXISTS (
+                SELECT 1
+                FROM co_conference_user_dept ccud_check
+                WHERE ccud_check.conference_id = ccbi.id
+                AND ccud_check.dept_or_usr_type = 1
+                AND ccud_check.dept_or_usr_id in
+                <foreach collection="reqVo.confereeIds" item="confereeId" open="(" close=")" separator=",">
+                    #{confereeId}
+                </foreach>
+                )
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND EXISTS (
+                SELECT 1
+                FROM co_conference_user_dept ccud_check
+                WHERE ccud_check.conference_id = ccbi.id
+                AND ccud_check.dept_or_usr_type = 0
+                AND ccud_check.dept_or_usr_id in
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+                )
+            </if>
+            <if test="reqVo.creatorIds != null and reqVo.creatorIds.size() > 0">
+                AND ccbi.create_by IN
+                <foreach collection="reqVo.creatorIds" item="creatorId" open="(" close=")" separator=",">
+                    #{creatorId}
+                </foreach>
+            </if>
+            <choose>
+                <when test="reqVo.category == 0">
+                    AND (ccbi.moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 1">
+                    AND ccbi.moderator_id = #{userId}
+                </when>
+                <when test="reqVo.category == 2">
+                    AND EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1)
+                </when>
+                <when test="reqVo.category == 3">
+                    AND ccbi.create_by = #{userId}
+                </when>
+                <when test="reqVo.category == 4">
+                    AND ccbi.status = 0 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 5">
+                    AND ccbi.status = 1 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 6">
+                    AND ccbi.status = 2 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 7">
+                    AND ccbi.status = 4 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <otherwise>
+                    <!-- Default case if needed -->
+                </otherwise>
+            </choose>
+        </where>
+        GROUP BY ccbi.id
+        ) tmp
+        ORDER BY
+        <if test="reqVo.appointmentTimeSort != null and reqVo.appointmentTimeSort != ''">
+            tmp.appointment_start_time ${reqVo.appointmentTimeSort}, tmp.appointment_end_time
+            ${reqVo.appointmentTimeSort},
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort != ''">
+            tmp.create_time ${reqVo.createTimeSort},
+        </if>
+        tmp.status,
+        tmp.update_time DESC
+    </select>
+
+    <select id="permissionPageList" resultType="com.huake.erp.co.vo.resp.CoConferencePageVo">
+        SELECT
+        *
+        FROM(SELECT
+        <include refid="page_list_column"/>
+        FROM co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        <where>
+            <include refid="permission_page_sql" />
+        </where>
+        GROUP BY ccbi.id
+        ) tmp
+        ORDER BY
+        <if test="reqVo.appointmentTimeSort != null and reqVo.appointmentTimeSort != ''">
+            tmp.appointment_start_time ${reqVo.appointmentTimeSort}, tmp.appointment_end_time
+            ${reqVo.appointmentTimeSort},
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort != ''">
+            tmp.create_time ${reqVo.createTimeSort},
+        </if>
+        tmp.status,
+        tmp.update_time DESC
+    </select>
+
+    <select id="selfLeftNum" resultType="com.huake.erp.co.vo.resp.CoConferenceLiftNumRespVo">
+        SELECT COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 0 and (moderator_id = #{userId}
+                                      OR (ccud.dept_or_usr_id = #{userId} AND dept_or_usr_type = 1)
+                                      OR ccbi.create_by = #{userId}) THEN ccbi.id
+            END)        AS all_num,
+
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 0 and moderator_id = #{userId} THEN ccbi.id
+                   END) AS presided_num,
+
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 0 and ccud.dept_or_usr_id = #{userId} AND dept_or_usr_type = 1
+                                      THEN ccbi.id
+                   END) AS participation_num,
+
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 0 and ccbi.create_by = #{userId} THEN ccbi.id
+                   END) AS created_num,
+
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 0 and (moderator_id = #{userId}
+                                      OR (ccud.dept_or_usr_id = #{userId} AND dept_or_usr_type = 1)
+                                      OR ccbi.create_by = #{userId}) THEN ccbi.id
+                   END) AS unCompleted_num,
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 1 and (moderator_id = #{userId}
+                                      OR (ccud.dept_or_usr_id = #{userId} AND dept_or_usr_type = 1)
+                                      OR ccbi.create_by = #{userId}) THEN ccbi.id
+                   END) AS execute_num,
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 2 and (moderator_id = #{userId}
+                                      OR (ccud.dept_or_usr_id = #{userId} AND dept_or_usr_type = 1)
+                                      OR ccbi.create_by = #{userId}) THEN ccbi.id
+                   END) AS completed_num,
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 4 and (moderator_id = #{userId}
+                                      OR (ccud.dept_or_usr_id = #{userId} AND dept_or_usr_type = 1)
+                                      OR ccbi.create_by = #{userId}) THEN ccbi.id
+                   END) AS closed_num
+        FROM co_conference_base_info ccbi
+                 LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        where ccbi.delete_flag = 0 AND ccbi.org_id = #{orgId};
+    </select>
+
+    <select id="permissionLeftNum" resultType="com.huake.erp.co.vo.resp.CoConferenceLiftNumRespVo">
+        SELECT COUNT(DISTINCT  ccbi.id)        AS all_num,
+
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 0  THEN ccbi.id
+                   END) AS unCompleted_num,
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 1  THEN ccbi.id
+                   END) AS execute_num,
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 2  THEN ccbi.id
+                   END) AS completed_num,
+               COUNT(DISTINCT CASE
+                                  WHEN ccbi.status = 4  THEN ccbi.id
+                   END) AS closed_num
+        FROM co_conference_base_info ccbi
+                 LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        where ccbi.delete_flag = 0 AND ccbi.org_id = #{orgId}  ${reqVo.params.dataScope}
+
+    </select>
+
+
+
+    <!-- 查询没有关联计划或任务的会议信息（提供给计划，任务） -->
+    <select id="findListByUnCorrelationId" resultType="com.huake.erp.co.entity.CoConferenceBaseInfo">
+        SELECT
+        ccbi.id,
+        ccbi.code,
+        ccbi.status,
+        ccbi.conference_type_name,
+        ccbi.conference_theme
+        FROM co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        ${reqVo.params.dataScope}
+        WHERE ccbi.delete_flag = 0
+        <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+            AND ccbi.id NOT IN
+            <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        AND ccbi.status != 3
+        AND ccbi.org_id = #{orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (ccbi.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR ccbi.conference_theme LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </select>
+
+    <select id="planTaskData" resultType="com.huake.erp.co.vo.resp.CoPlanTaskDataVo">
+        select distinct planTask.typeName, planTask.id, planTask.theme, planTask.type from (
+        select distinct "计划" as typeName,
+        plan.plan_id as id,
+        plan.theme,
+        office.correlation_to_type as type,
+        plan.create_by as create_by,
+        plan.manager_id as manager_id,
+        remind.remind_id as remind_id from co_plan_manage plan
+        left join co_collaborative_office office on office.correlation_to_id = plan.plan_id and office.correlation_id =
+        #{req.id}
+        left join (
+        SELECT part.plan_id,part.user_id as remind_id FROM co_plan_participants part
+        left join sys_user us2 on part.user_id = us2.user_id
+        <where>
+            part.user_type = 1
+        </where>
+        ) remind on plan.plan_id = remind.plan_id
+        <where>
+            plan.delete_flag = 0
+            and plan.org_id = #{req.orgId}
+            <if test="req.keyword != null and req.keyword != '' ">
+                and plan.theme like concat('%', #{req.keyword},'%')
+            </if>
+        </where>
+
+        union all
+
+        select distinct "任务" as typeName,
+        task.task_id as id,
+        task.title as theme,
+        office.correlation_to_type as type,
+        task.create_by as create_by,
+        part1.user_id as manager_id,
+        part2.user_id as remind_id from co_task_manage task
+        left join co_collaborative_office office on office.correlation_to_id = task.task_id and office.correlation_id =
+        #{req.id}
+        left join co_task_participant part1 on part1.task_id = task.task_id
+        and part1.type = 2
+        left join co_task_participant part2 on part2.task_id = task.task_id
+        and part2.type = 0
+        <where>
+            task.delete_flag = 0
+            and task.org_id = #{req.orgId}
+            <if test="req.keyword != null and req.keyword != '' ">
+                and task.title like concat('%', #{req.keyword},'%')
+            </if>
+        </where>
+        ) planTask
+        <where>
+            ${req.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 关联会议弹窗列表 -->
+    <select id="listRelationMeeting" resultType="com.huake.erp.co.vo.resp.CoConferencePageVo">
+        SELECT
+            <include refid="page_list_column"/>
+        FROM co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        <where>
+            ccbi.delete_flag = 0 AND ccbi.org_id = #{reqVo.orgId} and ccbi.status != 4
+            ${reqVo.params.dataScope}
+        </where>
+        GROUP BY ccbi.id
+        ORDER BY
+        ccbi.update_time DESC
+    </select>
+
+    <select id="selfFunnelList" resultType="com.huake.erp.co.vo.resp.CoConferenceFunnelSelectVo">
+        SELECT ccbi.id,
+                ccbi.conference_type,
+                ccbi.conference_type_name,
+                ccbi.conference_place,
+                ccbi.conference_place_name,
+                ccbi.moderator_id,
+                su.real_name as moderator_name,
+                ccbi.create_by,
+                su2.real_name as create_name,
+                ccud.dept_or_usr_type,
+                ccud.dept_or_usr_id,
+            CASE
+                WHEN ccud.dept_or_usr_type = 0 THEN sd.dept_name
+                WHEN ccud.dept_or_usr_type = 1 THEN su3.real_name
+                ELSE NULL
+        END AS dept_or_usr_name
+        FROM co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud on ccud.conference_id = ccbi.id
+        LEFT JOIN sys_user su on ccbi.moderator_id = su.user_id
+        LEFT JOIN sys_user su2 on ccbi.create_by = su2.user_id
+        LEFT JOIN sys_dept sd ON ccud.dept_or_usr_type = 0 AND ccud.dept_or_usr_id = sd.dept_id
+        LEFT JOIN sys_user su3 ON ccud.dept_or_usr_type = 1 AND ccud.dept_or_usr_id = su3.user_id
+        <where>
+            ccbi.delete_flag = 0 AND ccbi.org_id = #{reqVo.orgId}
+            <include refid="common_keyword_condition"/>
+            <include refid="common_time_condition"/>
+            <choose>
+                <when test="reqVo.category == 0">
+                    AND (ccbi.moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 1">
+                    AND ccbi.moderator_id = #{userId}
+                </when>
+                <when test="reqVo.category == 2">
+                    AND EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1)
+                </when>
+                <when test="reqVo.category == 3">
+                    AND ccbi.create_by = #{userId}
+                </when>
+                <when test="reqVo.category == 4">
+                    AND ccbi.status = 0 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 5">
+                    AND ccbi.status = 1 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 6">
+                    AND ccbi.status = 2 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <when test="reqVo.category == 7">
+                    AND ccbi.status = 4 and (moderator_id = #{userId}
+                    OR (EXISTS (
+                    SELECT 1
+                    FROM co_conference_user_dept ccud_check
+                    WHERE ccud_check.conference_id = ccbi.id
+                    AND ccud_check.dept_or_usr_id = #{userId} AND ccud_check.dept_or_usr_type = 1))
+                    OR ccbi.create_by = #{userId})
+                </when>
+                <otherwise>
+                    <!-- Default case if needed -->
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+
+    <select id="permissionFunnelList" resultType="com.huake.erp.co.vo.resp.CoConferenceFunnelSelectVo">
+        SELECT ccbi.id,
+                ccbi.conference_type,
+                ccbi.conference_type_name,
+                ccbi.conference_place,
+                ccbi.conference_place_name,
+                ccbi.moderator_id,
+                su.real_name as moderator_name,
+                ccbi.create_by,
+                su2.real_name as create_name,
+                ccud.dept_or_usr_type,
+                ccud.dept_or_usr_id,
+                CASE
+                    WHEN ccud.dept_or_usr_type = 0 THEN sd.dept_name
+                    WHEN ccud.dept_or_usr_type = 1 THEN su3.real_name
+                    ELSE NULL
+                END AS dept_or_usr_name
+        FROM co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud on ccud.conference_id = ccbi.id
+        LEFT JOIN sys_user su on ccbi.moderator_id = su.user_id
+        LEFT JOIN sys_user su2 on ccbi.create_by = su2.user_id
+        LEFT JOIN sys_dept sd ON ccud.dept_or_usr_type = 0 AND ccud.dept_or_usr_id = sd.dept_id
+        LEFT JOIN sys_user su3 ON ccud.dept_or_usr_type = 1 AND ccud.dept_or_usr_id = su3.user_id
+        <where>
+            ccbi.delete_flag = 0 AND ccbi.org_id = #{reqVo.orgId}
+            <include refid="common_keyword_condition"/>
+            <include refid="common_time_condition"/>
+            <choose>
+                <when test="reqVo.category == 4">
+                    AND ccbi.status = 0
+                </when>
+                <when test="reqVo.category == 5">
+                    AND ccbi.status = 1
+                </when>
+                <when test="reqVo.category == 6">
+                    AND ccbi.status = 2
+                </when>
+                <when test="reqVo.category == 7">
+                    AND ccbi.status = 4
+                </when>
+            </choose>
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+
+    <select id="getVenueOccupationTime" resultType="com.huake.erp.co.vo.resp.CoConferenceVenueOccupationRespVo">
+        SELECT #{id} AS venue_id,
+               ccbi.appointment_start_time AS start_time,
+               ccbi.appointment_end_time AS end_time
+        FROM co_conference_base_info ccbi
+        WHERE ccbi.delete_flag = 0 AND ccbi.status NOT IN (2, 4)
+          AND ccbi.org_id = #{orgId}
+          AND ccbi.conference_place = #{id}
+          AND ccbi.appointment_start_time &gt;= #{startTime}
+          AND ccbi.appointment_end_time &lt;= #{endTime}
+        <if test="conferenceId != null and conferenceId != 0">
+          AND ccbi.id != #{conferenceId}
+        </if>
+        UNION ALL
+        SELECT #{id} AS venue_id,
+               GREATEST(t.plan_start_time, #{startTime}) AS start_time,
+               LEAST(t.plan_end_time, #{endTime}) AS end_time
+        FROM hr_talk_task t
+        <!-- shortcut: 面谈仅存地点名称，会议室改名后历史面谈需重选地点；地点改存ID时升级此关联。 -->
+        INNER JOIN co_conference_profile venue
+          ON venue.id = #{id} AND venue.org_id = t.org_id
+         AND venue.info_type = 1 AND venue.delete_flag = 0
+         AND venue.info_name = t.place
+        WHERE t.delete_flag = 0 AND t.status IN (1, 2, 3)
+          AND t.org_id = #{orgId}
+          AND t.plan_start_time &lt; #{endTime}
+          AND t.plan_end_time &gt; #{startTime}
+        <if test="talkId != null and talkId != 0">
+          AND t.id != #{talkId}
+        </if>
+    </select>
+
+    <!--查询当前时间（精确到分钟 前后1min内）需要提醒的所有日程-->
+    <select id="getNeedRemindAutoDispose" resultType="com.huake.erp.co.entity.CoConferenceBaseInfo">
+        SELECT id, appointment_start_time, appointment_end_time, 0 as auto_type, org_id, tenant_id
+        FROM co_conference_base_info
+        where status not in (1, 2, 3, 4)
+          and delete_flag = 0
+          and appointment_start_time BETWEEN DATE_SUB(NOW(), INTERVAL 60 second) and DATE_SUB(NOW(), INTERVAL -60 second)
+          and meeting_end_time is null
+        union all
+        SELECT id, appointment_start_time, appointment_end_time, 1 as auto_type, org_id, tenant_id
+        FROM co_conference_base_info
+        where status not in (2, 3, 4)
+          and delete_flag = 0
+          and appointment_end_time BETWEEN DATE_SUB(NOW(), INTERVAL 60 second) and DATE_SUB(NOW(), INTERVAL -60 second)
+          and meeting_end_time is null;
+    </select>
+    <select id="relatedList" resultType="com.huake.erp.co.entity.CoConferenceBaseInfo">
+        SELECT
+            id,
+            code,
+            conference_theme,
+            status,
+            conference_type,
+            conference_type_name
+        FROM co_conference_base_info
+        <where>
+            delete_flag = 0 AND org_id = #{reqVo.orgId}
+            <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+                AND status IN
+                <foreach collection="reqVo.statuses" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.conferenceType != null and reqVo.conferenceType.size() > 0">
+                AND (conference_type IN
+                <foreach collection="reqVo.conferenceType" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+                <if test="reqVo.conferenceTypeContainsNegativeOne">
+                    OR conference_type IS NULL
+                </if>)
+            </if>
+            <if test="reqVo.conferenceIds != null and reqVo.conferenceIds.size() > 0">
+                AND id IN
+                <foreach collection="reqVo.conferenceIds" item="conferenceId" open="(" close=")" separator=",">
+                    #{conferenceId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="relatedCorrelationTypeFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT distinct conference_type as id, conference_type_name as `value`
+        FROM co_conference_base_info
+        <where>
+            delete_flag = 0 AND org_id = #{reqVo.orgId}
+            <if test="reqVo.conferenceIds != null and reqVo.conferenceIds.size() > 0">
+                AND id IN
+                <foreach collection="reqVo.conferenceIds" item="conferenceId" open="(" close=")" separator=",">
+                    #{conferenceId}
+                </foreach>
+            </if>
+            and conference_type is not null
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        FROM co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        <where>
+            <include refid="permission_page_sql" />
+        </where>
+    </select>
+
+    <update id="autoStartConference">
+        UPDATE co_conference_base_info  SET status= #{status}, meeting_start_time=#{date}
+        WHERE  delete_flag=0
+        AND id IN
+        <foreach collection="conferenceIds" item="conferenceId" open="(" close=")" separator=",">
+            #{conferenceId}
+        </foreach>
+    </update>
+
+    <update id="autoEndConference">
+        UPDATE co_conference_base_info  SET status= #{status}, meeting_end_time=#{date}
+        WHERE  delete_flag=0
+        AND id IN
+        <foreach collection="conferenceIds" item="conferenceId" open="(" close=")" separator=",">
+            #{conferenceId}
+        </foreach>
+    </update>
+
+    <sql id="permission_page_sql">
+        <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+            ccbi.id IN
+            <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            and
+        </if>
+        ccbi.delete_flag = 0 AND ccbi.org_id = #{reqVo.orgId}
+        <include refid="common_keyword_condition"/>
+        <if test="reqVo.relationKeyWord != null and reqVo.relationKeyWord != ''">
+            AND (ccbi.code LIKE concat('%', #{reqVo.relationKeyWord}, '%')
+            OR ccbi.conference_theme LIKE concat('%', #{reqVo.relationKeyWord}, '%'))
+        </if>
+        <include refid="common_time_condition"/>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND ccbi.status IN
+            <foreach collection="reqVo.statuses" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.conferenceType != null and reqVo.conferenceType.size() > 0">
+            AND (ccbi.conference_type IN
+            <foreach collection="reqVo.conferenceType" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+            <if test="reqVo.conferenceTypeContainsNegativeOne">
+                OR ccbi.conference_type IS NULL
+            </if>)
+        </if>
+        <if test="reqVo.conferenceLevel != null and reqVo.conferenceLevel.size() > 0">
+            AND ccbi.conference_level IN
+            <foreach collection="reqVo.conferenceLevel" item="level" open="(" close=")" separator=",">
+                #{level}
+            </foreach>
+        </if>
+        <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+            AND (
+            <if test="reqVo.includeNullModerator">
+                ccbi.moderator_id IS NULL
+                OR
+            </if>
+            ccbi.moderator_id IN
+            <foreach collection="reqVo.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.confereeIds != null and reqVo.confereeIds.size() > 0">
+            AND EXISTS (
+            SELECT 1
+            FROM co_conference_user_dept ccud_check
+            WHERE ccud_check.conference_id = ccbi.id
+            AND ccud_check.dept_or_usr_type = 1
+            AND ccud_check.dept_or_usr_id in
+            <foreach collection="reqVo.confereeIds" item="confereeId" open="(" close=")" separator=",">
+                #{confereeId}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.excludeConferenceIds != null and reqVo.excludeConferenceIds.size() > 0">
+            AND ccbi.id not IN
+            <foreach collection="reqVo.excludeConferenceIds" item="conferenceId" open="(" close=")" separator=",">
+                #{conferenceId}
+            </foreach>
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND EXISTS (
+            SELECT 1
+            FROM co_conference_user_dept ccud_check
+            WHERE ccud_check.conference_id = ccbi.id
+            AND ccud_check.dept_or_usr_type = 0
+            AND ccud_check.dept_or_usr_id in
+            <foreach collection="reqVo.deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.creatorIds != null and reqVo.creatorIds.size() > 0">
+            AND ccbi.create_by IN
+            <foreach collection="reqVo.creatorIds" item="creatorId" open="(" close=")" separator=",">
+                #{creatorId}
+            </foreach>
+        </if>
+        <choose>
+            <when test="reqVo.category == 4">
+                AND ccbi.status = 0
+            </when>
+            <when test="reqVo.category == 5">
+                AND ccbi.status = 1
+            </when>
+            <when test="reqVo.category == 6">
+                AND ccbi.status = 2
+            </when>
+            <when test="reqVo.category == 7">
+                AND ccbi.status = 4
+            </when>
+        </choose>
+        ${reqVo.params.dataScope}
+    </sql>
+</mapper>

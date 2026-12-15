@@ -1,0 +1,459 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsSettlementBaseMapper">
+    <!-- permissionParam 由 include 固定指定为 req 或 reqVO，不使用请求传入的 SQL。 -->
+    <sql id="permission_sql">
+        <if test="${permissionParam}.userIdsPermission != null and ${permissionParam}.userIdsPermission.size() > 0 and !${permissionParam}.userIdsPermission.contains(0L)">
+            AND (
+            wsb.create_by IN
+            <foreach collection="${permissionParam}.userIdsPermission" item="permissionUserId" open="(" close=")"
+                     separator=",">
+                #{permissionUserId}
+            </foreach>
+            OR wsb.follower_id IN
+            <foreach collection="${permissionParam}.userIdsPermission" item="permissionUserId" open="(" close=")"
+                     separator=",">
+                #{permissionUserId}
+            </foreach>
+            OR EXISTS (
+            SELECT 1 FROM bp_charge_user bcu
+            WHERE bcu.obj_id = wsb.carrier_id
+            AND bcu.obj_type = 1
+            AND bcu.user_id = #{${permissionParam}.userId}
+            )
+            )
+        </if>
+    </sql>
+
+    <!-- 列表与三个漏斗共用基础范围；列漏斗条件仅在列表查询中应用。 -->
+    <sql id="base_sel_sql">
+        wsb.delete_flag = 0
+        AND wsb.org_id = #{req.orgId}
+        <include refid="permission_sql">
+            <property name="permissionParam" value="req"/>
+        </include>
+        <if test="req.startTime != null and req.endTime != null">
+            AND wsb.bill_date BETWEEN #{req.startTime} AND #{req.endTime}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (
+            wsb.bill_code LIKE concat('%', #{req.keyword}, '%')
+            OR wsb.create_name LIKE concat('%', #{req.keyword}, '%')
+            OR wsb.carrier_name LIKE concat('%', #{req.keyword}, '%')
+            OR wsb.tracking_number LIKE concat('%', #{req.keyword}, '%')
+            OR wsb.settlement_method_name LIKE concat('%', #{req.keyword}, '%')
+            OR wsb.source_bill_type_name LIKE concat('%', #{req.keyword}, '%')
+            OR EXISTS (
+            SELECT 1 FROM wms_settlement_relate_orders wsro
+            WHERE wsro.settlement_id = wsb.settlement_id
+            AND wsro.order_type IN (12, 13, 62)
+            AND wsro.order_code LIKE concat('%', #{req.keyword}, '%')
+            )
+            )
+        </if>
+    </sql>
+
+    <select id="pageAll" resultType="com.huake.erp.wms.entity.WmsSettlementBase">
+        SELECT wsb.settlement_id,
+        wsb.bill_code,
+        wsb.bill_date,
+        wsb.bill_status,
+        wsb.delete_flag,
+        wsb.create_by,
+        wsb.create_name,
+        wsb.create_time,
+        wsb.currency_id,
+        wsb.currency_name,
+        wsb.source_bill_type,
+        wsb.source_bill_type_name,
+        wsb.source_bill_id,
+        wsb.source_bill_code,
+        wsb.carrier_id,
+        wsb.carrier_name,
+        wsb.source_create_by,
+        wsb.source_create_name,
+        wsb.settlement_method_id,
+        wsb.settlement_method_name,
+        wsb.cost_amount,
+        wsb.tracking_number,
+        wsb.contact_person,
+        wsb.contact_number,
+        wsb.payment_date,
+        wsb.is_invoice,
+        wsb.remark,
+        wsb.invoicing_status,
+        wsb.payment_status,
+        wsb.update_by,
+        wsb.update_name,
+        wsb.is_factory_direct,
+        wsb.update_time,
+        wsb.org_id,
+        wsb.order_freeze_status,
+        ifnull(generated_order_status, 0) as generated_order_status,
+        suf.real_name as follower_name,wsb.follower_id
+        FROM wms_settlement_base wsb
+        left join sys_user suf on wsb.follower_id = suf.user_id
+
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="req.isFactoryDirect != null">
+                AND wsb.is_factory_direct = #{req.isFactoryDirect}
+            </if>
+            <if test="req.billStatus != null and req.billStatus.size() > 0">
+                AND wsb.bill_status IN
+                <foreach collection="req.billStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="req.invoicingStatus != null and req.invoicingStatus.size() > 0">
+                AND wsb.invoicing_status in
+                <foreach collection="req.invoicingStatus" item="invoicingStatus" open="(" close=")" separator=",">
+                    #{invoicingStatus}
+                </foreach>
+            </if>
+            <if test="req.generatedOrderStatus != null and req.generatedOrderStatus.size() > 0">
+                AND wsb.generated_order_status in
+                <foreach collection="req.generatedOrderStatus" item="generatedOrderStatus" open="(" close=")"
+                         separator=",">
+                    #{generatedOrderStatus}
+                </foreach>
+            </if>
+            <if test="req.paymentStatus != null and req.paymentStatus.size() > 0">
+                AND wsb.payment_status in
+                <foreach collection="req.paymentStatus" item="paymentStatus" open="(" close=")" separator=",">
+                    #{paymentStatus}
+                </foreach>
+            </if>
+            <if test="req.carriers != null and req.carriers.size() > 0">
+                AND (wsb.carrier_name IN
+                <foreach collection="req.carriers" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="req.carriers.contains('')">
+                    or (wsb.carrier_name is null or wsb.carrier_name = '')
+                </if>
+                )
+            </if>
+            <if test="req.followerIds != null and req.followerIds.size() != 0">
+                AND (wsb.follower_id in
+                <foreach collection="req.followerIds" item="followerId" index="index" open="(" close=")"
+                         separator=",">
+                    #{followerId}
+                </foreach>
+                <if test="req.followerIds.contains(-99L)">
+                    OR wsb.follower_id is null
+                </if>
+                )
+            </if>
+            <if test="req.creators != null and req.creators.size() > 0">
+                AND wsb.create_by IN
+                <foreach collection="req.creators" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY wsb.bill_status ASC,
+        <if test="req.sort != null and req.sort != ''">
+            ${req.sort}
+            <if test="req.order != null and req.order != ''">
+                ${req.order}
+            </if>
+            ,
+        </if>
+        wsb.update_time DESC;
+    </select>
+    <select id="getBpIdByOrderId" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT carrier_id   AS id,
+               carrier_name AS `value`
+        FROM wms_settlement_base
+        WHERE delete_flag = 0
+          AND settlement_id = #{moduleId}
+    </select>
+    <select id="getRelationCarrierName" resultType="java.lang.String">
+        SELECT carrier_name
+        FROM wms_settlement_base
+        WHERE delete_flag = 0
+          AND settlement_id = #{settlementId}
+    </select>
+
+    <select id="listCarrierIdsBySettlementIds" resultType="java.lang.Long">
+        SELECT
+        carrier_id
+        FROM wms_settlement_base
+        WHERE delete_flag = 0
+        AND settlement_id IN
+        <foreach collection="relationIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectEntrySettlementInfosBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizSettlementInfosForSaleProfitDTO">
+        SELECT wsro.order_id,
+        wsro.settlement_amount,
+        wsro.bc_settlement_amount as actualStandardCurrencyAmount,
+        wsb.settlement_id,
+        wsb.currency_name,
+        wsro.order_type,
+        COALESCE(wsb.bill_date, wsb.create_time) as submit_date
+        FROM wms_settlement_relate_orders wsro
+        LEFT JOIN wms_settlement_base wsb on wsro.settlement_id = wsb.settlement_id
+        where wsb.source_bill_type = 11
+        and wsb.bill_status in (3, 4)
+        and wsro.order_type in (3, 7)
+        and wsb.delete_flag = 0
+        and wsro.order_id is not null
+        <foreach collection="saleIds" item="saleId" open="and wsro.order_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+
+
+    <select id="selectOutSettlementInfosBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizSettlementInfosForSaleProfitDTO">
+        SELECT wsro.order_id,
+        wsro.settlement_amount,
+        wsro.bc_settlement_amount as actualStandardCurrencyAmount,
+        wsb.settlement_id,
+        wsb.currency_name,
+        wsro.order_type,
+        COALESCE(wsb.bill_date, wsb.create_time) as submit_date
+        FROM wms_settlement_relate_orders wsro
+        LEFT JOIN wms_settlement_base wsb on wsro.settlement_id = wsb.settlement_id
+        where wsb.source_bill_type = 9
+        and wsb.bill_status in (3, 4)
+        and wsb.delete_flag = 0
+        <foreach collection="saleIds" item="saleId" open="and wsro.order_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+
+    <select id="choiceBill" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT wsb.settlement_id AS billId,
+        wsb.bill_code AS billCode,
+        24 AS billType,
+        wsb.bill_status AS billStatus,
+        wsb.carrier_id AS commonId,
+        wsb.carrier_name AS commonName,
+        wsb.currency_id AS currencyId,
+        wsb.currency_name AS currencyName,
+        wsb.cost_amount AS amount,
+        wsb.create_by AS preparedBy,
+        wsb.create_name AS preparedName,
+        CASE
+            WHEN wsb.source_bill_type = 9 THEN wodb.order_id
+            WHEN wsb.source_bill_type = 11 THEN web.sale_order_id
+            ELSE null
+            END           AS saleOrderId,
+        CASE
+            WHEN wsb.source_bill_type = 9 THEN wodb.sale_code
+            WHEN wsb.source_bill_type = 11 THEN web.sale_order_code
+            ELSE null
+            END           AS saleOrderCode,
+        CASE
+            WHEN wsb.source_bill_type = 9 THEN wodb.order_type
+            WHEN wsb.source_bill_type = 11 THEN bpob.sale_order_type
+            ELSE null
+            END           AS saleOrderCode
+        FROM wms_settlement_base wsb
+        LEFT JOIN wms_outbound_delivery_base wodb on wsb.source_bill_id = wodb.bill_id AND wsb.source_bill_type = 9
+        LEFT JOIN wms_entry_base web on web.entry_id = wsb.source_bill_id AND wsb.source_bill_type = 11
+        LEFT JOIN biz_purchase_Order_base bpob on bpob.order_id = web.source_bill_id  AND web.source_bill_type= 3
+        WHERE wsb.bill_status IN (2, 3, 4, -2)
+        AND wsb.delete_flag = 0
+        AND wsb.org_id = #{reqVO.orgId}
+        <include refid="permission_sql">
+            <property name="permissionParam" value="reqVO"/>
+        </include>
+        <if test="reqVO.keyword != null and reqVO.keyword != ''">
+            AND (
+            wsb.bill_code LIKE concat('%', #{reqVO.keyword}, '%')
+            OR wsb.carrier_name LIKE concat('%', #{reqVO.keyword}, '%')
+            OR wsb.create_name LIKE concat('%', #{reqVO.keyword}, '%')
+            )
+        </if>
+        order by wsb.create_time DESC, wsb.settlement_id DESC
+    </select>
+    <select id="getCreatorFunnelData" resultType="com.huake.erp.user.entity.SysUser">
+        select distinct wsb.create_by as user_id,
+                        su.real_name  as real_name
+        from wms_settlement_base wsb
+                 left join sys_user su on wsb.create_by = su.user_id
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND su.real_name LIKE concat('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by wsb.create_by
+    </select>
+    <select id="getCarrierFunnelData" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct ifnull(wsb.carrier_name, '') as value
+        from wms_settlement_base wsb
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND wsb.carrier_name LIKE concat('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by carrier_name
+    </select>
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+
+        SELECT DISTINCT IFNULL(wsb.follower_id, -99) userId, ifnull(suf.real_name,'空') realName
+        FROM wms_settlement_base wsb
+        LEFT JOIN sys_user suf ON wsb.follower_id = suf.user_id
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND suf.real_name like concat('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY wsb.follower_id
+        ORDER BY wsb.follower_id
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM wms_settlement_base wsb
+        <where>
+            AND wsb.org_id = #{req.orgId}
+            AND wsb.settlement_id = #{req.orderId}
+            <include refid="permission_sql">
+                <property name="permissionParam" value="req"/>
+            </include>
+            and wsb.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="selectSettlementForInputInvoice" resultType="com.huake.erp.fms.vo.resp.FmsInputRelOrderPageRespVo">
+        SELECT DISTINCT wsb.settlement_id AS relOrderId,
+            wsb.bill_code AS relOrderCode,
+            24 AS relOrderType,
+            NULL AS relOrderVersion,
+            NULL AS relSubmitDateRate,
+            wsb.create_by AS relOrderCreateBy,
+            wsb.create_name AS relOrderCreateName,
+            wsb.cost_amount AS relOrderAmount,
+            wsb.bill_date AS orderDate,
+            wsb.currency_name AS relOrderCurrency,
+            wsb.bc_cost_amount AS relBaseCurrencyAmount,
+            IFNULL(fii.un_invoiced_amount, wsb.bc_cost_amount) AS unInvoicedAmount,
+            IFNULL(fii.invoiced_amount, 0) AS invoicedAmount
+        FROM wms_settlement_base wsb
+        left join sys_user suf on wsb.follower_id = suf.user_id
+        LEFT JOIN fms_input_invoice fii on fii.rel_order_id = wsb.settlement_id AND fii.rel_order_type = 24 AND fii.delete_flag = 0
+        <where>
+            <!-- 数据范围过滤 -->
+            <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                ${req.params.dataScope} OR carrier_id IN (SELECT obj_id
+                FROM bp_charge_user
+                WHERE user_id = #{req.userId}
+                AND obj_type = 1))
+            </if>
+            and wsb.delete_flag = 0
+            AND wsb.bill_status IN (3)
+            AND wsb.bc_cost_amount > 0
+            AND wsb.org_id = #{req.orgId}
+            AND wsb.carrier_id = #{req.businessPartnerId}
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (
+                wsb.bill_code LIKE concat('%', #{req.keyword}, '%')
+                OR wsb.create_name LIKE concat('%', #{req.keyword}, '%'))
+            </if>
+            <if test="req.creators != null and req.creators.size() > 0">
+                AND wsb.create_by in
+                <foreach collection="req.creators" item="creator" index="index" separator="," open="(" close=")">
+                    #{creator}
+                </foreach>
+            </if>
+            <!-- 一个来源单只能对应一张进项发票，已被占用的源单不再展示 -->
+            AND NOT EXISTS (
+            SELECT 1 FROM fms_input_invoice fii
+            WHERE fii.delete_flag = 0
+            AND fii.rel_order_id = wsb.settlement_id
+            AND fii.rel_order_type = 24
+            )
+        </where>
+        <choose>
+            <when test="req.sorts != null and req.sorts.size() > 0">
+                ORDER BY
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        <choose>
+                            <!--单据状态 bill_status-->
+                            <when test="sort.sortKey == 'relBaseCurrencyAmount'">
+                                relBaseCurrencyAmount ${sort.sortValue}
+                            </when>
+                            <!--收票状态 invoice_status-->
+                            <when test="sort.sortKey == 'invoicedAmount'">
+                                invoicedAmount ${sort.sortValue}
+                            </when>
+                            <!--源单类型 source_order_type-->
+                            <when test="sort.sortKey == 'unInvoicedAmount'">
+                                unInvoicedAmount ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'orderDate'">
+                                orderDate ${sort.sortValue}
+                            </when>
+                        </choose>
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY
+                wsb.bill_status, wsb.update_time desc, wsb.bill_date
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectSettlementCreatorForInputInvoice" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT  DISTINCT IFNULL(wsb.create_by, -99)            AS userId,
+        IFNULL(su.real_name, wsb.create_name) AS realName
+        FROM wms_settlement_base wsb
+        left join sys_user su on wsb.create_by = su.user_id
+        <where>
+            <!-- 数据范围过滤 -->
+            <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                ${req.params.dataScope} OR carrier_id IN (SELECT obj_id
+                FROM bp_charge_user
+                WHERE user_id = #{req.userId}
+                AND obj_type = 1))
+            </if>
+            and wsb.delete_flag = 0
+            AND wsb.bill_status IN (3)
+            AND wsb.bc_cost_amount > 0
+            AND wsb.org_id = #{req.orgId}
+            AND wsb.carrier_id = #{req.businessPartnerId}
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (
+                wsb.bill_code LIKE concat('%', #{req.keyword}, '%')
+                OR wsb.create_name LIKE concat('%', #{req.keyword}, '%'))
+            </if>
+            <!-- 一个来源单只能对应一张进项发票，已被占用的源单不再展示 -->
+            AND NOT EXISTS (
+            SELECT 1 FROM fms_input_invoice fii
+            WHERE fii.delete_flag = 0
+            AND fii.rel_order_id = wsb.settlement_id
+            AND fii.rel_order_type = 24
+            )
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            <foreach collection="req.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN wsb.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end,
+        wsb.create_by ASC
+    </select>
+</mapper>

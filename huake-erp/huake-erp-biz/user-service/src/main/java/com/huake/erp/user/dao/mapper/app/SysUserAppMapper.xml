@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.app.SysUserAppMapper">
+
+    <select id="getUserList" resultType="com.huake.erp.user.vo.resp.app.SysUserAppListVo">
+        select
+            user_id, real_name as userName, user_email
+        from sys_user
+        <where>
+            <if test="sysUser.orgId != null">
+                and org_id = #{sysUser.orgId}
+            </if>
+            and user_status = 0
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <!-- APP端切换账号-分页查询可切换用户列表 -->
+    <!-- 对齐PC端 selectUserPageForOriginalUserSql，返回字段更全（额外含头像、组织名称、主管名称） -->
+    <sql id="selectSwitchUserPageSql">
+        SELECT
+            u.user_id,
+            u.tenant_id,
+            u.user_no,
+            u.user_code,
+            u.real_name,
+            u.user_en_name,
+            u.user_email,
+            u.social_trademanager,
+            u.social_wechat,
+            u.social_whatsapp,
+            u.phone_number,
+            u.net_type,
+            u.user_status,
+            u.delete_flag,
+            u.create_by,
+            u.create_name,
+            u.create_time,
+            u.remarks,
+            u.special_email,
+            u.job_status,
+            u.hire_date,
+            u.branch_leader,
+            u.immediate_leader,
+            a.account_email,
+            a.account_phone,
+            COUNT(DISTINCT r.role_id) AS role_count,
+            GROUP_CONCAT(DISTINCT d.dept_name) AS dept_name,
+            GROUP_CONCAT(DISTINCT p.post_name) AS post_name,
+            GROUP_CONCAT(DISTINCT p.post_id) AS post_id,
+            GROUP_CONCAT(DISTINCT r.role_name) AS role_name,
+            GROUP_CONCAT(DISTINCT r.role_id) AS role_id,
+            o.org_name,
+            bl.real_name AS branch_leader_name,
+            il.real_name AS immediate_leader_name,
+            a.account_avatar_id AS avatar_path
+        FROM sys_user u
+        LEFT JOIN sys_user_role sur ON u.user_id = sur.user_id
+        INNER JOIN sys_role r ON r.role_id = sur.role_id AND u.org_id = r.org_id
+        LEFT JOIN sys_user_dept ud ON u.user_id = ud.user_id
+        INNER JOIN sys_dept d ON ud.dept_id = d.dept_id AND d.org_id = u.org_id
+        LEFT JOIN sys_user_post up ON u.user_id = up.user_id
+        INNER JOIN sys_post p ON up.post_id = p.post_id AND p.org_id = u.org_id
+        LEFT JOIN sys_account a ON u.account_id = a.account_id
+        LEFT JOIN sys_organization o ON u.org_id = o.org_id
+        LEFT JOIN sys_user bl ON u.branch_leader = bl.user_id
+        LEFT JOIN sys_user il ON u.immediate_leader = il.user_id
+        <where>
+            u.delete_flag = 0
+            AND u.user_status = 0
+            AND u.org_id = #{reqVo.orgId}
+            <!-- 限定在授权范围内用户ID集合 -->
+            <if test="userIds != null and userIds.size() > 0">
+                AND u.user_id IN
+                <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <!-- keyword搜索范围：姓名、英文名、部门、岗位、登录手机号（对齐PC端） -->
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    u.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR u.user_en_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR d.dept_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR p.post_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR a.account_phone LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <!-- 部门漏斗筛选 -->
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND d.dept_id IN
+                <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <!-- 岗位漏斗筛选 -->
+            <if test="reqVo.postIds != null and reqVo.postIds.size() > 0">
+                AND p.post_id IN
+                <foreach collection="reqVo.postIds" item="postId" open="(" separator="," close=")">
+                    #{postId}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY u.user_id
+    </sql>
+
+    <select id="selectSwitchUserPage" resultType="com.huake.erp.user.vo.resp.app.SwitchAccountUserVo">
+        <include refid="selectSwitchUserPageSql"/>
+        ORDER BY u.create_time DESC, u.user_id DESC
+    </select>
+
+    <!-- 旧版：不分页、不支持搜索，保留兼容 -->
+    <select id="getSwitchUserList" resultType="com.huake.erp.user.vo.resp.app.SwitchAccountUserVo">
+        SELECT
+            u.user_id,
+            u.tenant_id,
+            u.user_no,
+            u.user_code,
+            u.real_name,
+            u.user_en_name,
+            u.user_email,
+            u.social_trademanager,
+            u.social_wechat,
+            u.social_whatsapp,
+            u.phone_number,
+            u.net_type,
+            u.user_status,
+            u.delete_flag,
+            u.create_by,
+            u.create_name,
+            u.create_time,
+            u.remarks,
+            u.special_email,
+            u.job_status,
+            u.hire_date,
+            u.branch_leader,
+            u.immediate_leader,
+            a.account_email,
+            a.account_phone,
+            COUNT(DISTINCT r.role_id) AS role_count,
+            GROUP_CONCAT(DISTINCT d.dept_name) AS dept_name,
+            GROUP_CONCAT(DISTINCT p.post_name) AS post_name,
+            GROUP_CONCAT(DISTINCT p.post_id) AS post_id,
+            GROUP_CONCAT(DISTINCT r.role_name) AS role_name,
+            GROUP_CONCAT(DISTINCT r.role_id) AS role_id,
+            o.org_name,
+            bl.real_name AS branch_leader_name,
+            il.real_name AS immediate_leader_name,
+            a.account_avatar_id AS avatar_path
+        FROM sys_user u
+        LEFT JOIN sys_user_role sur ON u.user_id = sur.user_id
+        INNER JOIN sys_role r ON r.role_id = sur.role_id AND u.org_id = r.org_id
+        LEFT JOIN sys_user_dept ud ON u.user_id = ud.user_id
+        INNER JOIN sys_dept d ON ud.dept_id = d.dept_id AND d.org_id = #{orgId}
+        LEFT JOIN sys_user_post up ON u.user_id = up.user_id
+        INNER JOIN sys_post p ON up.post_id = p.post_id AND p.org_id = #{orgId}
+        LEFT JOIN sys_account a ON u.account_id = a.account_id
+        LEFT JOIN sys_organization o ON u.org_id = o.org_id
+        LEFT JOIN sys_user bl ON u.branch_leader = bl.user_id
+        LEFT JOIN sys_user il ON u.immediate_leader = il.user_id
+        <where>
+            u.user_status = 0
+            AND u.delete_flag = 0
+            AND u.org_id = #{orgId}
+            AND u.user_id IN
+            <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </where>
+        GROUP BY u.user_id
+    </select>
+</mapper>

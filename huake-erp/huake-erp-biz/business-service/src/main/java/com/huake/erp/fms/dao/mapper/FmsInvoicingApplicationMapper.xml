@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInvoicingApplicationMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.fms.entity.FmsInvoicingApplication">
+        <id column="application_id" property="applicationId"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="code" property="code"/>
+        <result column="instance_id" property="instanceId"/>
+        <result column="document_date" property="documentDate"/>
+        <result column="flow_state" property="flowState"/>
+        <result column="order_freeze_status" property="orderFreezeStatus"/>
+        <result column="invoice_type" property="invoiceType"/>
+        <result column="customer_id" property="customerId"/>
+        <result column="original_customer_id" property="originalCustomerId" />
+        <result column="customer_code" property="customerCode"/>
+        <result column="customer_name" property="customerName"/>
+        <result column="dept_id" property="deptId"/>
+        <result column="dept_name" property="deptName"/>
+        <result column="remark" property="remark"/>
+        <result column="create_name" property="createName"/>
+        <result column="update_name" property="updateName"/>
+        <result column="org_id" property="orgId"/>
+    </resultMap>
+
+    <resultMap id="CancelBaseResultMap" type="com.huake.erp.fms.vo.resp.FmsInvoicingApplicationCancelVo" extends="BaseResultMap">
+        <collection property="orderList" ofType="com.huake.erp.fms.entity.FmsInvoicingOrder" >
+            <id column="id" property="id"/>
+            <result column="application_id" property="applicationId"/>
+            <result column="order_id" property="orderId"/>
+            <result column="is_cancel" property="isCancel"/>
+            <result column="relate_order_freeze_status" property="orderFreezeStatus"/>
+        </collection>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.fms.vo.resp.FmsInvoicingApplicationPageRespVo">
+        <id column="application_id" property="applicationId"/>
+        <result column="code" property="code"/>
+        <result column="document_date" property="documentDate"/>
+        <result column="order_freeze_status" property="orderFreezeStatus"/>
+        <result column="flow_state" property="flowState"/>
+        <result column="invoice_type" property="invoiceType"/>
+        <result column="create_name" property="createName"/>
+        <result column="dept_name" property="deptName"/>
+        <result column="customer_id" property="customerId"/>
+        <result column="customer_name" property="customerName"/>
+        <result column="total_invoice_amount" property="totalInvoiceAmount"/>
+    </resultMap>
+
+    <resultMap id="CreatorResultMap" type="com.huake.erp.fms.vo.resp.FmsInvoicingApplicationCreatorVo">
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+    </resultMap>
+
+    <resultMap id="DeptResultMap" type="com.huake.erp.fms.vo.resp.FmsInvoicingApplicationDeptVo">
+        <result column="dept_id" property="deptId"/>
+        <result column="dept_name" property="deptName"/>
+    </resultMap>
+
+    <select id="page" resultMap="PageResultMap">
+        select DISTINCT
+        fia.application_id, fia.`code`, fia.document_date, fia.order_freeze_status, fia.flow_state, fia.invoice_type,
+        fia.create_name, fia.dept_name, fia.customer_id, fia.customer_name, fia.total_invoice_amount, fia.update_time
+        from fms_invoicing_application fia
+        LEFT JOIN crm_charge_user ccu on ccu.customer_id = fia.customer_id and ccu.delete_flag = 0
+        <where>
+            <choose>
+                <when test="record.createByList != null and record.createByList.size() > 0">
+                    and fia.create_by in
+                    <foreach collection="record.createByList" item="createBy" open="(" separator="," close=")">
+                        #{createBy}
+                    </foreach>
+                </when>
+                <otherwise>
+                    <!-- 数据范围过滤 -->
+                    ${record.params.dataScope}
+                </otherwise>
+            </choose>
+            <if test="record.deptIdList != null and record.deptIdList.size() > 0">
+                <choose>
+                    <!--集合只有‑99，只查null-->
+                    <when test="record.deptIdList.size() == 1 and record.deptIdList.contains(-99L)">
+                        AND fia.dept_id IS NULL
+                    </when>
+                    <!--包含‑99并且还有其他部门id-->
+                    <when test="record.deptIdList.contains(-99L)">
+                        AND (
+                        fia.dept_id IN
+                        <foreach collection="record.deptIdList" item="item" open="(" separator="," close=")">
+                            <if test="item != -99L">
+                                #{item}
+                            </if>
+                        </foreach>
+                        OR fia.dept_id IS NULL
+                        )
+                    </when>
+                    <!--普通部门筛选-->
+                    <otherwise>
+                        AND fia.dept_id IN
+                        <foreach collection="record.deptIdList" item="item" open="(" separator="," close=")">
+                            #{item}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="record.customerIdList != null and record.customerIdList.size() > 0">
+                and fia.customer_id in
+                <foreach collection="record.customerIdList" item="customerId" open="(" separator="," close=")">
+                    #{customerId}
+                </foreach>
+            </if>
+            <if test="record.invoiceTypeList != null and record.invoiceTypeList.size() > 0">
+                and fia.invoice_type in
+                <foreach collection="record.invoiceTypeList" item="invoiceType" open="(" separator="," close=")">
+                    #{invoiceType}
+                </foreach>
+            </if>
+            <if test="record.flowStateList != null and record.flowStateList.size() > 0">
+                and fia.flow_state in
+                <foreach collection="record.flowStateList" item="flowState" open="(" separator="," close=")">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="record.sourceOrderTypeList != null and record.sourceOrderTypeList.size() > 0">
+                and exists (
+                    select 1 from fms_invoicing_application_relation_order_card innerCard
+                    where innerCard.application_id = fia.application_id
+                    and innerCard.source_order_type in
+                    <foreach collection="record.sourceOrderTypeList" item="sourceOrderType" open="(" separator="," close=")">
+                        #{sourceOrderType}
+                    </foreach>
+                )
+            </if>
+            <if test="record.orgId != null">
+                and fia.org_id = #{record.orgId}
+            </if>
+            <if test="record.documentDateBegin != null">
+                and fia.document_date >= #{record.documentDateBegin}
+            </if>
+            <if test="record.documentDateEnd != null">
+                and fia.document_date <![CDATA[ <= ]]> #{record.documentDateEnd}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                    fia.`code` like concat('%', #{record.keyword}, '%')
+                    or fia.create_name like concat('%', #{record.keyword}, '%')
+                    or fia.customer_code like concat('%', #{record.keyword}, '%')
+                    or fia.customer_name like concat('%', #{record.keyword}, '%')
+                    or exists (
+                        select 1 from fms_invoicing_application_relation_order_card innerCard
+                        where innerCard.application_id = fia.application_id
+                        and innerCard.source_order_no like concat('%', #{record.keyword}, '%')
+                    )
+                )
+            </if>
+        </where>
+        order by
+        <choose>
+            <when test="record.sorts != null and record.sorts.size > 0">
+                <foreach collection="record.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        ${sort.sortKey} ${sort.sortValue}
+                    </if>
+                </foreach>
+                , fia.update_time DESC
+            </when>
+            <otherwise>
+                <!-- 审核状态为空(NULL/未提交-)排在最后；未提交→审批中→审核通过→审批驳回；相同状态按更新时间倒序 -->
+                FIELD(IFNULL(fia.flow_state, 6), 4, 0, 1, 2, 6), fia.flow_state ASC, fia.update_time DESC, fia.application_id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="creator" resultMap="CreatorResultMap">
+        select DISTINCT fia.create_by ,IFNULL(su.real_name, fia.create_name) as create_name
+        from fms_invoicing_application fia
+        LEFT JOIN sys_user su on su.user_id = fia.create_by
+        LEFT JOIN crm_charge_user ccu on ccu.customer_id = fia.customer_id and ccu.delete_flag = 0
+        <where>
+            <if test="reqVo.orgId != null">
+                and fia.org_id = #{reqVo.orgId}
+            </if>
+            ${reqVo.params.dataScope}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (
+                fia.`code` like concat('%', #{reqVo.keyword}, '%')
+                or fia.create_name like concat('%', #{reqVo.keyword}, '%')
+                or fia.customer_code like concat('%', #{reqVo.keyword}, '%')
+                or fia.customer_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (
+                select 1 from fms_invoicing_application_relation_order_card innerCard
+                where innerCard.application_id = fia.application_id
+                and innerCard.source_order_no like concat('%', #{reqVo.keyword}, '%')
+                )
+                )
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN fia.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end, fia.create_by ASC
+
+    </select>
+
+    <select id="dept" resultMap="DeptResultMap">
+        select DISTINCT  IFNULL(fia.dept_id, -99) as dept_id, IFNULL(sd.dept_name, fia.dept_name) as dept_name
+        from fms_invoicing_application fia
+        LEFT JOIN sys_dept sd on sd.dept_id = fia.dept_id
+        LEFT JOIN crm_charge_user ccu on ccu.customer_id = fia.customer_id and ccu.delete_flag = 0
+        <where>
+            <if test="reqVo.orgId != null">
+                and fia.org_id = #{reqVo.orgId}
+            </if>
+            ${reqVo.params.dataScope}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (
+                fia.`code` like concat('%', #{reqVo.keyword}, '%')
+                or fia.create_name like concat('%', #{reqVo.keyword}, '%')
+                or fia.customer_code like concat('%', #{reqVo.keyword}, '%')
+                or fia.customer_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (
+                select 1 from fms_invoicing_application_relation_order_card innerCard
+                where innerCard.application_id = fia.application_id
+                and innerCard.source_order_no like concat('%', #{reqVo.keyword}, '%')
+                )
+                )
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(sd.dept_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN fia.dept_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(sd.dept_name, '') = '' then 9999 else 10000 end, fia.dept_id ASC
+    </select>
+
+
+    <select id="getInvoicingApplicationTraceVoBySaleOrderId" resultType="com.huake.erp.business.vo.resp.trace.BizPaymentRecordTraceVo$InvoicingApplicationTraceVo">
+        SELECT fia.application_id,
+               fia.code,
+               fia.document_date,
+               fia.flow_state as flowStatus,
+               fia.invoice_type,
+               fia.create_name,
+               fiaroc.apply_invoice_amount as invoicingAmount
+        FROM fms_invoicing_application_relation_order_card fiaroc
+                 LEFT JOIN fms_invoicing_application fia on fia.application_id = fiaroc.application_id
+        WHERE fiaroc.source_order_id = #{saleId}
+          and fiaroc.source_order_type = #{saleType}
+
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from
+        fms_invoicing_application app
+        LEFT JOIN crm_charge_user ccu on ccu.customer_id = app.customer_id and ccu.delete_flag = 0
+        <where>
+            app.application_id = #{record.orderId}
+            and app.org_id = #{record.orgId}
+            ${record.params.dataScope}
+        </where>
+    </select>
+
+</mapper>

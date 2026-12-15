@@ -1,0 +1,684 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.asset.dao.AssetInfoMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.asset.entity.AssetInfo">
+        <id column="asset_id" property="assetId" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="bill_code" property="billCode" />
+        <result column="asset_name" property="assetName" />
+        <result column="standard_item_id" property="standardItemId" />
+        <result column="spec_name" property="specName" />
+        <result column="spec_model" property="specModel" />
+        <result column="brand" property="brand" />
+        <result column="manufacturer" property="manufacturer" />
+        <result column="meter_unit_name" property="meterUnitName" />
+        <result column="remark" property="remark" />
+        <result column="purchase_order_id" property="purchaseOrderId" />
+        <result column="entry_id" property="entryId" />
+        <result column="entry_detail_id" property="entryDetailId" />
+        <result column="stock_qty" property="stockQty" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        tenant_id,
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        asset_id, bill_code, asset_name, standard_item_id, spec_name, spec_model, brand, manufacturer, meter_unit_name, remark, purchase_order_id, entry_id, entry_detail_id, stock_qty, org_id
+    </sql>
+
+    <!--
+      档案一张逻辑表横向拆成四张表，列表/统计/漏斗共用这一段 join。
+      子表与 asset_info 严格 1:1（一物一卡），因此不会放大分页行数，MyBatis-Plus 自动 count 也安全。
+      org_id 必须显式写（Service 无条件用登录人 orgId 覆盖，不接收前端传值），tenant_id 由租户拦截器注入。
+    -->
+    <sql id="assetJoin">
+        from asset_info ai
+        left join asset_info_mgr mgr on mgr.asset_id = ai.asset_id and mgr.org_id = ai.org_id
+        left join asset_info_purchase pur on pur.asset_id = ai.asset_id and pur.org_id = ai.org_id
+        left join asset_info_finance fin on fin.asset_id = ai.asset_id and fin.org_id = ai.org_id
+    </sql>
+
+    <!-- 全模块物理删除，delete_flag 恒 0，此处条件仅兜住历史脏数据 -->
+    <sql id="assetWhere">
+        ai.delete_flag = 0
+        and ai.org_id = #{reqVo.orgId}
+        <if test="reqVo.filterByCategoryAuth != null and reqVo.filterByCategoryAuth">
+            and exists (
+            select 1 from asset_category_rel rel_auth
+            where rel_auth.host_id = ai.asset_id
+            and rel_auth.host_type = 2
+            and rel_auth.org_id = ai.org_id
+            and rel_auth.category_id in
+            <foreach item="item" collection="reqVo.authCategoryIds" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <choose>
+            <!-- 勾选导出：ids 只在导出路径由 Service 装回 VO（列表/统计/漏斗在 prepareQuery 里清成 null），
+                 带 ids 时只按 ids 取数、其余筛选条件一律不参与 -->
+            <when test="reqVo.ids != null and reqVo.ids.size() > 0">
+                and ai.asset_id in
+                <foreach item="item" collection="reqVo.ids" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            </when>
+            <otherwise>
+                <include refid="assetFilter"/>
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 纯筛选条件（左树分类 / 分类漏斗 / 关键字 / 日期 / 各漏斗），勾选导出带 ids 时整段不参与 -->
+    <sql id="assetFilter">
+        <if test="reqVo.treeCategoryIds != null">
+            and exists (
+            select 1 from asset_category_rel rel_tree
+            where rel_tree.host_id = ai.asset_id
+            and rel_tree.host_type = 2
+            and rel_tree.org_id = ai.org_id
+            and rel_tree.category_id in
+            <foreach item="item" collection="reqVo.treeCategoryIds" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+            and exists (
+            select 1 from asset_category_rel rel_funnel
+            where rel_funnel.host_id = ai.asset_id
+            and rel_funnel.host_type = 2
+            and rel_funnel.org_id = ai.org_id
+            and rel_funnel.category_id in
+            <foreach item="item" collection="reqVo.categoryIdList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+                ai.bill_code like concat('%', #{reqVo.keyword}, '%')
+                or ai.asset_name like concat('%', #{reqVo.keyword}, '%')
+                or ai.spec_model like concat('%', #{reqVo.keyword}, '%')
+                or mgr.use_user_name like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        <choose>
+            <when test="reqVo.dateType != null and reqVo.dateType == 2">
+                <if test="reqVo.startDate != null">and mgr.receive_date <![CDATA[ >= ]]> #{reqVo.startDate}</if>
+                <if test="reqVo.endDate != null">and mgr.receive_date <![CDATA[ <= ]]> #{reqVo.endDate}</if>
+            </when>
+            <when test="reqVo.dateType != null and reqVo.dateType == 3">
+                <if test="reqVo.startDate != null">and mgr.entry_date <![CDATA[ >= ]]> #{reqVo.startDate}</if>
+                <if test="reqVo.endDate != null">and mgr.entry_date <![CDATA[ <= ]]> #{reqVo.endDate}</if>
+            </when>
+            <when test="reqVo.dateType != null and reqVo.dateType == 4">
+                <if test="reqVo.startDate != null">and pur.purchase_date <![CDATA[ >= ]]> #{reqVo.startDate}</if>
+                <if test="reqVo.endDate != null">and pur.purchase_date <![CDATA[ <= ]]> #{reqVo.endDate}</if>
+            </when>
+            <otherwise>
+                <if test="reqVo.startDate != null">and ai.create_time <![CDATA[ >= ]]> #{reqVo.startDate}</if>
+                <if test="reqVo.endDate != null">and ai.create_time <![CDATA[ <= ]]> #{reqVo.endDate}</if>
+            </otherwise>
+        </choose>
+        <if test="reqVo.ownershipList != null and reqVo.ownershipList.size() > 0">
+            and mgr.ownership in
+            <foreach item="item" collection="reqVo.ownershipList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.assetStatusList != null and reqVo.assetStatusList.size() > 0">
+            and mgr.asset_status in
+            <foreach item="item" collection="reqVo.assetStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.sourceTypeList != null and reqVo.sourceTypeList.size() > 0">
+            and mgr.source_type in
+            <foreach item="item" collection="reqVo.sourceTypeList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.useUserIdList != null and reqVo.useUserIdList.size() > 0">
+            and (mgr.use_user_id in
+            <foreach item="item" collection="reqVo.useUserIdList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.useUserIdList.contains(0L)">or mgr.use_user_id is null</if>
+            )
+        </if>
+        <if test="reqVo.useDeptIdList != null and reqVo.useDeptIdList.size() > 0">
+            and (mgr.use_dept_id in
+            <foreach item="item" collection="reqVo.useDeptIdList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.useDeptIdList.contains(0L)">or mgr.use_dept_id is null</if>
+            )
+        </if>
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            and (ai.create_by in
+            <foreach item="item" collection="reqVo.createByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.createByList.contains(0L)">or ai.create_by is null</if>
+            )
+        </if>
+        <if test="reqVo.locationList != null and reqVo.locationList.size() > 0">
+            and mgr.location in
+            <foreach item="item" collection="reqVo.locationList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <!-- 供应商按名称筛：与 funnelSupplier 用同一个归一表达式，勾「空」这一档即筛未填写，不需要额外的空值标记入参 -->
+        <if test="reqVo.supplierNameList != null and reqVo.supplierNameList.size() > 0">
+            and ifnull(nullif(pur.supplier_name, ''), '空') in
+            <foreach item="item" collection="reqVo.supplierNameList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+    </sql>
+
+    <!--
+      排序：入参是 PageVO 的 sorts（sortKey=响应字段名驼峰写法，sortValue=asc/desc），形态与开票申请分页一致，支持多列、数组顺序即优先级。
+      可排序列按 PRD 4.1.1 列头标注（创建时间/领用日期/入库日期/购置日期/单价/原值/折旧/净值），其余列不支持。
+      列名和方向全部写成固定字面量，不对 sorts 做任何 ${} 拼接：sortKey 不在本片段里落到 otherwise，
+      otherwise 渲染常量 NULL（MySQL 忽略常量排序项，既不多出一列，也不会打断其后排序键的优先级），
+      sortValue 只认 desc（大小写不敏感），其余值一律按 asc，前端传什么都拼不出多余 SQL。
+      可空列（这几个都来自 left join 的 mgr/pur/fin，子表行缺失时整列为 NULL）前置一列 xxx is null，
+      MySQL 没有 NULLS LAST，升序时 NULL 默认排最前，用它把空值钉到尾部，与分类分页的内存排序口径一致。
+      末尾恒带主键兜底，保证分页稳定。
+    -->
+    <sql id="assetOrderBy">
+        order by
+        <if test="reqVo.sorts != null and reqVo.sorts.size > 0">
+            <foreach collection="reqVo.sorts" item="sort" separator="," close=",">
+                <choose>
+                    <when test="sort.sortKey == 'createTime' and 'desc'.equalsIgnoreCase(sort.sortValue)">ai.create_time desc</when>
+                    <when test="sort.sortKey == 'createTime'">ai.create_time asc</when>
+                    <when test="sort.sortKey == 'receiveDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">mgr.receive_date is null, mgr.receive_date desc</when>
+                    <when test="sort.sortKey == 'receiveDate'">mgr.receive_date is null, mgr.receive_date asc</when>
+                    <when test="sort.sortKey == 'entryDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">mgr.entry_date is null, mgr.entry_date desc</when>
+                    <when test="sort.sortKey == 'entryDate'">mgr.entry_date is null, mgr.entry_date asc</when>
+                    <when test="sort.sortKey == 'purchaseDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">pur.purchase_date is null, pur.purchase_date desc</when>
+                    <when test="sort.sortKey == 'purchaseDate'">pur.purchase_date is null, pur.purchase_date asc</when>
+                    <when test="sort.sortKey == 'purchasePrice' and 'desc'.equalsIgnoreCase(sort.sortValue)">pur.purchase_price is null, pur.purchase_price desc</when>
+                    <when test="sort.sortKey == 'purchasePrice'">pur.purchase_price is null, pur.purchase_price asc</when>
+                    <when test="sort.sortKey == 'originalValue' and 'desc'.equalsIgnoreCase(sort.sortValue)">fin.original_value is null, fin.original_value desc</when>
+                    <when test="sort.sortKey == 'originalValue'">fin.original_value is null, fin.original_value asc</when>
+                    <when test="sort.sortKey == 'depreciation' and 'desc'.equalsIgnoreCase(sort.sortValue)">fin.depreciation is null, fin.depreciation desc</when>
+                    <when test="sort.sortKey == 'depreciation'">fin.depreciation is null, fin.depreciation asc</when>
+                    <when test="sort.sortKey == 'netValue' and 'desc'.equalsIgnoreCase(sort.sortValue)">fin.net_value is null, fin.net_value desc</when>
+                    <when test="sort.sortKey == 'netValue'">fin.net_value is null, fin.net_value asc</when>
+                    <otherwise>NULL</otherwise>
+                </choose>
+            </foreach>
+        </if>
+        ai.create_time desc, ai.asset_id desc
+    </sql>
+
+    <!-- 列表：categoryIds/categoryNames 由 Service 批量装配，此处不 join 分类表；权属/状态/来源只出 code，文案不在 SQL 里 -->
+    <select id="findAssetPage" resultType="com.huake.erp.asset.vo.resp.AssetInfoListResp">
+        select
+        ai.asset_id as assetId,
+        ai.bill_code as billCode,
+        ai.asset_name as assetName,
+        ai.spec_name as specName,
+        ai.spec_model as specModel,
+        ai.brand as brand,
+        ai.manufacturer as manufacturer,
+        ai.remark as remark,
+        ai.meter_unit_name as meterUnitName,
+        ai.create_by as createBy,
+        ai.create_time as createTime,
+        mgr.ownership as ownership,
+        mgr.asset_status as assetStatus,
+        mgr.source_type as sourceType,
+        mgr.use_user_id as useUserId,
+        mgr.use_user_name as useUserName,
+        mgr.use_dept_id as useDeptId,
+        mgr.use_dept_name as useDeptName,
+        mgr.location as location,
+        mgr.receive_date as receiveDate,
+        mgr.entry_date as entryDate,
+        pur.supplier_name as supplierName,
+        pur.purchase_price as purchasePrice,
+        pur.sn as sn,
+        pur.purchase_date as purchaseDate,
+        ai.stock_qty as stockQty,
+        fin.original_value as originalValue,
+        fin.depreciation as depreciation,
+        fin.residual_value as residualValue,
+        fin.net_value as netValue,
+        mgr.own_dept_name as ownDeptName,
+        mgr.receive_user_name as receiveUserName,
+        mgr.receive_dept_name as receiveDeptName,
+        mgr.expect_return_date as expectReturnDate,
+        mgr.use_years as useYears,
+        mgr.expect_idle_date as expectIdleDate,
+        mgr.idle_reason as idleReason,
+        mgr.maintain_cycle as maintainCycle,
+        mgr.annual_check_date as annualCheckDate,
+        pur.factory_date as factoryDate
+        <include refid="assetJoin"/>
+        <where>
+            <include refid="assetWhere"/>
+        </where>
+        <include refid="assetOrderBy"/>
+    </select>
+
+    <!-- 资产总值/总数量只统计在库、在用、维修中；已处置既不占用也不产生价值，单独放在 disposedNum -->
+    <select id="statistics" resultType="com.huake.erp.asset.vo.resp.AssetInfoStatisticsResp">
+        select
+        coalesce(sum(case when mgr.asset_status in (1, 2, 3) then 1 else 0 end), 0) as totalNum,
+        coalesce(sum(case when mgr.asset_status in (1, 2, 3) then fin.original_value else 0 end), 0) as totalValue,
+        coalesce(sum(case when mgr.asset_status = 2 then 1 else 0 end), 0) as inUseNum,
+        coalesce(sum(case when mgr.asset_status = 1 then 1 else 0 end), 0) as inStockNum,
+        coalesce(sum(case when mgr.asset_status = 3 then 1 else 0 end), 0) as repairNum,
+        coalesce(sum(case when mgr.asset_status = 4 then 1 else 0 end), 0) as disposedNum
+        <include refid="assetJoin"/>
+        <where>
+            <include refid="assetWhere"/>
+        </where>
+    </select>
+
+    <!--
+      漏斗公共排序：funnelSorts 传「已勾选的候选值」（用户/部门/分类/供应商传 id 的字符串形式，地点传文本），
+      命中的整体置顶，其余沿用 id / 地点升序；不传时与改造前的顺序完全一致。
+      派生表 + 外层 order by 是绕开 MySQL「select distinct 的 order by 表达式必须出现在 select 列里」的限制，与 CRM funnelAggregation 同法。
+      ${} 只吃本 XML 写死的列名，候选值一律走 #{} 占位。
+    -->
+    <sql id="funnelPinSort">
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                order by case when ${pinColumn} in
+                <foreach item="item" collection="reqVo.funnelSorts" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+                then 0 else 1 end, ${tieBreaker} asc
+            </when>
+            <otherwise>
+                order by ${tieBreaker} asc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 漏斗候选值：分页返回（Page 作首参），id 为 0 表示未填写，Service 再把名称替换成国际化后的「空」；面板内搜索走 funnelKeyword -->
+    <!-- 使用人取自「选人（员工档案）」组件，use_user_id 是 hr_employee_file_base.id，不是 sys_user.user_id -->
+    <select id="funnelUseUser" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(mgr.use_user_id, 0) as userId, ifnull(emp.employee_name, '空') as realName
+        <include refid="assetJoin"/>
+        left join hr_employee_file_base emp on emp.id = mgr.use_user_id and emp.org_id = ai.org_id
+        <where>
+            <include refid="assetWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and emp.employee_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelUseDept" resultType="com.huake.erp.user.entity.SysDept">
+        select funnel.deptId, funnel.deptName
+        from (
+        select distinct ifnull(mgr.use_dept_id, 0) as deptId, ifnull(sd.dept_name, '空') as deptName
+        <include refid="assetJoin"/>
+        left join sys_dept sd on sd.dept_id = mgr.use_dept_id and sd.org_id = ai.org_id
+        <where>
+            <include refid="assetWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.deptId as char)"/>
+            <property name="tieBreaker" value="funnel.deptId"/>
+        </include>
+    </select>
+
+    <select id="funnelCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(ai.create_by, 0) as userId, ifnull(cu.real_name, '空') as realName
+        <include refid="assetJoin"/>
+        left join sys_user cu on cu.user_id = ai.create_by and cu.org_id = ai.org_id
+        <where>
+            <include refid="assetWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and cu.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelCategory" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select funnel.id, funnel.value
+        from (
+        select distinct cat.category_id as id, cat.category_cn_name as value
+        <include refid="assetJoin"/>
+        inner join asset_category_rel catRel on catRel.host_id = ai.asset_id
+            and catRel.host_type = 2 and catRel.org_id = ai.org_id
+        inner join asset_category cat on cat.category_id = catRel.category_id
+            and cat.org_id = ai.org_id and cat.delete_flag = 0
+        <where>
+            <include refid="assetWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and cat.category_cn_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.id as char)"/>
+            <property name="tieBreaker" value="funnel.id"/>
+        </include>
+    </select>
+
+    <select id="funnelLocation" resultType="java.lang.String">
+        select funnel.location
+        from (
+        select distinct mgr.location as location
+        <include refid="assetJoin"/>
+        <where>
+            <include refid="assetWhere"/>
+            and mgr.location is not null
+            and mgr.location != ''
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and mgr.location like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="funnel.location"/>
+            <property name="tieBreaker" value="funnel.location"/>
+        </include>
+    </select>
+
+    <!-- 供应商漏斗按采购信息表的名称去重（供货商 id 可能为空或指向已删档案）：空值归一成字面量「空」，由 Service 换成当前语言文案 -->
+    <select id="funnelSupplier" resultType="java.lang.String">
+        select funnel.supplierName
+        from (
+        select distinct ifnull(nullif(pur.supplier_name, ''), '空') as supplierName
+        <include refid="assetJoin"/>
+        <where>
+            <include refid="assetWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and pur.supplier_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="funnel.supplierName"/>
+            <property name="tieBreaker" value="funnel.supplierName"/>
+        </include>
+    </select>
+
+    <!--
+      溯源记录页签：全部按主键 1:1 join，一物一卡故天然最多 1 条；无来源单（手工建档/期初导入）由 Service 短路，不会走到这里。
+      org_id 取档案自身携带的组织（AssetDataScopeService.requireAssetInfo 已校验与登录人组织一致），tenant_id 由拦截器注入。
+      单据删除是物理删除且撤回要求「无档案生成」，被引用的单据一定存在，故不加 delete_flag 条件。
+    -->
+    <select id="selectPurchaseRecord" resultType="com.huake.erp.asset.vo.resp.AssetInfoPurchaseRecordResp">
+        select
+        ai.asset_id as assetId,
+        apo.purchase_order_id as purchaseOrderId,
+        apo.bill_code as billCode,
+        apo.bill_date as billDate,
+        apo.flow_status as flowStatus,
+        apo.entry_status as entryStatus,
+        apo.prepared_by as preparedBy,
+        apo.prepared_name as preparedName,
+        apo.prepared_dept_id as preparedDeptId,
+        apo.prepared_dept_name as preparedDeptName,
+        apo.require_user_name as requireUserName,
+        apo.require_dept_name as requireDeptName,
+        apo.supplier_id as supplierId,
+        apo.supplier_name as supplierName,
+        apo.purchase_channel as purchaseChannel,
+        apo.purchase_method as purchaseMethod,
+        apo.urgency as urgency,
+        apo.total_amount as totalAmount,
+        apo.expect_arrival_date as expectArrivalDate,
+        apo.remark as remark,
+        apo.update_time as updateTime,
+        pd.purchase_detail_id as purchaseDetailId,
+        pd.asset_name as purchaseAssetName,
+        pd.spec_model as purchaseSpecModel,
+        pd.purchase_num as purchaseNum,
+        pd.entered_num as enteredNum,
+        pd.meter_unit_name as meterUnitName,
+        pd.purchase_price as purchasePrice,
+        pd.purchase_amount as purchaseAmount,
+        pur.sn as sn,
+        pur.purchase_date as purchaseDate
+        from asset_info ai
+        inner join asset_purchase_order apo on apo.purchase_order_id = ai.purchase_order_id and apo.org_id = ai.org_id
+        left join asset_entry_detail ed on ed.entry_detail_id = ai.entry_detail_id and ed.org_id = ai.org_id
+        left join asset_purchase_detail pd on pd.purchase_detail_id = ed.purchase_detail_id and pd.org_id = ai.org_id
+        left join asset_info_purchase pur on pur.asset_id = ai.asset_id and pur.org_id = ai.org_id
+        where ai.delete_flag = 0
+        and ai.org_id = #{orgId}
+        and ai.asset_id = #{assetId}
+    </select>
+
+    <select id="selectEntryRecord" resultType="com.huake.erp.asset.vo.resp.AssetInfoEntryRecordResp">
+        select
+        ai.asset_id as assetId,
+        aeo.entry_id as entryId,
+        aeo.bill_code as billCode,
+        aeo.bill_date as billDate,
+        aeo.flow_status as flowStatus,
+        aeo.entry_type as entryType,
+        aeo.entry_date as entryDate,
+        aeo.purchase_date as purchaseDate,
+        aeo.prepared_by as preparedBy,
+        aeo.prepared_name as preparedName,
+        aeo.prepared_dept_id as preparedDeptId,
+        aeo.prepared_dept_name as preparedDeptName,
+        aeo.accept_user_id as acceptUserId,
+        aeo.accept_user_name as acceptUserName,
+        aeo.accept_dept_id as acceptDeptId,
+        aeo.accept_dept_name as acceptDeptName,
+        aeo.supplier_id as supplierId,
+        aeo.supplier_name as supplierName,
+        aeo.source_bill_id as sourceBillId,
+        aeo.source_bill_code as sourceBillCode,
+        aeo.source_bill_type as sourceBillType,
+        aeo.split_from_entry_id as splitFromEntryId,
+        aeo.remark as remark,
+        aeo.update_time as updateTime,
+        ed.entry_detail_id as entryDetailId,
+        ed.asset_name as entryAssetName,
+        ed.spec_model as entrySpecModel,
+        ed.qty as qty,
+        ed.meter_unit_name as meterUnitName,
+        ed.price as price,
+        ed.total_amount as totalAmount,
+        ed.location as location,
+        pur.sn as sn
+        from asset_info ai
+        inner join asset_entry_order aeo on aeo.entry_id = ai.entry_id and aeo.org_id = ai.org_id
+        left join asset_entry_detail ed on ed.entry_detail_id = ai.entry_detail_id and ed.org_id = ai.org_id
+        left join asset_info_purchase pur on pur.asset_id = ai.asset_id and pur.org_id = ai.org_id
+        where ai.delete_flag = 0
+        and ai.org_id = #{orgId}
+        and ai.asset_id = #{assetId}
+    </select>
+
+    <!--
+      二期三个记录页签：一物一卡但同一件资产可多次领用/归还，故按 asset_id 反查明细表（多条），
+      与采购/入库记录页签的「主键 1:1 回溯」不同源，不能复用那两个查询的写法。
+      只回 flow_status=1（审核通过）的单据：未提交/审批中的单据尚未改写档案，列进记录会让人误判资产已被动过。
+      单据删除是物理删除且撤回要求「无档案变动」，被引用的单据一定存在，故明细侧不加 delete_flag 条件（明细表本身也没有该列）。
+      别名：aro/ard = 领用单头/领用明细（与 AssetReceiveOrderMapper.xml 同义）；ret_o/ret_d = 归还单头/归还明细；dis_o/dis_d = 处置单头/处置明细。
+    -->
+    <select id="selectReceiveRecord" resultType="com.huake.erp.asset.vo.resp.AssetInfoReceiveRecordResp">
+        select
+        ard.asset_id as assetId,
+        aro.receive_order_id as receiveOrderId,
+        aro.bill_code as billCode,
+        aro.bill_date as billDate,
+        aro.flow_status as flowStatus,
+        aro.prepared_by as preparedBy,
+        aro.prepared_name as preparedName,
+        aro.prepared_dept_id as preparedDeptId,
+        aro.prepared_dept_name as preparedDeptName,
+        aro.receive_user_id as receiveUserId,
+        aro.receive_user_name as receiveUserName,
+        aro.receive_dept_name as receiveDeptName,
+        aro.receive_date as receiveDate,
+        aro.use_user_name as useUserName,
+        aro.use_dept_name as useDeptName,
+        aro.expect_return_date as expectReturnDate,
+        (select max(ret_o.return_date)
+        from asset_return_detail ret_d
+        inner join asset_return_order ret_o on ret_o.return_order_id = ret_d.return_order_id
+        where ret_d.receive_detail_id = ard.receive_detail_id
+        and ret_o.org_id = aro.org_id
+        and ret_d.org_id = ard.org_id
+        and ret_o.delete_flag = 0
+        and ret_o.flow_status = 1) as actualReturnDate,
+        aro.receive_reason as receiveReason,
+        aro.remark as remark,
+        aro.update_time as updateTime,
+        ard.receive_detail_id as receiveDetailId,
+        ard.asset_code as assetCode,
+        ard.asset_name as assetName,
+        ard.spec_model as specModel,
+        ard.receive_num as receiveNum,
+        ard.returned_num as returnedNum,
+        ard.location as location
+        from asset_receive_detail ard
+        inner join asset_receive_order aro on aro.receive_order_id = ard.receive_order_id
+            and aro.org_id = ard.org_id
+        where ard.asset_id = #{assetId}
+        and ard.org_id = #{orgId}
+        and aro.delete_flag = 0
+        and aro.flow_status = 1
+        order by aro.bill_date desc, ard.receive_detail_id desc
+    </select>
+
+    <select id="selectReturnRecord" resultType="com.huake.erp.asset.vo.resp.AssetInfoReturnRecordResp">
+        select
+        ret_d.asset_id as assetId,
+        ret_o.return_order_id as returnOrderId,
+        ret_o.bill_code as billCode,
+        ret_o.bill_date as billDate,
+        ret_o.flow_status as flowStatus,
+        ret_o.prepared_by as preparedBy,
+        ret_o.prepared_name as preparedName,
+        ret_o.prepared_dept_id as preparedDeptId,
+        ret_o.prepared_dept_name as preparedDeptName,
+        ret_o.return_user_id as returnUserId,
+        ret_o.return_user_name as returnUserName,
+        ret_o.return_dept_name as returnDeptName,
+        ret_o.return_date as returnDate,
+        ret_o.receiver_name as receiverName,
+        ret_o.receive_order_code as receiveOrderCode,
+        ret_o.remark as remark,
+        ret_o.update_time as updateTime,
+        ret_d.return_detail_id as returnDetailId,
+        ret_d.receive_detail_id as receiveDetailId,
+        ret_d.asset_code as assetCode,
+        ret_d.asset_name as assetName,
+        ret_d.spec_model as specModel,
+        ret_d.return_num as returnNum,
+        ret_d.return_position as returnPosition,
+        ret_d.check_result as checkResult
+        from asset_return_detail ret_d
+        inner join asset_return_order ret_o on ret_o.return_order_id = ret_d.return_order_id
+            and ret_o.org_id = ret_d.org_id
+        where ret_d.asset_id = #{assetId}
+        and ret_d.org_id = #{orgId}
+        and ret_o.delete_flag = 0
+        and ret_o.flow_status = 1
+        order by ret_o.bill_date desc, ret_d.return_detail_id desc
+    </select>
+
+    <select id="selectDisposeRecord" resultType="com.huake.erp.asset.vo.resp.AssetInfoDisposeRecordResp">
+        select
+        dis_d.asset_id as assetId,
+        dis_o.dispose_order_id as disposeOrderId,
+        dis_o.bill_code as billCode,
+        dis_o.bill_date as billDate,
+        dis_o.flow_status as flowStatus,
+        dis_o.prepared_by as preparedBy,
+        dis_o.prepared_name as preparedName,
+        dis_o.prepared_dept_id as preparedDeptId,
+        dis_o.prepared_dept_name as preparedDeptName,
+        dis_o.dispose_date as disposeDate,
+        dis_o.exec_user_name as execUserName,
+        dis_o.total_amount as totalAmount,
+        dis_o.received_amount as receivedAmount,
+        dis_o.settle_status as settleStatus,
+        dis_o.remark as remark,
+        dis_o.update_time as updateTime,
+        dis_d.dispose_detail_id as disposeDetailId,
+        dis_d.asset_code as assetCode,
+        dis_d.asset_name as assetName,
+        dis_d.spec_model as specModel,
+        dis_d.location as location,
+        dis_d.original_value as originalValue,
+        dis_d.net_value as netValue,
+        dis_d.residual_value as residualValue,
+        dis_d.dispose_amount as disposeAmount,
+        dis_d.profit_loss_amount as profitLossAmount,
+        dis_d.dispose_method as disposeMethod,
+        dis_d.dispose_reason as disposeReason,
+        dis_d.remark as detailRemark
+        from asset_dispose_detail dis_d
+        inner join asset_dispose_order dis_o on dis_o.dispose_order_id = dis_d.dispose_order_id
+            and dis_o.org_id = dis_d.org_id
+        where dis_d.asset_id = #{assetId}
+        and dis_d.org_id = #{orgId}
+        and dis_o.delete_flag = 0
+        and dis_o.flow_status = 1
+        order by dis_o.bill_date desc, dis_d.dispose_detail_id desc
+    </select>
+
+    <!--
+      全景图/跨模块跳转的查看权限：只判存在性 + 组织归属，分类授权层由 Service 在本查询通过后再判，
+      保证「列表看得到 ↔ 点得进」（档案可见性 = 组织 + 分类授权，不走角色数据权限）。
+      join 与列表一致（子表与 asset_info 严格 1:1，不会放大行数）。
+    -->
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        <include refid="assetJoin"/>
+        <where>
+            ai.delete_flag = 0
+            and ai.org_id = #{reqVo.orgId}
+            and ai.asset_id = #{reqVo.orderId}
+        </where>
+    </select>
+
+    <delete id="physicalDeleteByIdsAndOrg">
+        delete from asset_info
+        where asset_id in
+        <foreach collection="ids" item="id" separator="," open="(" close=")">
+            #{id}
+        </foreach>
+        and org_id = #{orgId}
+    </delete>
+
+</mapper>

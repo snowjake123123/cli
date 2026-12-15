@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttImportFileMapper">
+    <insert id="insertFiles">
+        INSERT INTO hr_att_import_file
+            (id, batch_id, file_seq, file_name, file_md5, parse_status, parse_message,
+             create_by, create_time, update_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="list" item="f" separator=",">
+            (#{f.id}, #{f.batchId}, #{f.fileSeq}, #{f.fileName}, #{f.fileMd5}, #{f.parseStatus},
+             #{f.parseMessage}, #{f.createBy}, COALESCE(#{f.createTime}, CURRENT_TIMESTAMP),
+             #{f.updateBy}, #{f.updateTime}, #{f.orgId}, #{f.tenantId})
+        </foreach>
+    </insert>
+
+    <update id="updateParsedFiles">
+        UPDATE hr_att_import_file SET
+        parse_status = CASE id
+            <foreach collection="files" item="f">WHEN #{f.id} THEN #{f.parseStatus}</foreach> END,
+        parse_message = CASE id
+            <foreach collection="files" item="f">WHEN #{f.id} THEN #{f.parseMessage}</foreach> END,
+        update_time = CURRENT_TIMESTAMP
+        WHERE id IN <foreach collection="files" item="f" open="(" separator="," close=")">#{f.id}</foreach>
+    </update>
+</mapper>

@@ -1,0 +1,713 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpSupplierArchivesBaseMapper">
+
+    <resultMap id="archivesResultMap" type="com.huake.erp.bp.vo.resp.BpSupplierArchivesListPageVo">
+        <id property="supplierId" column="supplier_id" jdbcType="BIGINT"/>
+        <result property="supplierCode" column="supplier_code" jdbcType="VARCHAR"/>
+        <result property="supplierName" column="supplier_name" jdbcType="VARCHAR"/>
+        <result property="supplierLevel" column="supplier_level" jdbcType="INTEGER"/>
+        <result property="supplierWebsite" column="supplier_website" jdbcType="VARCHAR"/>
+        <result property="mainProduct" column="main_product" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <resultMap id="supplier_contact" type="com.huake.erp.bp.vo.resp.BpSupplierArchivesAllListVo">
+        <id property="supplierId" column="supplier_id" jdbcType="BIGINT"/>
+        <result property="supplierCode" column="supplier_code" jdbcType="VARCHAR"/>
+        <result property="supplierName" column="supplier_name" jdbcType="VARCHAR"/>
+        <result property="paymentClause" column="payment_clause" jdbcType="INTEGER"/>
+        <result property="paymentDateDay" column="payment_date_day" jdbcType="INTEGER"/>
+        <result property="paymentDateMonth" column="payment_date_month" jdbcType="INTEGER"/>
+        <result property="paymentDays" column="payment_days" jdbcType="INTEGER"/>
+        <result property="customizeCondition" column="customize_condition" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <sql id="base_column">
+        supplier_id
+        ,
+            supplier_code,
+            supplier_name,
+            supplier_short_name,
+            supplier_level,
+            supplier_website,
+            company_type,
+            operate_type,
+            taxpayer_certification,
+            staff_size,
+            main_product,
+            status,
+            data_source,
+            delete_flag,
+            org_id,
+            tenant_id,
+            create_by,
+            create_name,
+            create_time,
+            update_by,
+            update_time,
+            supplier_type
+    </sql>
+
+    <!-- 批量插入供货商基础信息 -->
+    <insert id="insertBatch">
+        INSERT INTO bp_supplier_archives_base(supplier_id, supplier_code, supplier_name, supplier_short_name,
+        supplier_level, supplier_website, company_type, operate_type,
+        taxpayer_certification, staff_size, main_product, status, data_source,
+        delete_flag, org_id, tenant_id, create_by, create_name, create_time,
+        update_by, update_time, supplier_type) VALUES
+        <foreach collection="list" item="i" separator=",">
+            (#{i.supplierId},
+            #{i.supplierCode},
+            #{i.supplierName},
+            #{i.supplierShortName},
+            #{i.supplierLevel},
+            #{i.supplierWebsite},
+            #{i.companyType},
+            #{i.operateType},
+            #{i.taxpayerCertification},
+            #{i.staffSize},
+            #{i.mainProduct},
+            #{i.status},
+            #{i.dataSource},
+            #{i.deleteFlag},
+            #{i.orgId},
+            #{i.tenantId},
+            #{i.createBy},
+            #{i.createName},
+            #{i.createTime},
+            #{i.updateBy},
+            #{i.updateTime},
+            #{i.supplierType})
+        </foreach>
+    </insert>
+
+    <update id="updatePerfectionRateById">
+        UPDATE bp_supplier_archives_base SET perfection_rate = #{rate}
+        WHERE supplier_id = #{supplierId}
+        <if test="orgId != null">
+            AND org_id = #{orgId}
+        </if>
+    </update>
+    <update id="batchUpdateSupplierLevel">
+        UPDATE bp_supplier_archives_base SET supplier_level = #{supplierLevel}
+        WHERE supplier_id IN
+        <foreach collection="supplierIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        <if test="orgId != null">
+            AND org_id = #{orgId}
+        </if>
+    </update>
+    <update id="updateByPrimaryKeySelective">
+        update bp_supplier_archives_base
+        <set>
+            <if test="record.supplierLevel != null">
+                supplier_level = #{record.supplierLevel},
+            </if>
+        </set>
+        <where>
+            and supplier_id in
+            <foreach collection="supplierIds" item="supplierId" open="(" close=")" separator=",">
+                #{supplierId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+    </update>
+
+    <!-- 清空导入批次数据 -->
+    <delete id="emptyImportBatch">
+        DELETE FROM bp_supplier_archives_base
+        <where>
+            <if test="ids != null and ids.size() > 0">
+                AND supplier_id IN
+                <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </delete>
+
+    <!-- 根据节点id查询节点下所有供货商id集合 -->
+    <select id="listSupplierIdByCategoryId" resultType="java.lang.Long">
+        SELECT obj_id
+        FROM bp_category_correlation
+        left join bp_supplier_archives_base bsab on obj_id =bsab.supplier_id
+        WHERE obj_type = 0
+        AND category_id IN
+        <choose>
+            <when test="childrenId != null and childrenId.size() > 0">
+                <foreach collection="childrenId" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </when>
+            <otherwise>
+                (0)
+            </otherwise>
+        </choose>
+    </select>
+    <sql id="screen_sql">
+        <if test="reqVo.supplierIds != null and reqVo.supplierIds.size() > 0">
+            AND bsab.supplier_id IN
+            <foreach collection="reqVo.supplierIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.changeUserIds != null and reqVo.changeUserIds.size() > 0">
+            AND (bcu.user_id IN
+            <foreach collection="reqVo.changeUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.changeUserIsNull != null and reqVo.changeUserIsNull == true">
+                OR su.user_id IS NULL
+            </if>)
+        </if>
+        <if test="reqVo.supplierType != null">
+            and bsab.supplier_type =#{reqVo.supplierType}
+        </if>
+        <if test="reqVo.orgId != null">
+            AND bsab.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bsab.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bsab.supplier_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bsab.supplier_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bsab.supplier_short_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bsab.main_product LIKE concat('%', #{reqVo.keyword}, '%')
+            OR EXISTS(SELECT
+            1
+            FROM sys_user su
+            WHERE bcu.user_id = su.user_id
+            AND su.real_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            OR EXISTS(SELECT
+            1
+            FROM bp_category bc
+            WHERE bcc.category_id = bc.category_id AND bc.category_name LIKE concat('%', #{reqVo.keyword}, '%')))
+        </if>
+        <if test="reqVo.supplierCode != null and reqVo.supplierCode != ''">
+            AND bsab.supplier_code = #{reqVo.supplierCode}
+        </if>
+        <if test="reqVo.supplierName != null and reqVo.supplierName != ''">
+            AND bsab.supplier_name = #{reqVo.supplierName}
+        </if>
+        <if test="reqVo.startTime != null">
+            AND bsab.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bsab.create_time &lt;= #{reqVo.endTime}
+        </if>
+    </sql>
+    <select id="findList" resultType="com.huake.erp.bp.vo.resp.BpSupplierArchivesListPageVo">
+        SELECT DISTINCT
+        bsab.supplier_id AS supplierId,
+        bsab.supplier_code AS supplierCode,
+        bsab.supplier_name AS supplierName,
+        bsab.supplier_short_name AS supplierShortName,
+        bsab.supplier_level AS supplierLevel,
+        bsab.supplier_website AS supplierWebsite,
+        bsab.main_product AS mainProduct,
+        bsab.create_time AS createTime,
+        bsab.update_time AS updateTime
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_category_correlation bcc ON bsab.supplier_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+        ${reqVo.params.dataScope}
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        WHERE bsab.delete_flag = 0
+        <include refid="screen_sql"/>
+        ORDER BY bsab.create_time DESC, bsab.supplier_id DESC
+    </select>
+
+    <select id="findListUsedBySku" resultType="com.huake.erp.bp.vo.resp.BpSupplierArchivesListPageVo">
+        SELECT DISTINCT
+        bsab.supplier_id AS supplierId,
+        bsab.supplier_code AS supplierCode,
+        bsab.supplier_name AS supplierName,
+        bsab.supplier_level AS supplierLevel,
+        bsab.supplier_website AS supplierWebsite,
+        bsab.main_product AS mainProduct,
+        bsab.create_time AS createTime,
+        bsab.update_time AS updateTime
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+        inner join pd_info_sku sku on sku.supplier_id = bsab.supplier_id
+        inner join pd_info_spu spu on spu.pd_id = sku.pd_id
+        <where>
+            bsab.org_id = #{reqVo.orgId}
+            <if test="reqVo.skuSupplierType != null">
+                and sku.supplier_type = #{reqVo.skuSupplierType}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (bsab.supplier_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR bsab.supplier_code LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            and spu.pd_type = 0
+            and spu.delete_flag = 0
+            and bsab.delete_flag = 0
+        </where>
+        ORDER BY bsab.create_time DESC, bsab.supplier_id DESC
+    </select>
+
+    <select id="findCount" resultType="java.lang.Long">
+        SELECT count(DISTINCT bsab.supplier_id)
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_category_correlation bcc ON bsab.supplier_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+        ${reqVo.params.dataScope}
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        WHERE bsab.delete_flag = 0
+        <include refid="screen_sql"/>
+        ORDER BY bsab.create_time DESC, bsab.supplier_id DESC
+    </select>
+
+    <!-- 查询全部供货商及相关联系人 -->
+    <select id="findSupplierAndContact" resultMap="supplier_contact">
+        SELECT
+        bsab.supplier_id,
+        bsab.supplier_code,
+        bsab.supplier_name,
+        bsad.payment_clause,
+        bsad.payment_date_day,
+        bsad.payment_date_month,
+        bsad.payment_days,
+        bsad.customize_condition
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_supplier_archives_details bsad ON bsab.supplier_id = bsad.supplier_id
+        <!-- 跟单员选择全部档案时，不做分管人过滤 -->
+        <if test="reqVo.selectAllArchive == null or reqVo.selectAllArchive == false">
+            INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+            ${reqVo.params.dataScope}
+        </if>
+        WHERE bsab.delete_flag = 0
+        AND bsab.supplier_type =0
+        AND bsab.status = 0
+        AND bsab.org_id = #{reqVo.orgId}
+        <if test="reqVo.supplierName != null and reqVo.supplierName != ''">
+            AND bsab.supplier_name LIKE concat('%', #{reqVo.supplierName}, '%')
+        </if>
+        <if test="reqVo.supplierCode != null and reqVo.supplierCode != ''">
+            AND bsab.supplier_code LIKE concat('%', #{reqVo.supplierCode}, '%')
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bsab.supplier_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bsab.supplier_code LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        GROUP BY bsab.supplier_id
+    </select>
+
+    <!-- 查询全部供货商id和名称 -->
+    <select id="findAll" resultType="com.huake.erp.bp.vo.resp.BpCommonRespVo">
+        (SELECT bsab.supplier_id   AS id,
+                bsab.supplier_name AS name
+         FROM bp_supplier_archives_base bsab
+         WHERE bsab.org_id = #{orgId}
+           AND bsab.delete_flag = 0
+           and bsab.supplier_type = 0)
+        UNION ALL
+        (SELECT bcab.carrier_id   AS id,
+                bcab.carrier_name AS name
+         FROM bp_carrier_archives_base bcab
+         WHERE bcab.org_id = #{orgId}
+         AND bcab.delete_flag = 0
+         )
+        UNION ALL
+        (SELECT bdcb.dealings_id   AS id,
+                bdcb.dealings_name AS name
+         FROM bp_dealings_company_base bdcb
+         WHERE bdcb.org_id = #{orgId}
+         AND bdcb.delete_flag = 0
+         )
+    </select>
+
+    <!-- 根据供货商id查询是否有单据引用该供货商或有未删除的产品档案关联该供货商 -->
+    <select id="verifyReferenced" resultType="java.lang.Long">
+        SELECT SUM(count)
+        FROM ((SELECT count(1) AS count
+        FROM biz_purchase_order_base bpob
+        WHERE bpob.delete_flag = 0
+        AND bpob.supplier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        )
+        UNION ALL
+        (SELECT count(1) AS count
+        FROM biz_factory_invoice_order brno
+        WHERE brno.delete_flag = 0
+        AND brno.supplier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        )
+        UNION ALL
+        (SELECT count(1) AS count
+        FROM biz_supply_return bro
+        WHERE bro.delete_flag = 0
+        AND bro.supplier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>)
+        UNION ALL
+        (SELECT count(1) AS count
+        FROM pd_info_sku ps
+        INNER JOIN pd_info_spu pib ON ps.pd_id = pib.pd_id AND pib.delete_flag = 0 AND pib.pd_type &lt;&gt; 2
+        WHERE ps.supplier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>)) t1
+    </select>
+
+    <!-- 查询出有关联产品的供货商 -->
+    <select id="verifyRelationProduct" resultType="java.lang.Long">
+        SELECT DISTINCT
+        ps.supplier_id
+        FROM pd_info_sku ps
+        <where>
+            <if test="supplierIds != null and supplierIds.size() > 0">
+                AND ps.supplier_id IN
+                <foreach collection="supplierIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+
+    <!-- 查询导出数据 -->
+    <select id="selectExportInfos" resultType="com.huake.erp.bp.vo.req.BpSupplierExportVo">
+        SELECT
+        supplierId,
+        supplierCode,
+        supplierName,
+        supplierShortName,
+        levelName,
+        supplierWebsite,
+        mainProduct,
+        categoryName,
+        chargeUserName,
+        createTime,
+        updateTime,
+        createName,
+        region,
+        countryName,
+        provinceName,
+        cityName,
+        businessAddress,
+        productionAddress,
+        postCode,
+        telephone,
+        certificatesNo,
+        legalPerson,
+        establishDate,
+        registeredCapital,
+        operateTypeName,
+        businessScope,
+        companyProfile
+        FROM
+        (SELECT
+        bsab.supplier_id AS supplierId,
+        bsab.supplier_code AS supplierCode,
+        bsab.supplier_name AS supplierName,
+        bsab.supplier_short_name AS supplierShortName,
+        bsab.supplier_level AS levelName,
+        bsab.supplier_website AS supplierWebsite,
+        bsab.main_product AS mainProduct,
+        GROUP_CONCAT(DISTINCT bc.category_name) AS categoryName,
+        (SELECT
+        GROUP_CONCAT(DISTINCT su2.real_name)
+        FROM bp_charge_user bcu2
+        LEFT JOIN sys_user su2 ON bcu2.user_id = su2.user_id
+        WHERE bsab.supplier_id = bcu2.obj_id) AS chargeUserName,
+        bsab.create_time AS createTime,
+        bsab.update_time AS updateTime,
+        bsab.create_name AS createName,
+        bsad.region AS region,
+        bsad.country_name AS countryName,
+        bsad.province_name AS provinceName,
+        bsad.city_name AS cityName,
+        bsad.business_address AS businessAddress,
+        bsad.production_address AS productionAddress,
+        bsad.post_code AS postCode,
+        bsad.telephone AS telephone,
+        bsad.certificates_no AS certificatesNo,
+        bsad.legal_person AS legalPerson,
+        bsad.establish_date AS establishDate,
+        bsad.registered_capital AS registeredCapital,
+        bsab.operate_type AS operateTypeName,
+        bsad.business_scope AS businessScope,
+        bsad.company_profile AS companyProfile
+        FROM bp_supplier_archives_base bsab
+        LEFT JOIN bp_supplier_archives_details bsad ON bsab.supplier_id = bsad.supplier_id
+        LEFT JOIN bp_category_correlation bcc ON bsab.supplier_id = bcc.obj_id
+        LEFT JOIN bp_category bc ON bcc.category_id = bc.category_id
+        WHERE bsab.delete_flag = 0
+        <if test="reqVo.supplierType != null">
+            and bsab.supplier_type =#{reqVo.supplierType}
+        </if>
+        <if test=" reqVo.orgId != null">
+            AND bsab.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.supplierIds != null and reqVo.supplierIds.size() > 0">
+            AND bsab.supplier_id IN
+            <foreach collection="reqVo.supplierIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.status != null">
+            AND bsab.status = #{reqVo.status}
+        </if>
+        ${reqVo.params.dataScope}
+        GROUP BY bsab.supplier_id) AS temp
+        <where>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                (temp.supplierCode LIKE concat('%', #{reqVo.keyword}, '%')
+                OR temp.categoryName LIKE concat('%', #{reqVo.keyword}, '%')
+                OR temp.supplierName LIKE concat('%', #{reqVo.keyword}, '%')
+                OR temp.levelName LIKE concat('%', #{reqVo.keyword}, '%')
+                OR temp.supplierWebsite LIKE concat('%', #{reqVo.keyword}, '%')
+                OR temp.chargeUserName LIKE concat('%', #{reqVo.keyword}, '%')
+                OR temp.mainProduct LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.supplierCode != null and reqVo.supplierCode != ''">
+                AND temp.supplierCode = #{reqVo.supplierCode}
+            </if>
+            <if test="reqVo.supplierName != null and reqVo.supplierName != ''">
+                AND temp.supplierName = #{reqVo.supplierName}
+            </if>
+            <if test="reqVo.startTime != null">
+                AND temp.createTime &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND temp.createTime &lt;= #{reqVo.endTime}
+            </if>
+        </where>
+        ORDER BY temp.updateTime DESC
+    </select>
+
+    <!-- app端根据分类id获取档案列表 -->
+    <select id="listAppArchives" resultType="com.huake.erp.bp.vo.resp.app.BpAppArchivesRespVo">
+        SELECT bsab.supplier_id AS id,
+        bsab.supplier_code AS code,
+        bsab.supplier_name AS name,
+        sc.common_mail AS mail
+        FROM bp_category_correlation bcc
+        INNER JOIN bp_supplier_archives_base bsab ON bcc.obj_id = bsab.supplier_id
+        INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+        LEFT JOIN sys_contact sc ON bsab.supplier_id = sc.module_id AND sc.is_default = 0
+        WHERE bsab.delete_flag = 0
+        AND bsab.status = 0
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND bsab.supplier_name LIKE concat('%', #{reqVo.keyword}, '%')
+        </if>
+        ${reqVo.params.dataScope}
+        GROUP BY bsab.supplier_id
+    </select>
+    <!-- 根据id获取供货商档案基础信息 -->
+    <select id="detailPermissionCheck" resultType="java.lang.Integer">
+        select count(1)
+        from (SELECT bsab.*
+              FROM bp_supplier_archives_base bsab
+                       INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+                  ${reqVo.params.dataScope}
+              WHERE bsab.delete_flag = 0
+                AND bsab.supplier_id = #{id}
+                AND bsab.org_id = #{orgId}
+              GROUP BY bsab.supplier_id) as temp
+    </select>
+
+    <!-- 根据供货商编码批量查询供货商档案 -->
+    <select id="listSupplierArchivesByCodes" resultType="com.huake.erp.bp.entity.BpSupplierArchivesBase">
+        SELECT
+        <include refid="base_column"/>
+        FROM bp_supplier_archives_base
+        WHERE delete_flag = 0
+        AND org_id = #{orgId}
+        AND supplier_code IN
+        <foreach collection="codes" item="code" open="(" close=")" separator=",">
+            #{code}
+        </foreach>
+    </select>
+    <!-- 根据供货商名称批量查询供货商档案 -->
+    <select id="listSupplierArchivesByNames" resultType="com.huake.erp.bp.entity.BpSupplierArchivesBase">
+        SELECT
+        <include refid="base_column"/>
+        FROM bp_supplier_archives_base
+        WHERE delete_flag = 0
+        AND org_id = #{orgId}
+        AND supplier_name IN
+        <foreach collection="names" item="name" open="(" close=")" separator=",">
+            #{name}
+        </foreach>
+    </select>
+    <select id="queryAll" resultType="com.huake.erp.bp.entity.BpSupplierArchivesBase">
+        SELECT *
+        FROM bp_supplier_archives_base
+        WHERE delete_flag = 0
+    </select>
+
+    <select id="changeUserFunnel" resultType="java.lang.Long">
+        SELECT DISTINCT
+        bcu.user_id
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_category_correlation bcc ON bsab.supplier_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        WHERE bsab.delete_flag = 0
+        <include refid="screen_sql"/>
+        ${reqVo.params.dataScope}
+    </select>
+
+    <select id="querySupplierChargeUser" resultType="com.huake.erp.bp.vo.resp.BpChargeUserRespVo">
+        SELECT
+        bcu.user_id AS chargeUserId,
+        su.real_name AS chargeUserName,
+        bcu.*
+        FROM bp_charge_user bcu
+        left join sys_user su on su.user_id = bcu.user_id
+        WHERE
+        bcu.obj_id in
+        <foreach collection="supplierIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        AND bcu.obj_type = 0
+    </select>
+
+
+    <select id="listBySupplierIds" resultType="com.huake.erp.bp.entity.BpSupplierArchivesBase">
+        select *
+        from bp_supplier_archives_base
+        where supplier_id in
+        <foreach collection="supplierIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+
+    <!--查询业务伙伴档案资料-->
+    <select id="getBpArchiversByObjIds" resultType="com.huake.erp.bp.vo.resp.BpArchivesVo">
+        select
+        t1.customer_id as objId,
+        58 as objType,
+        ifnull(t1.contact_time, t1.create_time) as contactTime,
+        t1.create_time as createTime
+        from crm_customer_base t1
+        where t1.customer_id in
+        <foreach collection="objIds" open="(" close=")" separator="," item="objId">
+            #{objId}
+        </foreach>
+        union all
+        select
+        t2.supplier_id as objId,
+        59 as objType,
+        t2.create_time as contactTime,
+        t2.create_time as createTime
+        from bp_supplier_archives_base t2
+        where t2.supplier_id in
+        <foreach collection="objIds" open="(" close=")" separator="," item="objId">
+            #{objId}
+        </foreach>
+        union all
+        select
+        t3.carrier_id as objId,
+        60 as objType,
+        t3.create_time as contactTime,
+        t3.create_time as createTime
+        from bp_carrier_archives_base t3
+        where t3.carrier_id in
+        <foreach collection="objIds" open="(" close=")" separator="," item="objId">
+            #{objId}
+        </foreach>
+        union all
+        select
+        t4.dealings_id as objId,
+        61 as objType,
+        t4.create_time as contactTime,
+        t4.create_time as createTime
+        from bp_dealings_company_base t4
+        where t4.dealings_id in
+        <foreach collection="objIds" open="(" close=")" separator="," item="objId">
+            #{objId}
+        </foreach>
+    </select>
+    <select id="getInquiryRecord" resultType="com.huake.erp.business.vo.resp.inq.InqSupplierInquiryRecordVo">
+        select
+        sheet.inquiry_id pur_inquiry_id,
+        sheet.sheet_code pur_sheet_code,
+        sheet.source_order_id sale_inquiry_id,
+        sheet.source_order_code sale_sheet_code,
+        sheet.sheet_time pur_sheet_time,
+        pd.pd_id,
+        pd.pd_id, pd_code,
+        pd.pd_cn_name,
+        pd.pd_cn_model,
+        q.pd_number,
+        q.sku_pd_id,
+        q.sku_pd_code,
+        q.meter_unit_name,
+        q.purchase_guidance_price
+        from biz_inq_pur_inquiry_product_quotation q
+        left join (select
+        inquiry_product_id as pd_info_id,
+        pd_id,
+        pd_code,
+        pd_cn_name,
+        pd_cn_model,
+        meter_unit_name
+        from biz_inq_sale_inquiry_product_spu
+        union
+        select
+        id as pd_info_id,
+        pd_id,
+        pd_code,
+        pd_cn_name,
+        pd_cn_model,
+        meter_unit_name
+        from biz_inq_pur_inquiry_product_spu_recommend) pd
+        on q.pd_info_id = pd.pd_info_id
+        left join biz_inq_pur_inquiry_sheet sheet on q.inquiry_id = sheet.inquiry_id
+        <where>q.supplier_id = #{reqVo.supplierId}
+            and sheet.delete_flag = 0
+            and q.sku_pd_id is NOT null
+            <if test="reqVo.startTime != null">
+                AND sheet.sheet_time &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND sheet.sheet_time &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                -- 销售询价单编号、采购询价单编号、询价产品名称、产品编号
+                and (sheet.sheet_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR sheet.source_order_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR pd.pd_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR pd.pd_cn_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+        </where>
+        order by sheet.sheet_time desc
+    </select>
+
+</mapper>

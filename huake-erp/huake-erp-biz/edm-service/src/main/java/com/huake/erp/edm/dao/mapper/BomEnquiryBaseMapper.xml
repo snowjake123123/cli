@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.BomEnquiryBaseMapper">
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.BomEnquiryBase">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="enquiryCode" column="enquiry_code" jdbcType="VARCHAR"/>
+        <result property="customerId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="originalCustomerId" column="original_customer_id" jdbcType="BIGINT"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="countryId" column="country_id" jdbcType="BIGINT"/>
+        <result property="countryName" column="country_name" jdbcType="VARCHAR"/>
+        <result property="customerSource" column="customer_source" jdbcType="BIGINT"/>
+        <result property="contactName" column="contact_name" jdbcType="VARCHAR"/>
+        <result property="contactSex" column="contact_sex" jdbcType="VARCHAR"/>
+        <result property="contactPost" column="contact_post" jdbcType="VARCHAR"/>
+        <result property="commonMail" column="commonMail" jdbcType="VARCHAR"/>
+        <result property="inquiryContent" column="inquiryContent" jdbcType="VARCHAR"/>
+        <result property="recipientId" column="recipient_id" jdbcType="BIGINT"/>
+        <result property="recipientName" column="recipient_name" jdbcType="VARCHAR"/>
+        <result property="recipientDeptName" column="recipient_dept_name" jdbcType="VARCHAR"/>
+        <result property="dispenserId" column="dispenser_id" jdbcType="BIGINT"/>
+        <result property="dispenserName" column="dispenser_name" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseResultPageMap" type="com.huake.erp.model.edm.vo.resp.BomEnquiryPageRespVo">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="enquiryCode" column="enquiry_code" jdbcType="VARCHAR"/>
+        <result property="enquiryStatus" column="enquiry_status" jdbcType="INTEGER"/>
+        <result property="customerId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="originalCustomerId" column="original_customer_id" jdbcType="BIGINT"/>
+        <result property="customerCode" column="customer_code" jdbcType="VARCHAR"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="countryName" column="country_name" jdbcType="VARCHAR"/>
+        <result property="customerSourceName" column="customer_source_name" jdbcType="VARCHAR"/>
+        <result property="contactId" column="contact_id" jdbcType="BIGINT"/>
+        <result property="contactName" column="contact_name" jdbcType="VARCHAR"/>
+        <result property="contactSex" column="contact_sex" jdbcType="VARCHAR"/>
+        <result property="contactPost" column="contact_post" jdbcType="VARCHAR"/>
+        <result property="commonMail" column="common_mail" jdbcType="VARCHAR"/>
+        <result property="recipientId" column="recipient_id" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="handoverTime" column="handover_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="resultMapWithIdAndCount" type="com.huake.erp.model.edm.vo.resp.BomKeyValueRespVo">
+        <result property="id" column="id"/>
+        <result property="totalCount" column="total_count"/>
+    </resultMap>
+
+    <select id="findList" resultMap="BaseResultPageMap">
+        WITH latest_dispenser_time AS (
+        SELECT
+        enquiry_id,
+        dispenser_time,
+        ROW_NUMBER() OVER (PARTITION BY enquiry_id ORDER BY dispenser_time DESC) AS rn,
+        tenant_id
+        FROM bom_enquiry_handover_record
+        )
+        SELECT
+        beb.id,
+        enquiry_code,
+        CASE
+        WHEN beb.recipient_id IS NOT NULL AND beb.recipient_id != beb.dispenser_id AND beb.recipient_id = #{pageVo.loginUserId} THEN 0
+        WHEN beb.recipient_id IS NULL THEN 0
+        ELSE 1
+        END AS enquiry_status,
+        customer_id,
+        original_customer_id,
+        customer_code,
+        customer_name,
+        contact_sex,
+        contact_post,
+        common_mail,
+        country_id,
+        country_name,
+        customer_source_name,
+        contact_id,
+        contact_name,
+        create_name,
+        create_time,
+        beb.recipient_id,
+        ldt.dispenser_time as handover_time,
+        beb.org_id
+        FROM bom_enquiry_base beb
+        LEFT JOIN bom_enquiry_handover_record behr on beb.id = behr.enquiry_id
+        LEFT JOIN latest_dispenser_time ldt ON beb.id = ldt.enquiry_id AND ldt.rn = 1
+        <where>beb.delete_flag = 0
+            <if test="pageVo.orgId != null">
+                AND beb.org_id = #{pageVo.orgId}
+            </if>
+            <if test="pageVo.isHandover != null">
+                <if test="pageVo.getIsHandover() == false">
+                    AND (beb.recipient_id = #{pageVo.isHandover} OR beb.recipient_id IS NULL)
+                </if>
+                <if test="pageVo.getIsHandover() == true">
+                    AND beb.recipient_id != #{pageVo.loginUserId} AND beb.recipient_id IS NOT NULL
+                </if>
+            </if>
+            <if test="pageVo.customerSourceList != null and pageVo.customerSourceList.size() != 0">
+                AND beb.customer_source in
+                <foreach collection="pageVo.customerSourceList" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="pageVo.countryIdList != null and pageVo.countryIdList.size() != 0">
+                AND beb.country_id in
+                <foreach collection="pageVo.countryIdList" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="pageVo.keyword != null and pageVo.keyword != ''">
+                AND (beb.enquiry_code like concat('%', #{pageVo.keyword}, '%')
+                OR beb.customer_name like concat('%', #{pageVo.keyword}, '%')
+                OR beb.country_name like concat('%', #{pageVo.keyword}, '%')
+                OR beb.contact_name like concat('%', #{pageVo.keyword}, '%')
+                OR beb.create_name like concat('%', #{pageVo.keyword}, '%'))
+            </if>
+            <if test="pageVo.createTimeStart != null">
+                AND beb.create_time >= #{pageVo.createTimeStart}
+            </if>
+            <if test="pageVo.createTimeEnd != null">
+                AND beb.create_time <![CDATA[ <= ]]> #{pageVo.createTimeEnd}
+            </if>
+        </where>
+        ${pageVo.params.dataScope}
+        GROUP BY beb.id
+        order by
+        <if test="pageVo.createTimeSortMark != null and pageVo.createTimeSortMark == 1">
+            beb.create_time ,
+        </if>
+        <if test="pageVo.createTimeSortMark == null or pageVo.createTimeSortMark == 0">
+            beb.create_time DESC,
+        </if>
+        beb.id DESC
+    </select>
+
+
+    <select id="getTotalCountForOrders" parameterType="java.util.List" resultMap="resultMapWithIdAndCount">
+        SELECT combined_orders.id AS id, COUNT(*) AS total_count
+        FROM (
+        <foreach collection="records" item="item" index="index" open="(" separator=" UNION ALL " close=")">
+            SELECT #{item.id} AS id
+            FROM (
+            SELECT 1
+            FROM biz_domestic_order_base bdob
+            WHERE bdob.delete_flag = 0
+            AND bdob.create_time > #{item.handoverTime}
+            AND bdob.submit_date > #{item.handoverTime}
+            AND bdob.customer_id = #{item.customerId}
+            UNION ALL
+            SELECT 1
+            FROM biz_export_order_base beob
+            WHERE beob.delete_flag = 0
+            AND beob.create_time > #{item.handoverTime}
+            AND beob.submit_date > #{item.handoverTime}
+            AND beob.customer_id = #{item.customerId}
+            ) AS subquery
+        </foreach>
+        ) AS combined_orders
+        GROUP BY combined_orders.id
+    </select>
+
+    <select id="getTotalCountFromSaleQuotation" parameterType="java.util.List" resultMap="resultMapWithIdAndCount">
+        SELECT combined_orders.id AS id, COUNT(*) AS total_count
+        FROM (
+        <foreach collection="records" item="item" index="index" open="(" separator=" UNION ALL " close=")">
+            SELECT #{item.id} AS id
+            FROM (
+            SELECT 1
+            FROM biz_sale_quotation_sheet bsqs
+            WHERE bsqs.delete_flag = 0
+            AND bsqs.create_time > #{item.handoverTime}
+            AND bsqs.customer_id = #{item.customerId}
+            AND (bsqs.flow_state = 1 OR bsqs.flow_state = 6)
+            ) AS subquery
+        </foreach>
+        ) AS combined_orders
+        GROUP BY combined_orders.id
+    </select>
+
+
+    <select id="countries" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        DISTINCT country_id as id,
+        country_name as value
+        FROM bom_enquiry_base beb
+        LEFT JOIN bom_enquiry_handover_record behr on beb.id = behr.enquiry_id
+        <where>beb.delete_flag = 0
+            <if test="pageVo.orgId != null">
+                AND beb.org_id = #{pageVo.orgId}
+            </if>
+            <if test="pageVo.createTimeStart != null">
+                AND beb.create_time >= #{pageVo.createTimeStart}
+            </if>
+            <if test="pageVo.createTimeEnd != null">
+                AND beb.create_time <![CDATA[ <= ]]> #{pageVo.createTimeEnd}
+            </if>
+            ${pageVo.params.dataScope}
+        </where>
+        GROUP BY beb.id
+        ORDER BY country_id
+    </select>
+
+    <select id="sources" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        DISTINCT customer_source as id,
+        customer_source_name as value
+        FROM bom_enquiry_base beb
+        LEFT JOIN bom_enquiry_handover_record behr on beb.id = behr.enquiry_id
+        <where>beb.delete_flag = 0 AND customer_source is not null
+            <if test="pageVo.orgId != null">
+                AND beb.org_id = #{pageVo.orgId}
+            </if>
+            <if test="pageVo.createTimeStart != null">
+                AND beb.create_time >= #{pageVo.createTimeStart}
+            </if>
+            <if test="pageVo.createTimeEnd != null">
+                AND beb.create_time <![CDATA[ <= ]]> #{pageVo.createTimeEnd}
+            </if>
+            ${pageVo.params.dataScope}
+        </where>
+        GROUP BY beb.id
+        ORDER BY country_id
+    </select>
+
+    <select id="handoverRecords" resultType="com.huake.erp.model.edm.vo.resp.BomEnquiryHandoverRecordsPageRespVo">
+        SELECT recipient_id, recipient_name, dispenser_name, dispenser_time
+        FROM bom_enquiry_handover_record
+        <where>enquiry_id = #{pageVo.enquiryId} AND org_id = #{pageVo.orgId}
+            <if test="pageVo.keyword != null and pageVo.keyword != ''">
+                AND (beb.recipient_name like concat('%', #{pageVo.keyword}, '%')
+                OR beb.dispenser_name like concat('%', #{pageVo.keyword}, '%'))
+            </if>
+        </where>
+        ORDER BY dispenser_time DESC
+    </select>
+
+    <update id="updateRecipientInfo">
+        update bom_enquiry_base
+        set recipient_id        = null,
+            recipient_name      = null,
+            recipient_dept_name = null
+        where id = #{id}
+    </update>
+</mapper>

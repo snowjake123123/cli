@@ -1,0 +1,671 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSaleInquirySheetMapper">
+
+    <resultMap id="baseResult" type="com.huake.erp.business.vo.resp.BizSaleInquirySheetRespVo">
+        <result column="inquiry_id" property="inquiryId" jdbcType="BIGINT"/>
+        <result column="sheet_code" property="sheetCode" jdbcType="VARCHAR"/>
+        <result column="sheet_time" property="sheetTime" jdbcType="TIMESTAMP"/>
+        <result column="sheet_status" property="sheetStatus" jdbcType="INTEGER"/>
+        <result column="customer_id" property="customerId" jdbcType="BIGINT"/>
+        <result column="customer_code" property="customerCode" jdbcType="VARCHAR"/>
+        <result column="customer_name" property="customerName" jdbcType="VARCHAR"/>
+        <result column="country_name" property="countryName" jdbcType="VARCHAR"/>
+        <result column="deal_status" property="dealStatus" jdbcType="VARCHAR"/>
+        <result column="customer_type" property="customerType" jdbcType="VARCHAR"/>
+        <result column="cn_name" property="businessName" jdbcType="VARCHAR"/>
+        <result column="trace_status" property="traceStatus" jdbcType="VARCHAR"/>
+        <result column="trace_status_name" property="traceStatusName" jdbcType="VARCHAR"/>
+        <result column="customer_level" property="customerLevel" jdbcType="INTEGER"/>
+        <result column="business_type_name" property="businessName" jdbcType="INTEGER"/>
+        <result column="create_by" property="createBy" jdbcType="BIGINT"/>
+        <result column="create_name" property="createName" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="need_description" property="needDescription" jdbcType="VARCHAR"/>
+        <result column="inquiry_product_id" property="inquiryProductId" jdbcType="VARCHAR"/>
+        <result column="prepared_by" property="preparedBy" jdbcType="BIGINT"/>
+        <result column="prepared_name" property="preparedName" jdbcType="VARCHAR"/>
+        <result column="cooperation_by" property="cooperationBy" jdbcType="BIGINT"/>
+        <result column="lead_time" property="leadTime" jdbcType="TIMESTAMP"/>
+        <result column="chargeUserIds" property="chargeUserIds" jdbcType="VARCHAR"/>
+        <collection property="receivedByList" ofType="com.huake.erp.business.vo.resp.BizSaleInquirySheetReceiveRespVo">
+            <result column="user_id" property="userId" jdbcType="BIGINT"/>
+            <result column="real_name" property="realName" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <sql id="query_param">
+        <where>
+            <if test="sheetReqVo.keyword != null and sheetReqVo.keyword != ''">
+                AND ( temp.sheetCode like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.customerCode like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.customerName like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.customerShortName like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.countryName like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.creatorName like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.receivedName like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.preparedName like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.cooperationName like concat('%', #{sheetReqVo.keyword}, '%')
+                or temp.customerManager like concat('%', #{sheetReqVo.keyword}, '%')
+                or exists (
+                select 1
+                from biz_sale_inquiry_product bsip
+                where bsip.inquiry_id = temp.inquiryId
+                and bsip.pd_cn_name like concat('%', #{sheetReqVo.keyword}, '%')
+                )
+                )
+            </if>
+            <if test="sheetReqVo.sheetStatus != null and sheetReqVo.sheetStatus.size() > 0">
+                and temp.sheetStatus in
+                <foreach collection="sheetReqVo.sheetStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="sheetReqVo.dealStatus != null and sheetReqVo.dealStatus.size() > 0">
+                and temp.dealStatus in
+                <foreach collection="sheetReqVo.dealStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="sheetReqVo.advancedReqVo != null">
+                <if test="sheetReqVo.advancedReqVo.traceStatus != null">
+                    and temp.traceStatus = #{sheetReqVo.advancedReqVo.traceStatus}
+                </if>
+                <if test="sheetReqVo.advancedReqVo.customerType != null">
+                    and temp.customerType = #{sheetReqVo.advancedReqVo.customerType}
+                </if>
+                <if test="sheetReqVo.advancedReqVo.customerLevel != null">
+                    and temp.customerLevel = #{sheetReqVo.advancedReqVo.customerLevel}
+                </if>
+            </if>
+            <if test="sheetReqVo.startTime != null">
+                AND temp.createTime &gt;= #{sheetReqVo.startTime}
+            </if>
+            <if test="sheetReqVo.endTime != null">
+                AND temp.createTime &lt;= #{sheetReqVo.endTime}
+            </if>
+        </where>
+    </sql>
+
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.BizSaleInquirySheetPageVO">
+        SELECT  inquiryId,
+                sheetTime,
+                sheetCode,
+                sheetStatus,
+                customerId,
+                customerCode,
+                creatorName,
+                customerName,
+                createBy,
+                countryName,
+                dealStatus,
+                traceStatus,
+                traceStatusName,
+                customerLevel,
+                customerType,
+                businessType,
+                businessName,
+                receivedName,
+                createTime,
+                updateTime,
+                preparedBy,
+                preparedName,
+                cooperationName,
+                customerManager,
+                chargeUserIds,
+                cooperationBy,
+                quotationTimes,
+                customerShortName
+        FROM (SELECT
+                bsis.inquiry_id         AS inquiryId,
+                bsis.sheet_time         AS sheetTime,
+                bsis.sheet_code         AS sheetCode,
+                bsis.sheet_status       AS sheetStatus,
+                ccb.customer_id         AS customerId,
+                ccb.customer_code       AS customerCode,
+                su_creator.real_name    AS creatorName,
+                ccb.customer_name       AS customerName,
+                ccb.customer_short_name AS customerShortName,
+                bsis.create_by          AS createBy,
+                ccd.country_name        AS countryName,
+                ccb.deal_status         AS dealStatus,
+                ccb.trace_status        AS traceStatus,
+                ccb.trace_status_name   AS traceStatusName,
+                ccb.customer_level      AS customerLevel,
+                ccb.customer_type       AS customerType,
+                ccb.business_type       AS businessType,
+                ccb.business_type_name  AS businessName,
+        (SELECT
+        group_concat(distinct bb.real_name)
+        FROM biz_sale_inquiry_receive_relate aa
+        LEFT JOIN sys_user bb ON aa.user_id = bb.user_id
+        WHERE aa.inquiry_id = bsis.inquiry_id
+        GROUP BY aa.inquiry_id) AS receivedName,
+                bsis.create_time        AS createTime,
+                bsis.update_time        AS updateTime,
+                bsis.prepared_by        AS preparedBy,
+                bsis.prepared_name      AS preparedName,
+                bsis.cooperation_by     AS cooperationBy,
+                su_cooperation.real_name            AS cooperationName,
+                (SELECT
+                    GROUP_CONCAT(DISTINCT su.real_name)
+                 FROM crm_charge_user ccu2
+                 LEFT JOIN sys_user su ON ccu2.user_id = su.user_id
+                 WHERE ccu2.customer_id = bsis.customer_id
+                   AND ccu2.delete_flag = 0
+                 GROUP BY ccu2.customer_id) AS customerManager,
+                group_concat(ccu.user_id) as chargeUserIds,
+                (SELECT
+                     count(DISTINCT bir.pd_id, bir.supplier_id)
+                 FROM biz_inquiry_result bir
+        WHERE bir.sale_inquiry_id = bsis.inquiry_id) AS quotationTimes
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr ON bsis.inquiry_id = bsirr.inquiry_id
+        LEFT JOIN crm_customer_base ccb   ON bsis.customer_id = ccb.customer_id
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        LEFT JOIN crm_charge_user ccu ON bsis.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su_cooperation ON bsis.cooperation_by = su_cooperation.user_id
+        LEFT JOIN sys_user su_creator ON bsis.create_by = su_creator.user_id
+        WHERE bsis.delete_flag = 0
+        <if test="sheetReqVo.orgId != null">
+            AND bsis.org_id = #{sheetReqVo.orgId}
+        </if>
+        <if test="sheetReqVo.preparedIds != null and sheetReqVo.preparedIds.size() != 0">
+            AND bsis.prepared_by in
+            <foreach collection="sheetReqVo.preparedIds" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.cooperationIds != null and sheetReqVo.cooperationIds.size() != 0">
+            AND bsis.cooperation_by in
+            <foreach collection="sheetReqVo.cooperationIds" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.creatorIds != null and sheetReqVo.creatorIds.size() != 0">
+            AND bsis.create_by in
+            <foreach collection="sheetReqVo.creatorIds" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.customerManagerIds != null and sheetReqVo.customerManagerIds.size() != 0">
+            AND
+            (
+                ccu.user_id in
+                <foreach collection="sheetReqVo.customerManagerIds" item="id" index="index" open="(" close=")"
+                     separator=",">#{id}
+                </foreach>
+                <if test="sheetReqVo.customerManagerIds.contains(0L)">
+                    OR ccb.customer_status in (1, 2, 3)
+                </if>
+            )
+        </if>
+        <if test="sheetReqVo.sheetStatus != null and sheetReqVo.sheetStatus.size() > 0">
+            AND bsis.sheet_status IN
+            <foreach collection="sheetReqVo.sheetStatus" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="sheetReqVo.userIdsPermission != null and sheetReqVo.userIdsPermission.size() > 0">
+            and (
+            ccu.user_id in
+            <foreach collection="sheetReqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            or
+            bsis.prepared_by in
+            <foreach collection="sheetReqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            or
+            (
+            bsis.create_by in
+            <foreach collection="sheetReqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            and bsis.create_by != -1
+            )
+            <if test="sheetReqVo.userId != null">
+                or bsirr.user_id = #{sheetReqVo.userId}
+                or bsis.cooperation_by = #{sheetReqVo.userId}
+                or bsis.prepared_by = #{sheetReqVo.userId}
+            </if>)
+        </if>
+        GROUP BY bsis.inquiry_id, ccd.country_name
+        ) temp
+        <include refid="query_param"/>
+        ORDER BY temp.sheetStatus,
+        <if test="sheetReqVo.sortField != null and sheetReqVo.sortField != ''">
+            temp.${sheetReqVo.sortField} ${sheetReqVo.sortMark},
+        </if>
+        temp.updateTime DESC
+    </select>
+
+    <select id="findById" resultMap="baseResult">
+        select bsis.inquiry_id,
+               bsis.sheet_time,
+               bsis.sheet_code,
+               bsis.sheet_status,
+               ccb.customer_id,
+               ccb.customer_code,
+               ccb.customer_name,
+               ccd.country_name,
+               ccb.deal_status,
+               ccb.trace_status,
+               ccb.trace_status_name,
+               ccb.customer_level,
+               ccb.business_type_name,
+               ccb.customer_type,
+               sbd.cn_name,
+               bsis.create_by,
+               su2.real_name AS create_name,
+               bsis.create_time,
+               bsis.need_description,
+               bsis.prepared_by,
+               bsis.prepared_name,
+               bsis.cooperation_by,
+               su.user_id,
+               su.real_name,
+               bsis.lead_time,
+               (select group_concat(ccu2.user_id) from crm_charge_user ccu2 where bsis.customer_id = ccu2.customer_id) AS chargeUserIds
+        from biz_sale_inquiry_sheet bsis
+                 left join crm_customer_base ccb on bsis.customer_id = ccb.customer_id
+                 left join crm_customer_detail ccd on ccb.customer_id = ccd.customer_id
+                 left join (select base_data_id,
+                                   cn_name
+                            from m_base_data
+                            union all
+                            select base_data_id,
+                                   cn_name
+                            from sys_base_data) sbd on ccb.business_type = sbd.base_data_id
+                 left join biz_sale_inquiry_receive_relate bsirr on bsis.inquiry_id = bsirr.inquiry_id
+                 left join sys_user su on bsirr.user_id = su.user_id
+                 left join sys_user su2 on bsis.create_by = su2.user_id
+        where bsis.delete_flag = 0
+          and bsis.inquiry_id = #{id}
+          and bsis.org_id = #{orgId}
+    </select>
+
+
+    <update id="editBatchIds">
+        update biz_sale_inquiry_sheet
+        set sheet_status = #{statusReqVo.status}
+        where inquiry_id in
+        <foreach collection="statusReqVo.ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+
+    <select id="enquirers" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        bsis.prepared_by        AS id,
+        su3.real_name           AS value
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr ON bsis.inquiry_id = bsirr.inquiry_id
+        LEFT JOIN crm_customer_base ccb   ON bsis.customer_id = ccb.customer_id
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        LEFT JOIN crm_charge_user ccu ON bsis.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bsis.cooperation_by = su.user_id
+        LEFT JOIN sys_user su2 ON bsis.create_by = su2.user_id
+        LEFT JOIN sys_user su3 ON bsis.prepared_by = su3.user_id
+        WHERE bsis.delete_flag = 0
+        AND bsis.prepared_by IS NOT NULL
+        AND bsis.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null">
+            AND bsis.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bsis.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.advancedReqVo != null">
+            <if test="reqVo.advancedReqVo.traceStatus != null">
+                and ccb.trace_status = #{reqVo.advancedReqVo.traceStatus}
+            </if>
+            <if test="reqVo.advancedReqVo.customerType != null">
+                and ccb.customer_type = #{reqVo.advancedReqVo.customerType}
+            </if>
+            <if test="reqVo.advancedReqVo.customerLevel != null">
+                and ccb.customer_level = #{reqVo.advancedReqVo.customerLevel}
+            </if>
+        </if>
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            AND (
+            ccu.user_id IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            OR
+            bsis.prepared_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR
+            (
+            bsis.create_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            AND bsis.create_by != -1
+            )
+            <if test="reqVo.userId != null">
+                OR bsirr.user_id = #{reqVo.userId}
+                OR bsis.cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_name like concat('%', #{reqVo.keyword}, '%')
+            or ccd.country_name like concat('%', #{reqVo.keyword}, '%')
+            or su2.real_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.receive_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or su.real_name like concat('%', #{reqVo.keyword}, '%')
+            or exists(SELECT
+                        1
+                      FROM crm_charge_user ccu2
+                      LEFT JOIN sys_user su4 ON ccu2.user_id = su4.user_id
+                      WHERE ccu2.customer_id = bsis.customer_id
+                        AND ccu2.delete_flag = 0
+                        AND su4.real_name like concat('%', #{reqVo.keyword}, '%')))
+        </if>
+    </select>
+
+    <select id="funnelCooperation" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        bsis.cooperation_by             AS id,
+        su_cooperation.real_name        AS value
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr ON bsis.inquiry_id = bsirr.inquiry_id
+        LEFT JOIN crm_customer_base ccb   ON bsis.customer_id = ccb.customer_id
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        LEFT JOIN crm_charge_user ccu ON bsis.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su_cooperation ON bsis.cooperation_by = su_cooperation.user_id
+        LEFT JOIN sys_user su_creator ON bsis.create_by = su_creator.user_id
+        WHERE bsis.delete_flag = 0
+        AND bsis.cooperation_by IS NOT NULL
+        AND bsis.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null">
+            AND bsis.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bsis.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.advancedReqVo != null">
+            <if test="reqVo.advancedReqVo.traceStatus != null">
+                and ccb.trace_status = #{reqVo.advancedReqVo.traceStatus}
+            </if>
+            <if test="reqVo.advancedReqVo.customerType != null">
+                and ccb.customer_type = #{reqVo.advancedReqVo.customerType}
+            </if>
+            <if test="reqVo.advancedReqVo.customerLevel != null">
+                and ccb.customer_level = #{reqVo.advancedReqVo.customerLevel}
+            </if>
+        </if>
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            AND (
+            ccu.user_id IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            OR
+            bsis.prepared_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR
+            (
+            bsis.create_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            AND bsis.create_by != -1
+            )
+            <if test="reqVo.userId != null">
+                OR bsirr.user_id = #{reqVo.userId}
+                OR bsis.cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_name like concat('%', #{reqVo.keyword}, '%')
+            or ccd.country_name like concat('%', #{reqVo.keyword}, '%')
+            or su_creator.real_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.receive_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or su_cooperation.real_name like concat('%', #{reqVo.keyword}, '%')
+            or exists(SELECT
+            1
+            FROM crm_charge_user ccu2
+            LEFT JOIN sys_user su_charger ON ccu2.user_id = su_charger.user_id
+            WHERE ccu2.customer_id = bsis.customer_id
+            AND ccu2.delete_flag = 0
+            AND su_charger.real_name like concat('%', #{reqVo.keyword}, '%')))
+        </if>
+    </select>
+
+    <select id="funnelCreator" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        bsis.create_by              AS id,
+        su_creator.real_name        AS value
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr ON bsis.inquiry_id = bsirr.inquiry_id
+        LEFT JOIN crm_customer_base ccb   ON bsis.customer_id = ccb.customer_id
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        LEFT JOIN crm_charge_user ccu ON bsis.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su_cooperation ON bsis.cooperation_by = su_cooperation.user_id
+        LEFT JOIN sys_user su_creator ON bsis.create_by = su_creator.user_id
+        WHERE bsis.delete_flag = 0
+        AND bsis.create_by IS NOT NULL
+        AND bsis.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null">
+            AND bsis.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bsis.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.advancedReqVo != null">
+            <if test="reqVo.advancedReqVo.traceStatus != null">
+                and ccb.trace_status = #{reqVo.advancedReqVo.traceStatus}
+            </if>
+            <if test="reqVo.advancedReqVo.customerType != null">
+                and ccb.customer_type = #{reqVo.advancedReqVo.customerType}
+            </if>
+            <if test="reqVo.advancedReqVo.customerLevel != null">
+                and ccb.customer_level = #{reqVo.advancedReqVo.customerLevel}
+            </if>
+        </if>
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            AND (
+            ccu.user_id IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            OR
+            bsis.prepared_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR
+            (
+            bsis.create_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            AND bsis.create_by != -1
+            )
+            <if test="reqVo.userId != null">
+                OR bsirr.user_id = #{reqVo.userId}
+                OR bsis.cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_name like concat('%', #{reqVo.keyword}, '%')
+            or ccd.country_name like concat('%', #{reqVo.keyword}, '%')
+            or su_creator.real_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.receive_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or su_cooperation.real_name like concat('%', #{reqVo.keyword}, '%')
+            or exists(SELECT
+            1
+            FROM crm_charge_user ccu2
+            LEFT JOIN sys_user su_charger ON ccu2.user_id = su_charger.user_id
+            WHERE ccu2.customer_id = bsis.customer_id
+            AND ccu2.delete_flag = 0
+            AND su_charger.real_name like concat('%', #{reqVo.keyword}, '%')))
+        </if>
+    </select>
+
+    <select id="funnelCustomerManager" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        ifnull(us.user_id, 0)         AS id,
+        ifnull(us.real_name, '空')       AS value
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr ON bsis.inquiry_id = bsirr.inquiry_id
+        LEFT JOIN crm_customer_base ccb   ON bsis.customer_id = ccb.customer_id
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        LEFT JOIN crm_charge_user ccu ON bsis.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su_cooperation ON bsis.cooperation_by = su_cooperation.user_id
+        LEFT JOIN sys_user su_creator ON bsis.create_by = su_creator.user_id
+        LEFT JOIN sys_user us on us.user_id = ccu.user_id
+        WHERE bsis.delete_flag = 0
+        AND bsis.customer_id IS NOT NULL
+        AND bsis.org_id = #{reqVo.orgId}
+        <if test="reqVo.startTime != null">
+            AND bsis.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bsis.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.advancedReqVo != null">
+            <if test="reqVo.advancedReqVo.traceStatus != null">
+                and ccb.trace_status = #{reqVo.advancedReqVo.traceStatus}
+            </if>
+            <if test="reqVo.advancedReqVo.customerType != null">
+                and ccb.customer_type = #{reqVo.advancedReqVo.customerType}
+            </if>
+            <if test="reqVo.advancedReqVo.customerLevel != null">
+                and ccb.customer_level = #{reqVo.advancedReqVo.customerLevel}
+            </if>
+        </if>
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            AND (
+            ccu.user_id IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            OR
+            bsis.prepared_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR
+            (
+            bsis.create_by IN
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            AND bsis.create_by != -1
+            )
+            <if test="reqVo.userId != null">
+                OR bsirr.user_id = #{reqVo.userId}
+                OR bsis.cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_code like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_name like concat('%', #{reqVo.keyword}, '%')
+            or ccd.country_name like concat('%', #{reqVo.keyword}, '%')
+            or su_creator.real_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.receive_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or su_cooperation.real_name like concat('%', #{reqVo.keyword}, '%')
+            or exists(SELECT
+            1
+            FROM crm_charge_user ccu2
+            LEFT JOIN sys_user su_charger ON ccu2.user_id = su_charger.user_id
+            WHERE ccu2.customer_id = bsis.customer_id
+            AND ccu2.delete_flag = 0
+            AND su_charger.real_name like concat('%', #{reqVo.keyword}, '%')))
+        </if>
+        order by us.user_id
+    </select>
+
+    <select id="querySaleInquiryBySaleInquiryId"
+            resultType="com.huake.erp.business.entity.BizSaleInquirySheet">
+        SELECT DISTINCT bsis.*,
+                        bpips2.inquiry_id AS purInquiryId
+        FROM biz_sale_inquiry_product bsip
+                 JOIN biz_pur_inquiry_product_spu bpips1
+                      ON bsip.pur_inquiry_product_spu_id = bpips1.id
+                 JOIN biz_pur_inquiry_product_spu bpips2
+                      ON bpips1.inquiry_id = bpips2.inquiry_id
+                 JOIN biz_sale_inquiry_sheet bsis
+                      ON bsis.inquiry_id = bpips2.sale_inquiry_id
+        WHERE bsip.inquiry_id = #{id}
+    </select>
+    <select id="querySheetStatusByIds" resultType="java.lang.Integer">
+        SELECT DISTINCT
+        sheet_status
+        FROM biz_sale_inquiry_sheet
+        WHERE inquiry_id IN
+        <foreach item="id" collection="saleInquiryIds" separator="," open="(" close=")" index="">
+            #{id}
+        </foreach>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT
+            COUNT(DISTINCT bsis.inquiry_id) > 0
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr ON bsis.inquiry_id = bsirr.inquiry_id
+        LEFT JOIN crm_charge_user ccu ON bsis.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        <where>
+            <if test="sheetReqVo.orderId != null">
+                AND bsis.inquiry_id = #{sheetReqVo.orderId}
+            </if>
+            <if test="sheetReqVo.orgId != null">
+                AND bsis.org_id = #{sheetReqVo.orgId}
+            </if>
+            <include refid="permission"/>
+            and bsis.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="permission">
+        <if test="sheetReqVo.userIdsPermission != null and sheetReqVo.userIdsPermission.size() > 0">
+            and (
+                ccu.user_id in
+                <foreach collection="sheetReqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                    #{id}
+                </foreach>
+                or
+                bsis.prepared_by in
+                <foreach collection="sheetReqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                or
+                (
+                bsis.create_by in
+                <foreach collection="sheetReqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                and bsis.create_by != -1
+                )
+                <if test="sheetReqVo.userId != null">
+                    or bsirr.user_id = #{sheetReqVo.userId}
+                    or bsis.cooperation_by = #{sheetReqVo.userId}
+                    or bsis.prepared_by = #{sheetReqVo.userId}
+                </if>
+            )
+        </if>
+    </sql>
+</mapper>

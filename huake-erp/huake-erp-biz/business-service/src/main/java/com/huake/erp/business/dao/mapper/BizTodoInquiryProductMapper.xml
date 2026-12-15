@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizTodoInquiryProductMapper">
+
+    <sql id="common_where_sql">
+        AND bsis.sheet_status = 2
+        AND bsis.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bsis.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            bir.pur_prepared_by in
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            or bir.pur_prepared_by is null
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            or u.real_name like concat('%', #{reqVo.keyword}, '%')
+            or bir.pd_code like concat('%', #{reqVo.keyword}, '%')
+            or bir.pd_cn_name like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.BizTodoInquiryProductPageVo">
+        SELECT DISTINCT
+        bsip.id,
+        bsis.inquiry_id,
+        bsis.sheet_code,
+        bsis.prepared_name,
+        bsis.prepared_by,
+        group_concat(distinct d.dept_name) AS deptName,
+        bsis.need_description,
+            bsip.inquiry_time AS createTime,
+        bsip.pd_id,
+        bsip.pd_code,
+        bsip.pd_cn_name,
+        bsip.pd_cn_model,
+        bsip.specs_cn_name,
+        bsip.meter_unit_name,
+        bsip.pd_number,
+        bsip.pd_remark,
+        bsip.temp_file_obj_id
+        FROM biz_sale_inquiry_sheet bsis
+        INNER JOIN biz_sale_inquiry_product bsip ON bsip.inquiry_id = bsis.inquiry_id
+        AND bsip.is_generate_pur_inquiry = false
+        AND bsip.is_inquiry = true
+        LEFT JOIN biz_todo_inquiry_pur_prepared btipp ON btipp.sale_inquiry_product_id = bsip.id
+        LEFT JOIN sys_user su ON btipp.prepared_by = su.user_id
+        LEFT JOIN sys_user_dept sud ON bsis.prepared_by = sud.user_id
+        LEFT JOIN sys_dept d ON sud.dept_id = d.dept_id AND d.org_id = #{reqVo.orgId}
+        WHERE bsis.delete_flag = 0
+        AND bsis.sheet_status = 2
+        <if test="reqVo.orgId != null">
+            AND bsis.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (btipp.prepared_by IN
+            <foreach collection="reqVo.authUserIds" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            OR btipp.prepared_by IS NULL)
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            or su.real_name like concat('%', #{reqVo.keyword}, '%')
+            or bsip.pd_code like concat('%', #{reqVo.keyword}, '%')
+            or bsip.pd_cn_name like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.preparedIds != null and reqVo.preparedIds.size() > 0">
+            AND bsis.prepared_by in
+            <foreach collection="reqVo.preparedIds" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <choose>
+            <when test="reqVo.deptIsNull != null and reqVo.deptIsNull == true">
+                AND (d.dept_id IS NULL
+                    <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                        OR d.dept_id in
+                        <foreach collection="reqVo.deptIds" item="id" index="index" open="(" close=")" separator=",">
+                            #{id}
+                        </foreach>
+                    </if>
+                    )
+            </when>
+            <otherwise>
+                <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                    AND d.dept_id in
+                    <foreach collection="reqVo.deptIds" item="id" index="index" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+            </otherwise>
+        </choose>
+        GROUP BY bsip.id
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                order by
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        bsis.create_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by bsis.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <update id="editBatchIds">
+        update biz_sale_inquiry_sheet
+        set sheet_status = #{statusReqVo.status}
+        where inquiry_id in
+        <foreach collection="statusReqVo.ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+
+    <select id="funnelPrepared" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        ifnull(bsis.prepared_name,'空') AS value,
+        bsis.prepared_by AS id
+        FROM biz_sale_inquiry_sheet bsis
+        INNER JOIN biz_sale_inquiry_product bsip ON bsip.inquiry_id = bsis.inquiry_id
+        AND bsip.is_generate_pur_inquiry = false
+        AND bsip.is_inquiry = true
+        LEFT JOIN biz_todo_inquiry_pur_prepared btipp ON btipp.sale_inquiry_product_id = bsip.id
+        LEFT JOIN sys_user su ON btipp.prepared_by = su.user_id
+        <where>
+            bsis.delete_flag = 0
+            AND bsis.sheet_status = 2
+            <if test="reqVo.orgId != null">
+                AND bsis.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                AND (btipp.prepared_by IN
+                <foreach collection="reqVo.authUserIds" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                OR btipp.prepared_by IS NULL)
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+                or bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+                or su.real_name like concat('%', #{reqVo.keyword}, '%')
+                or bsip.pd_code like concat('%', #{reqVo.keyword}, '%')
+                or bsip.pd_cn_name like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+        </where>
+    </select>
+
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        d.dept_id AS id,
+        d.dept_name AS value
+        FROM biz_sale_inquiry_sheet bsis
+        INNER JOIN biz_sale_inquiry_product bsip ON bsip.inquiry_id = bsis.inquiry_id
+        AND bsip.is_generate_pur_inquiry = false
+        AND bsip.is_inquiry = true
+        LEFT JOIN biz_todo_inquiry_pur_prepared btipp ON btipp.sale_inquiry_product_id = bsip.id
+        LEFT JOIN sys_user su ON btipp.prepared_by = su.user_id AND su.org_id = bsis.org_id
+        LEFT JOIN sys_user_dept sud ON bsis.prepared_by = sud.user_id
+        LEFT JOIN sys_dept d ON sud.dept_id = d.dept_id AND d.org_id = bsis.org_id
+        <where> bsis.delete_flag = 0
+            AND bsis.sheet_status = 2
+            <if test="reqVo.orgId != null">
+                AND bsis.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                AND (btipp.prepared_by IN
+                <foreach collection="reqVo.authUserIds" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                OR btipp.prepared_by IS NULL)
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (bsis.prepared_name like concat('%', #{reqVo.keyword}, '%')
+                or bsis.sheet_code like concat('%', #{reqVo.keyword}, '%')
+                or su.real_name like concat('%', #{reqVo.keyword}, '%')
+                or bsip.pd_code like concat('%', #{reqVo.keyword}, '%')
+                or bsip.pd_cn_name like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+        </where>
+    </select>
+</mapper>

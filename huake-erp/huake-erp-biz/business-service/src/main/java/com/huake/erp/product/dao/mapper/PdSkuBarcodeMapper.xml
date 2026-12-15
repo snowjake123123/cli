@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdSkuBarcodeMapper">
+    <resultMap id="PageMap" type="com.huake.erp.product.vo.resp.PdBarcodePageRespVo">
+        <id column="barcode_id" property="barcodeId"/>
+        <result column="barcode" property="barcode"/>
+        <result column="symbology" property="symbology"/>
+        <result column="sku_code" property="skuCode"/>
+        <result column="package_id" property="packageId"/>
+        <result column="package_modes" property="packageModes"/>
+        <result column="package_unit" property="packageUnitName"/>
+        <result column="package_count" property="conversionRate"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result column="source_type" property="sourceType"/>
+        <result column="is_primary" property="primaryFlag"/>
+        <result column="status" property="status"/>
+        <result column="remark" property="remark"/>
+    </resultMap>
+
+    <select id="selectPageVo" resultMap="PageMap">
+        SELECT b.barcode_id, b.barcode, b.symbology,
+               sku.sku_pd_code sku_code, b.package_id,
+               p.package_modes, p.package_unit, p.package_count, p.meter_unit_name,
+               b.source_type, b.is_primary, b.status, b.remark
+        FROM pd_sku_barcode b
+        INNER JOIN pd_info_sku sku ON sku.sku_pd_id = b.sku_pd_id AND sku.org_id = #{orgId}
+        LEFT JOIN pd_package p ON p.package_id = b.package_id AND p.delete_flag = 0
+        <where>
+            b.delete_flag = 0 AND b.org_id = #{orgId} AND b.sku_pd_id = #{req.skuPdId}
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (b.barcode LIKE CONCAT('%', #{req.keyword}, '%') OR p.package_modes LIKE CONCAT('%', #{req.keyword}, '%'))
+            </if>
+            <if test="req.sourceTypes != null and req.sourceTypes.size() > 0">
+                AND b.source_type IN <foreach collection="req.sourceTypes" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="req.statuses != null and req.statuses.size() > 0">
+                AND b.status IN <foreach collection="req.statuses" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="req.isPrimary != null">
+                AND b.is_primary = #{req.isPrimary}
+            </if>
+        </where>
+        <!-- 按创建时间倒序：主条码切换、停启用、备注修改都会刷新 update_time，用 update_time 排序会导致行序随操作跳动 -->
+        ORDER BY b.create_time DESC, b.barcode_id DESC
+    </select>
+
+    <select id="selectSummary" resultType="com.huake.erp.product.vo.resp.PdBarcodeSummaryRespVo">
+        SELECT b.sku_pd_id,
+               COUNT(*) maintained_count,
+               SUM(CASE WHEN b.status = 0 THEN 1 ELSE 0 END) enabled_count,
+               COUNT(DISTINCT b.package_id) package_count,
+               SUM(CASE WHEN b.status = 1 THEN 1 ELSE 0 END) disabled_count
+        FROM pd_sku_barcode b
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId}
+          AND b.sku_pd_id = #{skuPdId}
+        GROUP BY b.sku_pd_id
+    </select>
+
+    <select id="selectBarcodeCounts" resultType="com.huake.erp.product.vo.resp.PdBarcodeSummaryRespVo">
+        SELECT b.sku_pd_id, COUNT(1) maintained_count
+        FROM pd_sku_barcode b
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId}
+          AND b.sku_pd_id IN
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">#{skuPdId}</foreach>
+        GROUP BY b.sku_pd_id
+    </select>
+
+    <select id="selectByBarcode" resultType="com.huake.erp.product.entity.PdSkuBarcode">
+        SELECT barcode_id, org_id, tenant_id, pd_id, sku_pd_id, package_id, barcode, symbology,
+               source_type, status, is_primary, primary_guard_key,
+               remark, disabled_reason, disabled_by, disabled_at,
+               delete_flag, create_time, update_by, create_by, update_time
+        FROM pd_sku_barcode
+        WHERE delete_flag = 0 AND org_id = #{orgId} AND barcode = #{barcode}
+        ORDER BY barcode_id DESC
+        LIMIT 1
+    </select>
+    <select id="selectPrimary" resultType="com.huake.erp.product.entity.PdSkuBarcode">
+        SELECT barcode_id, org_id, tenant_id, pd_id, sku_pd_id, package_id, barcode, symbology,
+               source_type, status, is_primary, primary_guard_key,
+               remark, disabled_reason, disabled_by, disabled_at,
+               delete_flag, create_time, update_by, create_by, update_time
+        FROM pd_sku_barcode
+        WHERE delete_flag = 0 AND org_id = #{orgId}
+          AND sku_pd_id = #{skuPdId} AND status = 0 AND is_primary = 1
+        ORDER BY update_time DESC, barcode_id DESC
+        LIMIT 1
+    </select>
+    <update id="clearPrimary">
+        UPDATE pd_sku_barcode SET is_primary = 0, primary_guard_key = NULL, update_time = NOW()
+        WHERE delete_flag = 0 AND org_id = #{orgId} AND sku_pd_id = #{skuPdId} AND status = 0 AND is_primary = 1
+    </update>
+    <select id="countByPackageIds" resultType="int">
+        SELECT COUNT(1) FROM pd_sku_barcode
+        WHERE delete_flag = 0 AND org_id = #{orgId}
+          AND package_id IN <foreach collection="packageIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="selectReferencedPackageIds" resultType="long">
+        SELECT DISTINCT package_id
+        FROM pd_sku_barcode
+        WHERE delete_flag = 0 AND org_id = #{orgId}
+          AND package_id IN <foreach collection="packageIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+</mapper>

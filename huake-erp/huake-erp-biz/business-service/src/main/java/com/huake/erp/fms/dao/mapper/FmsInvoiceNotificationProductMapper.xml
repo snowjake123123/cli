@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInvoiceNotificationProductMapper">
+
+
+    <insert id="insertBatch">
+        insert into fms_invoice_notification_product (pd_info_id, spu_snapshot_id, sku_snapshot_id, pd_cn_name,
+        unit_price, purchase_num,
+        order_price, invoice_unit_price, tax_rate_id, tax_rate,
+        tax_amount, price_tax, factory_num, invoice_id, id,
+        tenant_id,relate_order_id,is_tax,order_code,un_invoice_num,invoice_num, invoice_meter_unit_name
+        )
+        values
+        <if test="products !=null and products.size() >0">
+            <foreach collection="products" item="product" separator=",">
+                (
+                #{product.pdInfoId},
+                #{product.spuSnapshotId},
+                #{product.skuSnapshotId},
+                #{product.pdCnName},
+                #{product.unitPrice},
+                #{product.purchaseNum},
+                #{product.orderPrice},
+                #{product.invoiceUnitPrice},
+                #{product.taxRateId},
+                #{product.taxRate},
+                #{product.taxAmount},
+                #{product.priceTax},
+                #{product.factoryNum},
+                #{product.invoiceId},
+                #{product.id},
+                #{product.tenantId},
+                #{product.relateOrderId},
+                #{product.isTax},
+                #{product.orderCode},
+                #{product.unInvoiceNum},
+                #{product.invoiceNum},
+                #{product.invoiceMeterUnitName}
+                )
+            </foreach>
+        </if>
+    </insert>
+
+
+    <update id="batchUpdateSnapshotId">
+        <foreach collection="notificationProducts" item="updateProduct" separator=";">
+            UPDATE fms_invoice_notification_product
+            SET spu_snapshot_id = #{updateProduct.spuSnapshotId},
+            sku_snapshot_id = #{updateProduct.skuSnapshotId}
+            WHERE pd_info_id = #{updateProduct.pdInfoId}
+        </foreach>
+    </update>
+
+    <delete id="deleteByOrderIds">
+        delete from fms_invoice_notification_product
+        <where>
+            <choose>
+                <when test="orderIds != null and orderIds.size() > 0">
+                    invoice_id in
+                    <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+                        #{orderId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+
+    <select id="getListByInvoiceId" resultType="com.huake.erp.fms.entity.FmsInvoiceNotificationProduct">
+        select fp.pd_info_id,
+               fp.spu_snapshot_id,
+               fp.sku_snapshot_id,
+               fp.unit_price,
+               fp.purchase_num,
+               fp.order_price,
+               fp.invoice_unit_price,
+               fp.tax_rate_id,
+               fp.tax_rate,
+               fp.tax_amount,
+               fp.price_tax,
+               fp.factory_num,
+               fp.invoice_id,
+               fp.id,
+               fp.tenant_id,
+               fp.relate_order_id,
+               fp.is_tax,
+               fp.order_code,
+               fp.un_invoice_num,
+               fp.invoice_num,
+               fp.invoice_meter_unit_name,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpsk.sku_pd_id,
+               bpsk.sku_pd_code,
+               bpsk.replenish_specs,
+               if(fp.pd_cn_name is null, bpss.pd_cn_name, fp.pd_cn_name) as pd_cn_name,
+               bpss.pd_en_name,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol
+        from fms_invoice_notification_product fp
+                 left join biz_product_spu_snapshot bpss on fp.spu_snapshot_id = bpss.spu_snapshot_id
+                 left join biz_product_sku_snapshot bpsk on fp.sku_snapshot_id = bpsk.sku_snapshot_id
+        where fp.invoice_id = #{invoiceId}
+        order by fp.id
+    </select>
+
+    <select id="getAllTenantList" resultType="com.huake.erp.fms.entity.FmsInvoiceNotificationProduct">
+        select *
+        from fms_invoice_notification_product
+    </select>
+
+</mapper>
+

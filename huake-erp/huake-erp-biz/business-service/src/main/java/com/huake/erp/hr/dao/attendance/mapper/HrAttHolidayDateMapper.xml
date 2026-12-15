@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttHolidayDateMapper">
+
+    <!--
+      法定生成任务专用（Mapper 方法已声明忽略租户）：
+      租户隔离由条件中的 org_id 承担，写入时 tenant_id 由入参实体显式携带。
+    -->
+
+    <!-- 按版本行 + 日期性质查询明细（替代 MP 自带的 selectList） -->
+    <select id="selectByHolidayIdAndKind" resultType="com.huake.erp.hr.entity.attendance.HrAttHolidayDate">
+        SELECT id, holiday_id, holiday_date, date_kind, create_by, create_time, org_id, tenant_id
+        FROM hr_att_holiday_date
+        WHERE holiday_id = #{holidayId}
+          AND org_id = #{orgId}
+        <if test="dateKind != null">
+            AND date_kind = #{dateKind}
+        </if>
+        ORDER BY holiday_date ASC
+    </select>
+
+    <!-- 先删后插维护明细（替代 MP 自带的 delete） -->
+    <delete id="deleteByHolidayId">
+        DELETE FROM hr_att_holiday_date
+        WHERE holiday_id = #{holidayId}
+          AND org_id = #{orgId}
+    </delete>
+
+    <!-- 批量新增明细（替代 MP 自带的 saveBatch；id 由调用方显式生成） -->
+    <insert id="insertBatch">
+        INSERT INTO hr_att_holiday_date
+            (id, holiday_id, holiday_date, date_kind, create_by, create_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.holidayId}, #{item.holidayDate}, #{item.dateKind},
+             #{item.createBy, jdbcType=BIGINT}, #{item.createTime},
+             #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <resultMap id="effective_date" type="com.huake.erp.hr.entity.attendance.HrAttHolidayDate" autoMapping="true">
+        <result column="holiday_date" property="holidayDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+    </resultMap>
+    <select id="selectEffectiveDates" resultMap="effective_date">
+        SELECT d.id, d.holiday_id, d.holiday_date, d.date_kind, h.holiday_name, d.org_id, d.tenant_id
+        FROM hr_att_holiday_date d JOIN hr_att_holiday h ON h.id = d.holiday_id AND h.org_id = d.org_id
+        WHERE d.org_id = #{orgId} AND h.status = 0
+          <!-- 起止范围约束节假日及休息日期，调休上班日可在放假区间之外。 -->
+          AND (d.date_kind = 2 OR d.holiday_date BETWEEN h.start_date AND h.end_date)
+          AND d.holiday_date IN
+          <foreach collection="days" item="day" open="(" separator="," close=")">#{day}</foreach>
+        ORDER BY d.holiday_date, d.id
+    </select>
+</mapper>

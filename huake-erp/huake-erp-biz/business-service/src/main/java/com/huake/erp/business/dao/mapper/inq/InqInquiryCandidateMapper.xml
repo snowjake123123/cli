@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.inq.InqInquiryCandidateMapper">
+    <select id="mergeCandidates" resultType="com.huake.erp.business.vo.resp.inq.InqPurInquiryMergeCandidateRespVo">
+        SELECT t.inquiry_id, t.sheet_code, t.sheet_time, t.source, t.prepared_by, t.prepared_name,
+        t.source_order_id AS sourceOrderId, t.source_order_code AS sourceOrderCode,
+        t.quotation_status, t.sale_inquirer_name,
+        CASE WHEN t.source = 1 THEN 1 WHEN #{head.source} = 1 THEN 2 ELSE 3 END AS direction
+        FROM biz_inq_pur_inquiry_sheet t
+        WHERE t.delete_flag = 0 AND t.org_id = #{head.orgId} AND t.inquiry_id != #{head.inquiryId}
+        AND ((#{head.source} = 1 AND t.source = 3)
+        OR (#{head.source} = 3 AND ((t.source = 3 AND t.prepared_by = #{head.preparedBy})
+        OR (t.source = 1 AND t.sheet_status = 1))))
+        AND ((t.source = 3 AND (#{allFormal} = TRUE OR t.prepared_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>))
+        OR (t.source = 1 AND (#{allFormal} = TRUE
+        OR EXISTS(SELECT 1 FROM biz_inq_inquiry_person person WHERE person.pur_inquiry_id = t.inquiry_id AND
+        person.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>))))
+        AND EXISTS(SELECT 1 FROM biz_inq_sale_inquiry_product_spu p WHERE
+        (p.pur_inquiry_id = t.inquiry_id OR (t.source = 1 AND p.sale_inquiry_id = t.source_order_id))
+        AND (p.pd_id IS NOT NULL OR NULLIF(TRIM(p.pd_cn_name), '') IS NOT NULL
+        OR NULLIF(TRIM(p.pd_cn_model), '') IS NOT NULL OR NULLIF(TRIM(p.specs_cn_name), '') IS NOT NULL
+        OR NULLIF(TRIM(p.sale_remark), '') IS NOT NULL
+        OR EXISTS(SELECT 1 FROM sys_file_related pf WHERE pf.obj_id = p.inquiry_product_id AND pf.obj_type IN
+        (174,175,178,179,180))
+        OR EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_quotation pq WHERE pq.inquiry_id = t.inquiry_id
+        AND pq.pd_info_id = p.inquiry_product_id AND pq.spu_pd_type = 0
+        AND (pq.pd_number IS NOT NULL OR pq.supplier_id IS NOT NULL OR pq.sku_pd_id IS NOT NULL
+        OR pq.sale_guidance_price IS NOT NULL OR pq.purchase_guidance_price IS NOT NULL
+        OR pq.delivery_cycle IS NOT NULL OR pq.quotation_validity IS NOT NULL
+        OR NULLIF(TRIM(pq.meter_unit_name), '') IS NOT NULL OR NULLIF(TRIM(pq.factory_product_no), '') IS NOT NULL
+        OR NULLIF(TRIM(pq.purchase_remark), '') IS NOT NULL
+        OR EXISTS(SELECT 1 FROM sys_file_related qf WHERE qf.obj_id = pq.id AND qf.obj_type = 181)))))
+        <if test="query.source != null">
+            AND t.source = #{query.source}
+        </if>
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (t.sheet_code LIKE CONCAT('%', #{query.keyword}, '%') OR t.source_order_code LIKE CONCAT('%',
+            #{query.keyword}, '%')
+            OR (t.source = 1 AND (t.sale_inquirer_name LIKE CONCAT('%', #{query.keyword}, '%')
+            OR EXISTS(SELECT 1 FROM biz_inq_inquiry_person search_person
+            INNER JOIN sys_user search_user ON search_user.user_id = search_person.user_id AND search_user.delete_flag =
+            0
+            WHERE search_person.pur_inquiry_id = t.inquiry_id
+            AND search_user.real_name LIKE CONCAT('%', #{query.keyword}, '%')))))
+        </if>
+        ORDER BY t.sheet_time
+        <choose>
+            <when test="query.sheetDateSort != null and query.sheetDateSort == 1">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>
+        ,
+        t.inquiry_id
+        <choose>
+            <when test="query.sheetDateSort != null and query.sheetDateSort == 1">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>
+    </select>
+    <select id="candidatePeople" resultType="java.util.Map">
+        SELECT person.pur_inquiry_id AS inquiry_id, 'participant' AS person_type, u.real_name AS user_name
+        FROM biz_inq_inquiry_person person
+        INNER JOIN sys_user u ON u.user_id = person.user_id AND u.delete_flag = 0
+        WHERE person.pur_inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        UNION ALL
+        SELECT duty.inquiry_id, 'responsible' AS person_type, u.real_name AS user_name
+        FROM biz_inq_pur_inquiry_duty_relation duty
+        INNER JOIN sys_user u ON u.user_id = duty.user_id AND u.delete_flag = 0
+        WHERE duty.inquiry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY inquiry_id, person_type, user_name
+    </select>
+    <select id="recommendCandidates"
+            resultType="com.huake.erp.business.vo.resp.inq.InqPurInquiryMergedRecommendCandidateRespVo">
+        SELECT p.inquiry_product_id AS product_id, p.pd_id, p.pd_code, p.pd_cn_name, p.pd_cn_model,
+        p.specs_cn_name, p.meter_unit_name, p.is_quoted, p.merge_flag,
+        (SELECT COUNT(*) FROM biz_inq_pur_inquiry_product_quotation qc
+        WHERE qc.inquiry_id = p.pur_inquiry_id AND qc.pd_info_id = p.inquiry_product_id AND qc.spu_pd_type = 0) AS
+        quotation_count
+        FROM biz_inq_sale_inquiry_product_spu p
+        INNER JOIN biz_inq_sale_inquiry_product_spu parent ON parent.inquiry_product_id = #{query.parentProductId}
+        AND parent.pur_inquiry_id = p.pur_inquiry_id AND parent.is_quoted != 2
+        WHERE p.pur_inquiry_id = #{query.inquiryId} AND p.inquiry_product_id != parent.inquiry_product_id
+        AND p.merge_flag = 1 AND p.sale_intervened = 0 AND p.is_quoted != 2
+        AND p.is_inquired = 0
+        AND (p.pd_id IS NULL OR parent.pd_id IS NULL OR p.pd_id != parent.pd_id)
+        AND NOT EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_spu_recommend attached
+        WHERE attached.inquiry_id = p.pur_inquiry_id AND attached.inquiry_product_id = p.inquiry_product_id)
+        AND NOT EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_quotation q
+        INNER JOIN biz_inq_sale_inquiry_relation relation ON relation.inquiry_product_quotation_id = q.id
+        WHERE q.inquiry_id = #{query.inquiryId} AND q.pd_info_id = p.inquiry_product_id AND q.spu_pd_type = 0)
+        AND NOT EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_spu_recommend r WHERE r.inquiry_id = #{query.inquiryId}
+        AND r.inquiry_product_id = parent.inquiry_product_id AND r.pd_id = p.pd_id)
+        AND NOT EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_spu_recommend sr
+        WHERE sr.inquiry_id = #{query.inquiryId} AND sr.inquiry_product_id = p.inquiry_product_id
+        AND (sr.pd_id = p.pd_id OR sr.pd_id = parent.pd_id
+        OR EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_spu_recommend tr
+        WHERE tr.inquiry_id = #{query.inquiryId} AND tr.inquiry_product_id = parent.inquiry_product_id AND tr.pd_id =
+        sr.pd_id)
+        OR EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_spu_recommend sibling
+        WHERE sibling.inquiry_id = #{query.inquiryId} AND sibling.inquiry_product_id = p.inquiry_product_id
+        AND sibling.id != sr.id AND sibling.pd_id = sr.pd_id)))
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (p.pd_code LIKE CONCAT('%', #{query.keyword}, '%') OR p.pd_cn_name LIKE CONCAT('%', #{query.keyword},
+            '%')
+            OR p.pd_cn_model LIKE CONCAT('%', #{query.keyword}, '%'))
+        </if>
+        ORDER BY p.inquiry_product_id
+    </select>
+    <select id="unitWeights" resultType="java.util.Map">
+        <foreach collection="rows" item="row" separator=" UNION ALL ">
+            SELECT #{row.id} AS id,
+            HEX(WEIGHT_STRING(TRIM(CAST(#{row.meterUnitName} AS CHAR(64) CHARACTER SET utf8mb4))
+            COLLATE utf8mb4_0900_ai_ci)) AS unit_weight
+        </foreach>
+    </select>
+</mapper>

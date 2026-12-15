@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.common.dao.ArchiveChatRelationCrossMapper">
+
+    <!-- 跨库查询主关联WhatsApp数据 -->
+    <select id="selectMainChatData" resultType="com.huake.erp.common.entity.ArchiveMainChatRelation">
+        SELECT
+            -- 基础关联字段
+            c.serialized,
+            c.account_id,
+            ac.number,
+            acr.bill_type,
+            acr.bill_id,
+            acr.archive_contact_id,
+            sc.contact_name,
+            ac.account_type,
+            acr.chat_contact_id,
+            acr.chat_number,
+            -- 消息统计：非空消息数（排除空消息）
+            COUNT(
+                CASE
+                    WHEN m.type != 'reaction' AND m.type != 'gp2' AND m.type != 'revoked' AND m.type != 'broadcast_notification'
+                    AND m.timestamp >= UNIX_TIMESTAMP(DATE_SUB(#{targetDate}, INTERVAL 1 DAY))
+                    AND m.timestamp &lt; UNIX_TIMESTAMP(#{targetDate})
+                    THEN m.id
+                    ELSE NULL
+                END
+            ) AS message_count,
+            -- 最后一条消息（优先取文本消息，非文本显示类型）
+            CASE
+                WHEN MAX(m.timestamp) IS NOT NULL THEN
+                    (SELECT
+                        CASE WHEN sub.type = 'chat' THEN sub.body
+                            ELSE CONCAT('[', sub.type, '消息]') END
+                        FROM ${erp_chat}.message sub
+                        WHERE sub.account_id = c.account_id
+                            AND sub.chat_id = c.serialized
+                            AND sub.is_status = 0
+                            AND sub.timestamp >= UNIX_TIMESTAMP(DATE_SUB(#{targetDate}, INTERVAL 1 DAY))
+                            AND sub.timestamp &lt; UNIX_TIMESTAMP(#{targetDate})
+                    ORDER BY sub.timestamp DESC LIMIT 1)
+            ELSE '' END AS last_message,
+            -- 最后消息时间（Unix时间戳转datetime）
+            CASE
+                WHEN MAX(
+                    CASE
+                    WHEN m.timestamp >= UNIX_TIMESTAMP(DATE_SUB(#{targetDate}, INTERVAL 1 DAY))
+                        AND m.timestamp &lt; UNIX_TIMESTAMP(#{targetDate})
+                    THEN m.timestamp
+                        ELSE NULL
+                    END
+                ) IS NOT NULL THEN
+                FROM_UNIXTIME(MAX(
+                    CASE
+                    WHEN m.timestamp >= UNIX_TIMESTAMP(DATE_SUB(#{targetDate}, INTERVAL 1 DAY))
+                        AND m.timestamp &lt; UNIX_TIMESTAMP(#{targetDate})
+                    THEN m.timestamp
+                        ELSE NULL
+                END
+                ))
+                ELSE NULL
+            END AS last_message_time,
+            -- 联系人电话（优先取sys_contact的常用电话，无则用chat_number）
+            COALESCE(
+                (SELECT ctfv.value
+                 FROM contact_type_filed_value ctfv
+                 WHERE ctfv.contact_id = sc.contact_id
+                   AND ctfv.aux_name = 'phone'
+                   AND ctfv.tenant_id = acr.tenant_id
+                   AND ctfv.org_id = acr.org_id
+                 LIMIT 1),
+                acr.chat_number
+            ) AS phone,
+            -- 组织/租户字段
+            acr.org_id,
+            acr.tenant_id
+        FROM
+            -- 主关联表（筛选主关联WhatsApp）
+            archive_chat_relation acr
+        -- 关联客户联系人表（获取联系人名称）
+        LEFT JOIN sys_contact sc
+            ON acr.archive_contact_id = sc.contact_id
+            AND sc.tenant_id = acr.tenant_id
+            AND sc.org_id = acr.org_id
+            AND sc.delete_flag = 0 -- 未删除
+        -- 关联联系方式表（验证WhatsApp号码有效性）
+        LEFT JOIN contact_type_filed_value ctfv
+            ON sc.contact_id = ctfv.contact_id
+            AND ctfv.aux_name = 'whatsapp'
+            AND ctfv.value = acr.chat_number COLLATE utf8mb4_general_ci
+            AND ctfv.tenant_id = acr.tenant_id
+            AND ctfv.org_id = acr.org_id
+        -- 跨库关联聊天联系人表（匹配WhatsApp账号）
+        LEFT JOIN ${erp_chat}.contact c
+            ON c.number = acr.chat_number COLLATE utf8mb4_general_ci
+            AND c.contact_type = 'whatsapp'
+            AND c.delete_flag = 0 -- 未删除
+        LEFT JOIN ${erp_chat}.account ac
+            ON c.account_id = ac.id
+        -- 跨库关联消息表（统计消息）
+        LEFT JOIN ${erp_chat}.message m
+            ON m.account_id = c.account_id
+            AND m.chat_id = c.serialized
+            AND m.is_status = 0 -- 非状态消息
+            AND m.timestamp >= UNIX_TIMESTAMP(DATE_SUB(#{targetDate}, INTERVAL 1 DAY))
+            AND m.timestamp &lt; UNIX_TIMESTAMP(#{targetDate})
+        WHERE
+            -- 筛选条件
+            acr.bill_type IN (58,59,60,61) -- 仅支持4类档案
+        AND acr.is_primary_whatsapp = 1 -- 主关联
+        AND acr.chat_number != '' -- 非空账号
+        AND sc.contact_id IS NOT NULL -- 联系人存在
+        AND acr.tenant_id = #{tenantId}
+        AND acr.org_id = #{orgId}
+        AND acr.chat_contact_id = #{chatContactId}
+        -- 分组：按档案+联系人+WhatsApp账号分组
+        GROUP BY
+        acr.bill_type,
+        acr.bill_id,
+        acr.archive_contact_id,
+        sc.contact_name,
+        acr.chat_number,
+        acr.org_id,
+        acr.tenant_id,
+        c.account_id
+        HAVING message_count > 0
+        -- 排序：按最后消息时间倒序
+        ORDER BY last_message_time DESC
+    </select>
+    <select id="selectPrimaryChatContactIds" resultType="java.lang.Long">
+        SELECT chat_contact_id
+        FROM archive_chat_relation
+        WHERE tenant_id = #{tenantId}
+          AND org_id = #{orgId}
+          AND is_primary_whatsapp = 1
+          AND chat_contact_id IS NOT NULL
+        group by chat_contact_id
+    </select>
+    <select id="selectEarliestMessageDateByChatContactId" resultType="java.time.LocalDate">
+        SELECT DATE(FROM_UNIXTIME(MIN(m.timestamp)))
+        FROM ${erp_chat}.message m
+            LEFT JOIN ${erp_chat}.account a ON m.account_id = a.id
+            LEFT JOIN ${erp_chat}.contact c ON a.id = c.account_id
+        WHERE c.id = #{chatContactId}
+          AND m.timestamp IS NOT NULL
+    </select>
+
+</mapper>

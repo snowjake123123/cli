@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysContractMapper">
+    <sql id="contractColumns">
+        c.contract_id, c.contract_code, c.contract_name, c.contract_entity, c.contract_type,
+        c.agreement_date, c.bill_type, c.bill_id, c.bill_code, c.bill_source_create_by,
+        c.bill_source_create_name, c.remarks, c.org_id, c.create_by, c.create_time,
+        c.bill_date, c.signing_entity, c.prepared_by, c.submit_by, c.record_source,
+        c.contract_start_date, c.contract_end_date, c.archive_status, c.archived_by,
+        c.archived_time, c.deleted_by, c.deleted_time,
+        u.real_name AS create_name, pu.real_name AS prepared_name, su.real_name AS submit_name,
+        COALESCE(d.order_status, e.document_status, p.order_status, o.bill_status) AS bill_status,
+        COALESCE(d.flow_status, e.flow_state, p.flow_state, o.flow_status) AS bill_flow_state,
+        CASE WHEN c.bill_type = ${@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@EXPORT_ORDER.value} THEN COALESCE(e.code, c.bill_code) END AS commercial_invoice_no
+    </sql>
+    <sql id="contractJoins">
+        LEFT JOIN sys_user u ON c.create_by = u.user_id
+        LEFT JOIN sys_user pu ON c.prepared_by = pu.user_id
+        LEFT JOIN sys_user su ON c.submit_by = su.user_id
+        LEFT JOIN biz_domestic_order_base d ON c.contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value} AND c.bill_type = ${@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@DOMESTIC_ORDER.value}
+            AND c.bill_id = d.order_id AND c.org_id = d.org_id AND d.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+        LEFT JOIN biz_export_order_base e ON c.contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value} AND c.bill_type = ${@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@EXPORT_ORDER.value}
+            AND c.bill_id = e.id AND c.org_id = e.org_id AND e.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+        LEFT JOIN biz_purchase_order_base p ON c.contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value} AND c.bill_type = ${@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@PURCHASE_ORDER.value}
+            AND c.bill_id = p.order_id AND c.org_id = p.org_id AND p.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+        LEFT JOIN pm_outsourcing_order o ON c.contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value} AND c.bill_type = ${@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@OUTSOURCING_ORDER.value}
+            AND c.bill_id = o.order_id AND c.org_id = o.org_id AND o.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+    </sql>
+    <sql id="permission_sql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            AND (CASE WHEN c.contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value} THEN COALESCE(c.submit_by, c.prepared_by, c.create_by)
+                      ELSE COALESCE(c.prepared_by, c.create_by) END) IN
+            <foreach collection="reqVo.userIdsPermission" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+    </sql>
+    <sql id="whereCondition">
+        <include refid="permission_sql"/>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (c.contract_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR c.contract_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR c.bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR c.contract_entity LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.archiveStatus != null">AND c.archive_status = #{reqVo.archiveStatus}</if>
+        <choose>
+            <when test="reqVo.dateType == 1">
+                <if test="reqVo.createTimeStart != null">AND c.agreement_date &gt;= #{reqVo.createTimeStart}</if>
+                <if test="reqVo.createTimeEnd != null">AND c.agreement_date &lt;= #{reqVo.createTimeEnd}</if>
+            </when>
+            <when test="reqVo.dateType == 2">
+                <if test="reqVo.createTimeStart != null">AND c.create_time &gt;= #{reqVo.createTimeStart}</if>
+                <if test="reqVo.createTimeEnd != null">AND c.create_time &lt;= #{reqVo.createTimeEnd}</if>
+            </when>
+        </choose>
+        <if test="reqVo.contractStartDate != null">AND c.contract_end_date &gt;= #{reqVo.contractStartDate}</if>
+        <if test="reqVo.contractEndDate != null">AND c.contract_start_date &lt;= #{reqVo.contractEndDate}</if>
+        <if test="reqVo.billTypeList != null and reqVo.billTypeList.size() > 0">
+            AND (c.bill_type IN
+            <foreach collection="reqVo.billTypeList" item="type" open="(" close=")" separator=",">#{type}</foreach>
+            <if test="reqVo.billTypeList.contains(@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@NONE.value)">OR c.bill_type IS NULL</if>)
+        </if>
+        <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+            AND EXISTS (SELECT 1 FROM sys_contract_category_relation r WHERE r.contract_id = c.contract_id
+                AND r.category_id IN
+                <foreach collection="reqVo.categoryIdList" item="id" open="(" close=")" separator=",">#{id}</foreach>)
+        </if>
+    </sql>
+    <sql id="orderCondition">
+        ORDER BY
+        <if test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+            <foreach collection="reqVo.sorts" item="sort" separator="">
+                <choose>
+                    <when test="sort.sortKey == 'createTime'">c.create_time</when>
+                    <when test="sort.sortKey == 'contractStartDate'">c.contract_start_date</when>
+                    <when test="sort.sortKey == 'contractEndDate'">c.contract_end_date</when>
+                    <otherwise>c.agreement_date</otherwise>
+                </choose>
+                <choose><when test="sort.sortValue == 'ASC' or sort.sortValue == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>,
+            </foreach>
+        </if>
+        c.create_time DESC, c.contract_id DESC
+    </sql>
+    <select id="pageContract" resultType="com.huake.erp.model.system.vo.resp.ContractRespVo">
+        SELECT <include refid="contractColumns"/> FROM sys_contract c <include refid="contractJoins"/>
+        WHERE c.org_id = #{reqVo.orgId} AND c.contract_type = #{reqVo.contractType}
+        <choose><when test="reqVo.recycle == true">AND c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key}</when><otherwise>AND c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}</otherwise></choose>
+        <include refid="whereCondition"/><include refid="orderCondition"/>
+    </select>
+    <select id="selectContractDetail" resultType="com.huake.erp.model.system.vo.resp.ContractRespVo">
+        SELECT <include refid="contractColumns"/> FROM sys_contract c <include refid="contractJoins"/>
+        WHERE c.contract_id = #{contractId} AND c.org_id = #{orgId}
+          AND c.delete_flag IN (${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}, ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key})
+    </select>
+    <select id="selectContractByBill" resultType="com.huake.erp.model.system.vo.resp.ContractRespVo">
+        SELECT <include refid="contractColumns"/> FROM sys_contract c <include refid="contractJoins"/>
+        WHERE c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} AND c.contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value} AND c.org_id = #{reqVo.orgId}
+            AND c.bill_id = #{reqVo.billId}
+        <if test="reqVo.billType != null">AND c.bill_type = #{reqVo.billType}</if>
+        <include refid="permission_sql"/>
+        ORDER BY c.create_time DESC, c.contract_id DESC
+    </select>
+    <select id="selectBoundCategoryList" resultType="com.huake.erp.model.system.vo.resp.ContractCategoryRespVo">
+        SELECT DISTINCT cc.category_id, cc.category_code, cc.category_cn_name, cc.category_en_name,
+            cc.parent_id, cc.contract_type, cc.is_enabled AS enabled
+        FROM sys_contract_category cc
+        JOIN sys_contract_category_relation r ON cc.category_id = r.category_id
+        JOIN sys_contract c ON r.contract_id = c.contract_id
+        WHERE cc.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} AND cc.org_id = #{reqVo.orgId} AND c.org_id = #{reqVo.orgId}
+            AND c.contract_type = #{reqVo.contractType}
+        <choose><when test="reqVo.recycle == true">AND c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key}</when><otherwise>AND c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}</otherwise></choose>
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            AND (cc.category_cn_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR cc.category_en_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%'))
+        </if>
+        <include refid="whereCondition"/>
+        ORDER BY cc.category_id
+    </select>
+    <resultMap id="CategoryResultMap" type="com.huake.erp.model.system.vo.resp.ContractRespVo">
+        <id property="contractId" column="contract_id"/>
+        <collection property="categoryInfoList" ofType="com.huake.erp.model.system.vo.resp.ContractCategoryRespVo">
+            <id property="categoryId" column="category_id"/>
+            <result property="categoryCnName" column="category_cn_name"/>
+        </collection>
+    </resultMap>
+    <select id="selectCategoryByContractIds" resultMap="CategoryResultMap">
+        SELECT r.contract_id, r.category_id, c.category_cn_name
+        FROM sys_contract_category_relation r
+        JOIN sys_contract_category c ON r.category_id = c.category_id AND c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+        WHERE r.contract_id IN
+        <foreach collection="contractIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT COUNT(*) &gt; 0 FROM sys_contract c
+        WHERE c.contract_id = #{reqVo.orderId} AND c.org_id = #{reqVo.orgId} AND c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+        <include refid="permission_sql"/>
+    </select>
+    <sql id="entityColumns">
+        contract_id, contract_code, contract_name, contract_entity, contract_type, agreement_date,
+        bill_type, bill_id, bill_code, bill_source_create_by, bill_source_create_name, remarks,
+        org_id, delete_flag, create_by, create_time, update_by, update_time, tenant_id,
+        bill_date, signing_entity, prepared_by, submit_by, contract_start_date, contract_end_date,
+        archive_status, archived_by, archived_time, deleted_by, deleted_time, record_source
+    </sql>
+    <select id="selectIncludingDeleted" resultType="com.huake.erp.model.system.entity.SysContract">
+        SELECT <include refid="entityColumns"/> FROM sys_contract
+        WHERE contract_id = #{id} AND org_id = #{orgId}
+          AND delete_flag IN (${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}, ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key})
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <select id="selectBillContracts" resultType="com.huake.erp.model.system.entity.SysContract">
+        SELECT <include refid="entityColumns"/> FROM sys_contract
+        WHERE contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value} AND bill_type = #{billType} AND bill_id = #{billId} AND org_id = #{orgId}
+        ORDER BY contract_id FOR UPDATE
+    </select>
+    <select id="selectSourceBill" resultType="com.huake.erp.model.system.vo.resp.ContractSourceBillVo">
+        SELECT #{billType} AS bill_type,
+        <choose>
+            <when test="billType == @com.huake.erp.model.base.enums.BizSourceBillTypeEnum@DOMESTIC_ORDER.value">s.order_id AS bill_id, s.order_code AS bill_code, s.order_date AS bill_date,
+                s.customer_name AS contract_entity, s.order_status AS bill_status, s.flow_status AS flow_state,</when>
+            <when test="billType == @com.huake.erp.model.base.enums.BizSourceBillTypeEnum@EXPORT_ORDER.value">s.id AS bill_id, s.code AS bill_code, s.document_date AS bill_date,
+                s.customer_name AS contract_entity, s.document_status AS bill_status, s.flow_state,</when>
+            <when test="billType == @com.huake.erp.model.base.enums.BizSourceBillTypeEnum@PURCHASE_ORDER.value">s.order_id AS bill_id, s.order_code AS bill_code, s.order_date AS bill_date,
+                s.supplier_name AS contract_entity, s.order_status AS bill_status, s.flow_state,</when>
+            <otherwise>s.order_id AS bill_id, s.bill_code, s.bill_date,
+                s.supplier_name AS contract_entity, s.bill_status, s.flow_status AS flow_state,</otherwise>
+        </choose>
+        s.instance_id, s.prepared_by, s.prepared_name,
+        (SELECT org.org_name FROM sys_organization org WHERE org.org_id = s.org_id LIMIT 1) AS org_name,
+        (SELECT pe.user_id FROM pcs_hi_execution pe WHERE pe.form_id = #{billId}
+            AND pe.bill_type = #{billType} AND pe.org_id = s.org_id AND pe.is_enabled = 1
+            ORDER BY pe.start_time DESC, pe.id DESC LIMIT 1) AS submit_by
+        FROM
+        <choose>
+            <when test="billType == @com.huake.erp.model.base.enums.BizSourceBillTypeEnum@DOMESTIC_ORDER.value">biz_domestic_order_base</when>
+            <when test="billType == @com.huake.erp.model.base.enums.BizSourceBillTypeEnum@EXPORT_ORDER.value">biz_export_order_base</when>
+            <when test="billType == @com.huake.erp.model.base.enums.BizSourceBillTypeEnum@PURCHASE_ORDER.value">biz_purchase_order_base</when>
+            <otherwise>pm_outsourcing_order</otherwise>
+        </choose> s
+        WHERE s.org_id = #{orgId} AND s.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} AND
+        <choose><when test="billType == @com.huake.erp.model.base.enums.BizSourceBillTypeEnum@EXPORT_ORDER.value">s.id</when><otherwise>s.order_id</otherwise></choose> = #{billId}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <update id="changeState">
+        UPDATE sys_contract
+        <set>
+            <choose>
+                <when test="action == 'delete'">delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key}, deleted_by = #{userId}, deleted_time = NOW(),</when>
+                <when test="action == 'restore'">delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}, deleted_by = NULL, deleted_time = NULL,</when>
+                <when test="action == 'archive'">archive_status = 1, archived_by = #{userId}, archived_time = NOW(),</when>
+                <otherwise>archive_status = 0, archived_by = NULL, archived_time = NULL,</otherwise>
+            </choose>
+            update_by = #{userId}, update_time = NOW()
+        </set>
+        WHERE contract_id = #{id} AND org_id = #{orgId}
+        <choose>
+            <when test="action == 'restore'">AND delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key} AND archive_status = 0</when>
+            <when test="action == 'unarchive'">AND delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} AND archive_status = 1</when>
+            <otherwise>AND delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} AND archive_status = 0</otherwise>
+        </choose>
+    </update>
+    <update id="clearRecycle">
+        UPDATE sys_contract c
+        SET delete_flag = #{clearedFlag}, update_by = #{reqVo.userId}, update_time = NOW()
+        WHERE c.org_id = #{reqVo.orgId} AND c.contract_type = #{reqVo.contractType}
+          AND c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key}
+          AND c.archive_status = 0
+        <include refid="permission_sql"/>
+    </update>
+    <select id="selectMenuId" resultType="java.lang.Long">
+        SELECT menu_id FROM sys_menu WHERE permission = #{permission} AND delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} LIMIT 1
+    </select>
+    <select id="selectFixedCategory" resultType="java.lang.Long">
+        SELECT category_id FROM sys_contract_category WHERE org_id = #{orgId} AND contract_type = ${@com.huake.erp.model.base.enums.ContractTypeEnum@BUSINESS.value}
+            AND (category_code = #{code} OR category_code REGEXP #{codePattern})
+            AND delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} AND is_enabled = 1
+        ORDER BY CASE WHEN category_code = #{code} THEN 0 ELSE 1 END, category_id LIMIT 1
+    </select>
+</mapper>

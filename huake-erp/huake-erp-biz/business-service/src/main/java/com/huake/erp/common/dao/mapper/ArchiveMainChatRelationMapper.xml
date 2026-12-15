@@ -1,0 +1,433 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.common.dao.ArchiveMainChatRelationMapper">
+
+    <resultMap id="ListVoMap" type="com.huake.erp.common.entity.ArchiveMainChatListVo">
+        <result column="id" property="id"/>
+        <result column="last_message_time" property="lastMessageTime"/>
+        <result column="contact_name" property="contactName"/>
+        <result column="archive_contact_id" property="contactId"/>
+        <result column="message_count" property="messageCount"/>
+        <result column="last_message" property="lastMessage"/>
+        <result column="account_type" property="accountType"/>
+        <result column="chat_number" property="chatNumber"/>
+        <result column="phone" property="phone"/>
+        <result column="account_id" property="accountId"/>
+        <result column="serialized" property="serialized"/>
+        <result column="number" property="number"/>
+        <result column="display_name" property="displayName"/>
+        <result column="charge_user_names" property="chargeUserNames"/>
+    </resultMap>
+
+    <!-- 分页查询 -->
+    <select id="selectPageList" resultMap="ListVoMap">
+        select
+        amcr.id,
+        amcr.account_id,
+        amcr.archive_contact_id,
+        amcr.serialized,
+        a.number ,
+        a.display_name ,
+        -- 关联子查询获取拼接后的分管人名称
+        IFNULL(charge_group.charge_user_names, '') as charge_user_names,
+        amcr.last_message_time,
+        amcr.contact_name,
+        amcr.message_count,
+        amcr.last_message,
+        amcr.account_type,
+        amcr.chat_number,
+        amcr.phone
+        from
+        archive_main_chat_relation amcr
+        left join ${erp_chat}.account a on amcr.account_id =a.id -- 关联沟通账号分管人表
+        left join (
+        -- 子查询：按account_id分组，拼接分管人名称
+        select
+        ac.account_id,
+        GROUP_CONCAT(DISTINCT su.real_name SEPARATOR ',') as charge_user_names
+        from
+        ${erp_chat}.account_charge ac
+        left join sys_user su on ac.charge_user_id = su.user_id
+        and ac.tenant_id = su.tenant_id -- 租户隔离
+        group by
+        ac.account_id -- 按账号ID分组聚合
+        ) charge_group on amcr.account_id = charge_group.account_id
+        WHERE 1=1
+        <if test="searchVo.numberList != null and searchVo.numberList.size() > 0">
+            AND amcr.number in
+            <foreach collection="searchVo.numberList" item="num" open="(" separator=","
+                     close=")">
+                #{num}
+            </foreach>
+        </if>
+        <if test="searchVo.contactName != null and searchVo.contactName != ''">
+            AND amcr.contact_name LIKE CONCAT('%',#{searchVo.contactName},'%')
+        </if>
+        <if test="searchVo.tenantId != null and searchVo.tenantId != ''">
+            AND amcr.tenant_id = #{searchVo.tenantId}
+        </if>
+        <if test="searchVo.orgId != null and searchVo.orgId != ''">
+            AND amcr.org_id = #{searchVo.orgId}
+        </if>
+        <if test="searchVo.contactId != null and searchVo.contactId != ''">
+            AND amcr.archive_contact_id = #{searchVo.contactId}
+        </if>
+        <if test="searchVo.accountType != null and searchVo.accountType != ''">
+            AND amcr.account_type = #{searchVo.accountType}
+        </if>
+        <if test="searchVo.chatNumber != null and searchVo.chatNumber != ''">
+            AND a.number LIKE CONCAT('%',#{searchVo.chatNumber},'%')
+        </if>
+        <if test="searchVo.billType != null">
+            AND amcr.bill_type = #{searchVo.billType}
+        </if>
+        <if test="searchVo.billId != null">
+            AND amcr.bill_id = #{searchVo.billId}
+        </if>
+        <if test="searchVo.keyword != null and searchVo.keyword != ''">
+            and (amcr.contact_name like concat('%', #{searchVo.keyword},'%')
+            or EXISTS (
+            SELECT 1 FROM ${erp_chat}.message m
+            WHERE
+            m.account_id = amcr.account_id
+            AND m.chat_id = amcr.serialized COLLATE utf8mb4_general_ci
+            AND m.body LIKE CONCAT('%', #{searchVo.keyword}, '%')
+            -- 新增：匹配last_message_time当天的消息（兼容last_message_time为NULL的场景）
+            AND (
+            amcr.last_message_time IS NULL
+            OR m.timestamp BETWEEN
+            UNIX_TIMESTAMP(DATE_FORMAT(amcr.last_message_time, '%Y-%m-%d 00:00:00'))
+            AND UNIX_TIMESTAMP(DATE_FORMAT(amcr.last_message_time, '%Y-%m-%d 23:59:59'))
+            )
+            )
+            )
+        </if>
+        <!-- 按消息内容搜索（关联message表） -->
+        <if test="searchVo.messageContent != null and searchVo.messageContent != ''">
+            AND EXISTS (
+            SELECT 1 FROM ${erp_chat}.message m
+            WHERE
+            -- 关联条件：同一个账号+同一个对话
+            m.account_id = amcr.account_id
+            AND m.chat_id = amcr.serialized COLLATE utf8mb4_general_ci
+            AND m.body LIKE CONCAT('%', #{searchVo.messageContent}, '%') -- 消息内容包含关键词
+            -- 新增：匹配last_message_time当天的消息（兼容last_message_time为NULL的场景）
+            AND (
+            amcr.last_message_time IS NULL
+            OR m.timestamp BETWEEN
+            UNIX_TIMESTAMP(DATE_FORMAT(amcr.last_message_time, '%Y-%m-%d 00:00:00'))
+            AND UNIX_TIMESTAMP(DATE_FORMAT(amcr.last_message_time, '%Y-%m-%d 23:59:59'))
+            )
+            )
+        </if>
+        group by number,DATE(amcr.last_message_time)
+        ORDER BY last_message_time DESC
+    </select>
+
+    <!-- 不分页查询 -->
+    <select id="selectListNoPage" resultMap="ListVoMap">
+        select
+        amcr.account_id,
+        amcr.archive_contact_id,
+        amcr.serialized,
+        a.number ,
+        a.display_name ,
+        IFNULL(charge_group.charge_user_names, '') as charge_user_names,
+        amcr.last_message_time,
+        amcr.contact_name,
+        amcr.message_count,
+        amcr.last_message,
+        amcr.account_type,
+        amcr.chat_number,
+        amcr.phone
+        from
+        archive_main_chat_relation amcr
+        left join ${erp_chat}.account a on amcr.account_id =a.id -- 关联沟通账号分管人表
+        left join (
+        -- 子查询：按account_id分组，拼接分管人名称
+        select
+        ac.account_id,
+        GROUP_CONCAT(DISTINCT su.real_name SEPARATOR ',') as charge_user_names
+        from
+        ${erp_chat}.account_charge ac
+        left join sys_user su on ac.charge_user_id = su.user_id
+        and ac.tenant_id = su.tenant_id -- 租户隔离
+        group by
+        ac.account_id -- 按账号ID分组聚合
+        ) charge_group on amcr.account_id = charge_group.account_id
+        WHERE 1=1
+        <if test="searchVo.numberList != null and searchVo.numberList.size() > 0">
+            AND amcr.number in
+            <foreach collection="searchVo.numberList" item="num" open="(" separator=","
+                     close=")">
+                #{num}
+            </foreach>
+        </if>
+        <if test="searchVo.contactName != null and searchVo.contactName != ''">
+            AND amcr.contact_name LIKE CONCAT('%',#{searchVo.contactName},'%')
+        </if>
+        <if test="searchVo.tenantId != null and searchVo.tenantId != ''">
+            AND amcr.tenant_id = #{searchVo.tenantId}
+        </if>
+        <if test="searchVo.orgId != null and searchVo.orgId != ''">
+            AND amcr.org_id = #{searchVo.orgId}
+        </if>
+        <if test="searchVo.contactId != null and searchVo.contactId != ''">
+            AND amcr.archive_contact_id = #{searchVo.contactId}
+        </if>
+        <if test="searchVo.accountType != null and searchVo.accountType != ''">
+            AND amcr.account_type = #{searchVo.accountType}
+        </if>
+        <if test="searchVo.chatNumber != null and searchVo.chatNumber != ''">
+            AND amcr.chat_number LIKE CONCAT('%',#{searchVo.chatNumber},'%')
+        </if>
+        <if test="searchVo.billType != null">
+            AND amcr.bill_type = #{searchVo.billType}
+        </if>
+        <if test="searchVo.billId != null">
+            AND amcr.bill_id = #{searchVo.billId}
+        </if>
+        <if test="searchVo.keyword != null and searchVo.keyword != ''">
+            and (amcr.contact_name like concat('%', #{searchVo.keyword},'%')
+            or amcr.account_type like concat('%', #{searchVo.keyword},'%')
+            or amcr.chat_number like concat('%', #{searchVo.keyword},'%')
+            )
+        </if>
+        group by number,DATE(amcr.last_message_time)
+        ORDER BY last_message_time DESC
+    </select>
+    <select id="selectListNoPageNoTenant" resultType="com.huake.erp.common.entity.ArchiveMainChatRelation">
+        SELECT id,account_id,archive_contact_id,serialized,number,last_message_time,contact_name,message_count,last_message,account_type,chat_number,phone
+        FROM archive_main_chat_relation
+        WHERE tenant_id = #{searchVo.tenantId} AND org_id = #{searchVo.orgId}
+        <if test="searchVo.contactName != null and searchVo.contactName != ''">
+            AND contact_name LIKE CONCAT('%',#{searchVo.contactName},'%')
+        </if>
+        <if test="searchVo.contactId != null and searchVo.contactId != ''">
+            AND archive_contact_id = #{searchVo.contactId}
+        </if>
+        <if test="searchVo.accountType != null and searchVo.accountType != ''">
+            AND account_type = #{searchVo.accountType}
+        </if>
+        <if test="searchVo.chatNumber != null and searchVo.chatNumber != ''">
+            AND chat_number LIKE CONCAT('%',#{searchVo.chatNumber},'%')
+        </if>
+        <if test="searchVo.billType != null">
+            AND bill_type = #{searchVo.billType}
+        </if>
+        <if test="searchVo.billId != null">
+            AND bill_id = #{searchVo.billId}
+        </if>
+        ORDER BY last_message_time DESC
+    </select>
+    <!-- 批量插入 -->
+    <insert id="batchInsert">
+        INSERT INTO archive_main_chat_relation(
+        serialized,account_id,number,bill_type,bill_id,archive_contact_id,contact_name,account_type,
+        chat_number,message_count,last_message,last_message_time,phone,chat_contact_id,
+        org_id,tenant_id
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.serialized},#{item.accountId},#{item.number},#{item.billType},#{item.billId},#{item.archiveContactId},#{item.contactName},#{item.accountType},
+            #{item.chatNumber},#{item.messageCount},#{item.lastMessage},#{item.lastMessageTime},#{item.phone},#{item.chatContactId},
+            #{item.orgId},#{item.tenantId}
+            )
+        </foreach>
+    </insert>
+
+    <!-- 删除当天数据 -->
+    <delete id="deleteTodayData">
+        DELETE
+        FROM archive_main_chat_relation
+        WHERE tenant_id = #{tenantId}
+          AND org_id = #{orgId}
+--         AND DATE(create_time) = CURDATE()
+    </delete>
+
+    <!-- 批量统计会话+账号的当日消息 -->
+    <select id="statDailyMessageBySerializedAndAccountId" resultType="com.huake.erp.common.entity.DailyMessageStatDTO">
+        SELECT
+        -- 主表ID（关联更新用）
+        main.id AS mainId,
+        main.serialized,
+        main.account_id AS accountId,
+        -- 统计当日非空消息数
+        COUNT(CASE
+        WHEN m.type != 'reaction' AND m.type != 'gp2' AND m.type != 'revoked' AND m.type != 'broadcast_notification'
+        AND m.timestamp >= UNIX_TIMESTAMP(DATE_FORMAT(main.last_message_time, '%Y-%m-%d 00:00:00'))
+        AND m.timestamp &lt; UNIX_TIMESTAMP(DATE_FORMAT(main.last_message_time, '%Y-%m-%d 23:59:59'))
+        THEN m.id END) AS dailyMessageCount,
+        -- 当日最后一条消息（子查询简化）
+        (SELECT
+        CASE WHEN sub.type = 'chat' THEN sub.body
+        ELSE CONCAT('[', sub.type, '消息]') END
+        FROM ${erp_chat}.message sub
+        WHERE sub.chat_id = main.serialized COLLATE utf8mb4_general_ci
+        AND sub.account_id = main.account_id
+        AND sub.timestamp >= UNIX_TIMESTAMP(DATE_FORMAT(main.last_message_time, '%Y-%m-%d 00:00:00'))
+        AND sub.timestamp &lt; UNIX_TIMESTAMP(DATE_FORMAT(main.last_message_time, '%Y-%m-%d 23:59:59'))
+        AND sub.is_status = 0
+        ORDER BY sub.timestamp DESC LIMIT 1) AS lastMessage,
+        -- 最后消息时间
+        FROM_UNIXTIME(MAX(CASE
+        WHEN m.timestamp >= UNIX_TIMESTAMP(DATE_FORMAT(main.last_message_time, '%Y-%m-%d 00:00:00'))
+        AND m.timestamp &lt; UNIX_TIMESTAMP(DATE_FORMAT(main.last_message_time, '%Y-%m-%d 23:59:59'))
+        THEN m.timestamp END)) AS lastMessageTime,
+        -- 主表汇总时间
+        main.create_time AS createTime
+        FROM archive_main_chat_relation main
+        -- 关联消息表（简化JOIN）
+        LEFT JOIN ${erp_chat}.message m
+        ON m.chat_id = main.serialized COLLATE utf8mb4_general_ci
+        AND m.account_id = main.account_id
+        AND m.is_status = 0
+        WHERE
+        -- 批量匹配serialized + account_id
+        <foreach collection="paramList" item="item" open="(" separator="OR" close=")">
+            (main.serialized = #{item.serialized} AND main.account_id = #{item.accountId})
+        </foreach>
+        AND main.tenant_id = #{tenantId}
+        AND main.org_id = #{orgId}
+        GROUP BY
+        main.id,
+        main.serialized,
+        main.account_id,
+        main.create_time
+        -- 仅返回有消息的记录
+        HAVING dailyMessageCount > 0
+    </select>
+
+
+    <!-- 统计主表数据对应的当日消息数/最后消息 -->
+    <select id="statDailyMessageByMainData" resultType="com.huake.erp.common.entity.DailyMessageStatDTO">
+        SELECT m.id                                                                      AS mainId,
+               m.serialized,
+               m.account_id                                                              AS accountId,
+               COUNT(me.id)                                                              AS dailyMessageCount,
+               -- 取当日最后一条消息（按时间倒序），非文本消息取类型作为摘要
+               CASE
+                   WHEN MAX(me.timestamp) IS NOT NULL THEN
+                       IF(me.type = 'chat', SUBSTRING_INDEX(GROUP_CONCAT(me.body ORDER BY me.timestamp DESC SEPARATOR ','), ',', 1), CONCAT('[', me.type, '消息]'))
+                   ELSE ''
+                   END                                                                   AS lastMessage,
+               -- 时间戳转datetime
+               IF(MAX(me.timestamp) IS NOT NULL, FROM_UNIXTIME(MAX(me.timestamp)), NULL) AS lastMessageTime,
+               m.create_time                                                             AS createTime
+        FROM archive_main_chat_relation m
+                 LEFT JOIN ${erp_chat}.message me
+                           ON m.serialized = me.chat_id COLLATE utf8mb4_general_ci
+                               AND m.account_id = me.account_id
+                               -- 匹配主表create_time当天的消息
+                               AND FROM_UNIXTIME(me.timestamp) BETWEEN DATE_FORMAT(m.create_time, '%Y-%m-%d 00:00:00') AND DATE_FORMAT(m.create_time, '%Y-%m-%d 23:59:59')
+        WHERE m.tenant_id = #{tenantId}
+          AND m.org_id = #{orgId}
+        GROUP BY m.id, m.serialized, m.account_id, m.create_time
+        HAVING dailyMessageCount > 0
+    </select>
+
+    <!-- 批量更新主表的消息统计字段 -->
+    <update id="batchUpdateDailyMessageStat">
+        UPDATE archive_main_chat_relation
+        SET message_count = CASE
+        <foreach collection="statList" item="item" separator="">
+            WHEN id = #{item.mainId} THEN #{item.dailyMessageCount}
+        </foreach>
+        END,
+        last_message = CASE
+        <foreach collection="statList" item="item" separator="">
+            WHEN id = #{item.mainId} THEN #{item.lastMessage}
+        </foreach>
+        END,
+        last_message_time = CASE
+        <foreach collection="statList" item="item" separator="">
+            WHEN id = #{item.mainId} THEN #{item.lastMessageTime}
+        </foreach>
+        END
+        WHERE id IN
+        <foreach collection="statList" item="item" open="(" separator="," close=")">
+            #{item.mainId}
+        </foreach>
+    </update>
+
+
+    <!-- 统计消息数 -->
+    <select id="countMessageBySerializedAndAccountId" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM ${erp_chat}.message m
+        WHERE m.chat_id = #{serialized}
+          AND m.account_id = #{accountId}
+          AND FROM_UNIXTIME(m.timestamp) BETWEEN #{startTime} AND #{endTime}
+          AND EXISTS (SELECT 1
+                      FROM archive_main_chat_relation r
+                      WHERE r.serialized = m.chat_id COLLATE utf8mb4_general_ci
+                        AND r.account_id = m.account_id
+                        AND r.tenant_id = #{tenantId}
+                        AND r.org_id = #{orgId})
+    </select>
+    <select id="selectLastArchiveDateByChatContactId" resultType="java.time.LocalDate">
+        SELECT DATE (MAX (create_time))
+        FROM archive_main_chat_relation
+        WHERE tenant_id = #{tenantId}
+          AND org_id = #{orgId}
+          AND chat_contact_id = #{chatContactId}
+    </select>
+    <!-- 根据用户ID查询分管的账号ID -->
+    <select id="selectAccountIdByUser" resultType="java.lang.Long">
+        SELECT ac.account_id
+        FROM ${erp_chat}.account_charge ac
+        WHERE ac.tenant_id = #{tenantId}
+          AND ac.org_id = #{orgId}
+          AND ac.account_id IS NOT NULL
+    </select>
+    <!-- 根据账号ID列表查询number -->
+    <select id="selectNumberByAccountIds" resultType="java.lang.String">
+        SELECT a.number
+        FROM ${erp_chat}.account a
+        WHERE a.id IN
+        <foreach collection="accountIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND a.delete_flag = 0  <!-- 只查询未删除的账号 -->
+        AND a.number IS NOT NULL  <!-- 过滤空号码 -->
+    </select>
+    <!-- 批量删除 -->
+    <delete id="batchDeleteByIds">
+        DELETE FROM archive_main_chat_relation
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <update id="updateForMigration">
+        UPDATE archive_main_chat_relation relation
+        join sys_contact contact on contact.contact_id = #{targetContactId}
+        SET relation.bill_id = #{targetBillId},
+        relation.archive_contact_id = #{targetContactId},
+        relation.contact_name = contact.contact_name
+        WHERE relation.bill_id = #{sourceBillId}
+        AND relation.bill_type = #{billType}
+        <if test="sourceContactId != null">
+            AND relation.archive_contact_id = #{sourceContactId}
+        </if>
+        AND relation.last_message_time &gt;= #{startTime}
+        AND relation.last_message_time &lt;= #{endTime}
+    </update>
+
+    <!-- 迁移预计数量统计（非精确值） -->
+    <select id="countForMigration" resultType="int">
+        select count(*) from (
+        SELECT relation.number, DATE(relation.last_message_time) as last_message_date
+        FROM archive_main_chat_relation relation
+        WHERE relation.bill_id = #{sourceBillId}
+          AND relation.bill_type = #{billType}
+        <if test="sourceContactId != null">
+            AND relation.archive_contact_id = #{sourceContactId}
+        </if>
+          AND relation.last_message_time &gt;= #{startTime}
+          AND relation.last_message_time &lt;= #{endTime}
+        group by relation.number, DATE(relation.last_message_time)
+        ) t
+    </select>
+</mapper>

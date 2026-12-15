@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmProductionRequisitionMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.pm.entity.PmProductionRequisition">
+        <id column="requisition_id" property="requisitionId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="bill_code" property="billCode" />
+        <result column="bill_date" property="billDate" />
+        <result column="bill_status" property="billStatus" />
+        <result column="source_order_id" property="sourceOrderId" />
+        <result column="order_freeze_status" property="orderFreezeStatus" />
+        <result column="requisition_type" property="requisitionType" />
+        <result column="requisition_status" property="requisitionStatus" />
+        <result column="picker_dept_id" property="pickerDeptId" />
+        <result column="picker_dept_name" property="pickerDeptName" />
+        <result column="instance_id" property="instanceId" />
+        <result column="flow_state" property="flowState" />
+        <result column="remarks" property="remarks" />
+        <result column="prepared_by" property="preparedBy" />
+        <result column="prepared_name" property="preparedName" />
+        <result column="picker_by" property="pickerBy" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id,
+        requisition_id, bill_code, bill_date, bill_status, order_id, order_freeze_status, requisition_type, instance_id, flow_state, remarks, prepared_by, prepared_name, cooperation_by, picker_by, org_id
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.pm.vo.resp.PmProductionRequisitionPageRespVo">
+        select
+            requisition.*,
+            ord.order_code as source_order_code, ord.sale_code, ord.prepared_name as source_bill_preparedName
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by
+        <if test="reqVo.billDateSort != null and reqVo.billDateSort == 'desc'">
+           requisition.bill_date desc,
+        </if>
+        <if test="reqVo.billDateSort != null and reqVo.billDateSort == 'asc'">
+           requisition.bill_date asc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'desc'">
+           requisition.create_time desc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'asc'">
+           requisition.create_time asc,
+        </if>
+        requisition.bill_status, requisition.update_time desc
+    </select>
+
+    <select id="getDetailByRequisitionId" resultType="com.huake.erp.pm.vo.resp.PMProductionRequisitionRespVo">
+        select
+            requisition.*,
+            ord.order_code as source_order_code,
+            ord.dept_name as production_dept_name,
+            ord.prepared_name as sourceBillPreparedName,
+            ord.sale_code,
+            ord.sale_create_name
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        <where>
+            and requisition.requisition_id = #{requisitionId}
+            and requisition.org_id = #{orgId}
+            and requisition.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct requisition.prepared_by user_id, ifnull(us.real_name, requisition.prepared_name) as real_name
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        left join sys_user us on requisition.prepared_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+    </select>
+
+    <select id="funnelSourcePrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ord.prepared_by user_id, ifnull(us.real_name, ord.prepared_name) as real_name
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        left join sys_user us on ord.prepared_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+    </select>
+
+    <select id="funnelPickerDept" resultType="com.huake.erp.user.entity.SysDept">
+        select
+        distinct ifnull(requisition.picker_dept_id,0) as dept_id, ifnull(dept.dept_name, requisition.picker_dept_name)
+        as dept_name
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        left join sys_dept dept on requisition.picker_dept_id = dept.dept_id
+        <where>
+            <include refid="base_query" />
+        </where>
+    </select>
+
+    <select id="funnelPicker" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(requisition.picker_by,0) as user_id, ifnull(us.real_name, '空') as real_name
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        left join sys_user us on requisition.picker_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+    </select>
+    <select id="funnelCooperation" resultType="com.huake.erp.user.entity.SysUser">
+        select
+            distinct ifnull(requisition.cooperation_by, '0') as user_id, ifnull(us.real_name, '空') as real_name
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        left join sys_user us on requisition.cooperation_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+    </select>
+    <select id="funnelCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(requisition.create_by, '0') as user_id, ifnull(us.real_name, '空') as real_name
+        from
+        pm_production_requisition requisition
+        inner join biz_production_order_base ord on requisition.source_order_id = ord.id
+        left join sys_user us on requisition.create_by = us.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from pm_production_requisition requisition
+        <where>
+            <if test="reqVo.orderId != null">
+                AND requisition.requisition_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND requisition.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            and requisition.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="base_query">
+        <if test="reqVo.orgId != null">
+            and requisition.org_id = #{reqVo.orgId}
+        </if>
+        <include refid="permission_sql" />
+        <if test="reqVo.startDate != null">
+            and requisition.bill_date >= #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            and requisition.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+        </if>
+        <if test="reqVo.billStatusList != null and reqVo.billStatusList.size() > 0">
+            and requisition.bill_status in
+            <foreach item="item" index="index" collection="reqVo.billStatusList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and requisition.prepared_by in
+            <foreach item="item" index="index" collection="reqVo.preparedByList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.sourceBillPreparedIdList != null and reqVo.sourceBillPreparedIdList.size() > 0">
+            and ord.prepared_by in
+            <foreach item="item" index="index" collection="reqVo.sourceBillPreparedIdList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            and requisition.create_by in
+            <foreach item="item" index="index" collection="reqVo.createByList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.requisitionStatusList != null and reqVo.requisitionStatusList.size() > 0">
+            and requisition.requisition_status in
+            <foreach item="item" index="index" collection="reqVo.requisitionStatusList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.pickerDeptIdList != null and reqVo.pickerDeptIdList.size() > 0">
+            and requisition.picker_dept_id in
+            <foreach item="item" index="index" collection="reqVo.pickerDeptIdList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.pickerByList != null and reqVo.pickerByList.size() > 0">
+            and requisition.picker_by in
+            <foreach item="item" index="index" collection="reqVo.pickerByList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.cooperationByList != null and reqVo.cooperationByList.size() > 0">
+            and (
+                requisition.cooperation_by in
+                <foreach item="item" index="index" collection="reqVo.cooperationByList" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+                <if test="reqVo.cooperationByList.contains(0L)">
+                    or requisition.cooperation_by is null
+                </if>
+            )
+        </if>
+        <if test="reqVo.flowStateList != null and reqVo.flowStateList.size() > 0">
+            and requisition.flow_state in
+            <foreach item="item" index="index" collection="reqVo.flowStateList" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+                requisition.bill_code like concat('%', #{reqVo.keyword}, '%')
+                or requisition.prepared_name like concat('%', #{reqVo.keyword}, '%')
+                or ord.order_code like concat('%', #{reqVo.keyword}, '%')
+                or ord.sale_code like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        and requisition.delete_flag = 0
+    </sql>
+
+    <sql id="permission_sql">
+        <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+            and (
+                (
+                    requisition.create_by in
+                    <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                        #{userId}
+                    </foreach>
+                    and requisition.create_by != -1
+                )
+                or requisition.prepared_by in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                or requisition.picker_by in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                <if test="reqVo.userId != null">
+                    or requisition.cooperation_by = #{reqVo.userId}
+                </if>
+            )
+        </if>
+    </sql>
+
+</mapper>

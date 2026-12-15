@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttLeaveTypeMapper">
+
+    <sql id="reference_scope">
+        tenant_id = #{tenantId} AND org_id = #{orgId}
+    </sql>
+    <sql id="reference_ids">
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </sql>
+    <select id="lockReferences" resultType="com.huake.erp.hr.entity.attendance.HrAttLeaveType">
+        /*FORCE_MASTER*/ SELECT * FROM hr_att_leave_type
+        WHERE <include refid="reference_scope"/> AND id IN <include refid="reference_ids"/>
+        ORDER BY id
+        <choose>
+            <when test="exclusive">FOR UPDATE</when>
+            <otherwise>FOR SHARE</otherwise>
+        </choose>
+    </select>
+    <select id="selectHistoricalReference" resultType="java.lang.Long">
+        SELECT leave_type_id FROM hr_att_leave_balance
+        WHERE <include refid="reference_scope"/> AND leave_type_id IN <include refid="reference_ids"/>
+        UNION ALL
+        SELECT leave_type_id FROM hr_att_leave_balance_log
+        WHERE <include refid="reference_scope"/> AND leave_type_id IN <include refid="reference_ids"/>
+        UNION ALL
+        SELECT leave_type_id FROM hr_att_leave
+        WHERE <include refid="reference_scope"/> AND leave_type_id IN <include refid="reference_ids"/>
+        UNION ALL
+        SELECT comp_leave_type_id FROM hr_att_overtime
+        WHERE <include refid="reference_scope"/> AND comp_leave_type_id IN <include refid="reference_ids"/>
+        LIMIT 1
+    </select>
+    <select id="selectOvertimeSnapshotReference" resultType="java.lang.Long">
+        SELECT s.leave_type_id
+        FROM hr_att_overtime o
+        JOIN JSON_TABLE(
+            CASE WHEN JSON_VALID(o.settlement_snapshot) THEN o.settlement_snapshot ELSE '{}' END,
+            '$.days[*]' COLUMNS(leave_type_id BIGINT PATH '$.compLeaveTypeId' NULL ON EMPTY NULL ON ERROR)
+        ) s ON s.leave_type_id IN <include refid="reference_ids"/>
+        WHERE o.tenant_id = #{tenantId} AND o.org_id = #{orgId}
+        LIMIT 1
+    </select>
+    <select id="selectOvertimeRuleReference" resultType="java.lang.Long">
+        SELECT comp_leave_type_id FROM hr_att_overtime_date_rule
+        WHERE <include refid="reference_scope"/> AND comp_leave_type_id IN <include refid="reference_ids"/>
+        LIMIT 1
+    </select>
+
+    <!--
+      分页查询字段：列表展示与排序所需（租户条件由拦截器统一处理）。
+      操作人为 -1 表示由系统写入，展示「系统创建」；写法参考 HrGradeChannelMapper.getPage。
+    -->
+    <sql id="record_columns">
+        t.id, t.leave_name, t.template_type, t.duration_unit, t.limit_flag, t.paid_flag,
+        t.status, t.create_by, t.update_time,
+        IF(t.create_by = -1, '系统创建', cu.real_name) AS create_name
+    </sql>
+
+    <!-- 分页基础条件：组织过滤 + keyword 模糊（假期名称） -->
+    <sql id="page_base_where">
+        t.org_id = #{reqVo.orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND t.leave_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+        </if>
+    </sql>
+
+    <!-- 静态漏斗多选过滤：模板类型/是否限额/状态（前端固定选项，无需漏斗接口） -->
+    <sql id="funnel_where">
+        <if test="reqVo.templateTypes != null and reqVo.templateTypes.size() > 0">
+            AND t.template_type IN
+            <foreach collection="reqVo.templateTypes" item="templateType" open="(" separator="," close=")">
+                #{templateType}
+            </foreach>
+        </if>
+        <if test="reqVo.limitFlags != null and reqVo.limitFlags.size() > 0">
+            AND t.limit_flag IN
+            <foreach collection="reqVo.limitFlags" item="limitFlag" open="(" separator="," close=")">
+                #{limitFlag}
+            </foreach>
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND t.status IN
+            <foreach collection="reqVo.statuses" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 分页查询假期类型（创建人姓名实时取 sys_user；默认按更新时间倒序） -->
+    <select id="selectLeavePage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttLeaveTypePageRespVo">
+        SELECT <include refid="record_columns"/>
+        FROM hr_att_leave_type t
+        LEFT JOIN sys_user cu ON cu.user_id = t.create_by
+        LEFT JOIN sys_user uu ON uu.user_id = t.update_by
+        WHERE <include refid="page_base_where"/>
+        <include refid="funnel_where"/>
+        <!-- 排序白名单：仅 updateTime / leaveName，方向只输出 ASC/DESC；未传或未命中白名单时回落默认排序 -->
+        ORDER BY
+        <if test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+            <foreach collection="reqVo.sorts" item="sort">
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                    t.update_time
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'leaveName'">
+                    t.leave_name
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+            </foreach>
+        </if>
+        t.update_time DESC, t.id DESC
+    </select>
+
+    <!-- 按名称统计（唯一性校验），租户条件由拦截器统一处理 -->
+    <select id="countByName" resultType="int">
+        SELECT COUNT(1) FROM hr_att_leave_type
+        WHERE org_id = #{orgId}
+          AND leave_name = #{leaveName}
+          <if test="excludeId != null">
+              AND id != #{excludeId}
+          </if>
+    </select>
+
+    <!-- 特殊类型唯一性统计：同组织同模板类型已有启用中记录数（PRD 3.4.14） -->
+    <select id="countEnabledSameTemplate" resultType="int">
+        SELECT COUNT(1) FROM hr_att_leave_type
+        WHERE org_id = #{orgId}
+          AND template_type = #{templateType}
+          AND status = 0
+          <if test="excludeId != null">
+              AND id != #{excludeId}
+          </if>
+    </select>
+
+    <!-- 批量查部门名称（适用人员条件回显，id=部门ID value=部门名称） -->
+    <select id="selectDeptNames" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT sd.dept_id AS id, sd.dept_name AS value
+        FROM sys_dept sd
+        WHERE sd.org_id = #{orgId}
+          AND sd.dept_id IN
+          <foreach collection="condValues" item="condValue" open="(" separator="," close=")">
+              #{condValue}
+          </foreach>
+    </select>
+
+    <!-- 批量查人员姓名（适用人员条件回显） -->
+    <select id="selectUserNames" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT su.user_id AS id, su.real_name AS value
+        FROM sys_user su
+        WHERE su.user_id IN
+          <foreach collection="condValues" item="condValue" open="(" separator="," close=")">
+              #{condValue}
+          </foreach>
+    </select>
+
+    <!-- 批量查角色名称（适用人员条件回显） -->
+    <select id="selectRoleNames" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT sr.role_id AS id, sr.role_name AS value
+        FROM sys_role sr
+        WHERE sr.role_id IN
+          <foreach collection="condValues" item="condValue" open="(" separator="," close=")">
+              #{condValue}
+          </foreach>
+    </select>
+
+    <!-- 按模板类型查询假期下拉（id=假期ID value=假期名称，未删除，id 升序） -->
+    <select id="selectDownListByTemplateType" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT t.id AS id, t.leave_name AS value
+        FROM hr_att_leave_type t
+        WHERE t.org_id = #{orgId}
+          AND t.template_type = #{templateType}
+        ORDER BY t.id ASC
+    </select>
+
+</mapper>

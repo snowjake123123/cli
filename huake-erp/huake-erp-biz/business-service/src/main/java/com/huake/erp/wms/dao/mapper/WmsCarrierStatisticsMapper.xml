@@ -1,0 +1,428 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsCarrierStatisticsMapper">
+
+    <!-- 有 ID 时保留承运商分管约束；无 ID 时仅使用单据自身权限，不能按同名档案推导授权。 -->
+    <sql id="carrierPermissionFilter">
+        <if test="req.userIdsPermission != null and req.userIdsPermission.size() > 0 and !req.userIdsPermission.contains(0L)">
+            AND (COALESCE(wsb.carrier_id, 0) &lt;= 0 OR EXISTS (
+                SELECT 1
+                FROM bp_charge_user bcu
+                WHERE bcu.obj_type = 1 AND bcu.org_id = #{req.orgId}
+                  AND bcu.obj_id = wsb.carrier_id
+                  AND bcu.user_id IN
+                <foreach collection="req.userIdsPermission" item="carrierPermissionUserId" open="(" close=")"
+                         separator=",">
+                    #{carrierPermissionUserId}
+                </foreach>
+            ))
+        </if>
+    </sql>
+
+    <!-- 普通筛选与权限为所有列表、明细、合计和漏斗共用；租户由拦截器注入。 -->
+    <sql id="baseWhere">
+        wsb.delete_flag = 0 AND wsb.bill_status = 3 AND wsb.org_id = #{req.orgId}
+        AND wsb.source_bill_type IN (9, 11, 25, 114, 116, 117)
+        <include refid="com.huake.erp.wms.dao.WmsSettlementBaseMapper.permission_sql">
+            <property name="permissionParam" value="req"/>
+        </include>
+        <include refid="carrierPermissionFilter"/>
+        <!-- 承运商可能关联多个分类，使用 EXISTS 避免重复统计金额、次数和重量。 -->
+        <if test="req.categoryIds != null and req.categoryIds.size() > 0">
+            AND wsb.carrier_id &gt; 0
+            AND EXISTS (
+                SELECT 1 FROM bp_category_correlation category_ref
+                INNER JOIN bp_category category ON category.category_id = category_ref.category_id
+                WHERE category_ref.obj_id = wsb.carrier_id AND category_ref.obj_type = 1
+                AND category.obj_type = 1 AND category.org_id = #{req.orgId} AND category.delete_flag = 0
+                AND category_ref.category_id IN
+                <foreach collection="req.categoryIds" item="categoryId" open="(" close=")" separator=",">
+                    #{categoryId}
+                </foreach>
+            )
+        </if>
+        <if test="req.startTime != null">
+            AND wsb.bill_date &gt;= #{req.startTime}
+        </if>
+        <if test="req.endTime != null">
+            AND wsb.bill_date &lt;= #{req.endTime}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (COALESCE(NULLIF(TRIM(carrier.carrier_name), ''), TRIM(wsb.carrier_name), '')
+                     LIKE CONCAT('%', #{req.keyword}, '%')
+                 OR carrier.carrier_code LIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        <if test="req.carrierId != null">
+            <choose>
+                <when test="req.carrierId > 0">
+                    AND wsb.carrier_id = #{req.carrierId}
+                </when>
+                <otherwise>
+                    AND COALESCE(wsb.carrier_id, 0) &lt;= 0
+                    AND COALESCE(TRIM(wsb.carrier_name), '') = #{req.carrierName}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="req.detailStartTime != null">
+            AND wsb.bill_date &gt;= #{req.detailStartTime}
+        </if>
+        <if test="req.detailEndTime != null">
+            AND wsb.bill_date &lt;= #{req.detailEndTime}
+        </if>
+        <if test="req.detailKeyword != null and req.detailKeyword != ''">
+            AND (wsb.bill_code LIKE CONCAT('%', #{req.detailKeyword}, '%')
+                 OR wsb.source_bill_code LIKE CONCAT('%', #{req.detailKeyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 只判断付款是否有效，不累计付款或红单金额。排除合并母单，避免已冲子单被母单兜回。 -->
+    <sql id="effectivePayment">
+        pay.delete_flag = 0 AND pay.bill_status = 3 AND pay.is_red_bill = 0
+        AND pay.org_id = #{req.orgId}
+        AND NOT EXISTS (
+            SELECT 1 FROM fms_payment_bill_merge_relation merge_ref
+            WHERE merge_ref.merge_bill_id = pay.bill_id
+        )
+        AND NOT (
+            COALESCE(pay.is_redReverse, 0) = 1
+            AND (
+                COALESCE(pay.red_flush_amount, 0) &gt;= COALESCE(pay.actually_amount, 0)
+                OR EXISTS (
+                    SELECT 1 FROM fms_payment_bill_base red
+                    WHERE red.red_source_bill_id = pay.bill_id
+                    AND red.is_red_bill = 1 AND red.delete_flag = 0 AND red.bill_status = 3
+                    AND red.org_id = #{req.orgId}
+                    GROUP BY red.red_source_bill_id
+                    HAVING -SUM(red.actually_amount) &gt;= pay.actually_amount
+                )
+            )
+        )
+    </sql>
+
+    <!-- 两条路径必须各自在同一张申请/报销单内同时满足行状态及付款完成条件。 -->
+    <sql id="paidCandidates">
+                SELECT app_line.relation_id AS settlement_id FROM fms_apply_bill_relation_order app_line
+                INNER JOIN fms_payment_apply_bill_base app ON app.bill_id = app_line.bill_id
+                WHERE app_line.relation_bill_type = 24 AND app_line.bill_type = 26
+                AND app_line.delete_flag = 0 AND COALESCE(app_line.is_cancel, 0) = 0
+                AND app_line.actual_payment_status = 1
+                AND app_line.org_id = #{req.orgId}
+                AND app.delete_flag = 0 AND app.bill_status = 3 AND app.org_id = #{req.orgId}
+                AND EXISTS (
+                    SELECT 1 FROM fms_payment_relation_bill payment_ref
+                    INNER JOIN fms_payment_bill_base pay ON pay.bill_id = payment_ref.bill_id
+                    WHERE payment_ref.relation_id = app.bill_id
+                    AND COALESCE(payment_ref.is_cancel, 0) = 0 AND pay.source_bill_type = 26
+                    AND <include refid="effectivePayment"/>
+                )
+            UNION
+                SELECT expense_line.source_bill_id AS settlement_id FROM fms_expense_apply_item expense_line
+                INNER JOIN fms_expense_apply expense ON expense.apply_id = expense_line.apply_id
+                WHERE expense_line.source_bill_type = 24
+                AND COALESCE(expense_line.is_cancel, 0) = 0 AND expense_line.actual_payment_status = 1
+                AND expense_line.org_id = #{req.orgId}
+                AND expense.delete_flag = 0 AND expense.apply_status = 3 AND expense.bill_type = 44
+                AND expense.org_id = #{req.orgId}
+                AND EXISTS (
+                    SELECT 1 FROM fms_payment_relation_bill payment_ref
+                    INNER JOIN fms_payment_bill_base pay ON pay.bill_id = payment_ref.bill_id
+                    WHERE payment_ref.relation_id = expense.apply_id
+                    AND COALESCE(payment_ref.is_cancel, 0) = 0 AND pay.source_bill_type = 44
+                    AND <include refid="effectivePayment"/>
+                )
+    </sql>
+
+    <!-- 同一包裹组可能关联多个产品，先按来源单据和组 ID 去重，再乘相同包裹份数累计。 -->
+    <sql id="factoryWeights">
+        SELECT refs.notice_id, SUM(parcel.gross_weight * COALESCE(parcel.parcel_group_copy_num, 0)) AS weight
+        FROM (
+            SELECT DISTINCT product.notice_id, relation.parcel_group_id
+            FROM biz_factory_invoice_product product
+            INNER JOIN biz_factory_invoice_order invoice ON invoice.notice_id = product.notice_id
+            INNER JOIN biz_factory_invoice_parcel_group_relation relation
+                ON relation.receipt_product_id = product.receipt_product_id
+            WHERE invoice.org_id = #{req.orgId} AND invoice.delete_flag = 0
+        ) refs
+        INNER JOIN biz_factory_invoice_packing_parcel_group parcel
+            ON parcel.parcel_group_id = refs.parcel_group_id
+        GROUP BY refs.notice_id
+    </sql>
+
+    <sql id="saleWeights">
+        SELECT refs.packing_id, SUM(parcel.gross_weight * COALESCE(parcel.parcel_group_copy_num, 0)) AS weight
+        FROM (
+            SELECT DISTINCT product.packing_id, relation.parcel_group_id
+            FROM wms_packing_product product
+            INNER JOIN wms_packing_base packing ON packing.packing_id = product.packing_id
+            INNER JOIN wms_packing_parcel_group_relation relation
+                ON relation.packing_product_id = product.packing_product_id
+            WHERE packing.org_id = #{req.orgId} AND packing.bill_status != 5
+        ) refs
+        INNER JOIN wms_packing_parcel_group parcel ON parcel.parcel_group_id = refs.parcel_group_id
+        GROUP BY refs.packing_id
+    </sql>
+
+    <sql id="outsourcingWeights">
+        SELECT parcel.packing_id, SUM(parcel.gross_weight * COALESCE(parcel.parcel_group_copy_num, 0)) AS weight
+        FROM pm_outsourcing_packing_parcel_group parcel
+        INNER JOIN pm_outsourcing_packing_base packing ON packing.order_id = parcel.packing_id
+        WHERE packing.org_id = #{req.orgId} AND packing.delete_flag = 0 AND packing.bill_status != 5
+        GROUP BY parcel.packing_id
+    </sql>
+
+    <!-- 费用只在这里按结算单聚合一次。缺失本位币时记录异常，不让 SUM 忽略后伪装完整金额。 -->
+    <sql id="feeAmounts">
+        SELECT line.settlement_id, COUNT(*) AS feeCount,
+               SUM(line.amount) AS amount,
+               SUM(line.bc_amount) AS baseAmount,
+               SUM(line.settlement_amount) AS settlementAmount,
+               SUM(line.bc_settlement_amount) AS baseSettlementAmount,
+               MAX(CASE WHEN line.amount IS NOT NULL AND line.bc_amount IS NULL THEN 1 ELSE 0 END) AS amountAnomaly,
+               MAX(CASE WHEN line.settlement_amount IS NOT NULL AND line.bc_settlement_amount IS NULL
+                        THEN 1 ELSE 0 END) AS settlementAnomaly
+        FROM wms_settlement_relate_orders line
+        INNER JOIN wms_settlement_base fee_base ON fee_base.settlement_id = line.settlement_id
+        WHERE fee_base.org_id = #{req.orgId} AND fee_base.delete_flag = 0 AND fee_base.bill_status = 3
+        GROUP BY line.settlement_id
+    </sql>
+
+    <!-- 单据粒度基础集：费用、重量预聚合后关联，付款仅作 EXISTS 判断，确保一张结算单一行。 -->
+    <sql id="settlementRows">
+        SELECT wsb.settlement_id AS settlementId,
+               CASE WHEN wsb.carrier_id &gt; 0 THEN wsb.carrier_id ELSE -99 END AS carrierId,
+               CASE WHEN wsb.carrier_id &gt; 0 THEN ''
+                    ELSE COALESCE(TRIM(wsb.carrier_name), '') END AS carrierGroupName,
+               carrier.carrier_code AS carrierCode,
+               COALESCE(NULLIF(TRIM(carrier.carrier_name), ''), TRIM(wsb.carrier_name), '') AS carrierName,
+               wsb.bill_code AS billCode, wsb.bill_date AS billDate,
+               wsb.source_bill_id AS sourceBillId, wsb.source_bill_code AS sourceBillCode,
+               wsb.source_bill_type AS sourceBillType, wsb.source_bill_type_name AS sourceBillTypeName,
+               COALESCE(NULLIF(plan.transport_id, 0), -99) AS transportId,
+               <choose>
+                   <when test="req.english == true">
+                       COALESCE(NULLIF(plan.transport_en_name, ''), plan.transport_name)
+                   </when>
+                   <otherwise>plan.transport_name</otherwise>
+               </choose> AS transportName,
+               COALESCE(NULLIF(wsb.settlement_method_id, 0), -99) AS settlementMethodId,
+               wsb.settlement_method_name AS settlementMethodName,
+               CASE WHEN wsb.is_factory_direct IS NULL THEN -99
+                    WHEN wsb.is_factory_direct = 1 THEN 1 ELSE 2 END AS shippingType,
+               NULLIF(wsb.currency_name, '') AS currency,
+               fee.amount,
+               CASE WHEN COALESCE(fee.amountAnomaly, 1) = 1 THEN NULL ELSE fee.baseAmount END AS baseAmount,
+               fee.settlementAmount,
+               CASE WHEN COALESCE(fee.settlementAnomaly, 1) = 1 THEN NULL
+                    ELSE fee.baseSettlementAmount END AS baseSettlementAmount,
+               COALESCE(fee.amountAnomaly, 1) AS amountAnomaly,
+               COALESCE(fee.settlementAnomaly, 1) AS settlementAnomaly,
+               CASE WHEN fee.feeCount IS NULL OR fee.amountAnomaly = 1 OR fee.settlementAnomaly = 1
+                    THEN 1 ELSE 0 END AS dataAnomaly,
+               CASE WHEN paid.settlement_id IS NOT NULL THEN 1 ELSE 3 END AS paymentStatus,
+               CASE WHEN wsb.source_bill_type = 11 THEN factory_weight.weight
+                    WHEN wsb.source_bill_type = 9 THEN sale_weight.weight
+                    WHEN wsb.source_bill_type = 114 THEN outsource_weight.weight
+                    ELSE NULL END AS transportWeight
+        FROM wms_settlement_base wsb
+        LEFT JOIN bp_carrier_archives_base carrier
+            ON carrier.carrier_id = wsb.carrier_id AND wsb.carrier_id &gt; 0 AND carrier.org_id = #{req.orgId}
+        LEFT JOIN biz_order_trans_plan plan ON plan.id = wsb.plan_id
+        LEFT JOIN (<include refid="feeAmounts"/>) fee ON fee.settlement_id = wsb.settlement_id
+        <!-- UNION 按结算单去重；WHERE 内 EXISTS 才能被当前租户插件完整遍历。 -->
+        LEFT JOIN (<include refid="paidCandidates"/>) paid ON paid.settlement_id = wsb.settlement_id
+        LEFT JOIN wms_entry_base entry_bill ON entry_bill.entry_id = wsb.source_bill_id
+            AND wsb.source_bill_type = 11 AND entry_bill.org_id = #{req.orgId} AND entry_bill.delete_flag = 0
+        LEFT JOIN (<include refid="factoryWeights"/>) factory_weight ON factory_weight.notice_id = entry_bill.notice_id
+        LEFT JOIN wms_outbound_delivery_base sale_bill ON sale_bill.bill_id = wsb.source_bill_id
+            AND wsb.source_bill_type = 9 AND sale_bill.org_id = #{req.orgId} AND sale_bill.delete_flag = 0
+        LEFT JOIN (<include refid="saleWeights"/>) sale_weight
+            ON sale_weight.packing_id = sale_bill.source_bill_id AND sale_bill.source_bill_type = 19
+        LEFT JOIN pm_outsourcing_outbound outsource_bill ON outsource_bill.outbound_id = wsb.source_bill_id
+            AND wsb.source_bill_type = 114 AND outsource_bill.org_id = #{req.orgId} AND outsource_bill.delete_flag = 0
+        LEFT JOIN (<include refid="outsourcingWeights"/>) outsource_weight
+            ON outsource_weight.packing_id = outsource_bill.source_order_id
+        WHERE <include refid="baseWhere"/>
+    </sql>
+
+    <!-- 列漏斗筛选单独维护，漏斗接口清空全部列筛选后同样复用基础范围与权限。 -->
+    <sql id="columnFilters">
+        <if test="(req.carrierIds != null and req.carrierIds.size() > 0)
+                  or (req.carrierNames != null and req.carrierNames.size() > 0)">
+            <trim prefix="AND (" suffix=")" prefixOverrides="OR">
+                <if test="req.carrierIds != null and req.carrierIds.size() > 0">
+                    OR r.carrierId IN
+                    <foreach collection="req.carrierIds" item="value" open="(" close=")" separator=",">#{value}</foreach>
+                </if>
+                <if test="req.carrierNames != null and req.carrierNames.size() > 0">
+                    OR (r.carrierId = -99 AND r.carrierGroupName IN
+                    <foreach collection="req.carrierNames" item="value" open="(" close=")" separator=",">#{value}</foreach>)
+                </if>
+            </trim>
+        </if>
+        <if test="req.transportIds != null and req.transportIds.size() > 0">
+            AND r.transportId IN
+            <foreach collection="req.transportIds" item="value" open="(" close=")" separator=",">#{value}</foreach>
+        </if>
+        <if test="req.settlementMethodIds != null and req.settlementMethodIds.size() > 0">
+            AND r.settlementMethodId IN
+            <foreach collection="req.settlementMethodIds" item="value" open="(" close=")" separator=",">#{value}</foreach>
+        </if>
+        <if test="req.sourceBillTypes != null and req.sourceBillTypes.size() > 0">
+            AND r.sourceBillType IN
+            <foreach collection="req.sourceBillTypes" item="value" open="(" close=")" separator=",">#{value}</foreach>
+        </if>
+        <if test="req.shippingTypes != null and req.shippingTypes.size() > 0">
+            AND r.shippingType IN
+            <foreach collection="req.shippingTypes" item="value" open="(" close=")" separator=",">#{value}</foreach>
+        </if>
+        <if test="req.currencies != null and req.currencies.size() > 0">
+            AND COALESCE(r.currency, '-99') IN
+            <foreach collection="req.currencies" item="value" open="(" close=")" separator=",">#{value}</foreach>
+        </if>
+        <if test="req.paymentStatuses != null and req.paymentStatuses.size() > 0">
+            AND r.paymentStatus IN
+            <foreach collection="req.paymentStatuses" item="value" open="(" close=")" separator=",">#{value}</foreach>
+        </if>
+    </sql>
+
+    <sql id="aggregateColumns">
+        COUNT(DISTINCT r.carrierId, r.carrierGroupName) AS carrierCount,
+        COUNT(*) AS transportCount,
+        CASE WHEN COALESCE(SUM(r.amountAnomaly), 0) &gt; 0 THEN NULL
+             WHEN COUNT(*) = 0 THEN 0 ELSE SUM(r.baseAmount) END AS baseAmount,
+        CASE WHEN COALESCE(SUM(r.settlementAnomaly), 0) &gt; 0 THEN NULL
+             WHEN COUNT(*) = 0 THEN 0 ELSE SUM(r.baseSettlementAmount) END AS baseSettlementAmount,
+        CASE WHEN COALESCE(SUM(CASE WHEN r.paymentStatus = 1 THEN r.settlementAnomaly ELSE 0 END), 0) &gt; 0
+             THEN NULL ELSE COALESCE(SUM(CASE WHEN r.paymentStatus = 1
+                                        THEN r.baseSettlementAmount ELSE 0 END), 0) END AS paidAmount,
+        CASE WHEN COALESCE(SUM(r.settlementAnomaly), 0) &gt; 0 THEN NULL
+             ELSE COALESCE(SUM(CASE WHEN r.paymentStatus = 3
+                              THEN r.baseSettlementAmount ELSE 0 END), 0) END AS unpaidAmount,
+        CASE WHEN COALESCE(SUM(r.settlementAnomaly), 0) &gt; 0 OR COUNT(*) = 0 THEN NULL
+             ELSE SUM(r.baseSettlementAmount) / COUNT(*) END AS averagePrice,
+        SUM(r.transportWeight) AS transportWeight,
+        COALESCE(SUM(r.dataAnomaly), 0) AS anomalyCount
+    </sql>
+
+    <!-- 按排序项优先级将 NULL 置后，数值相同后追加日期和结算单 ID 倒序。 -->
+    <sql id="listOrderBy">
+        <bind name="sortKeys" value="req.sorts == null ? null : req.sorts.{sortKey}"/>
+        <trim prefix="ORDER BY" suffixOverrides=",">
+            <if test="req.sorts != null and req.sorts.size() > 0">
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    (`${sort.sortKey}` IS NULL) ASC, `${sort.sortKey}` ${sort.sortValue}
+                </foreach>
+                ,
+            </if>
+            <if test="sortKeys == null or !sortKeys.contains('billDate')">
+                `billDate` DESC,
+            </if>
+            <if test="sortKeys == null or !sortKeys.contains('settlementId')">
+                `settlementId` DESC,
+            </if>
+        </trim>
+    </sql>
+
+    <select id="summaryPage" resultType="com.huake.erp.wms.vo.resp.WmsCarrierStatisticsSummaryRespVo">
+        <!-- 先完成聚合再排序，避免 IS NULL 表达式引用到组内原始行的同名字段。 -->
+        SELECT summary.carrierId, summary.carrierCode, summary.carrierName, summary.billDate, summary.settlementId,
+               summary.carrierCount, summary.transportCount, summary.baseAmount, summary.baseSettlementAmount,
+               summary.paidAmount, summary.unpaidAmount, summary.averagePrice, summary.transportWeight, summary.anomalyCount
+        FROM (
+            SELECT r.carrierId, MAX(r.carrierCode) AS carrierCode, MAX(r.latestCarrierName) AS carrierName,
+                   MAX(r.billDate) AS billDate, MAX(r.latestSettlementId) AS settlementId,
+                   <include refid="aggregateColumns"/>
+            FROM (
+                SELECT r.carrierId, r.carrierGroupName, r.carrierCode, r.billDate,
+                       r.baseAmount, r.baseSettlementAmount, r.paymentStatus, r.transportWeight,
+                       r.amountAnomaly, r.settlementAnomaly, r.dataAnomaly,
+                       <!-- ID 必须来自最新日期对应的结算单，不能独立取所有历史单据的最大 ID。 -->
+                       FIRST_VALUE(r.settlementId) OVER (
+                           PARTITION BY r.carrierId, r.carrierGroupName ORDER BY r.billDate DESC, r.settlementId DESC
+                       ) AS latestSettlementId,
+                       FIRST_VALUE(r.carrierName) OVER (
+                           PARTITION BY r.carrierId, r.carrierGroupName
+                           ORDER BY CASE WHEN r.carrierName = '' THEN 1 ELSE 0 END, r.billDate DESC, r.settlementId DESC
+                       ) AS latestCarrierName
+                FROM (<include refid="settlementRows"/>) r
+                <where><include refid="columnFilters"/></where>
+            ) r
+            GROUP BY r.carrierId, r.carrierGroupName
+        ) summary
+        <include refid="listOrderBy"/>
+    </select>
+
+    <select id="totals" resultType="com.huake.erp.wms.vo.resp.WmsCarrierStatisticsTotalsRespVo">
+        SELECT <include refid="aggregateColumns"/>
+        FROM (<include refid="settlementRows"/>) r
+        <where><include refid="columnFilters"/></where>
+    </select>
+
+    <select id="detailPage" resultType="com.huake.erp.wms.vo.resp.WmsCarrierStatisticsDetailRespVo">
+        SELECT r.settlementId, r.carrierId, r.billCode, r.billDate, r.sourceBillId, r.sourceBillCode,
+               r.sourceBillType, r.sourceBillTypeName, r.transportId, r.transportName,
+               r.settlementMethodId, r.settlementMethodName, r.shippingType,
+               r.amount, r.baseAmount, r.settlementAmount, r.baseSettlementAmount,
+               r.currency, r.paymentStatus, r.transportWeight, r.dataAnomaly
+        FROM (<include refid="settlementRows"/>) r
+        <where><include refid="columnFilters"/></where>
+        <include refid="listOrderBy"/>
+    </select>
+
+    <sql id="funnelValues">
+        SELECT DISTINCT
+        <choose>
+            <when test="req.funnelField == 'transport'">
+                CAST(r.transportId AS CHAR) AS value, r.transportName AS label
+            </when>
+            <when test="req.funnelField == 'settlement'">
+                CAST(r.settlementMethodId AS CHAR) AS value, r.settlementMethodName AS label
+            </when>
+            <when test="req.funnelField == 'source'">
+                CAST(r.sourceBillType AS CHAR) AS value, r.sourceBillTypeName AS label
+            </when>
+            <otherwise>
+                NULL AS value, NULL AS label
+            </otherwise>
+        </choose>
+        FROM (<include refid="settlementRows"/>) r
+        WHERE #{req.funnelField} IN ('transport', 'settlement', 'source')
+    </sql>
+
+    <select id="funnelPage" resultType="com.huake.erp.wms.vo.resp.WmsCarrierStatisticsFunnelRespVo">
+        SELECT f.value, MAX(f.label) AS label
+        FROM (<include refid="funnelValues"/>) f
+        <where>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                <choose>
+                    <when test="req.funnelField == 'source'">
+                        <choose>
+                            <when test="req.funnelMatchValues != null and req.funnelMatchValues.size() > 0">
+                                f.value IN
+                                <foreach collection="req.funnelMatchValues" item="value" open="(" close=")" separator=",">
+                                    #{value}
+                                </foreach>
+                            </when>
+                            <otherwise>1 = 0</otherwise>
+                        </choose>
+                    </when>
+                    <otherwise>
+                        (f.value != '-99' AND (f.label LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+                            OR f.value LIKE CONCAT('%', #{req.funnelKeyword}, '%')))
+                    </otherwise>
+                </choose>
+                <if test="req.funnelMatchNull == true">
+                    OR f.value = '-99'
+                </if>
+            </if>
+        </where>
+        GROUP BY f.value
+        ORDER BY CASE WHEN f.value = '-99' THEN 0
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            WHEN f.value IN
+            <foreach collection="req.funnelSorts" item="value" open="(" close=")" separator=",">#{value}</foreach>
+            THEN 1
+        </if>
+        ELSE 2 END, label ASC, f.value ASC
+    </select>
+</mapper>

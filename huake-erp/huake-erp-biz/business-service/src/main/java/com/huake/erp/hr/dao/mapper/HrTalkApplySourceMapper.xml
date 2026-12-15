@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrTalkApplySourceMapper">
+
+    <!-- 触发时间列由 include 静态指定：入职取审批完成时间，其余取提交时间，不接收请求参数。 -->
+    <sql id="hasAvailableGenerationRule">
+        AND EXISTS (
+            SELECT 1 FROM hr_talk_rule r
+            WHERE r.tenant_id = a.tenant_id
+              AND r.delete_flag = 0
+              AND r.enable_status = 1
+              AND r.id IN
+              <foreach collection="ruleIds" item="ruleId" open="(" separator="," close=")">#{ruleId}</foreach>
+              AND (r.enable_time IS NULL OR ${triggerTimeColumn} &gt;= r.enable_time)
+              AND NOT EXISTS (
+                  SELECT 1 FROM hr_talk_generate_record gr
+                  WHERE gr.tenant_id = r.tenant_id
+                    AND gr.org_id = r.org_id
+                    AND gr.rule_id = r.id
+                    AND gr.apply_id = CAST(a.id AS CHAR)
+                    AND gr.submit_time = ${triggerTimeColumn}
+                    AND gr.delete_flag = 0
+              )
+        )
+    </sql>
+
+    <!-- 入职申请以本次审批完成档案处理时间触发；优先关联本次新建档案，已有档案仍可匹配。 -->
+    <select id="listOnboardApplies" resultType="com.huake.erp.hr.vo.resp.HrTalkApplySourceVo">
+        SELECT
+            a.id,
+            a.employee_id AS employeeId,
+            a.employee_name,
+            a.talk_trigger_time AS triggerTime,
+            a.phone,
+            a.personal_email AS personalEmail,
+            a.id_type AS idType,
+            a.id_no AS idNo,
+            a.org_id,
+            a.tenant_id
+        FROM hr_employee_onboard_base a
+        WHERE a.tenant_id = #{tenantId}
+          AND a.delete_flag = 0
+          AND a.flow_status IN (1, 6)
+          AND a.onboard_status = 2
+          AND a.talk_trigger_time IS NOT NULL
+          <include refid="hasAvailableGenerationRule">
+              <property name="triggerTimeColumn" value="a.talk_trigger_time"/>
+          </include>
+          <if test="applyId != null">
+              AND a.id = #{applyId}
+          </if>
+    </select>
+
+    <!-- 转正申请单扫描：employee_id 直接可用 -->
+    <select id="listRegularApplies" resultType="com.huake.erp.hr.vo.resp.HrTalkApplySourceVo">
+        SELECT
+            a.id,
+            a.employee_id AS employeeId,
+            a.employee_name,
+            a.submit_time AS triggerTime,
+            a.org_id,
+            a.tenant_id
+        FROM hr_employee_regular_apply_base a
+        WHERE a.tenant_id = #{tenantId}
+          AND a.delete_flag = 0
+          AND a.flow_status IN (0, 1, 6)
+          AND a.submit_time IS NOT NULL
+          <include refid="hasAvailableGenerationRule">
+              <property name="triggerTimeColumn" value="a.submit_time"/>
+          </include>
+          <if test="applyId != null">
+              AND a.id = #{applyId}
+          </if>
+    </select>
+
+    <!-- 调动申请单扫描：调岗/晋升/降级全部触发（B1②），不区分 transfer_type -->
+    <select id="listTransferApplies" resultType="com.huake.erp.hr.vo.resp.HrTalkApplySourceVo">
+        SELECT
+            a.id,
+            a.employee_id AS employeeId,
+            a.employee_name,
+            a.submit_time AS triggerTime,
+            a.org_id,
+            a.tenant_id
+        FROM hr_employee_transfer_apply a
+        WHERE a.tenant_id = #{tenantId}
+          AND a.delete_flag = 0
+          AND a.flow_status IN (0, 1, 6)
+          AND a.submit_time IS NOT NULL
+          <include refid="hasAvailableGenerationRule">
+              <property name="triggerTimeColumn" value="a.submit_time"/>
+          </include>
+          <if test="applyId != null">
+              AND a.id = #{applyId}
+          </if>
+    </select>
+
+    <!-- 离职申请单扫描 -->
+    <select id="listLeaveApplies" resultType="com.huake.erp.hr.vo.resp.HrTalkApplySourceVo">
+        SELECT
+            a.id,
+            a.employee_id AS employeeId,
+            a.employee_name,
+            a.submit_time AS triggerTime,
+            a.org_id,
+            a.tenant_id
+        FROM hr_employee_leave_apply a
+        WHERE a.tenant_id = #{tenantId}
+          AND a.delete_flag = 0
+          AND a.flow_status IN (0, 1, 6)
+          AND a.submit_time IS NOT NULL
+          <include refid="hasAvailableGenerationRule">
+              <property name="triggerTimeColumn" value="a.submit_time"/>
+          </include>
+          <if test="applyId != null">
+              AND a.id = #{applyId}
+          </if>
+    </select>
+
+    <!-- 入职单档案匹配候选：按组织 + 三类匹配键取员工行（调用方内存比对 phone/email/idType+idNo，不限制员工状态） -->
+    <select id="matchOnboardEmployees" resultType="com.huake.erp.hr.vo.resp.HrTalkApplySourceVo">
+        SELECT DISTINCT
+            hefb.id AS employeeId,
+            hefb.phone,
+            hefb.personal_email AS personalEmail,
+            hc.id_type AS idType,
+            hc.id_no AS idNo,
+            hefb.org_id,
+            hefb.tenant_id
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_credential hc ON hefb.id = hc.employee_id
+        WHERE hefb.org_id IN
+        <foreach collection="orgIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+          AND (
+              hefb.phone IN
+              <foreach collection="phones" item="item" open="(" separator="," close=")">#{item}</foreach>
+              OR hefb.personal_email IN
+              <foreach collection="emails" item="item" open="(" separator="," close=")">#{item}</foreach>
+              OR hc.id_no IN
+              <foreach collection="idNos" item="item" open="(" separator="," close=")">#{item}</foreach>
+          )
+    </select>
+
+    <!-- 员工范围匹配行：部门仅来自档案部门岗位行，已删除/不存在的部门按无部门处理，不回退账号部门；
+         员工档案 join 工作信息 join 全部部门岗位行（每部门一行，B7 任一所属命中）；
+         员工三表无 delete_flag（存量表结构，不引用） -->
+    <select id="listEmployeeScopes" resultType="com.huake.erp.hr.vo.resp.HrTalkEmployeeScopeVo">
+        SELECT
+            hefb.id AS employeeId,
+            hefb.user_id AS userId,
+            hefb.employee_name AS employeeName,
+            hefj.employee_status AS employeeStatus,
+            hefj.employee_type AS employeeType,
+            sd.dept_id AS deptId,
+            sd.dept_name AS deptName,
+            hefdp.post_id AS postId,
+            hefdp.is_main AS isMain,
+            su.immediate_leader AS immediateLeader,
+            hefb.org_id,
+            hefb.tenant_id
+        FROM hr_employee_file_base hefb
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post hefdp ON hefb.id = hefdp.employee_id
+        LEFT JOIN sys_user su ON su.user_id = hefb.user_id AND su.delete_flag = 0
+        LEFT JOIN sys_dept sd ON hefdp.dept_id = sd.dept_id AND sd.delete_flag = 0
+        WHERE hefb.id IN
+        <foreach collection="employeeIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </select>
+</mapper>

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttShiftMapper">
+
+    <!--
+      分页查询字段：列表展示与排序所需；time_summary 由保存/修改时组装，直接读取。
+      操作人为 -1 表示由系统写入（组织初始化默认班次 = CommonConstants.SYSTEM_BY），
+      展示「系统创建」；写法参考 HrGradeChannelMapper.getPage（各自判断自己的字段）。
+    -->
+    <sql id="record_columns">
+        s.id, s.shift_name, v.date_type, v.shift_type, v.rest_in_work_flag, v.late_stay_flag,
+        v.work_minutes, v.time_summary, s.default_flag, s.create_by, s.update_time,
+        IF(s.create_by = -1, '系统创建', cu.real_name) AS create_name
+    </sql>
+
+    <!-- 分页基础条件：组织过滤 + keyword 模糊（班次名称或创建人姓名）；租户条件由拦截器统一处理 -->
+    <sql id="page_base_where">
+        s.org_id = #{reqVo.orgId} AND s.delete_flag = 0
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (s.shift_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR cu.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.scope != null">
+            <choose>
+                <when test="reqVo.scope == 1">
+                    AND s.create_by = #{reqVo.userId}
+                </when>
+                <otherwise>
+                    <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+                        ${reqVo.params.dataScope}
+                    </if>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 静态漏斗多选过滤：日期类型（前端固定选项，无需漏斗接口） -->
+    <sql id="funnel_where">
+        <if test="reqVo.dateTypes != null and reqVo.dateTypes.size() > 0">
+            AND v.date_type IN
+            <foreach collection="reqVo.dateTypes" item="dateType" open="(" separator="," close=")">
+                #{dateType}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 分页查询班次（创建人姓名实时取 sys_user；未传排序时默认更新时间倒序） -->
+    <select id="selectShiftPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttShiftPageRespVo">
+        SELECT <include refid="record_columns"/>
+        FROM hr_att_shift s
+        <include refid="latest_version_join"/>
+        LEFT JOIN sys_user cu ON cu.user_id = s.create_by
+        LEFT JOIN sys_user uu ON uu.user_id = s.update_by
+        WHERE <include refid="page_base_where"/>
+        <include refid="funnel_where"/>
+        <!-- 排序白名单：仅 updateTime / createTime / shiftName，方向只输出 ASC/DESC；未传或未命中白名单时回落默认排序 -->
+        ORDER BY
+        <if test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+            <foreach collection="reqVo.sorts" item="sort">
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                    s.update_time
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                    s.create_time
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'shiftName'">
+                    s.shift_name
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+            </foreach>
+        </if>
+        s.update_time DESC, s.id DESC
+    </select>
+
+    <!-- 按名称统计（唯一性校验），租户条件由拦截器统一处理 -->
+    <select id="countByName" resultType="int">
+        SELECT COUNT(1) FROM hr_att_shift
+        WHERE org_id = #{orgId}
+          AND delete_flag = 0 AND shift_name = #{shiftName}
+          <if test="excludeId != null">
+              AND id != #{excludeId}
+          </if>
+    </select>
+
+    <!-- 当前及未来有效组版本的工作日/特殊日期引用，批量班次以组为外层天然去重。 -->
+    <select id="listGroupReferences" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttShiftReferenceGroupRespVo">
+        SELECT g.id AS groupId, g.group_name AS groupName FROM hr_att_group g
+        WHERE g.org_id = #{orgId} AND g.delete_flag = 0 AND EXISTS (
+            SELECT 1 FROM hr_att_group_version gv
+            WHERE gv.group_id = g.id AND gv.org_id = g.org_id AND gv.delete_flag = 0 AND gv.cancel_flag = 0
+              AND (
+                gv.effective_business_date &gt; #{businessDate}
+                OR (gv.effective_business_date &lt;= #{businessDate} AND NOT EXISTS (
+                    SELECT 1 FROM hr_att_group_version nv WHERE nv.group_id = gv.group_id AND nv.org_id = gv.org_id
+                    AND nv.delete_flag = 0 AND nv.cancel_flag = 0 AND nv.effective_business_date &lt;= #{businessDate}
+                    AND (nv.effective_business_date &gt; gv.effective_business_date OR (
+                        nv.effective_business_date = gv.effective_business_date AND nv.group_version_no &gt; gv.group_version_no))))
+              )
+              AND NOT EXISTS (SELECT 1 FROM hr_att_group_version same_day WHERE same_day.group_id = gv.group_id
+                  AND same_day.org_id = gv.org_id AND same_day.cancel_flag = 0 AND same_day.delete_flag = 0
+                  AND same_day.effective_business_date = gv.effective_business_date AND same_day.group_version_no &gt; gv.group_version_no)
+              AND (
+                EXISTS (SELECT 1 FROM hr_att_group_workday w JOIN hr_att_shift_version sv ON sv.id = w.shift_version_id
+                    WHERE w.group_version_id = gv.id AND w.org_id = gv.org_id AND w.delete_flag = 0
+                      AND w.date_type = 1 AND sv.shift_id IN
+                      <foreach collection="shiftIds" item="shiftId" open="(" separator="," close=")">#{shiftId}</foreach>)
+                OR EXISTS (SELECT 1 FROM hr_att_group_special_date d JOIN hr_att_shift_version sv ON sv.id = d.shift_version_id
+                    WHERE d.group_version_id = gv.id AND d.org_id = gv.org_id AND d.delete_flag = 0
+                      AND d.date_type = 1 AND d.special_date &gt;= #{businessDate} AND sv.shift_id IN
+                      <foreach collection="shiftIds" item="shiftId" open="(" separator="," close=")">#{shiftId}</foreach>)
+              )
+        ) ORDER BY g.id
+    </select>
+
+
+    <sql id="version_view_columns">s.id, s.shift_name, s.version_no, s.default_flag, s.delete_flag, s.create_by, s.create_time,
+               s.update_by, s.update_time, s.org_id, s.tenant_id, v.id AS shift_version_id,
+               v.date_type, v.shift_type, v.rest_in_work_flag, v.late_stay_flag, v.work_minutes, v.time_summary,
+               v.severe_late_flag, v.severe_late_minutes, v.absent_late_flag, v.absent_late_minutes,
+               v.flex_late_minutes, v.flex_early_minutes</sql>
+    <sql id="latest_version_join">
+        JOIN hr_att_shift_version v ON v.shift_id = s.id AND v.org_id = s.org_id
+          AND NOT EXISTS (SELECT 1 FROM hr_att_shift_version nv WHERE nv.shift_id = v.shift_id
+                          AND nv.org_id = v.org_id AND nv.shift_version_no &gt; v.shift_version_no)
+    </sql>
+    <select id="selectLatest" resultType="com.huake.erp.hr.entity.attendance.HrAttShift">
+        SELECT <include refid="version_view_columns"/> FROM hr_att_shift s
+        <include refid="latest_version_join"/>
+        WHERE s.id = #{id} AND s.delete_flag = 0
+    </select>
+    <select id="selectLatestByIds" resultType="com.huake.erp.hr.entity.attendance.HrAttShift">
+        SELECT <include refid="version_view_columns"/> FROM hr_att_shift s
+        <include refid="latest_version_join"/>
+        WHERE s.delete_flag = 0 AND s.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="selectByVersionIds" resultType="com.huake.erp.hr.entity.attendance.HrAttShift">
+        SELECT <include refid="version_view_columns"/> FROM hr_att_shift_version v
+        JOIN hr_att_shift s ON s.id = v.shift_id AND s.org_id = v.org_id
+        WHERE v.org_id = #{orgId} AND v.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+</mapper>

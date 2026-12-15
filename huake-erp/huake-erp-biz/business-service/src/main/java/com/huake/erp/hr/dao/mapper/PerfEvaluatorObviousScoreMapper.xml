@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.PerfEvaluatorObviousScoreMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.hr.entity.PerfEvaluatorObviousScore">
+        <id column="obvious_score_id" property="obviousScoreId" />
+        <result column="obvious_id" property="obviousId" />
+        <result column="score_type" property="scoreType" />
+        <result column="argument" property="argument" />
+        <result column="score" property="score" />
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy" />
+        <result column="create_name" property="createName" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+    </resultMap>
+
+    <resultMap id="RespBaseResult" type="com.huake.erp.hr.vo.resp.PerfEvaluatorObviousScoreRespVo" extends="BaseResultMap">
+        <result column="obvious_id" property="obviousId" />
+    </resultMap>
+
+    <resultMap id="DetailBaseResultMap" type="com.huake.erp.hr.vo.resp.PerfEvaluatorObviousScoreDetailRespVo" extends="BaseResultMap">
+        <result column="appraiser_id" property="appraiserId" />
+        <result column="evaluation_id" property="evaluationId"/>
+    </resultMap>
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        obvious_score_id, obvious_id, score_type, argument, score, create_by, create_name, create_time, update_by, update_time
+    </sql>
+
+    <select id="countCompletedScore" resultMap="RespBaseResult">
+        select
+            obvious.evaluation_id
+        from perf_evaluator_obvious_score score, perf_evaluator_obvious_rule rule, perf_evaluator_obvious obvious
+        <where>
+            score.obvious_id = rule.obvious_id and rule.obvious_id = obvious.obvious_id
+            and obvious.evaluation_id in
+            <foreach collection="evaluationIdList" open="(" item="evaluationId" close=")" separator=",">
+                #{evaluationId}
+            </foreach>
+            and obvious.evaluation_status in (2)
+            and obvious.delete_flag = 0 and score.delete_flag = 0 and rule.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="selectByEvaluationId" resultMap="DetailBaseResultMap">
+        select
+        score.*, obvious.appraiser_id,obvious.evaluation_id
+        from perf_evaluator_obvious_score score, perf_evaluator_obvious obvious
+        <where>
+            score.obvious_id = obvious.obvious_id
+            and obvious.evaluation_id = #{evaluationId}
+            and obvious.delete_flag = 0 and score.delete_flag = 0
+        </where>
+        order by score.obvious_score_id asc
+    </select>
+    <select id="selectByEvaluationIds" resultMap="DetailBaseResultMap">
+        select
+        score.*, obvious.appraiser_id,obvious.evaluation_id
+        from perf_evaluator_obvious_score score, perf_evaluator_obvious obvious
+        <where>
+            score.obvious_id = obvious.obvious_id
+            <if test="evaluationIdList != null and evaluationIdList.size() > 0 ">
+                and obvious.evaluation_id in
+                <foreach collection="evaluationIdList" open="(" item="evaluationId" close=")" separator=",">
+                    #{evaluationId}
+                </foreach>
+            </if>
+            and obvious.delete_flag = 0 and score.delete_flag = 0
+        </where>
+        order by score.obvious_score_id asc
+    </select>
+
+
+</mapper>
+

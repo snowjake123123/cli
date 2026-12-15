@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInvIbdRecordMapper">
+
+    <select id="queryIbd" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvIbdRecordVo">
+        SELECT
+        ibd.*,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) AS inv_count,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) - IFNULL( frz.frz_count, 0 ) AS avl_count,
+        IFNULL( frz.frz_count, 0 ) AS frz_count,
+        IFNULL( obd.obd_count, 0 ) AS obd_count
+        FROM
+        wms_inv_ibd_record ibd
+        LEFT JOIN (
+        SELECT ibd_id, SUM( IFNULL( operate_count, 0 )) AS frz_count
+        FROM wms_inv_frz_record
+        WHERE ibd_id IN
+        <foreach collection="ibdIdList" item="ibdId" open="(" close=")" separator=",">
+            #{ibdId}
+        </foreach>
+        AND is_enabled = 1
+        GROUP BY ibd_id
+        ) frz ON frz.ibd_id = ibd.ibd_id
+        LEFT JOIN (
+        SELECT obd.ibd_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = obd.ibd_id
+        AND ibd.is_enabled = 1
+        WHERE obd.ibd_id IN
+        <foreach collection="ibdIdList" item="ibdId" open="(" close=")" separator=",">
+            #{ibdId}
+        </foreach>
+        GROUP BY obd.ibd_id
+        ) obd ON obd.ibd_id = ibd.ibd_id
+        WHERE
+        ibd.ibd_id IN
+        <foreach collection="ibdIdList" item="ibdId" open="(" close=")" separator=",">
+            #{ibdId}
+        </foreach>
+        AND ibd.is_enabled = 1
+        AND ibd.operate_count - IFNULL( obd.obd_count, 0 ) > 0
+        ORDER BY
+        ibd.operate_time
+    </select>
+    <select id="queryIbdByInvIdList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvIbdRecordVo">
+        SELECT
+        ibd.*,
+        inv.pd_id,
+        inv.sku_pd_id,
+        inv.warehouse_id,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) AS inv_count,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) - IFNULL( frz.frz_count, 0 ) AS avl_count,
+        IFNULL( frz.frz_count, 0 ) AS frz_count,
+        IFNULL( obd.obd_count, 0 ) AS obd_count
+        FROM
+        wms_inv_ibd_record ibd
+        left join wms_inv_base inv on inv.inv_id = ibd.inv_id
+        LEFT JOIN (
+        SELECT ibd_id, SUM( IFNULL( operate_count, 0 )) AS frz_count
+        FROM wms_inv_frz_record
+        WHERE wms_inv_frz_record.inv_id IN
+        <foreach collection="invIds" item="invId" open="(" close=")" separator=",">
+            #{invId}
+        </foreach>
+        AND is_enabled = 1
+        GROUP BY ibd_id
+        ) frz ON frz.ibd_id = ibd.ibd_id
+        LEFT JOIN (
+        SELECT obd.ibd_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = obd.ibd_id
+        AND ibd.is_enabled = 1 and obd.record_status != 2
+        WHERE obd.inv_id IN
+        <foreach collection="invIds" item="invId" open="(" close=")" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY obd.ibd_id
+        ) obd ON obd.ibd_id = ibd.ibd_id
+        WHERE
+        ibd.inv_id IN
+        <foreach collection="invIds" item="invId" open="(" close=")" separator=",">
+            #{invId}
+        </foreach>
+        AND ibd.is_enabled = 1
+        and record_status != 2
+        AND ibd.operate_count - IFNULL( obd.obd_count, 0 ) > 0
+        ORDER BY
+        ibd.operate_time
+    </select>
+</mapper>
+

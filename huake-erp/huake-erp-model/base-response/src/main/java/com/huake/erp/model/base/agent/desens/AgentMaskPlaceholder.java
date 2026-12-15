@@ -1,0 +1,94 @@
+package com.huake.erp.model.base.agent.desens;
+
+import java.util.regex.Pattern;
+
+/**
+ * 识别“由本系统脱敏产生的占位值被原样回填提交”。
+ *
+ * <p>判定刻意收敛到结构化掩码形态，避免把正常乘号、规格型号、Markdown 加粗等含 {@code *}
+ * 的业务文本误判为占位。自由文本与城市级截断地址不经过本判定。</p>
+ *
+ * @author 苗朝府
+ * @since 2026-12-15
+ */
+public final class AgentMaskPlaceholder {
+
+    /**
+     * 邮箱掩码，如 {@code z***@example.com}、{@code ***@example.com}。
+     */
+    private static final Pattern EMAIL_MASKED =
+            Pattern.compile("^[^@\\s]*\\*{2,}[^@\\s]*@[^@\\s]+\\.[A-Za-z]{2,}$");
+
+    /**
+     * 电话掩码：仅含数字、星号、加号、括号、连字符与空格，且含连续星号，如 {@code ***78}。
+     */
+    private static final Pattern PHONE_MASKED =
+            Pattern.compile("^[0-9*+()\\-\\s]*\\*{2,}[0-9*+()\\-\\s]*$");
+
+    /**
+     * 卡号/证件/账号掩码，如 {@code **** 1234}、{@code ************1234}。
+     */
+    private static final Pattern TAIL_MASKED =
+            Pattern.compile("^\\*{4,}\\s?[0-9A-Za-z]{2,4}$");
+
+    /**
+     * 纯星号或固定隐藏文案。
+     */
+    private static final Pattern FIXED_MASKED =
+            Pattern.compile("^\\*{3,}$|^已隐藏$|^\\[已隐藏]$");
+
+    private AgentMaskPlaceholder() {
+    }
+
+    /**
+     * 判断字段值是否为指定类型的脱敏占位。
+     *
+     * @param value 提交值
+     * @param type  字段敏感类型；不可占位检测的类型直接返回 false
+     * @return true 表示该值是掩码占位，不能作为真实新值保存
+     */
+    public static boolean isMasked(String value, AgentSensitiveType type) {
+        if (value == null || value.isBlank() || type == null || !type.isPlaceholderDetectable()) {
+            return false;
+        }
+        String trimmed = value.trim();
+        switch (type) {
+            case EMAIL:
+                return EMAIL_MASKED.matcher(trimmed).matches() || FIXED_MASKED.matcher(trimmed).matches();
+            case BANK_CARD:
+            case BANK_ACCOUNT:
+            case ID_CARD:
+            case PASSPORT:
+            case TAX_NO:
+                return TAIL_MASKED.matcher(trimmed).matches() || FIXED_MASKED.matcher(trimmed).matches();
+            case PHONE:
+            case SOCIAL:
+            case CONTACT_WAYS:
+                return FIXED_MASKED.matcher(trimmed).matches()
+                        || EMAIL_MASKED.matcher(trimmed).matches()
+                        || PHONE_MASKED.matcher(trimmed).matches()
+                        || TAIL_MASKED.matcher(trimmed).matches();
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * 不依赖字段注解，判断动态字段（如自定义字段 Map）中的字符串是否为强结构化掩码。
+     *
+     * <p>仅当值符合邮箱、电话、尾号或固定隐藏文案形态时命中，普通文本不会被拦截。</p>
+     *
+     * @param value 提交值
+     * @return true 表示是高置信脱敏占位
+     */
+    public static boolean isStrongMaskedValue(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return EMAIL_MASKED.matcher(trimmed).matches()
+                || TAIL_MASKED.matcher(trimmed).matches()
+                || FIXED_MASKED.matcher(trimmed).matches()
+                || (PHONE_MASKED.matcher(trimmed).matches() && trimmed.replaceAll("[^*]", "").length() >= 2);
+    }
+}

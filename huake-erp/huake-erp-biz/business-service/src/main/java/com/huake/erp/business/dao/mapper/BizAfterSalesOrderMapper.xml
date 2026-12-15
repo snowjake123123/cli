@@ -1,0 +1,564 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizAfterSalesOrderMapper">
+    <select id="pageAll" resultType="com.huake.erp.business.vo.resp.BizAfterSalesOrderListResp">
+        SELECT
+        id,
+        bill_code,
+        bill_date,
+        bill_status,
+        flow_state,
+        create_by,
+        create_name,
+        customer_name,
+        contact_name,
+        engineer_names,
+        source_bill_id,
+        source_bill_type,
+        source_bill_type_name,
+        source_bill_code,
+        shipping_status,
+        return_status,
+        refund_status
+        FROM biz_after_sales_order
+        <where>
+            <!-- 数据范围过滤 -->
+            <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                ${req.params.dataScope} OR engineer_ids LIKE CONCAT('%', #{req.currentUserId}, '%'))
+            </if>
+            AND org_id = #{req.orgId}
+            and delete_flag = 0
+            <if test="req.billStatusList != null and req.billStatusList.size() > 0">
+                AND bill_status IN
+                <foreach collection="req.billStatusList" item="billStatus" open="(" close=")" separator=",">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="req.flowStateList != null and req.flowStateList.size() > 0">
+                AND flow_state IN
+                <foreach collection="req.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="req.shippingStatusList != null and req.shippingStatusList.size() > 0">
+                AND shipping_status IN
+                <foreach collection="req.shippingStatusList" item="shippingStatus" open="(" close=")" separator=",">
+                    #{shippingStatus}
+                </foreach>
+            </if>
+            <if test="req.returnStatusList != null and req.returnStatusList.size() > 0">
+                AND return_status IN
+                <foreach collection="req.returnStatusList" item="returnStatus" open="(" close=")" separator=",">
+                    #{returnStatus}
+                </foreach>
+            </if>
+            <if test="req.refundStatusList != null and req.refundStatusList.size() > 0">
+                AND refund_status IN
+                <foreach collection="req.refundStatusList" item="refundStatus" open="(" close=")" separator=",">
+                    #{refundStatus}
+                </foreach>
+            </if>
+            <if test="req.flowStateList != null and req.flowStateList.size() > 0">
+                AND flow_state IN
+                <foreach collection="req.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="req.startTime != null and req.endTime != null">
+                AND bill_date BETWEEN #{req.startTime} AND #{req.endTime}
+            </if>
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (
+                bill_code LIKE CONCAT('%', #{req.keyword}, '%')
+                OR source_bill_code LIKE CONCAT('%', #{req.keyword}, '%')
+                OR source_bill_type_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR customer_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR contact_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR create_name LIKE CONCAT('%', #{req.keyword}, '%'))
+            </if>
+        </where>
+        <choose>
+            <when test="req.sorts != null and req.sorts.size > 0">
+                order by
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'billDate'.toString()">
+                        bill_date ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by bill_status asc, update_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--查询已完成的售后服务单-->
+    <select id="getCompletedAfterSalesOrders" resultType="com.huake.erp.fms.vo.resp.SourceBillVo">
+        SELECT 40          as sourceBillType,
+               id          as sourceBillId,
+               bill_code   as sourceBillCode,
+               create_by   as sourceBillCreatorId,
+               create_name as sourceBillCreatorName
+        FROM biz_after_sales_order
+        where bill_status = 3
+          and delete_flag = 0
+          and org_id = #{orgId}
+    </select>
+
+    <select id="getCannotBeDelete" resultType="java.lang.String">
+        select
+        DISTINCT
+        o.bill_code
+        from biz_after_sales_order o
+        LEFT JOIN fms_apply_bill_relation_order fpa ON fpa.relation_id = o.id AND fpa.delete_flag = 0
+        LEFT JOIN fms_expense_apply fea ON fea.source_bill_id = o.id AND fea.delete_flag = 0
+        where
+        o.id in
+        <foreach collection="idList" item="id" separator="," open="(" close=")">
+            #{id}
+        </foreach>
+        AND (o.bill_status in (2,3) OR fpa.id is not null OR fea.apply_id is not null)
+    </select>
+    <!-- 付款申请单选单列表查询 -->
+    <select id="choiceBill" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT id AS billId,
+        bill_code AS billCode,
+        40 AS billType,
+        bill_status AS billStatus,
+        customer_id AS commonId,
+        customer_name AS commonName,
+        create_name AS preparedName,
+        create_by AS preparedBy,
+        source_bill_id   AS saleOrderId,
+        source_bill_code AS saleOrderCode,
+        source_bill_type AS saleOrderType
+        FROM biz_after_sales_order
+        <where>
+            bill_status IN (2, 3)
+        <if test="reqVo.orgId != null">
+            AND org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bill_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR customer_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR create_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <!-- 数据范围过滤 -->
+        <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope} OR engineer_ids LIKE CONCAT('%', #{reqVo.currentUserId}, '%'))
+        </if>
+        </where>
+        order by create_time DESC, id DESC
+    </select>
+
+    <!-- 付款申请单选单列表查询 -->
+    <select id="choiceBillForOtherReceipt" resultType="com.huake.erp.fms.vo.resp.FmsOtherReceiptChoiceBillRespVo">
+        SELECT
+            DISTINCT id AS orderId,
+        bill_code AS orderCode,
+        40 AS orderType,
+        customer_id AS commonId,
+        customer_name AS commonName,
+        create_name AS preparedName,
+        create_by AS preparedBy
+        FROM biz_after_sales_order
+        <where>
+            bill_status IN
+            <foreach collection="reqVo.billStatusList" item="billStatus" separator="," open="(" close=")">
+                #{billStatus}
+            </foreach>
+            <if test="reqVo.orgId != null">
+                AND org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (bill_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR customer_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR create_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <!-- 数据范围过滤 -->
+            <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+                ${reqVo.params.dataScope} OR engineer_ids LIKE CONCAT('%', #{reqVo.currentUserId}, '%'))
+            </if>
+        </where>
+        order by create_time DESC, id DESC
+    </select>
+
+
+
+    <!--  查询销售订单是否有售后服务单 (退款申请单、售后服务单、销售退货单、采购退货单)  -->
+    <select id="getAfterSaleOrderCount" resultType="java.lang.Long">
+        select ifnull(sum(t.num), 0) from (
+        select count(id) as num
+        from biz_after_sales_order a
+        where a.source_bill_id in
+        <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and a.source_bill_type = #{sourceOrderType}
+        and a.delete_flag = 0
+        union all
+        select count(id) as num
+        from biz_sale_return_order b
+        where b.sale_id in
+        <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and b.sale_type = #{sourceOrderType}
+        and b.delete_flag = 0
+        union all
+        select count(b.bill_id) as num
+        from fms_refund_apply_bill_base a
+        left join fms_apply_bill_relation_order b on b.bill_id = a.bill_id
+        where b.bill_type = 51
+        and b.relation_id in
+        <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and b.relation_bill_type = #{sourceOrderType}
+        and a.delete_flag = 0
+        and b.delete_flag = 0
+        <if test="sourceOrderType == 12 or sourceOrderType == 13">
+            union all
+            select count(b.order_id) as num
+            from biz_supply_return a
+            left join biz_purchase_order_base b on b.order_id = a.source_bill_id
+            <if test="sourceOrderType == 13">
+                left join biz_export_order_base c on c.id = b.sale_order_id and b.sale_order_type = 13
+                where b.sale_order_id in
+                <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                and c.delete_flag = 0
+            </if>
+            <if test="sourceOrderType == 12">
+                left join biz_domestic_order_base c on c.order_id = b.sale_order_id and b.sale_order_type = 12
+                where a.source_bill_id in
+                <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                and b.delete_flag = 0
+            </if>
+        </if>
+        ) t
+    </select>
+
+
+    <select id="getAfterSaleOrderCount4Change" resultType="java.lang.Long">
+        select ifnull(sum(t.num), 0) from (
+        select count(id) as num
+        from biz_after_sales_order a
+        where a.source_bill_id in
+        <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and a.source_bill_type = #{sourceOrderType}
+        and a.delete_flag = 0
+        union all
+        select count(id) as num
+        from biz_sale_return_order b
+        where b.sale_id in
+        <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and b.sale_type = #{sourceOrderType}
+        and b.delete_flag = 0
+        union all
+        select count(b.bill_id) as num
+        from fms_refund_apply_bill_base a
+        left join fms_apply_bill_relation_order b on b.bill_id = a.bill_id
+        where b.bill_type = 51
+        and b.relation_id in
+        <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and b.relation_bill_type = #{sourceOrderType}
+        and a.delete_flag = 0
+        and b.delete_flag = 0
+        ) t
+    </select>
+
+
+    <!--  查询采购订单是否有售后服务单 (采购退货单)  -->
+    <select id="getAfterSaleOrderCountByPurchase" resultType="java.lang.Long">
+        select count(b.order_id) as num
+        from biz_supply_return a
+        left join biz_purchase_order_base b on b.order_id = a.source_bill_id
+        where a.source_bill_type = 3
+        and b.order_id IN
+        <foreach collection="sourceOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and b.delete_flag = 0
+    </select>
+
+    <select id="getUnSubTraceVoBySaleOrderId" resultType="com.huake.erp.business.vo.resp.trace.BizSaleAfterTraceVo$ExcelInfo">
+        -- 根据销售订单查询未生成下游单据的售后服务单
+        SELECT baso.id as             sale_after_order_id,
+               baso.bill_code         sale_after_order_code,
+               baso.bill_date         sale_after_order_date,
+               baso.bill_status       sale_after_order_status,
+               baso.engineer_names    sale_after_order_engineers,
+               basops.pd_id
+        FROM biz_after_sales_order baso
+                 LEFT JOIN biz_after_sales_order_product_spu basops ON baso.id = basops.bill_id
+                 LEFT JOIN biz_sale_return_order bsro ON bsro.source_bill_id = baso.id
+                 LEFT JOIN biz_supply_plan_base bspb on bspb.source_order_id = baso.id
+        where baso.delete_flag = 0
+          and baso.source_bill_type = #{orderType}
+          and baso.source_bill_id = #{orderId}
+          AND bsro.source_bill_id is null
+          AND bspb.source_order_id is null
+    </select>
+
+    <select id="getOtherTraceVoBySaleOrderId" resultType="com.huake.erp.business.vo.resp.trace.BizSaleAfterTraceVo$ExcelInfo">
+        -- 根据销售订单查询不用生成下游的单据的售后服务单
+        SELECT baso.id                                                             AS sale_after_order_id,
+                baso.bill_code                                                         sale_after_order_code,
+                baso.bill_date                                                         sale_after_order_date,
+                baso.bill_status                                                       sale_after_order_status,
+                baso.engineer_names                                                    sale_after_order_engineers,
+                bpss.pd_id
+        FROM biz_after_sales_order baso
+         LEFT JOIN biz_after_sales_order_product_spu basops ON baso.id = basops.bill_id
+         LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basops.spu_snapshot_id
+         LEFT JOIN biz_after_sales_order_product_sku basopsku ON basopsku.bill_product_spu_id = basops.id
+        where baso.delete_flag = 0
+          and baso.source_bill_type = #{orderType}
+          and baso.source_bill_id = #{orderId}
+          AND basopsku.return_quantity = 0 AND basopsku.reissue_quantity = 0
+    </select>
+
+    <select id="getSaleReturnTraceVoBySaleOrderId" resultType="com.huake.erp.business.vo.resp.trace.BizSaleAfterTraceVo$ExcelInfo">
+        -- 销售退货单
+        SELECT
+            baso.id                  AS sale_after_order_id,
+            baso.bill_code           AS sale_after_order_code,
+            baso.bill_date           AS sale_after_order_date,
+            baso.bill_status         AS sale_after_order_status,
+            baso.engineer_names      AS sale_after_order_engineers,
+            bpss.pd_id,
+            bpss.pd_code,
+            '销售退货单'              AS after_documents_type_str,
+            41                       AS after_documents_type,
+            bsro.id                  AS after_documents_id,
+            bsro.bill_code           AS after_documents_code,
+            bsro.bill_status         AS after_documents_status,
+            bsro.bill_date           AS after_documents_date,
+            bsrpsku.id,
+            bsrpsku.returns_count    AS apply_returns_num
+        FROM biz_sale_return_order bsro
+         INNER JOIN biz_sale_return_product_spu bsrpspu ON bsrpspu.bill_id = bsro.id
+         INNER JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bsrpspu.spu_snapshot_id
+         INNER JOIN biz_sale_return_product_sku bsrpsku ON bsrpsku.bill_id = bsro.id AND bsrpsku.bill_product_spu_id = bsrpspu.id
+         INNER JOIN biz_after_sales_order baso ON baso.id = bsro.source_bill_id
+        WHERE bsro.delete_flag = 0
+          AND bsro.source_bill_type = 40
+          AND baso.source_bill_id = #{orderId}
+          AND baso.source_bill_type = #{orderType}
+          AND baso.delete_flag = 0;
+    </select>
+
+    <select id="getSupplyTraceVoBySaleOrderId" resultType="com.huake.erp.business.vo.resp.trace.BizSaleAfterTraceVo$ExcelInfo">
+        -- 供货计划单
+        SELECT  baso.id as          sale_after_order_id,
+                baso.bill_code      sale_after_order_code,
+                baso.bill_date      sale_after_order_date,
+                baso.bill_status    sale_after_order_status,
+                baso.engineer_names sale_after_order_engineers,
+                bpss.pd_id,
+                '供货计划单' as          after_documents_type_str,
+                76      as          after_documents_type,
+                bspb.id             after_documents_id,
+                bspb.code           after_documents_code,
+                bspb.status         after_documents_status,
+                bspb.bill_date      after_documents_date,
+                bspps.product_sku_id,
+                ifnull(bspps.sku_normal_quantity, 0) + ifnull(bspps.sku_giveaway_quantity, 0) apply_reissue_num,
+                ifnull(bspps.normal_outbound_quantity, 0) + ifnull(bspps.giveaway_outbound_quantity, 0) actual_reissue_num
+        FROM biz_supply_plan_base bspb
+                 INNER JOIN biz_supply_plan_product bspp on bspp.supply_plan_id = bspb.id
+                 INNER JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bspp.spu_snapshot_id
+                 INNER JOIN biz_supply_plan_product_sku bspps on bspp.product_id = bspps.product_id
+                 INNER JOIN biz_after_sales_order baso ON baso.id = bspb.source_order_id
+        where baso.delete_flag = 0
+          and baso.source_bill_type = #{orderType}
+          and bspb.delete_flag = 0
+          and bspb.source_order_type = 40
+          and baso.source_bill_id = #{orderId}
+    </select>
+
+    <select id="getRefundApplyTraceVoBySaleOrderId" resultType="com.huake.erp.business.vo.resp.trace.BizSaleAfterTraceVo$ExcelInfo">
+        -- 退款申请单
+        SELECT DISTINCT baso.id      as        sale_after_order_id,
+               baso.bill_code         sale_after_order_code,
+               baso.bill_date         sale_after_order_date,
+               baso.bill_status       sale_after_order_status,
+               baso.engineer_names    sale_after_order_engineers,
+               bpss.pd_id,
+               bsss.sku_pd_id,
+               bsss.sku_pd_code,
+               basopsku.after_sales_type sale_after_order_type,
+               '退款申请单' as        after_documents_type_str,
+               51           as        after_documents_type,
+               wrabb.bill_id          after_documents_id,
+               wrabb.bill_code        after_documents_code,
+               wrabb.bill_status      after_documents_status,
+               wrabb.bill_date        after_documents_date,
+               wrabb.refund_amount    apply_refund_amount,
+               wrabb.currency_name    apply_refund_currency_name,
+                        COALESCE(payment.actually_amount, 0) actual_refund_amount,
+                        payment.actually_currency_name       actual_refund_currency_name
+        FROM biz_after_sales_order baso
+                 LEFT JOIN biz_after_sales_order_product_spu basops ON baso.id = basops.bill_id
+                 LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basops.spu_snapshot_id
+                 LEFT JOIN biz_after_sales_order_product_sku basopsku on basopsku.bill_product_spu_id = basops.id
+                 LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basopsku.sku_snapshot_id
+                 INNER JOIN fms_refund_apply_bill_base wrabb on wrabb.source_order_id = baso.id
+                 LEFT JOIN (SELECT source_bill_id,
+                                   SUM(actually_amount)        actually_amount,
+                                   MAX(actually_currency_name) actually_currency_name
+                            FROM fms_payment_bill_base
+                            WHERE bill_status = 3
+                              AND source_bill_type = 51
+                              AND delete_flag = 0
+                            GROUP BY source_bill_id) payment on payment.source_bill_id = wrabb.bill_id
+        where baso.delete_flag = 0
+          and baso.source_bill_type = #{orderType}
+          and wrabb.delete_flag = 0
+          and wrabb.source_order_type = 40
+          and baso.source_bill_id = #{orderId}
+    </select>
+
+    <select id="getInvoiceTraceVoByAfterSaleOrderId" resultType="com.huake.erp.business.vo.resp.trace.BizSaleAfterTraceVo$ExcelInfo">
+        -- 供货计划单
+        SELECT baso.id as               sale_after_order_id,
+        baso.bill_code                  sale_after_order_code,
+        baso.bill_date                  sale_after_order_date,
+        baso.bill_status                sale_after_order_status,
+        baso.engineer_names             sale_after_order_engineers,
+        '出运计划单' as                      after_documents_type_str,
+        18      as                      after_documents_type,
+        wib.invoice_id                  after_documents_id,
+        wib.bill_code                   after_documents_code,
+        wib.bill_status                 after_documents_status,
+        wib.bill_date                   after_documents_date_unix,
+        bpss.pd_id,
+        isku.sku_planned_shipment_count apply_reissue_num
+        FROM wms_invoice_base wib
+        LEFT JOIN wms_invoice_product wip on wip.invoice_id = wib.invoice_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wip.spu_snapshot_id
+        LEFT JOIN wms_invoice_product_sku isku on wip.invoice_product_id = isku.invoice_product_id
+        INNER JOIN biz_after_sales_order baso ON baso.id = wib.source_order_id
+        WHERE wib.delete_flag = 0
+        and wib.source_order_type = 40
+        and wib.source_order_id IN
+        <foreach collection="afterSalesOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+
+    <select id="getReturnInfoByAfterSalesOrderIds" resultType="com.huake.erp.business.vo.resp.trace.BizReturnInfoForSaleAfterTraceVo">
+        -- 销售退货单
+        SELECT
+        bsro.id,
+        bsro.source_bill_id,
+        bsro.source_bill_type,
+        bpss.pd_id,
+        MAX(bsrs.returns_count) AS returns_count,
+        COALESCE(SUM(wep.warehouse_entry_count), 0) AS total_warehouse_entry_count,
+        CASE
+        WHEN MAX(bsrs.returns_count) > COALESCE(SUM(wep.warehouse_entry_count), 0) THEN 'false'
+        ELSE 'true'
+        END AS is_valid
+        FROM biz_sale_return_order bsro
+        LEFT JOIN biz_sale_return_product_sku bsrs on bsrs.bill_id = bsro.id
+        LEFT JOIN biz_product_sku_snapshot bskss on bskss.sku_snapshot_id = bsrs.sku_snapshot_id
+        left join biz_product_spu_snapshot bss on bss.spu_snapshot_id = bskss.spu_snapshot_id
+        LEFT JOIN wms_sale_return_entry web on web.source_bill_id = bsro.id
+        LEFT JOIN wms_sale_return_entry_product wep on wep.order_id = web.entry_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = wep.spu_snapshot_id and bss.pd_id = bpss.pd_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = wep.sku_snapshot_id
+        where bsro.source_bill_type = 40
+        and bsro.delete_flag = 0
+        and bsro.source_bill_id IN
+        <foreach collection="afterSalesOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        GROUP BY bsro.id, bsro.source_bill_id, bsro.source_bill_type, bpss.pd_id
+    </select>
+
+    <select id="getRefundInfoByAfterSalesOrderIds" resultType="com.huake.erp.business.vo.resp.trace.BizRefundInfoForSaleAfterTraceVo">
+        SELECT
+        wrabb.bill_id,
+        wrabb.refund_amount,
+        CASE WHEN fpbb.bill_status = 3 THEN fpbb.actually_amount ELSE 0 END AS actually_amount,
+        CASE
+        WHEN COALESCE(wrabb.refund_amount, 0) > (CASE WHEN fpbb.bill_status = 3 THEN fpbb.actually_amount ELSE 0 END) THEN 'false'
+        ELSE 'true' END AS is_valid
+        FROM fms_refund_apply_bill_base wrabb
+        LEFT JOIN fms_payment_bill_base fpbb ON fpbb.source_bill_id = wrabb.bill_id
+        WHERE wrabb.delete_flag = 0
+        AND wrabb.source_order_type = 40
+        and wrabb.source_order_id IN
+        <foreach collection="afterSalesOrderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="getAllTenantByBillIds" resultType="com.huake.erp.business.entity.BizAfterSalesOrder">
+        select * from biz_after_sales_order where id in
+        <foreach collection="billIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM biz_after_sales_order
+        <where>
+            id = #{req.orderId}
+            AND org_id = #{req.orgId}
+            <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                ${req.params.dataScope} OR engineer_ids LIKE CONCAT('%', #{req.userId}, '%'))
+            </if>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <update id="updateShippingStatusAndCalcBillStatus">
+        UPDATE biz_after_sales_order
+        SET
+            shipping_status = #{newShippingStatus},
+            bill_status = CASE
+                              WHEN return_status IN (#{completeStatus1}, #{completeStatus2})
+                                  AND refund_status IN (#{completeStatus1}, #{completeStatus2})
+                                  AND #{newShippingStatus} IN (#{completeStatus1}, #{completeStatus2})
+                                  THEN #{billCompleted}
+                              ELSE bill_status
+                END
+        WHERE id = #{id}
+    </update>
+    <update id="updateRefundStatusAndCalcBillStatus">
+        UPDATE biz_after_sales_order
+        SET
+            refund_status = #{newRefundStatus},
+            bill_status = CASE
+                              WHEN return_status IN (#{completeStatus1}, #{completeStatus2})
+                                  AND shipping_status IN (#{completeStatus1}, #{completeStatus2})
+                                  AND #{newRefundStatus} IN (#{completeStatus1}, #{completeStatus2})
+                                  THEN #{billCompleted}
+                              ELSE bill_status
+                END
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateReceiptInfos" parameterType="com.huake.erp.business.entity.BizAfterSalesOrder">
+        <foreach collection="list" item="item" index="index" separator=";">
+            update biz_after_sales_order
+            set
+            receipt_status = #{item.receiptStatus},
+            receipt_amount = #{item.receiptAmount}
+            where id = #{item.id}
+        </foreach>
+    </update>
+
+</mapper>

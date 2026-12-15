@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.umail.EdmUmailCampaignGroupMemberMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.umail.EdmUmailCampaignGroupMember">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="groupId" column="group_id" jdbcType="BIGINT"/>
+        <result property="source" column="source" jdbcType="INTEGER"/>
+        <result property="mail" column="mail" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="sex" column="sex" jdbcType="VARCHAR"/>
+        <result property="duty" column="duty" jdbcType="VARCHAR"/>
+        <result property="country" column="country" jdbcType="VARCHAR"/>
+        <result property="dataId" column="data_id" jdbcType="BIGINT"/>
+        <result property="dataName" column="data_name" jdbcType="VARCHAR"/>
+        <result property="dataStatus" column="data_status" jdbcType="INTEGER"/>
+        <result property="mailType" column="mail_type" jdbcType="INTEGER"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <select id="getCustomerGroupPage" resultType="com.huake.erp.model.edm.vo.umail.resp.EdmUmailCustomerGroupDownListVo">
+        SELECT
+        id, name, selected, type, emailCount
+        FROM (
+            SELECT distinct eucg.id, eucg.name, eucg.type, eucg.email_count AS emailCount,
+            CASE WHEN EXISTS(SELECT 1 FROM edm_umail_campaign_group_member gcm WHERE gcm.group_id = eucg.id AND gcm.campaign_id = #{req.campaignId} AND gcm.delete_flag = 0) THEN 1 ELSE 0 END AS selected,
+            CASE WHEN EXISTS(SELECT 1 FROM edm_umail_campaign_group_member gcm WHERE gcm.group_id = eucg.id AND gcm.campaign_id = #{req.campaignId} AND gcm.delete_flag = 0) THEN 0
+            WHEN eucg.create_by = #{req.userId} THEN 1 ELSE 2 END AS sort_no,
+            eucg.create_time
+            FROM edm_umail_customer_group eucg
+            LEFT JOIN edm_umail_customer_group_share gu ON eucg.id = gu.group_id
+            <where>
+                eucg.org_id = #{req.orgId}
+                <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                    ${req.params.dataScope} OR gu.user_id = #{req.userId})
+                </if>
+                <if test="req.keyword != null and req.keyword != ''">
+                    and eucg.name like concat('%',#{req.keyword},'%')
+                </if>
+            </where>
+        ) t
+        ORDER BY t.sort_no, t.create_time DESC
+    </select>
+    <select id="getRecipientMemberPage" resultType="com.huake.erp.model.edm.entity.umail.EdmUmailCampaignGroupMember">
+        select * from edm_umail_campaign_group_member
+        <where>
+            delete_flag = 0
+            <if test="req.campaignId != null">
+                and campaign_id = #{req.campaignId}
+            </if>
+            <if test="req.source != null">
+                and source = #{req.source}
+            </if>
+        </where>
+    </select>
+    <select id="getCustomerGroupName" resultType="java.lang.String">
+        select eucg.name from edm_umail_campaign_group_member eucgm
+        left join edm_umail_customer_group eucg on eucgm.group_id = eucg.id
+        <where>
+            eucgm.delete_flag = 0
+            <if test="campaignId != null">
+                and eucgm.campaign_id = #{campaignId}
+            </if>
+        </where>
+        group by eucgm.group_id
+    </select>
+
+    <!-- 物理删除（绕过 @TableLogic） -->
+    <delete id="physicalDeleteByCampaignIds">
+        DELETE FROM edm_umail_campaign_group_member WHERE campaign_id IN
+        <foreach collection="campaignIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <!-- 按条件物理删除 -->
+    <delete id="physicalDeleteByCondition">
+        DELETE FROM edm_umail_campaign_group_member
+        <where>
+            campaign_id = #{campaignId}
+            <if test="sources != null and sources.size() > 0">
+                AND source IN
+                <foreach collection="sources" item="source" open="(" separator="," close=")">
+                    #{source}
+                </foreach>
+            </if>
+        </where>
+    </delete>
+
+    <insert id="insertAllBatch" parameterType="java.util.List">
+        INSERT INTO edm_umail_campaign_group_member
+        (id, campaign_id, group_id, source, mail, name, sex, duty, country, data_id, data_name, data_status, mail_type, create_time, tenant_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.campaignId}, #{item.groupId}, #{item.source}, #{item.mail}, #{item.name}, #{item.sex}, #{item.duty}, #{item.country}, #{item.dataId}, #{item.dataName}, #{item.dataStatus}, #{item.mailType}, #{item.createTime}, #{item.tenantId})
+        </foreach>
+    </insert>
+</mapper>

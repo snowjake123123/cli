@@ -1,0 +1,372 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.marketing.exhibition.dao.MarketingExhibitionVisitRecordMapper">
+
+
+    <select id="contactFunnel" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT
+            DISTINCT
+            mevc.id AS userId,
+            mevc.contact_name AS realName
+        FROM marketing_exhibition_visit_record mevr
+        INNER JOIN marketing_exhibition_visit_contact mevc ON mevc.visit_id = mevr.id AND mevc.delete_flag = 0
+        LEFT JOIN marketing_exhibition_plan mep ON mep.id = mevr.plan_id AND mep.delete_flag = 0
+        <include refid="whereSql"/>
+          AND mevc.contact_name IS NOT NULL
+          AND mevc.contact_name != ''
+        ORDER BY mevc.contact_name ASC, mevc.id DESC
+    </select>
+
+    <sql id="whereSql">
+        <where>
+            mevr.delete_flag = 0
+            <if test="reqVo.tenantId != null">
+                AND mevr.tenant_id = #{reqVo.tenantId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND mevr.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.planId != null">
+                AND mevr.plan_id = #{reqVo.planId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    mevr.company_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR mep.plan_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR EXISTS (
+                        SELECT 1
+                        FROM marketing_exhibition_visit_contact mevc
+                        WHERE mevc.delete_flag = 0
+                          AND mevc.visit_id = mevr.id
+                          AND (
+                              mevc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                          )
+                    )
+                )
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND mevc.contact_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <if test="reqVo.archiveStatuses != null and reqVo.archiveStatuses.size() != 0">
+                <choose>
+                    <when test="reqVo.archiveStatuses.contains(1) and !reqVo.archiveStatuses.contains(0)">
+                        AND mevr.company_name IS NOT NULL
+                        AND mevr.company_name != ''
+                        AND (
+                            EXISTS (
+                                SELECT 1
+                                FROM crm_customer_base ccb
+                                WHERE ccb.delete_flag = 0
+                                  AND ccb.tenant_id = mevr.tenant_id
+                                  AND ccb.org_id = mevr.org_id
+                                  AND ccb.customer_name = mevr.company_name
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM bp_supplier_archives_base bsab
+                                WHERE bsab.delete_flag = 0
+                                  AND bsab.tenant_id = mevr.tenant_id
+                                  AND bsab.org_id = mevr.org_id
+                                  AND bsab.supplier_name = mevr.company_name
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM bp_dealings_company_base bdc
+                                WHERE bdc.delete_flag = 0
+                                  AND bdc.tenant_id = mevr.tenant_id
+                                  AND bdc.org_id = mevr.org_id
+                                  AND bdc.dealings_name = mevr.company_name
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM bp_carrier_archives_base bcab
+                                WHERE bcab.delete_flag = 0
+                                  AND bcab.tenant_id = mevr.tenant_id
+                                  AND bcab.org_id = mevr.org_id
+                                  AND bcab.carrier_name = mevr.company_name
+                            )
+                        )
+                    </when>
+                    <when test="reqVo.archiveStatuses.contains(0) and !reqVo.archiveStatuses.contains(1)">
+                        AND (
+                            mevr.company_name IS NULL
+                            OR mevr.company_name = ''
+                            OR (
+                                NOT EXISTS (
+                                    SELECT 1
+                                    FROM crm_customer_base ccb
+                                    WHERE ccb.delete_flag = 0
+                                      AND ccb.tenant_id = mevr.tenant_id
+                                      AND ccb.org_id = mevr.org_id
+                                      AND ccb.customer_name = mevr.company_name
+                                )
+                                AND NOT EXISTS (
+                                    SELECT 1
+                                    FROM bp_supplier_archives_base bsab
+                                    WHERE bsab.delete_flag = 0
+                                      AND bsab.tenant_id = mevr.tenant_id
+                                      AND bsab.org_id = mevr.org_id
+                                      AND bsab.supplier_name = mevr.company_name
+                                )
+                                AND NOT EXISTS (
+                                    SELECT 1
+                                    FROM bp_dealings_company_base bdc
+                                    WHERE bdc.delete_flag = 0
+                                      AND bdc.tenant_id = mevr.tenant_id
+                                      AND bdc.org_id = mevr.org_id
+                                      AND bdc.dealings_name = mevr.company_name
+                                )
+                                AND NOT EXISTS (
+                                    SELECT 1
+                                    FROM bp_carrier_archives_base bcab
+                                    WHERE bcab.delete_flag = 0
+                                      AND bcab.tenant_id = mevr.tenant_id
+                                      AND bcab.org_id = mevr.org_id
+                                      AND bcab.carrier_name = mevr.company_name
+                                )
+                            )
+                        )
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.visitTimeBegin != null">
+                AND mevr.visit_time &gt;= #{reqVo.visitTimeBegin}
+            </if>
+            <if test="reqVo.visitTimeEnd != null">
+                AND mevr.visit_time &lt;= #{reqVo.visitTimeEnd}
+            </if>
+            <if test="reqVo.contactFunnelIds != null and reqVo.contactFunnelIds.size() != 0">
+                AND EXISTS (
+                    SELECT 1
+                    FROM marketing_exhibition_visit_contact mevc_filter
+                    WHERE mevc_filter.delete_flag = 0
+                      AND mevc_filter.visit_id = mevr.id
+                      AND mevc_filter.id IN
+                      <foreach collection="reqVo.contactFunnelIds" item="item" open="(" close=")" separator=",">
+                          #{item}
+                      </foreach>
+                )
+            </if>
+            <if test="reqVo.companyTypes != null and reqVo.companyTypes.size() != 0">
+                AND mevr.company_type in
+                <foreach collection="reqVo.companyTypes" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <select id="findPage" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionVisitPageRespVo">
+        SELECT
+            mevr.id,
+            mevr.plan_id,
+            mep.plan_name,
+            mevr.visit_time,
+            mevr.company_name,
+            mevr.company_type,
+            mevr.follow_content,
+            mevr.photo_count,
+            su.real_name AS create_name,
+            mevr.version
+        FROM marketing_exhibition_visit_record mevr
+        LEFT JOIN marketing_exhibition_plan mep ON mep.id = mevr.plan_id AND mep.delete_flag = 0
+        LEFT JOIN sys_user su ON su.user_id = mevr.create_by
+        <include refid="whereSql"/>
+        ORDER BY mevr.visit_time DESC, mevr.id DESC
+    </select>
+
+    <select id="findContactSnapshotsByVisitIds" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionVisitPageRespVo">
+        SELECT
+            mevc.visit_id AS id,
+            GROUP_CONCAT(mevc.contact_name ORDER BY mevc.sort ASC, mevc.id ASC SEPARATOR ', ') AS contact_name,
+            GROUP_CONCAT(NULLIF(COALESCE(mevc.mobile, mevc.telephone, ''), '') ORDER BY mevc.sort ASC, mevc.id ASC SEPARATOR ', ') AS contact_phone
+        FROM marketing_exhibition_visit_contact mevc
+        WHERE mevc.delete_flag = 0
+          AND mevc.visit_id IN
+          <foreach collection="visitIds" item="item" open="(" close=")" separator=",">
+              #{item}
+          </foreach>
+        GROUP BY mevc.visit_id
+    </select>
+
+    <select id="findById" resultType="com.huake.erp.model.edm.entity.exhibition.MarketingExhibitionVisitRecord">
+        SELECT
+            mevr.id,
+            mevr.plan_id,
+            mevr.exhibition_id,
+            mevr.exhibition_session_id,
+            mevr.visit_time,
+            mevr.company_name,
+            mevr.company_type,
+            mevr.company_website,
+            mevr.company_address,
+            mevr.follow_type,
+            mevr.follow_content,
+            mevr.photo_count,
+            mevr.version,
+            mevr.last_sync_content,
+            mevr.delete_flag,
+            mevr.create_time,
+            mevr.update_by,
+            mevr.create_by,
+            su.real_name AS create_name,
+            mevr.update_time,
+            mevr.org_id,
+            mevr.tenant_id
+        FROM marketing_exhibition_visit_record mevr
+        LEFT JOIN sys_user su ON su.user_id = mevr.create_by
+        <where>
+            mevr.delete_flag = 0
+            AND mevr.id = #{reqVo.id}
+            <if test="reqVo.tenantId != null">
+                AND mevr.tenant_id = #{reqVo.tenantId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND mevr.org_id = #{reqVo.orgId}
+            </if>
+        </where>
+    </select>
+
+    <select id="findArchiveCandidates" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionVisitArchiveCandidateRespVo">
+        SELECT
+            company_name,
+            archive_type,
+            archive_id,
+            archive_code,
+            archive_name
+        FROM (
+            SELECT
+                ccb.customer_name AS company_name,
+                58 AS archive_type,
+                ccb.customer_id AS archive_id,
+                ccb.customer_code AS archive_code,
+                ccb.customer_name AS archive_name
+            FROM crm_customer_base ccb
+            WHERE ccb.delete_flag = 0
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.org_id = #{orgId}
+              AND ccb.customer_name = #{companyName}
+            <if test="archiveType != null">
+              AND #{archiveType} = 58
+            </if>
+            UNION ALL
+            SELECT
+                bsab.supplier_name AS company_name,
+                59 AS archive_type,
+                bsab.supplier_id AS archive_id,
+                bsab.supplier_code AS archive_code,
+                bsab.supplier_name AS archive_name
+            FROM bp_supplier_archives_base bsab
+            WHERE bsab.delete_flag = 0
+              AND bsab.tenant_id = #{tenantId}
+              AND bsab.org_id = #{orgId}
+              AND bsab.supplier_name = #{companyName}
+            <if test="archiveType != null">
+              AND #{archiveType} = 59
+            </if>
+            UNION ALL
+            SELECT
+                bdc.dealings_name AS company_name,
+                61 AS archive_type,
+                bdc.dealings_id AS archive_id,
+                bdc.dealings_code AS archive_code,
+                bdc.dealings_name AS archive_name
+            FROM bp_dealings_company_base bdc
+            WHERE bdc.delete_flag = 0
+              AND bdc.tenant_id = #{tenantId}
+              AND bdc.org_id = #{orgId}
+              AND bdc.dealings_name = #{companyName}
+            <if test="archiveType != null">
+              AND #{archiveType} = 61
+            </if>
+            UNION ALL
+            SELECT
+                bcab.carrier_name AS company_name,
+                60 AS archive_type,
+                bcab.carrier_id AS archive_id,
+                bcab.carrier_code AS archive_code,
+                bcab.carrier_name AS archive_name
+            FROM bp_carrier_archives_base bcab
+            WHERE bcab.delete_flag = 0
+              AND bcab.tenant_id = #{tenantId}
+              AND bcab.org_id = #{orgId}
+              AND bcab.carrier_name = #{companyName}
+            <if test="archiveType != null">
+              AND #{archiveType} = 60
+            </if>
+        ) candidate
+        LIMIT 10
+    </select>
+
+    <select id="findArchiveCandidatesByCompanyNames" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionVisitArchiveCandidateRespVo">
+        SELECT
+            company_name,
+            archive_type,
+            archive_id,
+            archive_code,
+            archive_name
+        FROM (
+            SELECT
+                ccb.customer_name AS company_name,
+                58 AS archive_type,
+                ccb.customer_id AS archive_id,
+                ccb.customer_code AS archive_code,
+                ccb.customer_name AS archive_name
+            FROM crm_customer_base ccb
+            WHERE ccb.delete_flag = 0
+              AND ccb.tenant_id = #{tenantId}
+              AND ccb.org_id = #{orgId}
+              AND ccb.customer_name IN
+              <foreach collection="companyNames" item="item" open="(" close=")" separator=",">
+                  #{item}
+              </foreach>
+            UNION ALL
+            SELECT
+                bsab.supplier_name AS company_name,
+                59 AS archive_type,
+                bsab.supplier_id AS archive_id,
+                bsab.supplier_code AS archive_code,
+                bsab.supplier_name AS archive_name
+            FROM bp_supplier_archives_base bsab
+            WHERE bsab.delete_flag = 0
+              AND bsab.tenant_id = #{tenantId}
+              AND bsab.org_id = #{orgId}
+              AND bsab.supplier_name IN
+              <foreach collection="companyNames" item="item" open="(" close=")" separator=",">
+                  #{item}
+              </foreach>
+            UNION ALL
+            SELECT
+                bdc.dealings_name AS company_name,
+                61 AS archive_type,
+                bdc.dealings_id AS archive_id,
+                bdc.dealings_code AS archive_code,
+                bdc.dealings_name AS archive_name
+            FROM bp_dealings_company_base bdc
+            WHERE bdc.delete_flag = 0
+              AND bdc.tenant_id = #{tenantId}
+              AND bdc.org_id = #{orgId}
+              AND bdc.dealings_name IN
+              <foreach collection="companyNames" item="item" open="(" close=")" separator=",">
+                  #{item}
+              </foreach>
+            UNION ALL
+            SELECT
+                bcab.carrier_name AS company_name,
+                60 AS archive_type,
+                bcab.carrier_id AS archive_id,
+                bcab.carrier_code AS archive_code,
+                bcab.carrier_name AS archive_name
+            FROM bp_carrier_archives_base bcab
+            WHERE bcab.delete_flag = 0
+              AND bcab.tenant_id = #{tenantId}
+              AND bcab.org_id = #{orgId}
+              AND bcab.carrier_name IN
+              <foreach collection="companyNames" item="item" open="(" close=")" separator=",">
+                  #{item}
+              </foreach>
+        ) candidate
+    </select>
+
+</mapper>

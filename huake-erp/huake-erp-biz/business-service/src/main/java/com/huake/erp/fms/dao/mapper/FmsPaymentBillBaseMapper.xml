@@ -1,0 +1,487 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsPaymentBillBaseMapper">
+
+    <resultMap id="payment_bill_map" type="com.huake.erp.fms.vo.resp.FmsPaymentBillListVo">
+        <id property="billId" column="bill_id" jdbcType="BIGINT"/>
+        <result property="billCode" column="bill_code" jdbcType="VARCHAR"/>
+        <result property="billDate" column="bill_date" jdbcType="TIMESTAMP"/>
+        <result property="billStatus" column="bill_status" jdbcType="INTEGER"/>
+        <result property="flowState" column="flow_state" jdbcType="INTEGER"/>
+        <result property="deptName" column="dept_name" jdbcType="VARCHAR"/>
+        <result property="applicant" column="applicant" jdbcType="VARCHAR"/>
+        <result property="payableAmount" column="payable_amount" jdbcType="DECIMAL"/>
+        <result property="currencyName" column="currency_name" jdbcType="VARCHAR"/>
+        <result property="actuallyAmount" column="actually_amount" jdbcType="DECIMAL"/>
+        <result property="actuallyCurrencyName" column="actually_currency_name" jdbcType="VARCHAR"/>
+        <result property="accountName" column="account_name" jdbcType="VARCHAR"/>
+        <result property="bankAccount" column="bank_account" jdbcType="VARCHAR"/>
+        <result property="bankOfDeposit" column="bank_of_deposit" jdbcType="VARCHAR"/>
+        <result property="settlementModeId" column="settlement_mode_id" jdbcType="BIGINT"/>
+        <result property="settlementMode" column="settlement_mode" jdbcType="VARCHAR"/>
+        <result property="abbreviation" column="abbreviation" jdbcType="VARCHAR"/>
+        <result property="sourceBillId" column="source_bill_id" jdbcType="VARCHAR"/>
+        <result property="sourceBillType" column="source_bill_type" jdbcType="INTEGER"/>
+        <result property="masterOrderId" column="master_order_id" jdbcType="INTEGER"/>
+        <result property="isSubBill" column="is_sub_bill" jdbcType="INTEGER"/>
+        <result property="isRedBill" column="is_red_bill" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="BOOLEAN"/>
+        <result property="isRedReverse" column="is_redReverse" jdbcType="BOOLEAN"/>
+        <result property="isAbnormal" column="is_abnormal" jdbcType="BOOLEAN"/>
+    </resultMap>
+    <resultMap id="relationBillRespVos" type="com.huake.erp.fms.vo.resp.FmsPaymentRelationBillRespVo">
+        <result property="relationId" column="relation_id" jdbcType="BIGINT"/>
+        <result property="relationCode" column="relation_code" jdbcType="VARCHAR"/>
+    </resultMap>
+    <sql id="Base_Column_List">
+        bill_id
+        ,
+        bill_code,
+        bill_date,
+        bill_status,
+        flow_state,
+        order_freeze_status,
+        is_red_bill,
+        red_source_bill_id,
+        red_source_bill_code,
+        payment_time,
+        instance_id,
+        dept_id,
+        dept_name,
+        applicant,
+        payable_amount,
+        actually_amount,
+        base_currency_payable_amount,
+        base_currency_actually_amount,
+        currency_id,
+        currency_name,
+        account_id,
+        account_name,
+        bank_account,
+        bank_of_deposit,
+        settlement_mode,
+        payment_account_id,
+        payment_account_name,
+        payment_bank,
+        payment_account_number,
+        source_bill_id,
+        source_bill_code,
+        source_bill_type,
+        remark,
+        delete_flag,
+        tenant_id,
+        settlement_mode_id,
+        abbreviation,
+        create_by,
+        create_name,
+        create_time,
+        update_by,
+        update_time,
+        org_id,
+        is_sub_bill,
+        actually_currency_id,
+        actually_currency_name,
+        is_red_reverse,
+        is_abnormal
+    </sql>
+    <!-- 列表查询条件 -->
+    <sql id="listPaymentBill_queryParam">
+        <if test="reqVo.orgId != null">
+            AND fpbb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (fpbb.bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fpbb.create_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fpbb.applicant LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fpbb.source_bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fpbb.account_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.startTime != null">
+            AND fpbb.bill_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND fpbb.bill_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.billStatus != null and reqVo.billStatus.size() > 0">
+            AND fpbb.bill_status IN
+            <foreach collection="reqVo.billStatus" item="billState" open="(" close=")" separator=",">
+                #{billState}
+            </foreach>
+        </if>
+        <if test="reqVo.createBy != null and reqVo.createBy.size() > 0">
+            AND fpbb.create_by IN
+            <foreach collection="reqVo.createBy" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        <if test="reqVo.applicant != null and reqVo.applicant.size() > 0">
+            AND fprb.relation_by IN
+            <foreach collection="reqVo.applicant" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        <if test="reqVo.sourceBillType != null and reqVo.sourceBillType.size() > 0">
+            AND fpbb.source_bill_type IN
+            <foreach collection="reqVo.sourceBillType" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.flowState != null and reqVo.flowState.size() > 0">
+            AND fpbb.flow_state IN
+            <foreach collection="reqVo.flowState" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.accountNames != null and reqVo.accountNames.size() > 0">
+            AND fpbb.account_name IN
+            <foreach collection="reqVo.accountNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        <if test="reqVo.paymentAccountName != null and reqVo.paymentAccountName.size() > 0">
+            AND (fpbb.payment_account_name IN
+            <foreach collection="reqVo.paymentAccountName" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+            <if test="reqVo.paymentAccountName.contains('')">
+                OR (fpbb.payment_account_name IS NULL OR fpbb.payment_account_name = '')
+            </if>)
+        </if>
+        <if test="reqVo.isRedBills != null and reqVo.isRedBills.size() > 0">
+            AND fpbb.is_red_bill IN
+            <foreach collection="reqVo.isRedBills" item="isRedBill" open="(" close=")" separator=",">
+                #{isRedBill}
+            </foreach>
+        </if>
+    </sql>
+    <insert id="insertBatch">
+        INSERT INTO fms_payment_bill_base (<include refid="Base_Column_List"/>)
+        VALUES
+        <foreach collection="payments" item="payment" separator=",">
+            (#{payment.billId,jdbcType=BIGINT},
+            #{payment.billCode,jdbcType=VARCHAR},
+            #{payment.billDate,jdbcType=TIMESTAMP},
+            #{payment.billStatus,jdbcType=INTEGER},
+            #{payment.flowState,jdbcType=INTEGER},
+            #{payment.orderFreezeStatus,jdbcType=BIT,javaType=java.lang.Boolean},
+            #{payment.isRedBill,jdbcType=BIT,javaType=java.lang.Boolean},
+            #{payment.redSourceBillId,jdbcType=BIGINT},
+            #{payment.redSourceBillCode,jdbcType=VARCHAR},
+            #{payment.paymentTime,jdbcType=TIMESTAMP},
+            #{payment.instanceId,jdbcType=BIGINT},
+            #{payment.deptId,jdbcType=VARCHAR},
+            #{payment.deptName,jdbcType=VARCHAR},
+            #{payment.applicant,jdbcType=VARCHAR},
+            #{payment.payableAmount,jdbcType=DECIMAL},
+            #{payment.actuallyAmount,jdbcType=DECIMAL},
+            #{payment.baseCurrencyPayableAmount,jdbcType=DECIMAL},
+            #{payment.baseCurrencyActuallyAmount,jdbcType=DECIMAL},
+            #{payment.currencyId,jdbcType=BIGINT},
+            #{payment.currencyName,jdbcType=VARCHAR},
+            #{payment.accountId,jdbcType=BIGINT},
+            #{payment.accountName,jdbcType=VARCHAR},
+            #{payment.bankAccount,jdbcType=VARCHAR},
+            #{payment.bankOfDeposit,jdbcType=VARCHAR},
+            #{payment.settlementMode,jdbcType=VARCHAR},
+            #{payment.paymentAccountId,jdbcType=BIGINT},
+            #{payment.paymentAccountName,jdbcType=VARCHAR},
+            #{payment.paymentBank,jdbcType=VARCHAR},
+            #{payment.paymentAccountNumber,jdbcType=VARCHAR},
+            #{payment.sourceBillId,jdbcType=VARCHAR},
+            #{payment.sourceBillCode,jdbcType=VARCHAR},
+            #{payment.sourceBillType,jdbcType=INTEGER},
+            #{payment.remark,jdbcType=VARCHAR},
+            #{payment.deleteFlag,jdbcType=INTEGER},
+            #{payment.tenantId,jdbcType=BIGINT},
+            #{payment.settlementModeId,jdbcType=BIGINT},
+            #{payment.abbreviation,jdbcType=VARCHAR},
+            #{payment.createBy,jdbcType=BIGINT},
+            #{payment.createName,jdbcType=VARCHAR},
+            #{payment.createTime,jdbcType=TIMESTAMP},
+            #{payment.updateBy,jdbcType=BIGINT},
+            #{payment.updateTime,jdbcType=TIMESTAMP},
+            #{payment.orgId,jdbcType=BIGINT},
+            #{payment.isSubBill,jdbcType=BIT,javaType=java.lang.Boolean},
+            #{payment.actuallyCurrencyId,jdbcType=BIGINT},
+            #{payment.actuallyCurrencyName,jdbcType=VARCHAR},
+            #{payment.isRedReverse,jdbcType=java.lang.Boolean},
+            #{payment.isAbnormal,jdbcType=java.lang.Boolean})
+        </foreach>
+    </insert>
+
+    <sql id="advanced_query">
+        <if test="reqVo.applyFor != null and reqVo.applyFor != ''">
+            AND fpbb.applicant LIKE concat('%', #{reqVo.applyFor}, '%')
+        </if>
+        <if test="reqVo.accountName != null and reqVo.accountName != ''">
+            AND fpbb.account_name LIKE concat('%', #{reqVo.accountName}, '%')
+        </if>
+        <if test="reqVo.billDate != null">
+            AND DATE(fpbb.bill_date) = #{reqVo.billDate}
+        </if>
+        <if test="reqVo.paymentBillIds != null and reqVo.paymentBillIds.size() > 0">
+            AND fpbb.bill_id IN
+            <foreach collection="reqVo.paymentBillIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 付款单列表查询 -->
+    <select id="listPaymentBill" resultMap="payment_bill_map">
+        SELECT fpbb.bill_id,
+        fpbb.bill_code,
+        fpbb.bill_date,
+        fpbb.bill_status,
+        fpbb.flow_state,
+        fpbb.order_freeze_status,
+        fpbb.dept_name,
+        fpbb.applicant,
+        fpbb.payable_amount,
+        fpbb.currency_name,
+        fpbb.actually_amount,
+        fpbb.actually_currency_name,
+        fpbb.account_name,
+        fpbb.bank_account,
+        fpbb.bank_of_deposit,
+        fpbb.settlement_mode_id,
+        fpbb.settlement_mode,
+        fpbb.source_bill_id,
+        fpbb.source_bill_type,
+        fpbb.source_bill_code,
+        fpbb.create_name,
+        fpbb.create_by,
+        fpbb.update_time,
+        fpbb.abbreviation,
+        fpbb.payment_account_name,
+        fpbb.is_red_bill,
+        fpbb.is_redReverse,
+        fpbb.is_abnormal
+        FROM fms_payment_bill_base fpbb
+        LEFT JOIN fms_payment_relation_bill fprb ON fpbb.bill_id = fprb.bill_id
+        WHERE fpbb.delete_flag = 0 and fpbb.is_sub_bill is false
+        <include refid="advanced_query"/>
+        <include refid="listPaymentBill_queryParam"/>
+        ${reqVo.params.dataScope}
+        group by fpbb.bill_id
+        ORDER BY
+        case when fpbb.is_abnormal and fpbb.bill_status!= 5 then 0 else 1 end,
+        <if test="reqVo.billDateSort == 1">
+            fpbb.bill_date DESC,
+        </if>
+        <if test="reqVo.billDateSort == 2">
+            fpbb.bill_date,
+        </if>
+        fpbb.bill_status, fpbb.update_time DESC
+    </select>
+
+    <!-- 获取单据所有制单人信息 -->
+    <select id="listObligationPrepareBy" resultType="com.huake.erp.fms.vo.resp.FmsPaymentBillUserInfoVo">
+        SELECT DISTINCT fpbb.create_by AS userId,
+                        su.real_name   AS userName
+        FROM fms_payment_bill_base fpbb
+                 left join sys_user su on fpbb.create_by = su.user_id
+        WHERE fpbb.delete_flag = 0
+          AND fpbb.org_id = #{orgId}
+    </select>
+
+    <!-- 获取单据所有申请人信息 -->
+    <select id="listObligationApplicant" resultType="com.huake.erp.fms.vo.resp.FmsPaymentBillUserInfoVo">
+        SELECT DISTINCT fprb.relation_by AS userId,
+                        su.real_name     AS userName
+        FROM fms_payment_relation_bill fprb
+                 INNER JOIN fms_payment_bill_base fpbb ON fprb.bill_id = fpbb.bill_id
+                 left join sys_user su on fprb.relation_by = su.user_id
+        WHERE fpbb.delete_flag = 0
+          AND fpbb.org_id = #{orgId}
+    </select>
+
+    <select id="querySubOrderByParentOrderIds" resultMap="payment_bill_map">
+        SELECT fpbb.bill_id,
+        fpbb.bill_code,
+        fpbb.bill_date,
+        fpbb.bill_status,
+        fpbb.flow_state,
+        fpbb.dept_name,
+        fpbb.applicant,
+        fpbb.payable_amount,
+        fpbb.currency_name,
+        fpbb.actually_amount,
+        fpbb.actually_currency_name,
+        fpbb.account_name,
+        fpbb.bank_account,
+        fpbb.bank_of_deposit,
+        fpbb.settlement_mode_id,
+        fpbb.settlement_mode,
+        fpbb.source_bill_id,
+        fpbb.source_bill_type,
+        fpbb.create_name,
+        fpbb.create_by,
+        fpbb.update_time,
+        fpbb.abbreviation,
+        fpmbmr.merge_bill_id master_order_id,
+        fpbb.is_sub_bill,
+        fpbb.is_redReverse,
+        fpbb.is_abnormal
+        FROM fms_payment_bill_base fpbb
+        LEFT JOIN fms_payment_relation_bill fprb ON fpbb.bill_id = fprb.bill_id
+        left join fms_payment_bill_merge_relation fpmbmr on fpmbmr.source_bill_id = fpbb.bill_id
+        WHERE fpbb.delete_flag = 0 and fpbb.is_sub_bill is true
+        <if test="billIds != null and billIds.size() > 0">
+            AND fpmbmr.merge_bill_id IN
+            <foreach collection="billIds" item="billId" open="(" close=")" separator=",">
+                #{billId}
+            </foreach>
+        </if>
+        group by fpbb.bill_id
+        ORDER BY fpbb.update_time DESC
+    </select>
+
+    <select id="funnelAccountName" resultType="java.lang.String">
+        SELECT DISTINCT fpbb.account_name
+        FROM fms_payment_bill_base fpbb
+        WHERE fpbb.delete_flag = 0
+          and fpbb.is_sub_bill is false
+          AND fpbb.org_id = #{orgId} ${paramVo.params.dataScope}
+        group by fpbb.bill_id
+    </select>
+
+    <select id="funnelPaymentAccountName" resultType="java.lang.String">
+        SELECT DISTINCT if(fpbb.payment_account_name is null or fpbb.payment_account_name = '', '空',
+                           fpbb.payment_account_name) as payment_account_name
+        FROM fms_payment_bill_base fpbb
+        WHERE fpbb.delete_flag = 0
+          and fpbb.is_sub_bill is false
+          AND fpbb.org_id = #{orgId} ${paramVo.params.dataScope}
+        group by fpbb.bill_id
+    </select>
+    <select id="getPaymentBillMergeVoBySourceBillId" resultType="com.huake.erp.fms.vo.resp.cancel.FmsPaymentBillMergeVo">
+        SELECT fpbb.bill_id,
+        fpbb.bill_code,
+        fpbb.bill_date,
+        fpbb.bill_status,
+        fpbb.flow_state,
+        fpbb.dept_name,
+        fpbb.applicant,
+        fpbb.payable_amount,
+        fpbb.currency_name,
+        fpbb.actually_amount,
+        fpbb.actually_currency_name,
+        fpbb.account_name,
+        fpbb.bank_account,
+        fpbb.bank_of_deposit,
+        fpbb.settlement_mode_id,
+        fpbb.settlement_mode,
+        fpbb.source_bill_id,
+        fpbb.source_bill_type,
+        fpbb.create_name,
+        fpbb.update_time,
+        fpbb.abbreviation,
+        fpmbmr.merge_bill_id,
+        fpmbmr.source_bill_id
+        FROM fms_payment_bill_base fpbb
+        left join fms_payment_bill_merge_relation fpmbmr on fpmbmr.source_bill_id = fpbb.bill_id
+        WHERE fpbb.delete_flag = 0 and fpbb.is_sub_bill is true
+        <if test="billIds != null and billIds.size() > 0">
+            AND fpmbmr.merge_bill_id in
+            <foreach collection="billIds" item="billId" open="(" close=")" separator=",">
+                #{billId}
+            </foreach>
+        </if>
+        <if test="includeBillStatusList != null and includeBillStatusList.size() > 0">
+            AND fpbb.bill_status in
+            <foreach collection="includeBillStatusList" item="billStatus" open="(" close=")" separator=",">
+                #{billStatus}
+            </foreach>
+        </if>
+        <if test="excludeBillStatusList != null and excludeBillStatusList.size() > 0">
+            AND fpbb.bill_status not in
+            <foreach collection="excludeBillStatusList" item="billStatus" open="(" close=")" separator=",">
+                #{billStatus}
+            </foreach>
+        </if>
+    </select>
+    <select id="listPaymentBillsByPurchaseOrderIds"
+            resultType="com.huake.erp.report.vo.resp.purchase.PurchaseReconciliationPaymentInfoRespVo">
+        SELECT DISTINCT fabro.relation_id AS purchaseOrderId,
+        bpob.submit_date AS submitDate,
+        bpob.currency_name AS currencyName,
+        fpbb.bill_id AS paymentBillId,
+        fpbb.bill_code AS paymentBillCode,
+        fpbb.bill_date AS paymentDate,
+        fpbb.create_name AS paymentPerson,
+        fpbb.base_currency_actually_amount AS paymentAmount,
+        CASE
+            WHEN fpbb.is_red_bill THEN -COALESCE(fabro.apply_amount, 0)
+            ELSE COALESCE(fabro.apply_amount, 0)
+        END AS purchasePaymentAmount
+        FROM fms_payment_bill_base fpbb
+        INNER JOIN fms_payment_relation_bill fprb ON fprb.bill_id = fpbb.bill_id
+        INNER JOIN fms_apply_bill_relation_order fabro ON fabro.bill_id = fprb.relation_id
+        LEFT JOIN biz_purchase_order_base bpob ON bpob.order_id = fabro.relation_id
+        WHERE fpbb.delete_flag = 0
+        AND fpbb.bill_status = 3
+        AND NOT EXISTS(SELECT
+        1
+        FROM fms_payment_bill_merge_relation fpbmr
+        WHERE fpbmr.merge_bill_id = fpbb.bill_id)
+        AND fabro.relation_id IN
+        <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <!-- 根据付款单ID批量删除付款单（物理删除） -->
+    <delete id="physicalDeleteByBillIds">
+        DELETE FROM fms_payment_bill_base WHERE bill_id IN
+        <foreach collection="paymentBillIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        AND org_id = #{orgId}
+    </delete>
+
+    <delete id="physicalDelete">
+        DELETE
+        FROM fms_payment_bill_base
+        WHERE bill_id = #{id}
+    </delete>
+    <!-- 批量判断子单是否还可以红冲 -->
+    <select id="canRedFlushByBillIds" resultType="java.util.HashMap">
+        SELECT bill_id AS "key",
+        CASE
+        WHEN (actually_amount - COALESCE(red_flush_amount, 0)) &lt;= 0 THEN false
+        ELSE true
+        END AS "value"
+        FROM fms_payment_bill_base
+        WHERE bill_id IN
+        <foreach collection="billIds" item="billId" open="(" close=")" separator=",">
+            #{billId}
+        </foreach>
+        AND delete_flag = 0
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM fms_payment_bill_base fpbb
+        <where>
+            fpbb.bill_id = #{reqVo.orderId}
+            AND fpbb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and fpbb.delete_flag = 0
+            and fpbb.is_sub_bill is false
+        </where>
+    </select>
+    <select id="selectBySourceOrder" resultType="com.huake.erp.fms.entity.FmsPaymentBillBase">
+        SELECT fpbb.*
+        FROM fms_payment_bill_base fpbb
+        <where>
+            <foreach collection="sourceBillIdList" item="sourceBillId" open="(" close=")" separator=" or ">
+                CONCAT(',', fpbb.source_bill_id, ',') = CONCAT(',', #{sourceBillId}, ',')
+            </foreach>
+            AND fpbb.delete_flag = 0 and fpbb.flow_state in (1, 6)
+            and fpbb.is_red_bill = false and fpbb.actually_amount > fpbb.red_flush_amount
+        </where>
+    </select>
+
+</mapper>

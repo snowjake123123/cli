@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailTemplateMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailTemplate">
+        <!--@Table mail_template-->
+        <id property="templateId" column="template_id" jdbcType="BIGINT"/>
+        <result property="templateName" column="template_name" jdbcType="VARCHAR"/>
+        <result property="templateType" column="template_type" jdbcType="INTEGER"/>
+        <result property="templateContent" column="template_content" jdbcType="VARCHAR"/>
+        <result property="useFrequency" column="use_frequency" jdbcType="INTEGER"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="deptIds" column="dept_ids" jdbcType="VARCHAR"/>
+        <result property="roleIds" column="role_ids" jdbcType="VARCHAR"/>
+        <result property="isDefault" column="is_default" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="templateOrder" column="template_order" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.mail.vo.MailTemplateVo" extends="BaseResultMap">
+        <result property="deptNames" column="dept_names" jdbcType="VARCHAR"/>
+        <result property="roleNames" column="role_names" jdbcType="VARCHAR"/>
+    </resultMap>
+
+
+    <sql id="allColumn">
+        select t.template_id,
+               t.template_name,
+               t.template_type,
+               t.template_content,
+               t.use_frequency,
+               t.template_order,
+               t.account_id,
+               t.dept_ids,
+               GROUP_CONCAT(DISTINCT sd.dept_name) as dept_names,
+               t.role_ids,
+               GROUP_CONCAT(DISTINCT sr.role_name) as role_names,
+               t.is_default,
+               t.org_id,
+               t.delete_flag,
+               t.create_by,
+               su.real_name                        as create_name,
+               t.create_time,
+               t.update_by,
+               t.update_time,
+               t.tenant_id
+        from mail_template t
+                 left join ${erp_db}.sys_user su on su.user_id = t.create_by
+                 left join ${erp_db}.sys_dept sd on FIND_IN_SET(sd.dept_id, t.dept_ids) !=0
+        left join ${erp_db}.sys_role sr
+        on FIND_IN_SET(sr.role_id ,t.role_ids) !=0
+    </sql>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        where t.delete_flag = 0 and t.template_id = #{templateId}
+        GROUP BY t.template_id
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getList" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        <where>
+            t.delete_flag = 0 and t.template_type = #{condition.templateType}
+            <if test="condition.accountId != null">
+                and t.account_id = #{condition.accountId}
+            </if>
+            <if test="condition.orgId != null">
+                and t.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (t.template_name like concat('%',#{condition.keyword},'%')
+                or su.real_name like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+        GROUP BY t.template_id
+        order by
+        <choose>
+            <when test="condition.createTimeSort != null and condition.createTimeSort == 'asc'">
+                t.create_time asc, t.template_order
+            </when>
+            <when test="condition.createTimeSort != null and condition.createTimeSort == 'desc'">
+                t.create_time desc, t.template_order, t.update_time desc
+            </when>
+            <when test="condition.useFrequencySort != null and condition.useFrequencySort == 'asc'">
+                t.use_frequency asc, t.template_order
+            </when>
+            <when test="condition.useFrequencySort != null and condition.useFrequencySort == 'desc'">
+                t.use_frequency desc, t.template_order
+            </when>
+            <otherwise>
+                t.template_order, t.update_time desc, t.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--获取邮箱模板最大排序号-->
+    <select id="getMaxSort" resultType="java.lang.Integer">
+        select ifnull(max(template_order), 0) as template_order
+        from mail_template
+        where org_id = #{orgId}
+        and template_type = #{templateType}
+        <if test="accountId != null">
+            and account_id = #{accountId}
+        </if>
+    </select>
+
+
+    <!--设置默认邮箱模板-->
+    <update id="updateDefaultMailTemplate">
+        update mail_template
+        set is_default = case when template_id = #{templateId} then 0 else 1 end
+        where org_id = #{orgId}
+    </update>
+
+    <!--邮箱模板排序-->
+    <update id="sortTemplate">
+        <foreach collection="sortVos" item="item" index="index" separator=";">
+            update mail_template
+            set template_order = #{item.sortOrder}
+            where template_id = #{item.id}
+        </foreach>
+    </update>
+
+
+</mapper>
+

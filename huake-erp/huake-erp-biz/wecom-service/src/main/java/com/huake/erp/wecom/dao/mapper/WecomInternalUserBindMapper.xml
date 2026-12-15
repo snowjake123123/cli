@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomInternalUserBindMapper">
+
+    <sql id="internalUserBindColumns">
+        internal_user_bind_id
+        , org_bind_id, internal_user_id, sys_user_id, account_id,
+        match_status, match_time, match_by, bind_status, confirm_time, delete_flag,
+        tenant_id, create_by, create_time, update_by, update_time
+    </sql>
+
+    <update id="confirmForCallback">
+        UPDATE wecom_internal_user_bind
+        SET bind_status  = #{bindStatus},
+            confirm_time = #{confirmTime},
+            update_by    = #{updateBy},
+            update_time  = #{confirmTime}
+        WHERE internal_user_bind_id = #{internalUserBindId}
+          AND org_bind_id = #{orgBindId}
+          AND internal_user_id = #{internalUserId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND match_status = 1
+          AND sys_user_id = #{sysUserId}
+          AND account_id = #{accountId}
+          AND bind_status IN (0, 2)
+    </update>
+
+    <select id="selectMatchedByOrgAndSysUser"
+            resultType="com.huake.erp.wecom.entity.WecomInternalUserBind">
+        SELECT
+        <include refid="internalUserBindColumns"/>
+        FROM wecom_internal_user_bind
+        WHERE org_bind_id = #{orgBindId}
+          AND sys_user_id = #{sysUserId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND match_status = 1
+        LIMIT 1
+    </select>
+
+    <update id="matchInternalUser">
+        UPDATE wecom_internal_user_bind
+        SET sys_user_id  = #{sysUserId},
+            account_id   = #{accountId},
+            match_status = #{matchStatus},
+            match_time   = #{matchTime},
+            match_by     = #{matchBy},
+            bind_status  = #{bindStatus},
+            confirm_time = NULL,
+            update_by    = #{matchBy},
+            update_time  = #{matchTime}
+        WHERE internal_user_bind_id = #{internalUserBindId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND match_status = 0
+          AND bind_status IN (0, 2)
+    </update>
+
+    <update id="unmatchInternalUser">
+        UPDATE wecom_internal_user_bind
+        SET sys_user_id  = NULL,
+            account_id   = NULL,
+            match_status = #{unmatchedStatus},
+            match_time   = NULL,
+            match_by     = NULL,
+            bind_status  = 0,
+            confirm_time = NULL,
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        WHERE internal_user_bind_id = #{internalUserBindId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND match_status = #{matchedStatus}
+          AND bind_status != #{confirmedStatus}
+    </update>
+
+    <update id="unbindConfirmedUser">
+        UPDATE wecom_internal_user_bind
+        SET bind_status  = #{unboundStatus},
+            confirm_time = NULL,
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        WHERE internal_user_bind_id = #{internalUserBindId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND match_status = #{matchedStatus}
+          AND bind_status = #{confirmedStatus}
+    </update>
+
+    <select id="selectByOrgAndInternalUser" resultType="com.huake.erp.wecom.entity.WecomInternalUserBind">
+        SELECT
+        <include refid="internalUserBindColumns"/>
+        FROM wecom_internal_user_bind
+        WHERE org_bind_id = #{orgBindId}
+          AND internal_user_id = #{internalUserId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0 LIMIT 1
+    </select>
+
+    <!-- 公开登录回调没有登录态，必须使用会话中的tenant_id查询ERP用户。 -->
+    <select id="selectErpUserByIdAndTenant" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT user_id,
+               account_id,
+               user_status,
+               job_status,
+               tenant_id,
+               delete_flag
+        FROM sys_user
+        WHERE user_id = #{sysUserId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0 LIMIT 1
+    </select>
+
+    <insert id="insertInternalUserBind">
+        INSERT INTO wecom_internal_user_bind
+        (internal_user_bind_id, org_bind_id, internal_user_id, sys_user_id, account_id,
+         match_status, match_time, match_by, bind_status, confirm_time,
+         delete_flag, tenant_id, create_by, create_time, update_by, update_time)
+        VALUES (#{bind.internalUserBindId}, #{bind.orgBindId}, #{bind.internalUserId}, #{bind.sysUserId},
+                #{bind.accountId}, #{bind.matchStatus}, #{bind.matchTime}, #{bind.matchBy},
+                #{bind.bindStatus}, #{bind.confirmTime}, #{bind.deleteFlag}, #{bind.tenantId},
+                #{bind.createBy}, #{bind.createTime}, #{bind.updateBy}, #{bind.updateTime})
+    </insert>
+
+    <select id="selectMatchedDepartedUsers"
+            resultType="com.huake.erp.wecom.dto.DepartedUserReconcileItem">
+        SELECT internal_user.internal_user_id,
+               user_bind.sys_user_id,
+               internal_user.quit_time
+        FROM wecom_internal_user internal_user
+                 INNER JOIN wecom_internal_user_bind user_bind
+                            ON user_bind.internal_user_id = internal_user.internal_user_id
+                                AND user_bind.org_bind_id = #{orgBindId}
+                                AND user_bind.match_status = 1
+                                AND user_bind.sys_user_id IS NOT NULL
+                                AND user_bind.delete_flag = 0
+                                AND user_bind.tenant_id = #{tenantId}
+        WHERE internal_user.corp_app_id = #{corpAppId}
+          AND internal_user.is_active = 0
+          AND internal_user.delete_flag = 0
+          AND internal_user.tenant_id = #{tenantId}
+        ORDER BY internal_user.quit_time, internal_user.internal_user_id
+    </select>
+
+</mapper>

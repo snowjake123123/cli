@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsOutputInvoiceMigrationMapper">
+
+    <!-- 销项发票历史数据迁移：备份表/旧关联表只读，插入仅写新结构，跨租户（忽略租户拦截器） -->
+
+    <!-- 历史销项发票全量（备份表；逻辑删除 delete_flag=1 与已作废 bill_status=5 的历史发票不迁移，直接排除） -->
+    <select id="getAllInvoices" resultType="com.huake.erp.fms.vo.migration.FmsOutputInvoiceMigrationBakVo">
+        SELECT *
+        FROM fms_output_invoice_bak_20260928
+        WHERE delete_flag = 0
+          AND (bill_status IS NULL OR bill_status != 5);
+    </select>
+
+    <!-- 旧开票申请单关联订单（applicationId -> 内销订单） -->
+    <select id="getAllInvoicingOrders" resultType="com.huake.erp.fms.entity.FmsInvoicingOrder">
+        SELECT *
+        FROM fms_invoicing_order;
+    </select>
+
+    <!-- 历史开票明细行-产品（invoice_source=49 销项），仅取核销明细行所需字段 -->
+    <select id="getAllRelationOrderProducts" resultType="com.huake.erp.fms.entity.FmsOutputInvoiceRelationOrderProduct">
+        SELECT product.invoice_id,
+               product.order_id,
+               product.invoicing_num,
+               product.billing_amount,
+               product.tax_rate,
+               product.tax_rate_cn_name,
+               product.tax_amount,
+               product.total_price_tax,
+               spu.pd_cn_name,
+               spu.meter_unit_name
+        FROM fms_output_invoice_relation_order_product product
+                 LEFT JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = product.spu_snapshot_id
+        WHERE product.invoice_source = 49;
+    </select>
+
+    <!-- 历史开票明细行-费用（invoice_source=49 销项） -->
+    <select id="getAllRelationOrderCosts" resultType="com.huake.erp.fms.entity.FmsOutputInvoiceRelationOrderCost">
+        SELECT *
+        FROM fms_output_invoice_relation_order_cost
+        WHERE invoice_source = 49;
+    </select>
+
+    <!-- 内销订单主表 -->
+    <select id="getDomesticOrdersByIds" resultType="com.huake.erp.business.entity.BizDomesticOrderBase">
+        SELECT *
+        FROM biz_domestic_order_base
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 内销订单产品明细（产品编码/名称/规格/型号/单位为非表字段，关联SPU产品快照补全，口径同现有订单产品查询） -->
+    <select id="getDomesticOrderProductsByIds" resultType="com.huake.erp.business.entity.BizDomesticOrderProduct">
+        SELECT product.*,
+               spu.pd_id,
+               spu.pd_code,
+               spu.pd_cn_name,
+               spu.pd_en_name,
+               spu.pd_cn_model,
+               spu.pd_en_model,
+               spu.specs_cn_name,
+               spu.specs_en_name,
+               spu.meter_unit_name,
+               spu.meter_unit_symbol
+        FROM biz_domestic_order_product product
+                 LEFT JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = product.spu_snapshot_id
+        WHERE product.order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 内销订单费用明细（忽略租户拦截器，历史数据跨租户） -->
+    <select id="getDomesticOrderCostsByIds" resultType="com.huake.erp.business.entity.BizCost">
+        SELECT *
+        FROM biz_cost
+        WHERE bill_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 发票存根核销明细按订单汇总的实际核销金额（已开票金额唯一口径，真实生效台账）：
+         仅销项(source_invoice_type=2)、内销订单(source_order_type=12)、有效行(status=1)、
+         排除已对冲原行(offset_flag=1，其金额由负向冲销行计负)；不区分源发票状态——核销明细即事实 -->
+    <select id="getStubWrittenOffByOrderIds" resultType="java.util.Map">
+        SELECT d.source_order_id AS orderId,
+               SUM(d.write_off_amount) AS writtenOff
+        FROM fms_invoice_stub_write_off_detail d
+        WHERE d.source_invoice_type = 2
+          AND d.source_order_type = 12
+          AND d.status = 1
+          AND (d.offset_flag IS NULL OR d.offset_flag != 1)
+          AND d.source_order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+        GROUP BY d.source_order_id;
+    </select>
+
+    <!-- 已完成但无有效核销明细的历史发票清单（审计用）：按 单号+租户 匹配核销明细，
+         不按 source_invoice_id 匹配——repairWriteOff 已将其改写为新发票id，单号为稳定关联键 -->
+    <select id="getCompletedInvoicesWithoutStubDetails" resultType="java.util.Map">
+        SELECT b2.order_id AS orderId,
+               COALESCE(dob.order_code, CAST(b2.order_id AS CHAR)) AS orderLabel,
+               b.bill_code AS billCode
+        FROM fms_output_invoice_bak_20260928 b
+        JOIN fms_invoicing_order b2 ON b2.application_id = b.source_order_id
+        LEFT JOIN biz_domestic_order_base dob ON dob.order_id = b2.order_id
+        WHERE b.delete_flag = 0
+          AND b.bill_status = 3
+          AND NOT EXISTS (
+              SELECT 1 FROM fms_invoice_stub_write_off_detail d
+              WHERE d.source_invoice_type = 2
+                AND d.status = 1
+                AND (d.offset_flag IS NULL OR d.offset_flag != 1)
+                AND d.source_invoice_code = b.bill_code
+                AND d.tenant_id = b.tenant_id
+          );
+    </select>
+
+    <!-- 用户名称字典（历史单据修改人 -> 姓名，用于填充开票人） -->
+    <select id="getUserNamesByIds" resultType="java.util.Map">
+        SELECT user_id AS userId,
+               real_name AS userName
+        FROM sys_user
+        WHERE user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>;
+    </select>
+
+    <!-- 已有销项发票的订单（幂等判重：新销项发票表无来源标记列，同一订单不重复生成发票） -->
+    <select id="getInvoicedSaleOrders" resultType="com.huake.erp.fms.entity.FmsOutputInvoice">
+        SELECT invoice_id, sale_order_id
+        FROM fms_output_invoice
+        WHERE delete_flag = 0
+          AND sale_order_id IS NOT NULL;
+    </select>
+
+    <!-- 税率基础资料字典（用于按税率映射 base_data_id） -->
+    <select id="getTaxRateBaseDataList" resultType="com.huake.erp.model.system.vo.resp.SysBaseDataPageVo">
+        SELECT base_data_id, cn_name, tax_rate
+        FROM m_base_data
+        WHERE base_data_type = 'TaxRate'
+          AND status = 0;
+    </select>
+
+    <!-- ========== 清除历史数据迁移导入的数据（物理删除，子表先于主表） ==========
+         迁移行 invoice_code 复制备份表 bill_code，新流程单号由编码规则连续发放不会与历史单号重复，
+         故按 invoice_code 关联回备份表定位迁移数据 -->
+
+    <delete id="cleanMigratedInvoiceCardDetails">
+        DELETE detail
+        FROM fms_output_invoice_card_detail detail
+        JOIN fms_output_invoice inv ON inv.invoice_id = detail.output_invoice_id
+        WHERE inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928);
+    </delete>
+
+    <delete id="cleanMigratedInvoiceCards">
+        DELETE card
+        FROM fms_output_invoice_card card
+        JOIN fms_output_invoice inv ON inv.invoice_id = card.output_invoice_id
+        WHERE inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928);
+    </delete>
+
+    <delete id="cleanMigratedRelCardCosts">
+        DELETE cost
+        FROM fms_output_rel_card_cost cost
+        JOIN fms_output_invoice inv ON inv.invoice_id = cost.output_invoice_id
+        WHERE inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928);
+    </delete>
+
+    <delete id="cleanMigratedRelCardProducts">
+        DELETE product
+        FROM fms_output_rel_card_product product
+        JOIN fms_output_invoice inv ON inv.invoice_id = product.output_invoice_id
+        WHERE inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928);
+    </delete>
+
+    <delete id="cleanMigratedRelApplies">
+        DELETE relApply
+        FROM fms_output_rel_apply relApply
+        JOIN fms_output_invoice inv ON inv.invoice_id = relApply.output_invoice_id
+        WHERE inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928);
+    </delete>
+
+    <delete id="cleanMigratedRelCards">
+        DELETE relCard
+        FROM fms_output_rel_card relCard
+        JOIN fms_output_invoice inv ON inv.invoice_id = relCard.output_invoice_id
+        WHERE inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928);
+    </delete>
+
+    <delete id="cleanMigratedInvoices">
+        DELETE FROM fms_output_invoice
+        WHERE invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928);
+    </delete>
+
+    <!-- ========== 发票存根核销明细 source_invoice_id 新旧发票id映射修复（销项，source_invoice_type=2） ========== -->
+
+    <!-- 备份核销明细表（与进项修复共用同一张备份表，全表备份含销项行；
+         CREATE LIKE 只复制结构，INSERT 按主键 write_off_detail_id 防重，
+         仅首次备份原始状态、重复执行不覆盖；
+         注意：GTID 一致性模式下 MySQL 禁止 CREATE TABLE ... SELECT，不可合并回一条语句） -->
+    <update id="backupWriteOffDetail">
+        CREATE TABLE IF NOT EXISTS fms_invoice_stub_write_off_detail_bak_20260928
+        LIKE fms_invoice_stub_write_off_detail;
+        INSERT INTO fms_invoice_stub_write_off_detail_bak_20260928
+        SELECT s.* FROM fms_invoice_stub_write_off_detail s
+        WHERE NOT EXISTS (SELECT 1 FROM fms_invoice_stub_write_off_detail_bak_20260928 b
+            WHERE b.write_off_detail_id = s.write_off_detail_id);
+    </update>
+
+    <!-- 恢复被误映射的行：源销项发票状态非已完成(未完成/执行中)的核销行不应映射到新发票，
+         从首次备份表恢复其原始 source_invoice_id（幂等：已恢复的行 source_invoice_id 与备份一致不再命中） -->
+    <update id="restoreMisMappedWriteOffSourceInvoiceId">
+        UPDATE fms_invoice_stub_write_off_detail w
+        JOIN fms_invoice_stub_write_off_detail_bak_20260928 bak ON bak.write_off_detail_id = w.write_off_detail_id
+        JOIN fms_output_invoice_bak_20260928 b ON b.invoice_id = bak.source_invoice_id
+        SET w.source_invoice_id = bak.source_invoice_id
+        WHERE w.source_invoice_type = 2
+          AND b.bill_status != 3
+          AND w.source_invoice_id != bak.source_invoice_id;
+    </update>
+
+    <!-- 待修复行数：销项核销明细的 source_order_* 为旧发票关联的销售订单（12内销/13出口），
+         按 新发票 sale_order_id + sale_order_type 匹配；
+         通过 invoice_code 关联回备份表限定仅迁移生成的发票参与映射（新销项发票表无来源标记列）；
+         不依赖备份表状态（bak 缺失视为可修复），支持反复清空重跑 -->
+    <select id="countRepairableWriteOffDetails" resultType="int">
+        SELECT COUNT(*)
+        FROM fms_invoice_stub_write_off_detail w
+        LEFT JOIN fms_output_invoice_bak_20260928 bak ON bak.invoice_id = w.source_invoice_id
+        JOIN fms_output_invoice inv ON inv.delete_flag = 0
+            AND inv.sale_order_id = w.source_order_id
+            AND inv.sale_order_type = w.source_order_type
+            AND inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928)
+        WHERE w.source_invoice_type = 2
+          AND w.source_invoice_id != inv.invoice_id
+          AND (bak.invoice_id IS NULL OR bak.bill_status = 3);
+    </select>
+
+    <!-- 修复映射：销项核销明细的 source_invoice_id 由旧销项发票id替换为按
+         销售订单匹配到的迁移新发票id（仅迁移生成的发票参与，源销项发票状态为已完成的行）；
+         一张订单对应一张迁移新发票，清空重跑后按订单依然可匹配，天然幂等 -->
+    <update id="repairWriteOffSourceInvoiceId">
+        UPDATE fms_invoice_stub_write_off_detail w
+        LEFT JOIN fms_output_invoice_bak_20260928 bak ON bak.invoice_id = w.source_invoice_id
+        JOIN fms_output_invoice inv ON inv.delete_flag = 0
+            AND inv.sale_order_id = w.source_order_id
+            AND inv.sale_order_type = w.source_order_type
+            AND inv.invoice_code IN (SELECT bill_code FROM fms_output_invoice_bak_20260928)
+        SET w.source_invoice_id = inv.invoice_id
+        WHERE w.source_invoice_type = 2
+          AND w.source_invoice_id != inv.invoice_id
+          AND (bak.invoice_id IS NULL OR bak.bill_status = 3);
+    </update>
+
+</mapper>

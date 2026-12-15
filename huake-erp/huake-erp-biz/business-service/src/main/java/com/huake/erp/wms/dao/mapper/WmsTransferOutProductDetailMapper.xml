@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTransferOutProductDetailMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsTransferOutProductDetail">
+        <!--@Table wms_transfer_out_product_detail-->
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="orderId" column="order_id" jdbcType="BIGINT"/>
+        <result property="lineKey" column="line_key" jdbcType="VARCHAR"/>
+        <result property="warehouseId" column="warehouse_id" jdbcType="BIGINT"/>
+        <result property="positionId" column="position_id" jdbcType="BIGINT"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="productName" column="product_name" jdbcType="VARCHAR"/>
+        <result property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+        <result property="systemBatchNo" column="system_batch_no" jdbcType="VARCHAR"/>
+        <result property="systemBatchType" column="system_batch_type" jdbcType="INTEGER"/>
+        <result property="externalBatchNo" column="external_batch_no" jdbcType="VARCHAR"/>
+        <result property="transferCount" column="transfer_count" jdbcType="DECIMAL"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        select id,
+               order_id,
+               line_key,
+               warehouse_id,
+               position_id,
+               pd_id,
+               product_name,
+               sku_pd_id,
+               system_batch_no,
+               system_batch_type,
+               external_batch_no,
+               transfer_count,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               org_id,
+               tenant_id
+        from wms_transfer_out_product_detail
+        where id = #{id}
+    </select>
+
+
+    <!-- TX-100 迁移重建专用：跨租户扫描批次号/批次类型缺失的明细行 -->
+    <select id="selectEmptyBatchRows" resultMap="BaseResultMap">
+        SELECT *
+        FROM wms_transfer_out_product_detail
+        WHERE system_batch_no IS NULL
+           OR system_batch_no = ''
+           OR system_batch_type IS NULL
+    </select>
+
+    <!-- TX-100 迁移重建专用：跨租户批量插入重建行（tenant_id 以行数据为准）。
+         本表为迁移暂存物理删除表，无 delete_flag 列（实体 deleteFlag 为 exist=false），不写入该列。 -->
+    <insert id="insertRebuildRows">
+        INSERT INTO wms_transfer_out_product_detail
+        (id, order_id, line_key, warehouse_id, position_id, pd_id, product_name, sku_pd_id,
+        system_batch_no, system_batch_type, external_batch_no, transfer_count,
+        create_by, create_time, update_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.id}, #{r.orderId}, #{r.lineKey}, #{r.warehouseId}, #{r.positionId}, #{r.pdId},
+            #{r.productName}, #{r.skuPdId}, #{r.systemBatchNo}, #{r.systemBatchType}, #{r.externalBatchNo},
+            #{r.transferCount}, #{r.updateBy}, NOW(), #{r.updateBy}, NOW(), #{r.orgId}, #{r.tenantId})
+        </foreach>
+    </insert>
+
+    <!-- TX-100 迁移重建专用：跨租户按主键批量更新批次落位 -->
+    <update id="updateRebuildRows">
+        UPDATE wms_transfer_out_product_detail
+        SET warehouse_id = CASE id
+        <foreach collection="rows" item="r">WHEN #{r.id} THEN #{r.warehouseId}</foreach>
+        END,
+        position_id = CASE id
+        <foreach collection="rows" item="r">WHEN #{r.id} THEN #{r.positionId}</foreach>
+        END,
+        system_batch_no = CASE id
+        <foreach collection="rows" item="r">WHEN #{r.id} THEN #{r.systemBatchNo}</foreach>
+        END,
+        system_batch_type = CASE id
+        <foreach collection="rows" item="r">WHEN #{r.id} THEN #{r.systemBatchType}</foreach>
+        END,
+        external_batch_no = CASE id
+        <foreach collection="rows" item="r">WHEN #{r.id} THEN #{r.externalBatchNo}</foreach>
+        END,
+        transfer_count = CASE id
+        <foreach collection="rows" item="r">WHEN #{r.id} THEN #{r.transferCount}</foreach>
+        END,
+        update_by = CASE id
+        <foreach collection="rows" item="r">WHEN #{r.id} THEN #{r.updateBy}</foreach>
+        END,
+        update_time = NOW()
+        WHERE id IN
+        <foreach collection="rows" item="r" open="(" separator="," close=")">#{r.id}</foreach>
+    </update>
+
+    <!-- 物理删除调拨出库明细重建克隆行（迁移废弃专用，见 TX-047）：同 line_key 保留最小 ID 原行。
+         本表为迁移暂存物理删除表，无 delete_flag 列；克隆行均为程序写入的活跃行，按 line_key 保留最小 ID 即可。 -->
+    <delete id="physicalDeleteClonedRowsIgnoreTenant">
+        DELETE
+        FROM wms_transfer_out_product_detail
+        WHERE id NOT IN (SELECT min_id
+                         FROM (SELECT MIN(id) AS min_id
+                               FROM wms_transfer_out_product_detail
+                               GROUP BY line_key) keep_rows)
+    </delete>
+
+    <!-- 清空调拨出库明细行批次号字段（迁移废弃专用：重建批次身份随迁移事实失效，见 TX-047）。 -->
+    <update id="clearBatchFieldsIgnoreTenant">
+        UPDATE wms_transfer_out_product_detail
+        SET system_batch_no   = NULL,
+            external_batch_no = NULL,
+            update_time       = NOW()
+        WHERE id > 0
+    </update>
+
+</mapper>
+

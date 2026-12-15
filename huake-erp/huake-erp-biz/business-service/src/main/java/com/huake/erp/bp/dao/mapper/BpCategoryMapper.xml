@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpCategoryMapper">
+
+    <sql id="base_column">
+        category_id,
+            category_code,
+            obj_type,
+            parent_id,
+            sort,
+            category_name,
+            remarks,
+            is_init,
+            org_id,
+            delete_flag,
+            create_by,
+            create_time,
+            update_by,
+            update_time,
+            tenant_id
+    </sql>
+
+    <select id="findList" resultType="com.huake.erp.bp.entity.BpCategory">
+        SELECT bc.category_id    AS categoryId,
+               bc.category_code  AS categoryCode,
+               bc.obj_type       AS objType,
+               bc.parent_id      AS parentId,
+               bc2.category_name AS parentName,
+               bc.category_name  AS categoryName,
+               bc.remarks        AS remarks,
+               bc.create_by      AS createBy,
+               bc.create_time    AS createTime,
+               bc.update_by      AS updateBy,
+               bc.update_time    AS updateTime,
+               bc.tenant_id      AS tenantId,
+               su.real_name      AS createName
+        FROM bp_category bc
+                 LEFT JOIN bp_category bc2 ON bc.parent_id = bc2.category_id
+                 LEFT JOIN sys_user su ON bc.create_by = su.user_id
+        WHERE bc.delete_flag = 0
+          AND bc.is_init = false
+          AND bc.org_id = #{orgId}
+          AND bc.parent_id = #{id}
+          AND bc.obj_type = #{objType}
+          AND bc.org_id = #{orgId}
+        order by bc.sort
+    </select>
+
+    <select id="getById" resultType="com.huake.erp.bp.entity.BpCategory">
+        SELECT bc.category_id   AS categoryId,
+               bc.category_code AS categoryCode,
+               bc.obj_type      AS objType,
+               bc.parent_id     AS parentId,
+               bc.category_name AS categoryName,
+               bc.remarks       AS remarks,
+               bc.create_by     AS createBy,
+               bc.create_time   AS createTime,
+               bc.update_by     AS updateBy,
+               bc.update_time   AS updateTime,
+               bc.tenant_id     AS tenantId,
+               su.real_name     AS createName
+        FROM bp_category bc
+                 LEFT JOIN sys_user su ON bc.create_by = su.user_id
+        WHERE bc.delete_flag = 0
+          AND bc.category_id = #{id}
+          AND bc.org_id = #{orgId}
+    </select>
+
+    <select id="queryChildren" resultType="java.lang.Long">
+        WITH RECURSIVE region_temp AS
+                           (SELECT bc1.*
+                            FROM bp_category bc1
+                            WHERE bc1.category_id = #{id}
+                            UNION ALL
+                            SELECT bc2.*
+                            FROM bp_category bc2
+                                     INNER JOIN region_temp bc ON bc2.parent_id = bc.category_id)
+        SELECT category_id
+        FROM region_temp
+    </select>
+
+    <!-- 判断树的层级，包含自身 -->
+    <select id="getTreeDepth" resultType="com.huake.erp.bp.vo.resp.BpCategoryTreeDepthVo">
+        select max(temp.lvl) AS treeDepth, group_concat(temp.category_id) as childIds
+        from (WITH RECURSIVE region_temp AS
+                                 (SELECT 1 AS lvl, parent_id, category_id, tenant_id
+                                  FROM bp_category bc
+                                  WHERE delete_flag = 0
+                                    AND obj_type = #{objType}
+                                    AND category_id = #{id}
+                                  UNION ALL
+                                  SELECT lvl + 1, bc.parent_id, bc.category_id, bc.tenant_id
+                                  FROM bp_category bc
+                                           JOIN region_temp c
+                                                ON bc.parent_id = c.category_id AND bc.delete_flag = 0)
+              SELECT *
+              FROM region_temp) temp
+    </select>
+
+    <!-- 反向递归判断当前节点的深度 -->
+    <select id="getNodeDepth" resultType="java.lang.Integer">
+        select ifnull(max(temp.lvl), 0) AS nodeDepth
+        from (WITH RECURSIVE region_temp AS
+                                 (SELECT 1 AS lvl, parent_id, category_id, tenant_id
+                                  FROM bp_category bc
+                                  WHERE delete_flag = 0
+                                    and obj_type = #{objType}
+                                    and category_id = #{id}
+                                  UNION ALL
+                                  SELECT lvl + 1, bc.parent_id, bc.category_id, bc.tenant_id
+                                  FROM bp_category bc
+                                           JOIN region_temp c
+                                                ON bc.category_id = c.parent_id and bc.delete_flag = 0)
+              SELECT *
+              FROM region_temp c) temp
+    </select>
+
+    <!-- app端获取供货商分类列表 -->
+    <select id="listAppCategory" resultType="com.huake.erp.bp.vo.resp.app.BpAppCategoryRespVo">
+        SELECT bc.category_id AS categoryId,
+        bc.category_name AS categoryName,
+        bc.parent_id AS parentId,
+        bc.is_init AS initData
+        FROM bp_category bc
+        WHERE bc.delete_flag = 0
+        <if test="orgId != null">
+            AND bc.org_id = #{orgId}
+        </if>
+        <if test="type != null">
+            AND bc.obj_type = #{type}
+        </if>
+    </select>
+
+    <!-- 根据分类名称查询分类信息 -->
+    <select id="listCategoryByName" resultType="com.huake.erp.bp.entity.BpCategory">
+        SELECT
+            <include refid="base_column"/>
+        FROM bp_category
+        WHERE delete_flag = 0
+        AND org_id = #{orgId}
+        AND category_name IN
+        <foreach collection="categoryNames" item="name" open="(" close=")" separator=",">
+            #{name}
+        </foreach>
+    </select>
+
+
+</mapper>

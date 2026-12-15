@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInputInvoiceRelationOrderMapper">
+
+    <select id="selectHistoryOrderAmount" resultType="com.huake.erp.fms.vo.resp.FmsInputInvoiceRelationOrderAmountResp">
+        SELECT fiiro.source_order_id,
+               SUM(CASE
+                       WHEN fii.bill_status = 3
+                           THEN received_amount
+                       WHEN fii.bill_status = 2
+                           THEN pending_amount
+                       WHEN fii.bill_status = 1
+                           THEN pending_amount
+                   else 0 -- 其他状态需要考虑一下 暂时改为0
+                   end)  AS amount
+        FROM fms_input_invoice_relation_order fiiro
+        LEFT JOIN fms_input_invoice fii ON fii.invoice_id = fiiro.invoice_id
+        WHERE fii.delete_flag = 0
+          AND fiiro.source_order_id in
+        <foreach collection="relationIds" item="relationId" index="index" open="(" close=")" separator=",">
+            #{relationId}
+        </foreach>
+          AND fii.org_id = #{orgId}
+        GROUP BY fiiro.source_order_id
+    </select>
+
+    <select id="getReceivedRelationOrder" resultType="com.huake.erp.fms.entity.FmsInputInvoiceRelationOrder">
+        SELECT fiiro.*
+        FROM fms_input_invoice_relation_order fiiro
+                 LEFT JOIN fms_input_invoice fii ON fii.invoice_id = fiiro.invoice_id
+        where fiiro.source_order_id = #{relationOrderId}
+          AND fii.bill_status = 3
+          and fii.is_red_bill = false
+          AND fiiro.is_redReverse = false
+    </select>
+
+    <!-- 查询所有进项发票关联订单（跨租户，不过滤tenant_id） -->
+    <select id="getRelatedOrdersNoTenant" resultType="com.huake.erp.fms.entity.FmsInputInvoiceRelationOrder">
+        SELECT *
+        FROM fms_input_invoice_relation_order
+        ORDER BY id ASC
+    </select>
+    <select id="querySourceOrderVo" resultType="com.huake.erp.fms.vo.resp.FmsInvoiceStubWriteOffSourceOrderVo">
+        SELECT
+        o.source_order_id AS sourceOrderId,
+        o.source_order_code AS sourceOrderCode,
+        o.source_order_type AS sourceOrderType,
+        COALESCE(t.sourcePreparedBy, o.source_create_by) AS sourcePreparedBy,
+        COALESCE(t.sourcePreparedName, o.source_create_name) AS sourcePreparedName,
+        COALESCE(t.sourceAmount, o.total_order_amount ) AS sourceAmount,
+        COALESCE(t.currencyType, o.currency_type) AS currencyType,
+        fii.invoice_id AS sourceInvoiceId,
+        fii.bill_code AS sourceInvoiceCode,
+        1 AS sourceInvoiceType
+        FROM fms_input_invoice_relation_order o
+        left join fms_input_invoice fii ON fii.invoice_id = o.invoice_id
+        LEFT JOIN (
+        -- 3 采购订单 biz_purchase_order_base
+        SELECT
+        order_id,
+        3 AS sourceOrderType,
+        prepared_by AS sourcePreparedBy,
+        prepared_name AS sourcePreparedName,
+        total_order_amount AS sourceAmount,
+        currency_name AS currencyType
+        FROM biz_purchase_order_base
+        WHERE delete_flag = 0
+
+        UNION ALL
+        -- 26 付款申请单 fms_payment_apply_bill_base
+        SELECT
+        bill_id AS order_id,
+        26 AS sourceOrderType,
+        create_by AS sourcePreparedBy,
+        create_name AS sourcePreparedName,
+        total_amount AS sourceAmount,
+        currency_name AS currencyType
+        FROM fms_payment_apply_bill_base
+        WHERE delete_flag = 0
+
+        UNION ALL
+        -- 24 物流结算单 wms_settlement_base
+        SELECT
+        settlement_id AS order_id,
+        24 AS sourceOrderType,
+        create_by AS sourcePreparedBy,
+        create_name AS sourcePreparedName,
+        total_settlement_amount AS sourceAmount,
+        currency_name AS currencyType
+        FROM wms_settlement_base
+        WHERE delete_flag = 0
+
+        UNION ALL
+        -- 44 费用报销单、45 差旅报销单 fms_expense_apply
+        SELECT
+        apply_id AS order_id,
+        bill_type AS sourceOrderType,
+        create_by AS sourcePreparedBy,
+        create_name AS sourcePreparedName,
+        total_reimbursement AS sourceAmount,
+        currency_name AS currencyType
+        FROM fms_expense_apply
+        WHERE delete_flag = 0
+        ) t ON o.source_order_id = t.order_id and t.sourceOrderType = o.source_order_type
+        <where>
+            <if test="ids != null and ids.size > 0">
+                and fii.invoice_id IN
+                <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY o.id ASC
+    </select>
+</mapper>

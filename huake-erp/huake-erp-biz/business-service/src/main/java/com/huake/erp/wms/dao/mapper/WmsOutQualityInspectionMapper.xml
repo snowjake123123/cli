@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutQualityInspectionMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsOutQualityInspection">
+        <id column="inspection_id" property="inspectionId"/>
+        <result column="source_inspection_id" property="sourceInspectionId"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="inspection_code" property="inspectionCode"/>
+        <result column="inspection_status" property="inspectionStatus"/>
+        <result column="inspection_type" property="inspectionType"/>
+        <result column="document_date" property="documentDate"/>
+        <result column="inspection_result" property="inspectionResult"/>
+        <result column="inspector_id" property="inspectorId"/>
+        <result column="inspector_name" property="inspectorName"/>
+        <result column="order_remarks" property="orderRemarks"/>
+        <result column="source_bill_type" property="sourceBillType"/>
+        <result column="instance_id" property="instanceId"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="order_freeze_status" property="orderFreezeStatus"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.wms.vo.resp.quality.WmsOutQualityInspectionPageRespVo"
+               extends="BaseResultMap">
+
+    </resultMap>
+
+    <resultMap id="UserResultMap" type="com.huake.erp.wms.vo.resp.quality.WmsOutQualityInspectionCreatorVo">
+        <result property="userId" column="user_id"/>
+        <result property="userName" column="user_name"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        delete_flag
+        , create_by, create_time, update_by, update_time, tenant_id,
+        inspection_id, source_inspection_id, inspection_code, inspection_status, inspection_type, document_date,
+        inspection_result, inspector_id, inspector_name, order_remarks,
+        source_bill_type, instance_id, org_id
+    </sql>
+
+    <delete id="physicalDeleteById">
+        delete from wms_out_quality_inspection
+        <where>
+            inspection_id in
+            <foreach item="inspectionId" collection="inspectionIdList" open="(" close=")" separator=",">
+                #{inspectionId}
+            </foreach>
+        </where>
+
+    </delete>
+    <delete id="physicsDeleteBatchIds">
+        delete from wms_out_quality_inspection
+        <where>
+            inspection_id in
+            <foreach item="inspectionId" collection="inspectionIds" open="(" close=")" separator=",">
+                #{inspectionId}
+            </foreach>
+        </where>
+    </delete>
+
+    <select id="page" resultMap="PageResultMap">
+        select
+        inspection.inspection_id, inspection.source_inspection_id, inspection.inspection_code,
+        inspection.inspection_status,
+        inspection.inspection_type, inspection.document_date, inspection.inspection_result, inspection.inspector_id,
+        inspection.inspector_name, inspection.order_remarks,
+        source_bill_type, inspection.instance_id, inspection.create_by, inspection.create_time,
+        inspection.update_by, inspection.update_time, inspection.flow_state,inspection.order_freeze_status
+        from wms_out_quality_inspection inspection
+        left join wms_out_quality_inspection_source_producer producer on inspection.inspection_id =
+        producer.inspection_id
+        left join wms_out_quality_inspection_product product on inspection.inspection_id = product.inspection_id
+        <where>
+            <if test="record.inspectionIds != null and record.inspectionIds.size() > 0">
+                and inspection.inspection_id in
+                <foreach collection="record.inspectionIds" item="inspectionId" open="(" close=")" separator=",">
+                    #{inspectionId}
+                </foreach>
+            </if>
+            <if test="record.flowStateList != null and record.flowStateList.size() > 0">
+                and inspection.flow_state in
+                <foreach collection="record.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <choose>
+                <when test="record.inspectorIds != null and record.inspectorIds.size() > 0">
+                    and inspection.inspector_id in
+                    <foreach collection="record.inspectorIds" item="inspectorId" open="(" close=")" separator=",">
+                        #{inspectorId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    <!-- 数据范围过滤 -->
+                    ${record.params.dataScope}
+                </otherwise>
+            </choose>
+            <if test="record.orgId != null">
+                and inspection.org_id = #{record.orgId}
+            </if>
+            <if test="record.inspectionResults != null and record.inspectionResults.size() > 0">
+                and inspection.inspection_result in
+                <foreach collection="record.inspectionResults" item="inspectionResult" open="(" close=")" separator=",">
+                    #{inspectionResult}
+                </foreach>
+            </if>
+            <if test="record.sourceBillUserIds != null and record.sourceBillUserIds.size() > 0">
+                and producer.source_bill_user_id in
+                <foreach collection="record.sourceBillUserIds" item="sourceBillUserId" open="(" close=")" separator=",">
+                    #{sourceBillUserId}
+                </foreach>
+            </if>
+            <if test="record.inspectionTypes != null and record.inspectionTypes.size() > 0">
+                and inspection.inspection_type in
+                <foreach collection="record.inspectionTypes" item="inspectionType" open="(" close=")" separator=",">
+                    #{inspectionType}
+                </foreach>
+            </if>
+            <if test="record.inspectionStatuses != null and record.inspectionStatuses.size() > 0">
+                and inspection.inspection_status in
+                <foreach collection="record.inspectionStatuses" item="inspectionStatus" open="(" close=")"
+                         separator=",">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            <if test="record.startTime != null">
+                and inspection.document_date >= #{record.startTime}
+            </if>
+            <if test="record.endTime != null">
+                and inspection.document_date <![CDATA[ <= ]]> #{record.endTime}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                inspection.inspection_code like concat('%', #{record.keyword}, '%')
+                or
+                inspection.inspector_name like concat('%', #{record.keyword}, '%')
+                or
+                product.source_bill_code like concat('%', #{record.keyword}, '%')
+                or
+                producer.source_bill_user_name like concat('%', #{record.keyword}, '%')
+                )
+            </if>
+            and inspection.delete_flag = 0
+        </where>
+        group by inspection.inspection_id
+        order by
+        <if test="record.documentDateSort  == 'asc'">
+            document_date asc,
+        </if>
+        <if test="record.documentDateSort  == 'desc'">
+            document_date desc,
+        </if>
+        inspection.inspection_status asc, inspection.update_time desc
+    </select>
+    <select id="getCreator" resultMap="UserResultMap">
+        select
+        any_value(inspector_id) as user_id, any_value(inspector_name) as user_name
+        from wms_out_quality_inspection
+        <where>
+            ${vo.params.dataScope}
+            <if test="vo.orgId != null">
+                and org_id = #{vo.orgId}
+            </if>
+            <if test="vo.inspectionStatuses != null and vo.inspectionStatuses.size() > 0">
+                and inspection_status in
+                <foreach collection="vo.inspectionStatuses" item="inspectionStatus" open="(" close=")" separator=",">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            and delete_flag = 0
+        </where>
+        group by inspector_id
+    </select>
+    <select id="getSourceProducer" resultMap="UserResultMap">
+        select
+        any_value(producer.source_bill_user_id) as user_id, any_value(producer.source_bill_user_name) as user_name
+        from wms_out_quality_inspection inspection
+        left join wms_out_quality_inspection_source_producer producer on inspection.inspection_id =
+        producer.inspection_id
+        <where>
+            ${vo.params.dataScope}
+            <if test="vo.orgId != null">
+                and org_id = #{vo.orgId}
+            </if>
+            <if test="vo.inspectionStatuses != null and vo.inspectionStatuses.size() > 0">
+                and inspection.inspection_status in
+                <foreach collection="vo.inspectionStatuses" item="inspectionStatus" open="(" close=")" separator=",">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            and inspection.delete_flag = 0
+        </where>
+        group by producer.source_bill_user_id
+    </select>
+
+    <select id="appPage" resultType="com.huake.erp.wms.vo.resp.quality.AppWmsOutQualityInspectionPageRespVo">
+        SELECT * FROM (
+        select inspection.inspection_id,
+        inspection.inspection_code,
+        inspection.inspector_id,
+        inspection.inspector_name,
+        inspection.order_freeze_status,
+        producer.source_bill_user_id,
+        producer.source_bill_user_name,
+        inspection.document_date,
+        inspection.inspection_type,
+        inspection.inspection_status,
+        inspection.flow_state,
+        inspection.inspection_result,
+        inspection.update_time,
+        product.source_bill_id,
+        product.source_bill_code
+        from wms_out_quality_inspection inspection
+        left join wms_out_quality_inspection_source_producer producer on inspection.inspection_id =
+        producer.inspection_id
+        left join wms_out_quality_inspection_product product on inspection.inspection_id = product.inspection_id
+        <where>
+            ${record.params.dataScope}
+            <if test="record.orgId != null">
+                and org_id = #{record.orgId}
+            </if>
+            <if test="record.startTime != null">
+                and inspection.document_date >= #{record.startTime}
+            </if>
+            <if test="record.endTime != null">
+                and inspection.document_date <![CDATA[ <= ]]> #{record.endTime}
+            </if>
+            <if test="record.flowStateList != null and record.flowStateList.size() > 0">
+                and inspection.flow_state in
+                <foreach collection="record.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="record.inspectionStatuses != null and record.inspectionStatuses.size() > 0">
+                and inspection.inspection_status in
+                <foreach collection="record.inspectionStatuses" item="inspectionStatus" open="(" close=")"
+                         separator=",">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            <if test="record.inspectionResults != null and record.inspectionResults.size() > 0">
+                and inspection.inspection_result in
+                <foreach collection="record.inspectionResults" item="inspectionResult" open="(" close=")" separator=",">
+                    #{inspectionResult}
+                </foreach>
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                inspection.inspection_code like concat('%', #{record.keyword}, '%')
+                or
+                inspection.inspector_name like concat('%', #{record.keyword}, '%')
+                or
+                product.source_bill_code like concat('%', #{record.keyword}, '%')
+                )
+            </if>
+            and inspection.delete_flag = 0
+        </where>
+        group by inspection.inspection_id, product.source_bill_id ) as result
+        order by result.inspection_status , result.update_time desc, result.document_date
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select
+            count(*) > 0
+        from wms_out_quality_inspection inspection
+        left join wms_out_quality_inspection_source_producer producer on inspection.inspection_id = producer.inspection_id
+        left join wms_out_quality_inspection_product product on inspection.inspection_id = product.inspection_id
+        <where>
+            inspection.inspection_id = #{record.orderId}
+            and inspection.org_id = #{record.orgId}
+            ${record.params.dataScope}
+            and inspection.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

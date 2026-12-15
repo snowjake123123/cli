@@ -1,0 +1,312 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.umail.EdmUmailCampaignMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.umail.EdmUmailCampaign">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="code" column="code" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="status" column="status" jdbcType="INTEGER"/>
+        <result property="pauseTemplateChanged" column="pause_template_changed" jdbcType="INTEGER"/>
+        <result property="lastDispatchTaskTime" column="last_dispatch_task_time" jdbcType="TIMESTAMP"/>
+        <result property="sendTimeType" column="send_time_type" jdbcType="INTEGER"/>
+        <result property="sendTime" column="send_time" jdbcType="TIMESTAMP"/>
+        <result property="delayPeriod" column="delay_period" jdbcType="INTEGER"/>
+        <result property="recipientTimeZone" column="time_zone" jdbcType="VARCHAR"/>
+        <result property="abEnabled" column="ab_enabled" jdbcType="INTEGER"/>
+        <result property="smartOptimizeEnabled" column="smart_optimize_enabled" jdbcType="INTEGER"/>
+        <result property="smartEvaluateCount" column="smart_evaluate_count" jdbcType="INTEGER"/>
+        <result property="smartKeepTemplateCount" column="smart_keep_template_count" jdbcType="INTEGER"/>
+        <result property="traceType" column="trace_type" jdbcType="INTEGER"/>
+        <result property="sendSpeed" column="send_speed" jdbcType="INTEGER"/>
+        <result property="tryResend" column="try_resend" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="domainType" column="domain_type" jdbcType="INTEGER"/>
+        <result property="domainScope" column="domain_scope" jdbcType="INTEGER"/>
+        <result property="accountScope" column="account_scope" jdbcType="INTEGER"/>
+        <result property="endTime" column="end_time" jdbcType="TIMESTAMP"/>
+        <result property="recipientType" column="recipient_type" jdbcType="INTEGER"/>
+        <result property="filter" column="filter" jdbcType="VARCHAR"/>
+        <result property="planCount" column="plan_count" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id
+        , code, name, status, pause_template_changed, last_dispatch_task_time, send_time_type, send_time, delay_period, time_zone, ab_enabled, smart_optimize_enabled, smart_evaluate_count,
+        smart_keep_template_count, trace_type, send_speed, try_resend, org_id, domain_type, domain_scope, account_scope, end_time, recipient_type, filter, plan_count, delete_flag, tenant_id,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <!-- 我的活动/团队活动 -->
+    <sql id="user_sql">
+        <choose>
+            <when test="req.userType !=null and req.userType == 1">
+                and euc.create_by = #{req.userId}
+            </when>
+            <when test="req.userType !=null and req.userType == 2">
+                <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                    ${req.params.dataScope}
+                </if>
+            </when>
+        </choose>
+    </sql>
+
+    <!-- 关键词搜索：活动编号、活动主题、客群名称 -->
+    <sql id="keyword_sql">
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (euc.code LIKE CONCAT('%', #{req.keyword}, '%')
+            OR euc.name LIKE CONCAT('%', #{req.keyword}, '%')
+            OR EXISTS (
+            SELECT 1 FROM edm_umail_campaign_group_member eucgm
+            INNER JOIN edm_umail_customer_group eucg ON eucgm.group_id = eucg.id
+            WHERE eucgm.campaign_id = euc.id AND eucgm.delete_flag = 0
+            AND eucg.name LIKE CONCAT('%', #{req.keyword}, '%')
+            ))
+        </if>
+    </sql>
+
+    <!-- 漏斗筛选条件 -->
+    <sql id="funnel_sql">
+        <if test="req.abEnabledList != null and req.abEnabledList.size() > 0">
+            AND euc.ab_enabled IN
+            <foreach collection="req.abEnabledList" item="abEnabled" open="(" separator="," close=")">
+                #{abEnabled}
+            </foreach>
+        </if>
+        <if test="req.statusList != null and req.statusList.size() > 0">
+            AND euc.status IN
+            <foreach collection="req.statusList" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+        <if test="req.createByList != null and req.createByList.size() > 0">
+            AND euc.create_by IN
+            <foreach collection="req.createByList" item="createBy" open="(" separator="," close=")">
+                #{createBy}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 时间范围筛选（创建时间） -->
+    <sql id="time_range_sql">
+        <if test="req.startTime != null">
+            AND euc.create_time &gt;= #{req.startTime}
+        </if>
+        <if test="req.endTime != null">
+            AND euc.create_time &lt;= #{req.endTime}
+        </if>
+    </sql>
+
+    <!-- 更新活动状态为已完成（忽略租户） -->
+    <update id="updateFinishWithoutTenant">
+        UPDATE edm_umail_campaign
+        SET status                 = 3,
+            pause_template_changed = 0,
+            end_time               = now(),
+            update_time            = now()
+        WHERE id = #{campaignId}
+          AND delete_flag = 0
+          and status !=3
+    </update>
+
+    <!-- 更新活动清理时间（忽略租户） -->
+    <update id="updateClearDate">
+        update edm_umail_campaign
+        SET clear_date = #{clearDate}
+        WHERE id IN
+        <foreach collection="campaignIds" item="campaignId" open="(" separator="," close=")">
+            #{campaignId}
+        </foreach>
+        AND delete_flag = 0
+    </update>
+
+    <!-- 分页查询活动列表 -->
+    <select id="getPage" resultType="com.huake.erp.model.edm.vo.umail.resp.EdmUmailCampaignPageResp">
+        SELECT euc.id, euc.code, euc.name, euc.ab_enabled, euc.send_time, euc.status,
+        eucs.progress,
+        euc.plan_count as send_count, eucs.success_count, eucs.success_rate,
+        eucs.open_count, eucs.open_rate,
+        eucs.click_count, eucs.click_rate,
+        eucs.unsub_count, eucs.unsub_rate,
+        euc.create_by, euc.create_time
+        FROM edm_umail_campaign euc
+        LEFT JOIN edm_umail_campaign_stat eucs ON euc.id = eucs.campaign_id AND eucs.delete_flag = 0
+        <where>
+            euc.delete_flag = 0
+            AND euc.org_id = #{req.orgId}
+            <include refid="user_sql"/>
+            <include refid="keyword_sql"/>
+            <include refid="funnel_sql"/>
+            <include refid="time_range_sql"/>
+        </where>
+        <choose>
+            <when test="req.sorts != null and req.sorts.size > 0">
+                ORDER BY
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortValue == 'ASC' or sort.sortValue == 'asc'">
+                            <choose>
+                                <when test="sort.sortKey == 'createTime'">euc.create_time ASC</when>
+                                <when test="sort.sortKey == 'sendTime'">euc.send_time IS NULL, euc.send_time ASC</when>
+                                <when test="sort.sortKey == 'sendCount'">euc.plan_count IS NULL, euc.plan_count ASC</when>
+                                <when test="sort.sortKey == 'successCount'">eucs.success_count IS NULL, eucs.success_count ASC</when>
+                                <when test="sort.sortKey == 'successRate'">eucs.success_rate IS NULL, eucs.success_rate ASC</when>
+                                <when test="sort.sortKey == 'openRate'">eucs.open_rate IS NULL, eucs.open_rate ASC</when>
+                                <when test="sort.sortKey == 'clickRate'">eucs.click_rate IS NULL, eucs.click_rate ASC</when>
+                                <when test="sort.sortKey == 'subCount'">eucs.sub_count IS NULL, eucs.sub_count ASC</when>
+                                <when test="sort.sortKey == 'unsubCount'">eucs.unsub_count IS NULL, eucs.unsub_count ASC</when>
+                                <otherwise>euc.create_time ASC</otherwise>
+                            </choose>
+                        </when>
+                        <otherwise>
+                            <choose>
+                                <when test="sort.sortKey == 'createTime'">euc.create_time DESC</when>
+                                <when test="sort.sortKey == 'sendTime'">euc.send_time DESC</when>
+                                <when test="sort.sortKey == 'sendCount'">euc.plan_count DESC</when>
+                                <when test="sort.sortKey == 'successCount'">eucs.success_count DESC</when>
+                                <when test="sort.sortKey == 'successRate'">eucs.success_rate DESC</when>
+                                <when test="sort.sortKey == 'openRate'">eucs.open_rate DESC</when>
+                                <when test="sort.sortKey == 'clickRate'">eucs.click_rate DESC</when>
+                                <when test="sort.sortKey == 'subCount'">eucs.sub_count DESC</when>
+                                <when test="sort.sortKey == 'unsubCount'">eucs.unsub_count DESC</when>
+                                <otherwise>euc.create_time DESC</otherwise>
+                            </choose>
+                        </otherwise>
+                    </choose>
+                </foreach>
+                , euc.status, euc.create_time DESC
+            </when>
+            <otherwise>
+                ORDER BY euc.status, euc.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 创建人动态漏斗 -->
+    <select id="funnelCreateBy" resultType="com.huake.erp.model.edm.vo.umail.resp.EdmUmailFunnelUserResp">
+        SELECT DISTINCT euc.create_by AS userId, COALESCE(su.real_name, '空') AS realName
+        FROM edm_umail_campaign euc
+        LEFT JOIN sys_user su ON euc.create_by = su.user_id
+        <where>
+            euc.delete_flag = 0
+            AND euc.org_id = #{req.orgId}
+            <include refid="user_sql"/>
+            <include refid="keyword_sql"/>
+            <if test="req.abEnabledList != null and req.abEnabledList.size() > 0">
+                AND euc.ab_enabled IN
+                <foreach collection="req.abEnabledList" item="abEnabled" open="(" separator="," close=")">
+                    #{abEnabled}
+                </foreach>
+            </if>
+            <if test="req.statusList != null and req.statusList.size() > 0">
+                AND euc.status IN
+                <foreach collection="req.statusList" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <include refid="time_range_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND (su.real_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+                OR (su.real_name IS NULL AND '空' LIKE CONCAT('%', #{req.funnelKeyword}, '%')))
+            </if>
+        </where>
+        ORDER BY su.real_name
+    </select>
+
+    <!-- 详情权限校验 -->
+    <select id="detailPermissionCheck" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM edm_umail_campaign euc
+        WHERE euc.delete_flag = 0
+          AND euc.id = #{id}
+          AND euc.org_id = #{orgId}
+          ${reqVo.params.dataScope}
+    </select>
+
+    <!-- 查询列表（忽略租户） -->
+    <select id="selectListWithoutTenant" resultType="com.huake.erp.model.edm.entity.umail.EdmUmailCampaign">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM edm_umail_campaign
+        ${ew.customSqlSegment}
+    </select>
+
+    <!-- 查询待公平调度的发送中活动（忽略租户） -->
+    <select id="selectDispatchCandidatesWithoutTenant" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM edm_umail_campaign cam
+        WHERE cam.delete_flag = 0
+        AND cam.status = 1
+        AND EXISTS (
+        SELECT 1
+        FROM edm_umail_campaign_task task
+        WHERE task.campaign_id = cam.id
+        AND task.delete_flag = 0
+        AND task.local_status IN (0, 1)
+        )
+        ORDER BY cam.last_dispatch_task_time ASC, cam.id ASC
+    </select>
+
+    <!-- 查询待推进或待收口的智能优选发送中活动（忽略租户） -->
+    <select id="selectSmartOptimizeCandidatesWithoutTenant" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM edm_umail_campaign cam
+        INNER JOIN (
+        SELECT task.campaign_id, MAX(COALESCE(task.batch_no, 1)) AS latest_batch_no
+        FROM edm_umail_campaign_task task
+        WHERE task.delete_flag = 0
+        AND task.local_status != 4
+        AND (task.send_status IS NULL OR task.send_status != -3)
+        GROUP BY task.campaign_id
+        ) latest ON latest.campaign_id = cam.id
+        WHERE cam.delete_flag = 0
+        AND cam.status = 1
+        AND cam.smart_optimize_enabled = 1
+        AND EXISTS (
+        SELECT 1
+        FROM edm_umail_campaign_template tpl
+        WHERE tpl.campaign_id = cam.id
+        AND tpl.delete_flag = 0
+        AND (tpl.optimize_status IS NULL OR tpl.optimize_status != 1)
+        )
+        AND EXISTS (
+        SELECT 1
+        FROM edm_umail_campaign_group_member member
+        WHERE member.campaign_id = cam.id
+        AND member.delete_flag = 0
+        )
+        ORDER BY cam.last_dispatch_task_time ASC, cam.id ASC
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM edm_umail_campaign euc
+        LEFT JOIN edm_umail_campaign_stat eucs ON euc.id = eucs.campaign_id AND eucs.delete_flag = 0
+        <where>
+            <if test="req.idList != null and req.idList.size() > 0">
+                and euc.id in
+                <foreach collection="req.idList" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            and euc.org_id = #{req.orgId}
+            <include refid="user_sql"/>
+            and euc.delete_flag = 0
+        </where>
+    </select>
+
+    <!-- 物理删除活动（绕过 @TableLogic） -->
+    <delete id="physicalDeleteByIds">
+        DELETE FROM edm_umail_campaign WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

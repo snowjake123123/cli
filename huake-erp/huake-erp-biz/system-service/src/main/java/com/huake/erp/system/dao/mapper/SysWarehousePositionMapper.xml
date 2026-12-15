@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysWarehousePositionMapper">
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysWarehousePosition">
+        <id column="id" jdbcType="BIGINT" property="id"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result column="position_code" jdbcType="VARCHAR" property="positionCode"/>
+        <result column="warehouse_id" jdbcType="BIGINT" property="warehouseId"/>
+        <result column="warehouse_area_id" jdbcType="BIGINT" property="warehouseAreaId"/>
+        <result column="warehouse_shelf_id" jdbcType="BIGINT" property="warehouseShelfId"/>
+        <result column="warehouse_id" jdbcType="BIGINT" property="warehouseId"/>
+        <result column="status" jdbcType="INTEGER" property="status"/>
+        <result column="create_by" jdbcType="BIGINT" property="createBy"/>
+        <result column="create_time" jdbcType="TIMESTAMP" property="createTime"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="layer" column="layer" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap id="BaseResultPageMap" type="com.huake.erp.model.system.vo.resp.SysWarehousePositionPageVo"
+               extends="BaseResultMap">
+        <result column="real_name" jdbcType="VARCHAR" property="createUser"/>
+        <result column="warehouse_name" jdbcType="VARCHAR" property="warehouseName"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id
+        , position_code, warehouse_id, `status`, warehouse_area_id, warehouse_shelf_id
+    </sql>
+    <delete id="deleteRelateEntryOrder">
+        delete from wms_entry_position_sel where position_id in
+        (select * from (SELECT weps.position_id from wms_entry_position_sel weps
+        inner join wms_entry_product wep on weps.order_related_id = wep.id
+        inner join wms_entry_base web on wep.order_id = web.entry_id and web.delete_flag = 0 and web.bill_status=1
+        WHERE weps.position_id in
+        <foreach collection="positionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ) as t)
+    </delete>
+    <delete id="deleteRelateOtherOrder">
+        delete from wms_other_in_position_sel where position_id in
+        (select * from ( SELECT ps.position_id from wms_other_in_position_sel ps
+        inner join wms_other_in_product p on ps.order_related_id = p.id
+        inner join wms_other_in_order o on p.order_id = o.other_id and o.delete_flag = 0 and o.bill_status = 1
+        WHERE ps.position_id in
+        <foreach collection="positionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        )as t)
+    </delete>
+    <delete id="deleteRelateOtherOutOrder">
+        delete from wms_other_out_position_sel where position_id in
+        (select * from (SELECT ps.position_id from wms_other_out_position_sel ps
+        inner join wms_other_out_product p on ps.order_related_id = p.id
+        inner join wms_other_out_order o on p.order_id = o.other_id and o.delete_flag = 0 and o.bill_status = 1
+        WHERE ps.position_id in
+        <foreach collection="positionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ) as t)
+    </delete>
+    <delete id="deleteRelateTransferInOrder">
+        delete from wms_transfer_in_product_detail where position_id in
+        (select * from ( SELECT wtipd.position_id from wms_transfer_in_product_detail wtipd
+        inner join wms_transfer_in_order wtio on wtipd.order_id = wtio.order_id and wtio.delete_flag = 0 and
+        wtio.order_status=1
+        WHERE wtipd.position_id in
+        <foreach collection="positionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        )as t)
+    </delete>
+
+    <select id="pagewp" resultMap="BaseResultPageMap">
+        select
+        pos.id, pos.position_code, pos.warehouse_id, pos.`status`, pos.create_by,
+        pos.create_time,
+        war.warehouse_name,
+        us.real_name
+        from
+        sys_warehouse_position pos
+        left join
+        sys_warehouse war on pos.warehouse_id = war.warehouse_id
+        left join
+        sys_user us on pos.create_by = us.user_id
+        <where>
+            <if test="record.orgId != null">
+                and war.org_id = #{record.orgId}
+            </if>
+            <if test="record.id != null">
+                and pos.id = #{record.id}
+            </if>
+            <if test="record.warehouseId != null">
+                and pos.warehouse_id = #{record.warehouseId}
+            </if>
+            <if test="record.warehouseAreaId != null">
+                and pos.warehouse_area_id = #{record.warehouseAreaId}
+            </if>
+            <if test="record.warehouseShelfId != null">
+                and pos.warehouse_shelf_id = #{record.warehouseShelfId}
+            </if>
+            <if test="record.status != null">
+                and pos.status = #{record.status}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                pos.position_code like concat('%', #{record.keyword},'%')
+                or
+                war.warehouse_name like concat('%', #{record.keyword},'%')
+                )
+            </if>
+            and war.delete_flag = 0
+        </where>
+        order by layer, `id`
+    </select>
+    <select id="positionIsRelatedEntry" resultType="java.lang.Long">
+        SELECT count(0) from wms_entry_position_sel weps
+        inner join wms_entry_product wep on weps.order_related_id = wep.id
+        inner join wms_entry_base web on wep.order_id = web.entry_id and web.delete_flag = 0 and web.bill_status=2
+        WHERE weps.position_id in
+        <foreach collection="positionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+    <select id="positionIsRelatedOther" resultType="java.lang.Long">
+        SELECT count(0) FROM (
+        SELECT ps.position_sel_id from wms_other_in_position_sel ps
+        inner join wms_other_in_product p on ps.order_related_id = p.id
+        inner join wms_other_in_order o on p.order_id = o.other_id and o.delete_flag = 0 and o.bill_status = 2
+        WHERE ps.position_id in
+        <foreach collection="positionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        UNION ALL
+        SELECT ps.position_sel_id from wms_other_out_position_sel ps
+        inner join wms_other_out_product p on ps.order_related_id = p.id
+        inner join wms_other_out_order o on p.order_id = o.other_id and o.delete_flag = 0 and o.bill_status = 2
+        WHERE ps.position_id in
+        <foreach collection="positionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ) other_position
+    </select>
+    <select id="selectRespByIds" resultType="com.huake.erp.model.system.vo.resp.SysWarehousePositionRespVo">
+        select
+            pos.*,
+            war.warehouse_name,
+            wara.area_name warehouseAreaName,
+            wars.shelf_name warehouseShelfName,
+            us.real_name createUser
+        from
+        sys_warehouse_position pos
+        left join
+        sys_warehouse war on pos.warehouse_id = war.warehouse_id
+        left join sys_warehouse_area wara on pos.warehouse_area_id = wara.warehouse_area_id
+        left join sys_warehouse_shelf wars on pos.warehouse_shelf_id = wars.warehouse_shelf_id
+        left join
+        sys_user us on pos.create_by = us.user_id
+        where pos.status = 0 and pos.id in
+        <foreach collection="posIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="selectDetailRespByIds"
+            resultType="com.huake.erp.model.system.vo.resp.SysWarehousePositionDetailRespVo">
+        select
+            pos.*,
+            war.warehouse_name,
+            wara.warehouse_area_id,
+            wara.area_name,
+            wars.warehouse_shelf_id,
+            wars.shelf_name
+        from
+        sys_warehouse_position pos
+        inner join sys_warehouse war on pos.warehouse_id = war.warehouse_id
+        inner join sys_warehouse_area wara on pos.warehouse_area_id = wara.warehouse_area_id
+        inner join sys_warehouse_shelf wars on pos.warehouse_shelf_id = wars.warehouse_shelf_id
+        <where>
+            pos.id in
+            <foreach collection="posIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </where>
+
+    </select>
+
+    <update id="updateByPrimaryKeySelective">
+        update sys_warehouse_position
+        <set>
+            <if test="record.positionCode != null">
+                position_code = #{record.positionCode,jdbcType=VARCHAR},
+            </if>
+            <if test="record.warehouseId != null">
+                warehouse_id = #{record.warehouseId,jdbcType=BIGINT},
+            </if>
+            <if test="record.status != null">
+                `status` = #{record.status,jdbcType=TINYINT},
+            </if>
+        </set>
+        where id in
+        <foreach collection="ids" item="idTmp" open="(" close=")" separator=",">
+            #{idTmp,jdbcType=BIGINT}
+        </foreach>
+    </update>
+</mapper>

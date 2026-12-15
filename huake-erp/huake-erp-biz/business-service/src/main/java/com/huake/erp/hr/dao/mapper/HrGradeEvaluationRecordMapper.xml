@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrGradeEvaluationRecordMapper">
+
+    <!-- 查询评估记录关联评委姓名 -->
+    <select id="selectRecordsByEvaluationId" resultType="com.huake.erp.hr.entity.HrGradeEvaluationRecord">
+        SELECT
+            r.id,
+            r.evaluation_id,
+            r.evaluator_id,
+            r.total_score,
+            r.decision,
+            r.comment,
+            r.org_id,
+            r.tenant_id,
+            r.create_by,
+            r.create_time,
+            su.real_name AS evaluator_name
+        FROM hr_grade_evaluation_record r
+        LEFT JOIN sys_user su ON r.evaluator_id = su.user_id
+        WHERE r.evaluation_id = #{evaluationId}
+        ORDER BY r.create_time DESC
+    </select>
+
+    <select id="selectRecordsByEvaluationIdAndEvaluatorIds" resultType="com.huake.erp.hr.entity.HrGradeEvaluationRecord">
+        SELECT
+            r.id,
+            r.evaluation_id,
+            r.evaluator_id,
+            r.total_score,
+            r.decision,
+            r.comment,
+            r.org_id,
+            r.tenant_id,
+            r.create_by,
+            r.create_time,
+            su.real_name AS evaluator_name
+        FROM hr_grade_evaluation_record r
+        LEFT JOIN sys_user su ON r.evaluator_id = su.user_id
+        <where>
+            r.evaluation_id = #{evaluationId}
+            <if test="evaluatorIds != null and evaluatorIds.size() > 0">
+                AND evaluator_id IN
+                <foreach collection="evaluatorIds" item="evaluatorId" open="(" separator="," close=")">
+                    #{evaluatorId}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY r.create_time DESC
+    </select>
+
+    <select id="selectResponsibleRecordsByEvaluationId" resultType="com.huake.erp.hr.entity.HrGradeEvaluationRecord">
+        SELECT
+        r.id,
+        r.evaluation_id,
+        r.evaluator_id,
+        r.total_score,
+        r.decision,
+        r.comment,
+        r.org_id,
+        r.tenant_id,
+        r.create_by,
+        r.create_time,
+        su.real_name AS evaluator_name
+        FROM hr_grade_evaluation_record r
+        LEFT JOIN sys_user su ON r.evaluator_id = su.user_id
+        <where>
+            r.evaluation_id = #{evaluationId}
+            ${paramVo.params.dataScope}
+        </where>
+        ORDER BY r.create_time DESC
+    </select>
+
+    <!-- 批量查询多个评委的最新评估记录 -->
+    <select id="selectLatestRecordsByEvaluators" resultType="com.huake.erp.hr.entity.HrGradeEvaluationRecord">
+        SELECT
+        r.id,
+        r.evaluation_id,
+        r.evaluator_id,
+        r.total_score,
+        r.decision,
+        r.comment,
+        r.org_id,
+        r.tenant_id,
+        r.create_by,
+        su.real_name as evaluatorName,
+        r.create_time
+        FROM hr_grade_evaluation_record r
+        INNER JOIN (
+        SELECT
+        evaluator_id,
+        MAX(create_time) AS max_create_time
+        FROM hr_grade_evaluation_record
+        <where>
+            evaluation_id = #{evaluationId}
+            <if test="evaluatorIds != null and evaluatorIds.size() > 0">
+                AND evaluator_id IN
+                <foreach collection="evaluatorIds" item="evaluatorId" open="(" separator="," close=")">
+                    #{evaluatorId}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY evaluator_id
+        ) latest ON r.evaluator_id = latest.evaluator_id AND r.create_time = latest.max_create_time AND r.evaluation_id = #{evaluationId}
+        left join sys_user su on su.user_id = r.create_by
+        order by r.create_time DESC
+    </select>
+
+    <select id="existsRecord" resultType="java.lang.Boolean">
+        SELECT COUNT(1) > 0 FROM hr_grade_evaluation_record
+        WHERE evaluation_id = #{evaluationId} AND evaluator_id = #{evaluatorId}
+    </select>
+
+    <select id="existsResponsibleRecord" resultType="java.lang.Boolean">
+        SELECT COUNT(1) > 0 FROM hr_grade_evaluation_record r
+        <where>
+            r.evaluation_id = #{evaluationId}
+            ${paramVo.params.dataScope}
+        </where>
+    </select>
+
+    <select id="countRecordsByEvaluator" resultType="java.lang.Long">
+        select count(distinct evaluator_id) from hr_grade_evaluation_record
+        where evaluation_id = #{evaluationId}
+    </select>
+</mapper>

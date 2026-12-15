@@ -1,0 +1,723 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.inq.InqPurInquirySheetMapper">
+    <select id="getDetailById" resultType="com.huake.erp.business.entity.inq.InqPurInquirySheet">
+        SELECT t.inquiry_id,
+               t.sheet_code,
+               t.sheet_time,
+               t.sheet_status,
+               t.quotation_status,
+               t.total_product_count,
+               t.quoted_product_count,
+               t.source_order_id,
+               t.source_order_code,
+               t.sale_inquirer_id,
+               t.sale_inquirer_name,
+               t.customer_id,
+               t.original_customer_id,
+               t.customer_code,
+               t.country_id,
+               t.country_name,
+               t.source,
+               t.prepared_by,
+               t.prepared_name,
+               t.org_id,
+               t.tenant_id,
+               t.create_by,
+               t.create_time,
+               t.update_by,
+               t.update_time,
+               t.delete_flag,
+               CASE WHEN red.flag_id IS NULL THEN false ELSE true END AS red_flag
+        FROM biz_inq_pur_inquiry_sheet t
+                 LEFT JOIN biz_bill_red_flag red
+                           ON red.bill_id = t.inquiry_id
+                               AND red.user_id = #{userId}
+        WHERE t.inquiry_id = #{id}
+          AND t.delete_flag = 0
+    </select>
+    <sql id="adopted_count_subquery">
+        SELECT pd.pur_inquiry_id,
+               COUNT(DISTINCT pd.pd_info_id) AS adopted_count
+        FROM (SELECT inquiry_product_id pd_info_id,
+                     pur_inquiry_id
+              FROM biz_inq_sale_inquiry_product_spu
+              WHERE is_quoted = 1
+              UNION ALL
+              SELECT id         pd_info_id,
+                     inquiry_id pur_inquiry_id
+              FROM biz_inq_pur_inquiry_product_spu_recommend
+              WHERE is_quoted = 1) pd
+                 LEFT JOIN biz_inq_pur_inquiry_sheet ipis ON pd.pur_inquiry_id = ipis.inquiry_id
+                 LEFT JOIN biz_inq_pur_inquiry_product_quotation q ON q.pd_info_id = pd.pd_info_id
+                 LEFT JOIN biz_inq_sale_inquiry_relation isir ON q.id = isir.inquiry_product_quotation_id
+            AND isir.inquiry_id = ipis.source_order_id
+        WHERE isir.relation_id IS NOT NULL
+        GROUP BY pd.pur_inquiry_id
+    </sql>
+    <select id="adoptedCountMap" resultType="java.util.Map">
+        SELECT adopted_count.pur_inquiry_id, adopted_count.adopted_count
+        FROM (
+        <include refid="adopted_count_subquery"/>
+        ) adopted_count
+        <where>
+            <if test="ids != null and ids.size() > 0">
+                adopted_count.pur_inquiry_id IN
+                <foreach item="item" collection="ids" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="pageQuery" resultType="com.huake.erp.business.vo.resp.inq.InqPurInquirySheetPageRespVo">
+        SELECT
+        t.inquiry_id,
+        t.sheet_code,
+        t.sheet_time,
+        t.sheet_status,
+        t.quotation_status,
+        t.total_product_count,
+        t.quoted_product_count,
+        t.source_order_id,
+        t.source_order_code,
+        t.customer_id,
+        t.original_customer_id,
+        t.customer_code,
+        t.country_id,
+        t.country_name,
+        t.sale_inquirer_id,
+        t.sale_inquirer_name,
+        t.create_time,
+        t.create_by,
+        t.source,
+        t.prepared_by,
+        t.prepared_name,
+        CASE WHEN red.flag_id IS NULL THEN false ELSE true END AS red_flag,
+        IFNULL(ac.adopted_count, 0) AS adopted_count
+        FROM biz_inq_pur_inquiry_sheet t
+        LEFT JOIN biz_bill_red_flag red
+        ON red.bill_id = t.inquiry_id
+        AND red.user_id = #{query.userId}
+        LEFT JOIN (
+        <include refid="adopted_count_subquery"/>
+        ) ac ON t.inquiry_id = ac.pur_inquiry_id
+        WHERE
+        <include refid="base_sel"/>
+        <!-- 红旗标查询：原逻辑保留 -->
+        <if test="query.redFlag != null and query.redFlag == 1">
+            AND EXISTS (SELECT 1 FROM biz_bill_red_flag red WHERE red.bill_id = t.inquiry_id AND red.user_id =
+            #{query.userId})
+        </if>
+        <!-- 单据状态筛选 -->
+        <if test="query.sheetStatus != null and query.sheetStatus.size() > 0">
+            AND t.sheet_status IN
+            <foreach item="item" collection="query.sheetStatus" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <!-- 报价状态筛选 -->
+        <if test="query.quotationStatus != null and query.quotationStatus.size() > 0">
+            AND t.quotation_status IN
+            <foreach item="item" collection="query.quotationStatus" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <!-- 销售询价人筛选 -->
+        <if test="query.saleInquirerIds != null and query.saleInquirerIds.size() > 0">
+            AND (t.sale_inquirer_id IN
+            <foreach item="item" collection="query.saleInquirerIds" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="query.saleInquirerIds.contains(-99L)">
+                or t.sale_inquirer_id is null
+            </if>)
+        </if>
+        <!-- 参与人筛选 -->
+        <if test="query.participantIds != null and query.participantIds.size() > 0">
+            AND (EXISTS (SELECT 1 FROM biz_inq_inquiry_person ip WHERE ip.pur_inquiry_id = t.inquiry_id AND ip.user_id
+            IN
+            <foreach item="item" collection="query.participantIds" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+            <if test="query.participantIds.contains(-99L)">
+                OR NOT EXISTS (SELECT 1 FROM biz_inq_inquiry_person ip WHERE ip.pur_inquiry_id = t.inquiry_id AND
+                ip.user_id IS NOT NULL)
+            </if>)
+        </if>
+        <!-- 负责人筛选 -->
+        <if test="query.responsibleIds != null and query.responsibleIds.size() > 0">
+            AND ( EXISTS (SELECT 1 FROM biz_inq_pur_inquiry_duty_relation ipidr WHERE ipidr.inquiry_id = t.inquiry_id AND
+            ipidr.user_id in
+            <foreach item="item" collection="query.responsibleIds" separator="," open="(" close=")">
+                #{item}
+            </foreach>)
+            <if test="query.responsibleIds.contains(-99L)">
+                or not EXISTS (SELECT 1 FROM biz_inq_pur_inquiry_duty_relation ipidr WHERE ipidr.inquiry_id =
+                t.inquiry_id AND ipidr.user_id IS NOT NULL)
+            </if>
+            )
+        </if>
+        <!-- 创建人筛选 -->
+        <if test="query.createdIds != null and query.createdIds.size() > 0">
+            AND t.create_by IN
+            <foreach item="item" collection="query.createdIds" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <!-- 排序优化：移除多余逗号，避免语法隐患，简化条件判断 -->
+        ORDER BY
+        <choose>
+            <when test="query.sheetDateSort != null and query.sheetDateSort == 1">
+                t.sheet_time ASC,
+            </when>
+            <when test="query.sheetDateSort != null and query.sheetDateSort == 0">
+                t.sheet_time DESC,
+            </when>
+        </choose>
+        <choose>
+            <when test="query.createDateSort != null and query.createDateSort == 1">
+                t.create_time ASC,
+            </when>
+            <when test="query.createDateSort != null and query.createDateSort == 0">
+                t.create_time DESC,
+            </when>
+        </choose>
+        <!-- 采纳数排序（优先级最高） -->
+        <choose>
+            <when test="query.adoptedCountSort != null and query.adoptedCountSort == 1">
+                ac.adopted_count ASC,
+            </when>
+            <when test="query.adoptedCountSort != null and query.adoptedCountSort == 0">
+                ac.adopted_count DESC,
+            </when>
+        </choose>
+        t.sheet_status ASC,
+        t.update_time DESC,
+        t.create_time DESC
+    </select>
+
+    <sql id="base_sel">
+        t.delete_flag = 0
+        AND t.org_id = #{query.orgId}
+        <include refid="tab_permission_sql"/>
+        <if test="query.sources != null and !query.sources.isEmpty()">
+            AND t.source IN
+            <foreach collection="query.sources" item="source" open="(" separator="," close=")">#{source}</foreach>
+        </if>
+        <if test="query.preparedIds != null and !query.preparedIds.isEmpty()">
+            AND (t.prepared_by IN
+            <foreach collection="query.preparedIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            <if test="query.preparedIds.contains(-99L)">
+                OR t.prepared_by IS NULL
+            </if>)
+        </if>
+        <!-- 单据日期范围筛选 -->
+        <if test="query.sheetTimeStart != null">
+            AND t.sheet_time &gt;= #{query.sheetTimeStart}
+        </if>
+        <if test="query.sheetTimeEnd != null">
+            AND t.sheet_time &lt;= #{query.sheetTimeEnd}
+        </if>
+        <if test="query.keyword != null and query.keyword != ''">
+            <include refid="keyword_search">
+                <property name="keywordParam" value="query.keyword"/>
+            </include>
+        </if>
+        <if test="query.appKeyword != null and query.appKeyword != ''">
+            <include refid="keyword_search">
+                <property name="keywordParam" value="query.appKeyword"/>
+            </include>
+        </if>
+    </sql>
+    <sql id="keyword_search">
+        AND (
+            t.sheet_code LIKE CONCAT('%', #{${keywordParam}}, '%')
+            OR t.source_order_code LIKE CONCAT('%', #{${keywordParam}}, '%')
+            OR EXISTS (
+                SELECT 1 FROM biz_inq_sale_inquiry_product_spu p
+                WHERE p.pur_inquiry_id = t.inquiry_id AND p.org_id = t.org_id AND p.is_inquired = 1
+                AND (
+                    <include refid="can_search_all_products"/>
+                    OR <include refid="is_search_product_owner"/>
+                    OR EXISTS (
+                        SELECT 1 FROM biz_inq_pur_inquiry_product_quotation own_quote
+                        WHERE own_quote.inquiry_id = t.inquiry_id AND own_quote.org_id = t.org_id
+                          AND own_quote.spu_pd_type = 0 AND own_quote.pd_info_id = p.inquiry_product_id
+                          AND own_quote.purchase_quoter_id = #{query.userId}
+                    )
+                )
+                AND (
+                    p.pd_cn_name LIKE CONCAT('%', #{${keywordParam}}, '%')
+                    OR p.pd_cn_model LIKE CONCAT('%', #{${keywordParam}}, '%')
+                    OR EXISTS (
+                        SELECT 1 FROM biz_inq_pur_inquiry_product_quotation quote
+                        WHERE quote.inquiry_id = t.inquiry_id AND quote.org_id = t.org_id
+                          AND quote.supplier_name LIKE CONCAT('%', #{${keywordParam}}, '%')
+                          AND (
+                              (quote.spu_pd_type = 0 AND quote.pd_info_id = p.inquiry_product_id)
+                              OR (quote.spu_pd_type = 1 AND EXISTS (
+                                  SELECT 1 FROM biz_inq_pur_inquiry_product_spu_recommend rec
+                                  WHERE rec.id = quote.pd_info_id AND rec.inquiry_product_id = p.inquiry_product_id
+                                    AND rec.inquiry_id = t.inquiry_id AND rec.org_id = t.org_id
+                              ))
+                          )
+                          <!-- 空报价随已授权产品匹配，采购负责人查看他人报价仍受组织参数控制。 -->
+                          AND (
+                              quote.purchase_quoter_id = #{query.userId} OR quote.purchase_quoter_id IS NULL
+                              OR <include refid="can_search_all_products"/>
+                              <if test="query.allowOtherQuotations">
+                                  OR <include refid="is_search_product_owner"/>
+                              </if>
+                          )
+                    )
+                )
+            )
+            OR EXISTS (
+                SELECT 1 FROM biz_inq_inquiry_person ip
+                JOIN sys_user u2 ON ip.user_id = u2.user_id
+                WHERE ip.pur_inquiry_id = t.inquiry_id AND (ip.org_id = t.org_id OR ip.org_id IS NULL)
+                  AND u2.org_id = t.org_id AND u2.real_name LIKE CONCAT('%', #{${keywordParam}}, '%')
+            )
+        )
+    </sql>
+    <sql id="can_search_all_products">
+        <choose>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.contains(0L)">
+                TRUE
+            </when>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.size() > 0">
+                EXISTS (
+                    SELECT 1 FROM biz_inq_inquiry_person participant
+                    WHERE participant.pur_inquiry_id = t.inquiry_id
+                      AND (participant.org_id = t.org_id OR participant.org_id IS NULL)
+                      AND participant.user_id IN
+                    <foreach item="userId" collection="query.userIdsPermission" separator="," open="(" close=")">
+                        #{userId}
+                    </foreach>
+                )
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+    </sql>
+    <sql id="is_search_product_owner">
+        EXISTS (
+            SELECT 1 FROM biz_inq_pur_inquiry_duty_relation duty
+            WHERE duty.inquiry_id = t.inquiry_id AND duty.pd_info_id = p.inquiry_product_id
+              AND (duty.org_id = t.org_id OR duty.org_id IS NULL) AND duty.user_id = #{query.userId}
+        )
+    </sql>
+    <sql id="tab_permission_sql">
+        AND (
+        (t.source = 3 AND
+        <choose>
+            <when test="query.personalUserIds != null and query.personalUserIds.contains(0L)">true</when>
+            <otherwise>t.prepared_by IN
+                <foreach collection="query.personalUserIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </otherwise>
+        </choose>
+        )
+        OR (IFNULL(t.source, 0) != 3 AND (
+        <!-- 负责人关系-->
+        EXISTS (SELECT 1 FROM biz_inq_pur_inquiry_duty_relation idr WHERE idr.inquiry_id = t.inquiry_id AND idr.user_id =
+        #{query.userId})
+        OR
+        <!-- 报价人-->
+        EXISTS (SELECT 1 FROM biz_inq_pur_inquiry_product_quotation ipq WHERE ipq.inquiry_id = t.inquiry_id AND
+        ipq.purchase_quoter_id = #{query.userId})
+        OR
+        <!--  参与人+权限控制-->
+        (
+        EXISTS (SELECT 1 FROM biz_inq_inquiry_person ip WHERE ip.pur_inquiry_id = t.inquiry_id AND ip.user_id =
+        #{query.userId})
+        <if test="query.tab == 1">
+            OR
+            <choose>
+                <when test="query.userIdsPermission != null and query.userIdsPermission.size() > 0 and query.userIdsPermission.contains(0L)">
+                    true
+                </when>
+                <when test="query.userIdsPermission != null and query.userIdsPermission.size() > 0 and !query.userIdsPermission.contains(0L)">
+                    EXISTS (SELECT 1 FROM biz_inq_inquiry_person ip WHERE ip.pur_inquiry_id = t.inquiry_id AND ip.user_id IN
+                    <foreach item="item" collection="query.userIdsPermission" separator="," open="(" close=")" index="">
+                        #{item}
+                    </foreach>
+                    )
+                </when>
+                <otherwise>
+                    false
+                </otherwise>
+            </choose>
+        </if>
+        <if test="query.tab == 0">
+            OR false
+        </if>
+        )
+        )))
+    </sql>
+    <!-- 权限主体供普通询价接口和报表新增询价权限分别复用。 -->
+    <sql id="permission_sql_body">
+        <!-- 负责人关系-->
+        EXISTS (SELECT 1 FROM biz_inq_pur_inquiry_duty_relation idr WHERE idr.inquiry_id = t.inquiry_id AND idr.user_id =
+        #{query.userId})
+        OR
+        <!-- 报价人-->
+        EXISTS (SELECT 1 FROM biz_inq_pur_inquiry_product_quotation ipq WHERE ipq.inquiry_id = t.inquiry_id AND
+        ipq.purchase_quoter_id = #{query.userId})
+        OR
+        <!--  参与人+权限控制-->
+        (
+        EXISTS (SELECT 1 FROM biz_inq_inquiry_person ip WHERE ip.pur_inquiry_id = t.inquiry_id AND ip.user_id =
+        #{query.userId})
+        OR
+        <choose>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.size() > 0 and query.userIdsPermission.contains(0L)">
+                true
+            </when>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.size() > 0 and !query.userIdsPermission.contains(0L)">
+                EXISTS (SELECT 1 FROM biz_inq_inquiry_person ip WHERE ip.pur_inquiry_id = t.inquiry_id AND ip.user_id IN
+                <foreach item="item" collection="query.userIdsPermission" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                )
+            </when>
+            <otherwise>
+                false
+            </otherwise>
+        </choose>
+        )
+    </sql>
+    <sql id="permission_sql">
+        AND (
+        (t.source = 3 AND
+        <choose>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.contains(0L)">true</when>
+            <when test="query.userIdsPermission != null and query.userIdsPermission.size() > 0">t.prepared_by IN
+                <foreach item="id" collection="query.userIdsPermission" separator="," open="(" close=")">#{id}</foreach>
+            </when>
+            <otherwise>false</otherwise>
+        </choose>
+        )
+        OR (IFNULL(t.source, 0) != 3 AND (
+        <include refid="permission_sql_body"/>
+        )
+        )
+        )
+    </sql>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select
+        count(*)
+        from
+        biz_inq_pur_inquiry_sheet t
+        <where>
+            <if test="query.orderId != null">
+                AND t.inquiry_id = #{query.orderId}
+            </if>
+            <if test="query.orgId != null">
+                AND t.org_id = #{query.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            AND t.delete_flag = 0
+        </where>
+    </select>
+    <select id="funnelResponsible" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT responsible.user_id, responsible.real_name
+        FROM (
+        SELECT DISTINCT
+        IFNULL(ipidr.user_id, -99) AS user_id,
+        u2.real_name
+        <if test="query.funnelSorts != null and query.funnelSorts.size() > 0">
+            , CASE
+            <foreach collection="query.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN ifnull(u2.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN ipidr.user_id = #{id} THEN 1
+                </if>
+            </foreach>
+            ELSE 10000 END AS sort_order
+        </if>
+        FROM biz_inq_pur_inquiry_sheet t
+        LEFT JOIN biz_inq_sale_inquiry_product_spu isips ON t.inquiry_id = isips.pur_inquiry_id AND isips.is_inquired =
+        1
+        LEFT JOIN biz_inq_pur_inquiry_duty_relation ipidr ON ipidr.pd_info_id = isips.inquiry_product_id
+        LEFT JOIN sys_user u2 ON ipidr.user_id = u2.user_id
+        <where>
+            <include refid="base_sel"/>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                AND u2.real_name LIKE CONCAT('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) responsible
+        ORDER BY
+        <if test="query.funnelSorts != null and query.funnelSorts.size() > 0">
+            responsible.sort_order,
+        </if>
+        responsible.user_id
+    </select>
+
+    <select id="funnelPreparedBy" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT IFNULL(t.prepared_by, -99) AS user_id, u.real_name
+        FROM biz_inq_pur_inquiry_sheet t
+        LEFT JOIN sys_user u ON t.prepared_by = u.user_id
+        <where>
+            <include refid="base_sel"/>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                AND u.real_name LIKE CONCAT('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY user_id
+    </select>
+
+    <select id="personalPreparedByCandidates" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT u.user_id, u.user_no, u.user_code, u.real_name, u.user_en_name
+        FROM sys_user u
+        WHERE u.delete_flag = 0 AND u.user_status = 0
+        AND u.org_id = #{orgId}
+        AND u.user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        <if test="funnelKeyword != null and funnelKeyword != ''">
+            AND (u.real_name LIKE CONCAT('%', #{funnelKeyword}, '%')
+            OR u.user_no LIKE CONCAT('%', #{funnelKeyword}, '%')
+            OR u.user_code LIKE CONCAT('%', #{funnelKeyword}, '%'))
+        </if>
+        ORDER BY CASE WHEN u.user_id = #{currentUserId} THEN 0 ELSE 1 END, u.user_id
+    </select>
+
+    <select id="funnelParticipants" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT IFNULL(ip2.user_id, -99) AS user_id, u2.real_name
+        FROM
+        biz_inq_pur_inquiry_sheet t
+        LEFT JOIN biz_inq_inquiry_person ip2 ON t.inquiry_id = ip2.pur_inquiry_id
+        LEFT JOIN sys_user u2 ON ip2.user_id = u2.user_id
+        <where>
+            <include refid="base_sel"/>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                and u2.real_name LIKE CONCAT('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY user_id
+    </select>
+    <select id="funnelSaleInquirers" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct IFNULL(t.sale_inquirer_id, -99) AS user_id, u3.real_name
+        FROM
+        biz_inq_pur_inquiry_sheet t
+        left join sys_user u3 on t.sale_inquirer_id = u3.user_id
+        <where>
+            <include refid="base_sel"/>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                and u3.real_name LIKE CONCAT('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY user_id
+    </select>
+    <!-- 采购询价单历史价查询 SQL -->
+    <sql id="query_pur_inquiry_info">
+        SELECT ipis.inquiry_id AS orderId,
+        ipis.sheet_code AS orderCode,
+        ipis.sheet_time AS orderTime,
+        23 AS orderType,
+        ipis.create_by AS createBy,
+        u.real_name AS createName,
+        ipis.sheet_status AS orderStatus,
+        NULL AS customerId,
+        NULL AS customerCode,
+        ipipq.supplier_id AS supplierId,
+        ipipq.supplier_code AS supplierCode,
+        ipipq.sku_pd_code AS skuCode,
+        ipipq.pd_number AS pdNum,
+        ipipq.meter_unit_name AS meterUnitName,
+        ipipq.purchase_guidance_price AS unitPrice,
+        (ipipq.purchase_guidance_price * ipipq.pd_number) AS totalProductAmount,
+        'CNY' AS currencyName,
+        (ipipq.purchase_guidance_price * ipipq.pd_number) AS totalBaseCurrencyAmount,
+        ipis.create_time AS createTime,
+        ipis.create_time AS submitDate
+        FROM biz_inq_pur_inquiry_sheet ipis
+        INNER JOIN biz_inq_sale_inquiry_product_spu isips ON isips.pur_inquiry_id = ipis.inquiry_id
+        INNER JOIN biz_inq_pur_inquiry_product_quotation ipipq ON ipipq.inquiry_id = ipis.inquiry_id AND ipipq.pd_info_id =
+        isips.inquiry_product_id
+        LEFT JOIN sys_user u ON u.user_id = ipis.create_by
+        WHERE ipis.delete_flag = 0
+        AND ipis.org_id = #{reqVo.orgId}
+        AND isips.pd_id = #{reqVo.pdId}
+        AND ipis.sheet_status = 3
+        <if test="reqVo.startTime != null">
+            AND ipis.sheet_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND ipis.sheet_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.supplierId != null">
+            AND ipipq.supplier_id = #{reqVo.supplierId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (ipis.sheet_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR ipipq.sku_pd_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <sql id="query_purchase_order">
+        SELECT bpob.order_id AS orderId,
+        bpob.order_code AS orderCode,
+        bpob.order_date AS orderTime,
+        3 AS orderType,
+        bpob.prepared_by AS createBy,
+        bpob.prepared_name AS createName,
+        bpob.order_status AS orderStatus,
+        NULL AS customerId,
+        NULL AS customerCode,
+        bpsk.supplier_id AS supplierId,
+        bpsk.supplier_code AS supplierCode,
+        bpsk.sku_pd_code AS skuCode,
+        bpop.purchase_num AS pdNum,
+        bpss.meter_unit_name AS meterUnitName,
+        bpop.unit_price AS unitPrice,
+        bpop.order_price AS totalProductAmount,
+        bpob.currency_name AS currencyName,
+        bpop.base_currency_product_amount AS totalBaseCurrencyAmount,
+        bpob.create_time AS createTime,
+        bpob.submit_date AS submitDate
+        FROM biz_purchase_order_base bpob
+        INNER JOIN biz_purchase_order_product bpop ON bpob.order_id = bpop.purchase_id
+        INNER JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bpop.spu_snapshot_id AND bpss.pd_id =
+        #{reqVo.pdId}
+        INNER JOIN biz_product_sku_snapshot bpsk on bpss.spu_snapshot_id = bpsk.spu_snapshot_id
+        WHERE bpob.delete_flag = 0
+        AND bpob.org_id = #{reqVo.orgId}
+        AND bpob.order_status in (-2,-1,2,3,4)
+        <if test="reqVo.startTime != null">
+            AND bpob.order_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bpob.order_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.supplierId != null">
+            AND bpob.supplier_id = #{reqVo.supplierId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bpob.order_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bpsk.sku_pd_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!--查询采购询价单产品历史价-->
+    <select id="queryHistoricalPrice"
+            resultType="com.huake.erp.business.vo.resp.inq.InquiryProductHistoricalPricePageVo">
+        SELECT
+        *
+        FROM (
+        <include refid="query_pur_inquiry_info"/>
+        UNION ALL
+        <include refid="query_purchase_order"/>
+        ) t1
+        <where>
+            <if test="reqVo.orderTypes != null and reqVo.orderTypes.size() > 0">
+                AND t1.orderType IN
+                <foreach collection="reqVo.orderTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+                AND (
+                t1.createBy IN
+                <foreach collection="reqVo.preparedByList" item="preparedBy" open="(" close=")" separator=",">
+                    #{preparedBy}
+                </foreach>
+                <if test="reqVo.preparedByList.contains(-1L)">
+                    OR t1.createBy IS NULL
+                </if>
+                )
+            </if>
+            <if test="reqVo.orderStatuses != null and reqVo.orderStatuses.size() > 0">
+                AND t1.orderStatus IN
+                <foreach collection="reqVo.orderStatuses" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.sortField != null and reqVo.sortField == 0 and reqVo.sortMark != null and reqVo.sortMark != ''">
+            t1.orderTime ${reqVo.sortMark},
+        </if>
+        <if test="reqVo.sortField != null and reqVo.sortField == 1 and reqVo.sortMark != null and reqVo.sortMark != ''">
+            t1.totalBaseCurrencyAmount ${reqVo.sortMark},
+        </if>
+        t1.orderTime DESC
+    </select>
+
+    <!-- 产品历史价-制单人漏斗 -->
+    <select id="funnelHistoricalPrepared" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT
+        COALESCE(t1.createBy, -1) AS user_id,
+        COALESCE(u.real_name, '空') AS real_name
+        FROM (
+        <include refid="query_pur_inquiry_info"/>
+        UNION ALL
+        <include refid="query_purchase_order"/>
+        ) t1
+        LEFT JOIN sys_user u ON t1.createBy = u.user_id
+        <where>
+            <if test="reqVo.orderTypes != null and reqVo.orderTypes.size() > 0">
+                AND t1.orderType IN
+                <foreach collection="reqVo.orderTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="reqVo.orderStatuses != null and reqVo.orderStatuses.size() > 0">
+                AND t1.orderStatus IN
+                <foreach collection="reqVo.orderStatuses" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND u.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY user_id
+    </select>
+    <select id="quotaPdByPurIds" resultType="com.huake.erp.business.entity.inq.InqSaleInquiryProductSpu">
+        select DISTINCT pd.* from biz_inq_sale_inquiry_product_spu pd
+        left join
+        (select q.pd_info_id,
+        q.purchase_quoter_id,
+        q.purchase_quoter_name,
+        q.supplier_name,
+        q.is_quoted
+        from biz_inq_pur_inquiry_product_quotation q
+        where q.spu_pd_type = 0
+        and q.is_quoted = 1 and q.purchase_quoter_id = #{userId}
+        <if test="ids != null and ids.size() > 0">
+            and q.inquiry_id in
+            <foreach item="item" collection="ids" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+        union all
+        select r.inquiry_product_id pd_info_id,
+        rq.purchase_quoter_id,
+        rq.purchase_quoter_name,
+        rq.supplier_name,
+        rq.is_quoted
+        from biz_inq_pur_inquiry_product_spu_recommend r
+        left join biz_inq_pur_inquiry_product_quotation rq on rq.pd_info_id = r.id
+        where rq.spu_pd_type = 1
+        and rq.is_quoted = 1 and rq.purchase_quoter_id = #{userId}
+        <if test="ids != null and ids.size() > 0">
+            and r.inquiry_id in
+            <foreach item="item" collection="ids" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+        ) as quotation
+        on quotation.pd_info_id = pd.inquiry_product_id
+        where quotation.purchase_quoter_id is not null
+        and pd.is_quoted = 1 and pd.is_inquired = 1
+        <if test="ids != null and ids.size() > 0">
+            and pd.pur_inquiry_id in
+            <foreach item="item" collection="ids" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+    </select>
+</mapper>

@@ -1,0 +1,699 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.LegacyBatchInitializationMapper">
+
+    <update id="resetPurchaseBusinessBatchData">
+        UPDATE wms_legacy_batch_detail d
+            STRAIGHT_JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+            LEFT JOIN wms_entry_product p ON d.target_batch_table = 'wms_entry_product'
+                AND p.id = d.target_batch_record_id AND p.tenant_id = d.tenant_id
+            LEFT JOIN wms_entry_position_sel pos ON pos.position_sel_id = d.target_position_record_id
+                AND pos.tenant_id = d.tenant_id
+        SET p.system_batch_no     = CASE
+                                        WHEN HEX(p.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE p.system_batch_no END,
+            pos.system_batch_type = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN 0
+                                        ELSE pos.system_batch_type END,
+            pos.system_batch_no   = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE pos.system_batch_no END
+        WHERE d.initialization_no = #{initializationNo}
+          AND d.target_batch_table = 'wms_entry_product'
+    </update>
+
+    <update id="resetProductionBusinessBatchData">
+        UPDATE wms_legacy_batch_detail d
+            STRAIGHT_JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+            LEFT JOIN pm_production_entry_product p ON d.target_batch_table = 'pm_production_entry_product'
+                AND p.id = d.target_batch_record_id
+                AND p.tenant_id = d.tenant_id
+            LEFT JOIN pm_production_entry_position_sel pos ON pos.position_sel_id = d.target_position_record_id
+                AND pos.tenant_id = d.tenant_id
+        SET p.system_batch_no     = CASE
+                                        WHEN HEX(p.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE p.system_batch_no END,
+            pos.system_batch_type = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN 0
+                                        ELSE pos.system_batch_type END,
+            pos.system_batch_no   = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE pos.system_batch_no END
+        WHERE d.initialization_no = #{initializationNo}
+          AND d.target_batch_table = 'pm_production_entry_product'
+    </update>
+
+    <update id="resetOutsourcingBusinessBatchData">
+        UPDATE wms_legacy_batch_detail d
+            STRAIGHT_JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+            LEFT JOIN pm_outsourcing_entry_product p ON d.target_batch_table = 'pm_outsourcing_entry_product'
+                AND p.id = d.target_batch_record_id
+                AND p.tenant_id = d.tenant_id
+            LEFT JOIN pm_outsourcing_entry_position_sel pos ON pos.position_sel_id = d.target_position_record_id
+                AND pos.tenant_id = d.tenant_id
+        SET p.system_batch_no     = CASE
+                                        WHEN HEX(p.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE p.system_batch_no END,
+            pos.system_batch_type = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN 0
+                                        ELSE pos.system_batch_type END,
+            pos.system_batch_no   = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE pos.system_batch_no END
+        WHERE d.initialization_no = #{initializationNo}
+          AND d.target_batch_table = 'pm_outsourcing_entry_product'
+    </update>
+
+    <update id="resetOtherBusinessBatchData">
+        UPDATE wms_legacy_batch_detail d
+            STRAIGHT_JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+            LEFT JOIN wms_other_in_product p ON d.target_batch_table = 'wms_other_in_product'
+                AND p.id = d.target_batch_record_id AND p.tenant_id = d.tenant_id
+            LEFT JOIN wms_other_in_position_sel pos ON pos.position_sel_id = d.target_position_record_id
+                AND pos.tenant_id = d.tenant_id
+        SET p.system_batch_no     = CASE
+                                        WHEN HEX(p.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE p.system_batch_no END,
+            pos.system_batch_type = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN 0
+                                        ELSE pos.system_batch_type END,
+            pos.system_batch_no   = CASE
+                                        WHEN HEX(pos.system_batch_no) = HEX(b.system_batch_no) THEN ''
+                                        ELSE pos.system_batch_no END
+        WHERE d.initialization_no = #{initializationNo}
+          AND d.target_batch_table = 'wms_other_in_product'
+    </update>
+
+    <delete id="deleteLegacyBatchDetails">
+        DELETE
+        FROM wms_legacy_batch_detail
+        WHERE initialization_no = #{initializationNo}
+    </delete>
+
+    <delete id="deleteLegacySystemBatches">
+        DELETE
+        FROM wms_legacy_system_batch
+        WHERE initialization_no = #{initializationNo}
+    </delete>
+
+    <select id="selectNewBatchCandidates"
+            resultType="com.huake.erp.wms.migration.model.LegacyBatchInitializationCandidate">
+        SELECT ibd_scope.ibd_id, ibd_scope.inv_id, ibd_scope.bill_type,
+        ibd_scope.bill_id,
+        CASE ibd_scope.bill_type
+        WHEN 11 THEN CASE WHEN purchase_spu.spu_snapshot_id IS NOT NULL
+        AND purchase_sku.sku_snapshot_id IS NOT NULL
+        THEN COALESCE(purchase_product.id, 0) ELSE 0 END
+        WHEN 108 THEN CASE WHEN production_spu.spu_snapshot_id IS NOT NULL
+        AND production_sku.sku_snapshot_id IS NOT NULL
+        THEN COALESCE(production_product.id, 0) ELSE 0 END
+        WHEN 111 THEN CASE WHEN outsourcing_spu.spu_snapshot_id IS NOT NULL
+        AND outsourcing_sku.sku_snapshot_id IS NOT NULL
+        THEN COALESCE(outsourcing_product.id, 0) ELSE 0 END
+        WHEN 14 THEN COALESCE(other_product.id, 0)
+        ELSE 0
+        END AS bill_line_id,
+        ibd_scope.bill_code, ibd_scope.bill_creator_id,
+        ibd_scope.pd_id, ibd_scope.sku_pd_id, ibd_scope.warehouse_id, ibd_scope.position_id,
+        ibd_scope.org_id, ibd_scope.tenant_id, ibd_scope.warehouse_type,
+        ibd_scope.source_quantity, ibd_scope.remaining_quantity, ibd_scope.effective_at,
+        ibd_scope.business_date, ibd_scope.date_source, ibd_scope.sale_order_code,
+        CASE ibd_scope.bill_type WHEN 11 THEN 1 WHEN 108 THEN 2 WHEN 111 THEN 3
+        WHEN 14 THEN 4 WHEN 0 THEN 5 END AS system_batch_type,
+        CASE ibd_scope.bill_type WHEN 11 THEN 'PB' WHEN 108 THEN 'MB' WHEN 111 THEN 'OB'
+        WHEN 14 THEN 'CB' WHEN 0 THEN 'BB' END AS source_prefix,
+        CASE ibd_scope.bill_type
+        WHEN 11 THEN 'wms_entry_product'
+        WHEN 108 THEN 'pm_production_entry_product'
+        WHEN 111 THEN 'pm_outsourcing_entry_product'
+        WHEN 14 THEN 'wms_other_in_product'
+        END AS target_batch_table,
+        CASE ibd_scope.bill_type
+        WHEN 11 THEN 'wms_entry_position_sel'
+        WHEN 108 THEN 'pm_production_entry_position_sel'
+        WHEN 111 THEN 'pm_outsourcing_entry_position_sel'
+        WHEN 14 THEN 'wms_other_in_position_sel'
+        END AS target_position_table,
+        COALESCE(purchase_pos.position_sel_id, production_pos.position_sel_id,
+        outsourcing_pos.position_sel_id, other_pos.position_sel_id, 0)
+        AS target_position_record_id
+        FROM (
+        SELECT ibd.ibd_id, ibd.inv_id, ibd.relation_id,
+        COALESCE(rel.order_type, 0) AS bill_type,
+        COALESCE(rel.order_id, 0) AS bill_id,
+        rel.order_code AS bill_code,
+        COALESCE(rel.order_create_by, 0) AS bill_creator_id,
+        inv.pd_id, inv.sku_pd_id, inv.warehouse_id, inv.position_id,
+        inv.org_id, inv.tenant_id,
+        COALESCE(warehouse.warehouse_type, 1) AS warehouse_type,
+        ibd.operate_count AS source_quantity,
+        COALESCE(ibd.remnant_inv_count, 0) AS remaining_quantity,
+        ibd.operate_time AS effective_at,
+        COALESCE(DATE(ibd.operate_time), #{fallbackDate}) AS business_date,
+        CASE WHEN ibd.operate_time IS NULL THEN 2 ELSE 0 END AS date_source,
+        ibd.sale_order_code
+        FROM wms_inv_ibd_record ibd
+        INNER JOIN wms_inv_base inv ON inv.inv_id = ibd.inv_id
+        AND inv.tenant_id = ibd.tenant_id
+        LEFT JOIN wms_inv_relation_order rel ON rel.relation_id = ibd.relation_id
+        AND rel.tenant_id = ibd.tenant_id
+        AND rel.org_id = inv.org_id
+        LEFT JOIN sys_warehouse warehouse ON warehouse.warehouse_id = inv.warehouse_id
+        AND warehouse.tenant_id = inv.tenant_id
+        AND warehouse.org_id = inv.org_id
+        WHERE ibd.operate_time &lt;= #{cutoffAt}
+        AND COALESCE(rel.order_type, 0) IN (0, 11, 14, 108, 111)
+        <if test="limit != null">
+            ORDER BY inv.tenant_id, inv.org_id, COALESCE(DATE(ibd.operate_time), #{fallbackDate}),
+            COALESCE(rel.order_type, 0), COALESCE(rel.order_id, 0), inv.sku_pd_id,
+            ibd.operate_time, ibd.ibd_id
+            LIMIT #{limit}
+        </if>
+        ) ibd_scope
+        LEFT JOIN wms_entry_product purchase_product
+        ON ibd_scope.bill_type = 11
+        AND purchase_product.order_id = ibd_scope.bill_id
+        AND purchase_product.tenant_id = ibd_scope.tenant_id
+        LEFT JOIN biz_product_spu_snapshot purchase_spu
+        ON purchase_spu.spu_snapshot_id = purchase_product.spu_snapshot_id
+        AND purchase_spu.pd_id = ibd_scope.pd_id
+        LEFT JOIN biz_product_sku_snapshot purchase_sku
+        ON purchase_sku.sku_snapshot_id = purchase_product.sku_snapshot_id
+        AND purchase_sku.sku_pd_id = ibd_scope.sku_pd_id
+        LEFT JOIN wms_entry_position_sel purchase_pos
+        ON purchase_pos.order_related_id = purchase_product.id
+        AND (purchase_pos.position_id = ibd_scope.position_id
+        OR COALESCE(purchase_pos.position_id, 0) = 0)
+        LEFT JOIN pm_production_entry_product production_product
+        ON ibd_scope.bill_type = 108
+        AND production_product.order_id = ibd_scope.bill_id
+        AND production_product.tenant_id = ibd_scope.tenant_id
+        LEFT JOIN biz_product_spu_snapshot production_spu
+        ON production_spu.spu_snapshot_id = production_product.spu_snapshot_id
+        AND production_spu.pd_id = ibd_scope.pd_id
+        LEFT JOIN biz_product_sku_snapshot production_sku
+        ON production_sku.sku_snapshot_id = production_product.sku_snapshot_id
+        AND production_sku.sku_pd_id = ibd_scope.sku_pd_id
+        LEFT JOIN pm_production_entry_position_sel production_pos
+        ON production_pos.pd_related_id = production_product.id
+        AND (production_pos.position_id = ibd_scope.position_id
+        OR COALESCE(production_pos.position_id, 0) = 0)
+        LEFT JOIN pm_outsourcing_entry_product outsourcing_product
+        ON ibd_scope.bill_type = 111
+        AND outsourcing_product.order_id = ibd_scope.bill_id
+        AND outsourcing_product.tenant_id = ibd_scope.tenant_id
+        LEFT JOIN biz_product_spu_snapshot outsourcing_spu
+        ON outsourcing_spu.spu_snapshot_id = outsourcing_product.spu_snapshot_id
+        AND outsourcing_spu.pd_id = ibd_scope.pd_id
+        LEFT JOIN pm_outsourcing_entry outsourcing_entry
+        ON outsourcing_entry.entry_id = outsourcing_product.order_id
+        LEFT JOIN pm_outsourcing_order_product outsourcing_source_product
+        ON outsourcing_source_product.order_id = outsourcing_entry.source_bill_id
+        LEFT JOIN biz_product_sku_snapshot outsourcing_sku
+        ON outsourcing_sku.sku_snapshot_id = outsourcing_source_product.sku_snapshot_id
+        AND outsourcing_sku.sku_pd_id = ibd_scope.sku_pd_id
+        LEFT JOIN pm_outsourcing_entry_position_sel outsourcing_pos
+        ON outsourcing_pos.pd_related_id = outsourcing_product.id
+        AND (outsourcing_pos.position_id = ibd_scope.position_id
+        OR COALESCE(outsourcing_pos.position_id, 0) = 0)
+        LEFT JOIN wms_other_in_product other_product
+        ON ibd_scope.bill_type = 14
+        AND other_product.order_id = ibd_scope.bill_id
+        AND other_product.tenant_id = ibd_scope.tenant_id
+        AND other_product.pd_id = ibd_scope.pd_id
+        AND other_product.sku_pd_id = ibd_scope.sku_pd_id
+        LEFT JOIN wms_other_in_position_sel other_pos
+        ON other_pos.order_related_id = other_product.id
+        AND (other_pos.position_id = ibd_scope.position_id
+        OR COALESCE(other_pos.position_id, 0) = 0)
+        ORDER BY ibd_scope.tenant_id, ibd_scope.org_id, ibd_scope.business_date,
+        ibd_scope.bill_type, ibd_scope.bill_id, ibd_scope.sku_pd_id,
+        ibd_scope.effective_at, ibd_scope.ibd_id
+    </select>
+
+    <select id="selectInheritedBatchCandidates"
+            resultType="com.huake.erp.wms.migration.model.LegacyInboundSourceRecord">
+        SELECT ibd.tenant_id, inv.org_id, ibd.ibd_id, ibd.inv_id, ibd.relation_id,
+        rel.order_type AS bill_type, rel.order_id AS bill_id, ibd.operate_count,
+        ibd.operate_time, ibd.record_status, ibd.rush_back_time,
+        inv.warehouse_id, inv.position_id, inv.pd_id, inv.sku_pd_id,
+        COALESCE(warehouse.warehouse_type, 1) AS warehouse_type,
+        ibd.sale_order_code, ibd.remnant_inv_count, ibd.remnant_avl_count,
+        sale_return.sale_type, sale_return.sale_id
+        FROM wms_inv_ibd_record ibd
+        INNER JOIN wms_inv_base inv ON inv.inv_id = ibd.inv_id
+        AND inv.tenant_id = ibd.tenant_id
+        INNER JOIN wms_inv_relation_order rel ON rel.relation_id = ibd.relation_id
+        AND rel.tenant_id = ibd.tenant_id
+        AND rel.org_id = inv.org_id
+        LEFT JOIN sys_warehouse warehouse ON warehouse.warehouse_id = inv.warehouse_id
+        AND warehouse.tenant_id = inv.tenant_id
+        AND warehouse.org_id = inv.org_id
+        LEFT JOIN wms_sale_return_entry sale_entry ON rel.order_type = 116
+        AND sale_entry.entry_id = rel.order_id
+        AND sale_entry.tenant_id = ibd.tenant_id
+        AND sale_entry.org_id = inv.org_id
+        LEFT JOIN biz_sale_return_order sale_return ON sale_return.id = sale_entry.source_bill_id
+        AND sale_return.tenant_id = ibd.tenant_id
+        AND sale_return.org_id = inv.org_id
+        AND sale_return.delete_flag = 0
+        WHERE ibd.operate_time &lt;= #{cutoffAt}
+        <!-- 按实施要求跳过退料入库（110），与入库来源扫描口径一致。 -->
+        AND rel.order_type IN (21, 116)
+        ORDER BY ibd.operate_time, ibd.ibd_id
+        <if test="limit != null">
+            LIMIT #{limit}
+        </if>
+    </select>
+
+    <select id="selectInheritedBatchCandidatesByIbdIds"
+            resultType="com.huake.erp.wms.migration.model.LegacyInboundSourceRecord">
+        SELECT ibd.tenant_id, inv.org_id, ibd.ibd_id, ibd.inv_id, ibd.relation_id,
+        rel.order_type AS bill_type, rel.order_id AS bill_id, ibd.operate_count,
+        ibd.operate_time, ibd.record_status, ibd.rush_back_time,
+        inv.warehouse_id, inv.position_id, inv.pd_id, inv.sku_pd_id,
+        COALESCE(warehouse.warehouse_type, 1) AS warehouse_type,
+        ibd.sale_order_code, ibd.remnant_inv_count, ibd.remnant_avl_count,
+        sale_return.sale_type, sale_return.sale_id
+        FROM wms_inv_ibd_record ibd
+        INNER JOIN wms_inv_base inv ON inv.inv_id = ibd.inv_id
+        AND inv.tenant_id = ibd.tenant_id
+        INNER JOIN wms_inv_relation_order rel ON rel.relation_id = ibd.relation_id
+        AND rel.tenant_id = ibd.tenant_id
+        AND rel.org_id = inv.org_id
+        LEFT JOIN sys_warehouse warehouse ON warehouse.warehouse_id = inv.warehouse_id
+        AND warehouse.tenant_id = inv.tenant_id
+        AND warehouse.org_id = inv.org_id
+        LEFT JOIN wms_sale_return_entry sale_entry ON rel.order_type = 116
+        AND sale_entry.entry_id = rel.order_id
+        AND sale_entry.tenant_id = ibd.tenant_id
+        AND sale_entry.org_id = inv.org_id
+        LEFT JOIN biz_sale_return_order sale_return ON sale_return.id = sale_entry.source_bill_id
+        AND sale_return.tenant_id = ibd.tenant_id
+        AND sale_return.org_id = inv.org_id
+        AND sale_return.delete_flag = 0
+        WHERE ibd.operate_time &lt;= #{cutoffAt}
+        <!-- 按实施要求跳过退料入库（110），与入库来源扫描口径一致。 -->
+        AND rel.order_type IN (21, 116)
+        AND ibd.ibd_id IN
+        <foreach collection="ibdIds" item="ibdId" open="(" close=")" separator=",">
+            #{ibdId}
+        </foreach>
+        ORDER BY ibd.operate_time, ibd.ibd_id
+    </select>
+
+    <!-- 调拨入库拆分证据：新数据按 source_transfer_detail_id 精确对齐出库货源明细；
+         历史数据该字段为空（temp_09 仅回填唯一候选），退化为按出库单+SKU+调出仓库+仓位对齐，
+         出库 OBD 的库存仓位即货源明细仓位，属真实对应而非数量摊销。 -->
+    <select id="selectTransferInboundSplitEvidence"
+            resultType="com.huake.erp.wms.migration.model.TransferInboundSplitEvidence">
+        SELECT DISTINCT inbound_ibd.ibd_id         AS inbound_ibd_id,
+                        transfer_in_detail.id      AS inbound_product_line_id,
+                        outbound_obd.obd_id        AS source_outbound_line_id,
+                        outbound_obd.ibd_id        AS source_inbound_line_id,
+                        inbound_inventory.pd_id,
+                        inbound_inventory.sku_pd_id,
+                        outbound_obd.operate_count AS outbound_quantity,
+                        outbound_obd.operate_time  AS outbound_at
+        FROM wms_inv_ibd_record inbound_ibd
+                 INNER JOIN wms_inv_base inbound_inventory
+                            ON inbound_inventory.inv_id = inbound_ibd.inv_id
+                                AND inbound_inventory.tenant_id = inbound_ibd.tenant_id
+                 INNER JOIN wms_inv_relation_order inbound_relation
+                            ON inbound_relation.relation_id = inbound_ibd.relation_id
+                                AND inbound_relation.tenant_id = inbound_ibd.tenant_id
+                                AND inbound_relation.org_id = inbound_inventory.org_id
+                                AND inbound_relation.order_type = 21
+                 INNER JOIN wms_transfer_in_order transfer_in
+                            ON transfer_in.order_id = inbound_relation.order_id
+                                AND transfer_in.tenant_id = inbound_ibd.tenant_id
+                                AND transfer_in.org_id = inbound_inventory.org_id
+                                AND transfer_in.delete_flag = 0
+                 INNER JOIN wms_transfer_in_product_detail transfer_in_detail
+                            ON transfer_in_detail.order_id = transfer_in.order_id
+                                AND transfer_in_detail.tenant_id = transfer_in.tenant_id
+                                AND transfer_in_detail.org_id = transfer_in.org_id
+                                AND transfer_in_detail.pd_id = inbound_inventory.pd_id
+                                AND transfer_in_detail.sku_pd_id = inbound_inventory.sku_pd_id
+                                AND transfer_in_detail.warehouse_id = inbound_inventory.warehouse_id
+                                AND transfer_in_detail.position_id = inbound_inventory.position_id
+                 INNER JOIN wms_inv_relation_order outbound_relation
+                            ON outbound_relation.order_type = 20
+                                AND outbound_relation.order_id = transfer_in.source_order_id
+                                AND outbound_relation.tenant_id = inbound_ibd.tenant_id
+                                AND outbound_relation.org_id = inbound_inventory.org_id
+                 INNER JOIN wms_inv_obd_record outbound_obd
+                            ON outbound_obd.relation_id = outbound_relation.relation_id
+                                AND outbound_obd.tenant_id = inbound_ibd.tenant_id
+                                AND outbound_obd.record_status &lt;&gt; 2
+                                AND outbound_obd.rush_back_time IS NULL
+                                AND outbound_obd.operate_time &lt;= inbound_ibd.operate_time
+                 INNER JOIN wms_inv_base outbound_inventory
+                            ON outbound_inventory.inv_id = outbound_obd.inv_id
+                                AND outbound_inventory.tenant_id = outbound_obd.tenant_id
+                                AND outbound_inventory.org_id = outbound_relation.org_id
+                                AND outbound_inventory.pd_id = inbound_inventory.pd_id
+                                AND outbound_inventory.sku_pd_id = inbound_inventory.sku_pd_id
+                 INNER JOIN wms_transfer_out_product_detail transfer_out_detail
+                            ON transfer_out_detail.order_id = transfer_in.source_order_id
+                                AND transfer_out_detail.tenant_id = inbound_ibd.tenant_id
+                                AND transfer_out_detail.org_id = inbound_inventory.org_id
+                                AND transfer_out_detail.pd_id = outbound_inventory.pd_id
+                                AND transfer_out_detail.sku_pd_id = outbound_inventory.sku_pd_id
+                                AND transfer_out_detail.warehouse_id = outbound_inventory.warehouse_id
+                                AND transfer_out_detail.position_id = outbound_inventory.position_id
+                                AND (transfer_in_detail.source_transfer_detail_id IS NULL
+                                    OR transfer_in_detail.source_transfer_detail_id = transfer_out_detail.id)
+        WHERE inbound_ibd.operate_time &lt;= #{cutoffAt}
+        ORDER BY inbound_ibd.ibd_id, outbound_obd.operate_time, outbound_obd.obd_id
+    </select>
+
+    <select id="selectOutboundBatchSources"
+            resultType="com.huake.erp.wms.migration.model.LegacyOutboundBatchSource">
+        SELECT obd.ibd_id AS source_inbound_line_id,
+        obd.obd_id AS source_outbound_line_id,
+        obd.operate_count AS outbound_quantity,
+        obd.operate_time AS outbound_at
+        FROM wms_inv_obd_record obd
+        WHERE obd.ibd_id IN
+        <foreach collection="sourceInboundLineIds" item="ibdId" open="(" close=")" separator=",">
+            #{ibdId}
+        </foreach>
+        AND obd.record_status &lt;&gt; 2
+        AND obd.rush_back_time IS NULL
+        AND obd.operate_count &gt; 0
+        AND obd.operate_time &lt;= #{cutoffAt}
+        ORDER BY obd.ibd_id, obd.operate_time, obd.obd_id
+    </select>
+
+    <insert id="insertSystemBatches">
+        INSERT INTO wms_legacy_system_batch
+        (id, initialization_no, source_key, system_batch_no, system_batch_type, source_prefix, pd_id, sku_pd_id,
+        inbound_bill_type, inbound_bill_id, inbound_bill_line_id, inbound_bill_code, inbound_bill_creator_id,
+        inbound_business_date, date_source, fifo_received_at, source_reliable_flag, initialization_status,
+        source_digest, version, delete_flag, create_time, update_by, create_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.id}, #{r.initializationNo}, #{r.sourceKey}, #{r.systemBatchNo}, #{r.systemBatchType},
+            #{r.sourcePrefix}, #{r.pdId}, #{r.skuPdId}, #{r.inboundBillType}, #{r.inboundBillId},
+            #{r.inboundBillLineId}, #{r.inboundBillCode}, #{r.inboundBillCreatorId}, #{r.inboundBusinessDate},
+            #{r.dateSource}, #{r.fifoReceivedAt}, 1, 0, #{r.sourceDigest}, 0, 0, NOW(3), #{r.operatorId},
+            #{r.operatorId}, NOW(3), #{r.orgId}, #{r.tenantId})
+        </foreach>
+    </insert>
+
+    <insert id="insertBatchDetails">
+        INSERT INTO wms_legacy_batch_detail
+        (id, initialization_no, legacy_system_batch_id, detail_type, source_table, source_record_id, source_line_id,
+        source_sub_key, old_inv_id, old_ibd_id, pd_id, sku_pd_id, legacy_sale_order_code, ownership_type,
+        stock_up_type, warehouse_type, warehouse_id, position_id, source_quantity, remaining_quantity,
+        source_effective_at, target_batch_table, target_batch_record_id, target_position_table,
+        target_position_record_id, writeback_status, initialization_status, source_digest, version, delete_flag,
+        create_time, update_by, create_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.id}, #{r.initializationNo}, #{r.legacySystemBatchId}, 0, 'wms_inv_ibd_record', #{r.oldIbdId},
+            #{r.sourceLineId}, COALESCE(#{r.sourceSubKey}, ''), #{r.oldInvId}, #{r.oldIbdId}, #{r.pdId}, #{r.skuPdId},
+            #{r.legacySaleOrderCode}, #{r.ownershipType}, 0, #{r.warehouseType}, #{r.warehouseId}, #{r.positionId},
+            #{r.sourceQuantity}, #{r.remainingQuantity}, #{r.sourceEffectiveAt}, #{r.targetBatchTable},
+            #{r.targetBatchRecordId}, #{r.targetPositionTable}, #{r.targetPositionRecordId}, 0, 0,
+            #{r.sourceDigest}, 0, 0, NOW(3), #{r.operatorId}, #{r.operatorId}, NOW(3), #{r.orgId}, #{r.tenantId})
+        </foreach>
+    </insert>
+
+    <select id="selectWriteBackDetailIds" resultType="long">
+        SELECT d.id
+        FROM wms_legacy_batch_detail d
+        WHERE d.initialization_no = #{initializationNo}
+          AND d.target_batch_table = #{targetBatchTable}
+          AND d.initialization_status = 0
+          AND d.id &gt; #{lastDetailId}
+        ORDER BY d.id
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectWriteBackRows" resultType="com.huake.erp.wms.migration.model.LegacyBatchWriteBackRow">
+        SELECT d.id AS detail_id, d.target_batch_record_id, d.target_position_record_id, d.tenant_id,
+        b.system_batch_no, b.system_batch_type
+        FROM wms_legacy_batch_detail d
+        INNER JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+        AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+        WHERE d.id IN
+        <foreach collection="detailIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY d.id
+    </select>
+
+    <update id="writeBackPurchaseProducts">
+        UPDATE wms_entry_product
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN id = #{row.targetBatchRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END
+        WHERE id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetBatchRecordId}</foreach>
+    </update>
+
+    <update id="writeBackPurchasePositions">
+        UPDATE wms_entry_position_sel
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END,
+        system_batch_type = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchType}
+        </foreach>
+        ELSE system_batch_type END
+        WHERE position_sel_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetPositionRecordId}</foreach>
+    </update>
+
+    <update id="writeBackProductionProducts">
+        UPDATE pm_production_entry_product
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN id = #{row.targetBatchRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END
+        WHERE id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetBatchRecordId}</foreach>
+    </update>
+
+    <update id="writeBackProductionPositions">
+        UPDATE pm_production_entry_position_sel
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END,
+        system_batch_type = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchType}
+        </foreach>
+        ELSE system_batch_type END
+        WHERE position_sel_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetPositionRecordId}</foreach>
+    </update>
+
+    <update id="writeBackOutsourcingProducts">
+        UPDATE pm_outsourcing_entry_product
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN id = #{row.targetBatchRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END
+        WHERE id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetBatchRecordId}</foreach>
+    </update>
+
+    <update id="writeBackOutsourcingPositions">
+        UPDATE pm_outsourcing_entry_position_sel
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END,
+        system_batch_type = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchType}
+        </foreach>
+        ELSE system_batch_type END
+        WHERE position_sel_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetPositionRecordId}</foreach>
+    </update>
+
+    <update id="writeBackOtherProducts">
+        UPDATE wms_other_in_product
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN id = #{row.targetBatchRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END
+        WHERE id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetBatchRecordId}</foreach>
+    </update>
+
+    <update id="writeBackOtherPositions">
+        UPDATE wms_other_in_position_sel
+        SET system_batch_no = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchNo}
+        </foreach>
+        ELSE system_batch_no END,
+        system_batch_type = CASE
+        <foreach collection="rows" item="row">
+            WHEN position_sel_id = #{row.targetPositionRecordId}
+            THEN #{row.systemBatchType}
+        </foreach>
+        ELSE system_batch_type END
+        WHERE position_sel_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.targetPositionRecordId}</foreach>
+    </update>
+
+    <select id="countWriteBackMismatches" resultType="long">
+        SELECT COUNT(*)
+        FROM (SELECT d.id
+              FROM wms_legacy_batch_detail d
+                       INNER JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                  AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+                       LEFT JOIN wms_entry_product p ON p.id = d.target_batch_record_id
+                  AND p.tenant_id = d.tenant_id
+                       LEFT JOIN wms_entry_position_sel pos ON pos.position_sel_id = d.target_position_record_id
+                  AND pos.tenant_id = d.tenant_id
+              WHERE d.initialization_no = #{initializationNo}
+                AND d.initialization_status = 0
+                AND d.target_batch_table = 'wms_entry_product'
+                AND (p.id IS NULL OR HEX(COALESCE(p.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                  OR (d.target_position_record_id &gt; 0
+                      AND (pos.position_sel_id IS NULL OR
+                           HEX(COALESCE(pos.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                          OR COALESCE(pos.system_batch_type, 0) &lt;&gt; b.system_batch_type)))
+              UNION ALL
+              SELECT d.id
+              FROM wms_legacy_batch_detail d
+                       INNER JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                  AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+                       LEFT JOIN pm_production_entry_product p ON p.id = d.target_batch_record_id
+                  AND p.tenant_id = d.tenant_id
+                       LEFT JOIN pm_production_entry_position_sel pos
+                                 ON pos.position_sel_id = d.target_position_record_id
+                                     AND pos.tenant_id = d.tenant_id
+              WHERE d.initialization_no = #{initializationNo}
+                AND d.initialization_status = 0
+                AND d.target_batch_table = 'pm_production_entry_product'
+                AND (p.id IS NULL OR HEX(COALESCE(p.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                  OR (d.target_position_record_id &gt; 0
+                      AND (pos.position_sel_id IS NULL OR
+                           HEX(COALESCE(pos.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                          OR COALESCE(pos.system_batch_type, 0) &lt;&gt; b.system_batch_type)))
+              UNION ALL
+              SELECT d.id
+              FROM wms_legacy_batch_detail d
+                       INNER JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                  AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+                       LEFT JOIN pm_outsourcing_entry_product p ON p.id = d.target_batch_record_id
+                  AND p.tenant_id = d.tenant_id
+                       LEFT JOIN pm_outsourcing_entry_position_sel pos
+                                 ON pos.position_sel_id = d.target_position_record_id
+                                     AND pos.tenant_id = d.tenant_id
+              WHERE d.initialization_no = #{initializationNo}
+                AND d.initialization_status = 0
+                AND d.target_batch_table = 'pm_outsourcing_entry_product'
+                AND (p.id IS NULL OR HEX(COALESCE(p.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                  OR (d.target_position_record_id &gt; 0
+                      AND (pos.position_sel_id IS NULL OR
+                           HEX(COALESCE(pos.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                          OR COALESCE(pos.system_batch_type, 0) &lt;&gt; b.system_batch_type)))
+              UNION ALL
+              SELECT d.id
+              FROM wms_legacy_batch_detail d
+                       INNER JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                  AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+                       LEFT JOIN wms_other_in_product p ON p.id = d.target_batch_record_id
+                  AND p.tenant_id = d.tenant_id
+                       LEFT JOIN wms_other_in_position_sel pos ON pos.position_sel_id = d.target_position_record_id
+                  AND pos.tenant_id = d.tenant_id
+              WHERE d.initialization_no = #{initializationNo}
+                AND d.initialization_status = 0
+                AND d.target_batch_table = 'wms_other_in_product'
+                AND (p.id IS NULL OR HEX(COALESCE(p.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                  OR (d.target_position_record_id &gt; 0
+                      AND (pos.position_sel_id IS NULL OR
+                           HEX(COALESCE(pos.system_batch_no, '')) &lt;&gt; HEX(b.system_batch_no)
+                          OR COALESCE(pos.system_batch_type, 0) &lt;&gt; b.system_batch_type)))) mismatch
+    </select>
+
+    <update id="markWriteBackCompleted">
+        UPDATE wms_legacy_batch_detail d
+            INNER JOIN wms_legacy_system_batch b ON b.id = d.legacy_system_batch_id
+                AND b.tenant_id = d.tenant_id AND b.org_id = d.org_id
+        SET d.writeback_status      = 1,
+            d.writeback_digest      = b.source_digest,
+            d.initialization_status = 1,
+            d.update_time           = NOW(3)
+        WHERE d.initialization_no = #{initializationNo}
+          AND d.initialization_status = 0
+          AND (d.target_batch_record_id &gt; 0 OR d.target_batch_table IS NULL)
+    </update>
+
+    <select id="countUnclosedDetails" resultType="long">
+        SELECT COUNT(*)
+        FROM wms_legacy_batch_detail
+        WHERE initialization_no = #{initializationNo}
+          AND (initialization_status &lt;&gt; 1 OR writeback_status &lt;&gt; 1)
+    </select>
+
+    <update id="sealDetails">
+        UPDATE wms_legacy_batch_detail
+        SET initialization_status = 2,
+            update_time           = #{sealedAt}
+        WHERE initialization_no = #{initializationNo}
+          AND initialization_status = 1
+    </update>
+
+    <update id="sealBatches">
+        UPDATE wms_legacy_system_batch
+        SET initialization_status = 2,
+            sealed_at             = #{sealedAt},
+            update_time           = #{sealedAt}
+        WHERE initialization_no = #{initializationNo}
+          AND initialization_status IN (0, 1)
+    </update>
+
+    <select id="selectSealedDigestParts" resultType="string">
+        SELECT CONCAT(tenant_id, '|', org_id, '|', system_batch_no, '|', id, '|', source_digest)
+        FROM wms_legacy_system_batch
+        WHERE initialization_no = #{initializationNo}
+          AND initialization_status = 2
+        ORDER BY tenant_id, org_id, system_batch_no, id
+    </select>
+
+    <update id="updateBatchInitializationDigest">
+        UPDATE wms_migration_batch
+        SET legacy_batch_initialization_digest = #{digest},
+            update_by                          = #{operatorId},
+            update_time                        = NOW(3),
+            version                            = version + 1
+        WHERE id = #{batchId}
+          AND source_status = 0
+    </update>
+</mapper>
+

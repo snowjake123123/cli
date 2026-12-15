@@ -1,0 +1,316 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundFilingMapper">
+
+    <!-- 逾期判定布尔片段（R-逾期规则）：当前日期 > 首次退税到账日期 + 逾期线总天数 且备案进度 < 8/8。
+         时间计算标准（产品确认）：1周=7天、1月=30天，统一按"天"计时——service 层已把
+         规则"数值×单位系数"换算成总天数 overdueDays（纯 #{} 参数，无 ${} 拼接，无注入面）；
+         规则未配置时 overdueDays 传 null，本片段恒为假，逾期标记全部为 0。 -->
+    <sql id="overdueCond">
+        r.first_receipt_date IS NOT NULL
+        AND #{overdueDays} IS NOT NULL
+        AND IFNULL(p.progress_count, 0) &lt; 8
+        AND CURDATE() &gt; DATE_ADD(DATE(r.first_receipt_date), INTERVAL #{overdueDays} DAY)
+    </sql>
+
+    <sql id="filingDateRange">
+        <if test="req.dateStart != null">AND ${dateColumn} &gt;= #{req.dateStart}</if>
+        <if test="req.dateEnd != null">AND ${dateColumn} &lt;= #{req.dateEnd}</if>
+    </sql>
+
+    <!-- 先按源表日期缩小候选报关单号范围，最终仍按主批次与回退日期校验。 -->
+    <sql id="filingDateCandidates">
+        <if test="req.dateStart != null or req.dateEnd != null">
+            INNER JOIN (
+                SELECT goods.tenant_id, goods.org_id, goods.customs_no
+                FROM fms_tax_refund_customs_goods_declaration goods
+                WHERE goods.org_id = #{orgId} AND goods.delete_flag = 0
+                <choose>
+                    <when test="req.dateType == 'declareDate'">
+                        <include refid="filingDateRange"><property name="dateColumn" value="goods.declare_date"/></include>
+                    </when>
+                    <otherwise>
+                        <include refid="filingDateRange"><property name="dateColumn" value="goods.export_date"/></include>
+                    </otherwise>
+                </choose>
+                UNION DISTINCT
+                <choose>
+                    <when test="req.dateType == 'declareDate'">
+                        SELECT i.tenant_id, i.org_id, i.sys_customs_no
+                        FROM fms_tax_refund_declaration_batch b
+                        JOIN fms_tax_refund_declaration_item i
+                            ON i.batch_id = b.id AND i.tenant_id = b.tenant_id AND i.org_id = b.org_id
+                        WHERE b.org_id = #{orgId} AND b.delete_flag = 0
+                        <include refid="filingDateRange"><property name="dateColumn" value="b.declaration_date"/></include>
+                    </when>
+                    <otherwise>
+                        SELECT i.tenant_id, i.org_id, i.sys_customs_no
+                        FROM fms_tax_refund_declaration_item i
+                        WHERE i.org_id = #{orgId}
+                        <include refid="filingDateRange"><property name="dateColumn" value="i.export_date"/></include>
+                    </otherwise>
+                </choose>
+            ) date_candidates ON date_candidates.customs_no = f.customs_no
+                AND date_candidates.tenant_id = f.tenant_id AND date_candidates.org_id = f.org_id
+        </if>
+    </sql>
+
+    <!-- 有真实合同订单时，只统计关联订单行；否则统计未关联行。 -->
+    <sql id="effectiveMaterialRow">
+        (m.material_type NOT IN (1, 2) OR m.manual_flag = 0 OR NOT EXISTS (
+            SELECT 1 FROM fms_tax_refund_filing_material linked
+            WHERE linked.filing_id = m.filing_id
+              AND linked.tenant_id = m.tenant_id AND linked.org_id = m.org_id
+              AND linked.material_type = m.material_type
+              AND linked.manual_flag = 0 AND linked.delete_flag = 0))
+    </sql>
+
+    <!-- 每票每类只聚合一次。资料漏斗按状态筛选，备案进度取已完成类数供列表和预警使用。 -->
+    <sql id="materialProgressJoin">
+        <bind name="materialStatusNone" value="@com.huake.erp.fms.filing.enums.FilingMaterialStatusEnum@NONE.getValue()"/>
+        <bind name="materialStatusPartial" value="@com.huake.erp.fms.filing.enums.FilingMaterialStatusEnum@PARTIAL.getValue()"/>
+        <bind name="materialStatusUploaded" value="@com.huake.erp.fms.filing.enums.FilingMaterialStatusEnum@UPLOADED.getValue()"/>
+        LEFT JOIN (
+            SELECT t.filing_id,
+                   SUM(CASE WHEN t.upload_status = #{materialStatusUploaded} THEN 1 ELSE 0 END) AS progress_count,
+                   MAX(CASE WHEN t.material_type = 1 THEN t.upload_status END) AS sales_contract_status,
+                   MAX(CASE WHEN t.material_type = 2 THEN t.upload_status END) AS purchase_contract_status,
+                   MAX(CASE WHEN t.material_type = 3 THEN t.upload_status END) AS vat_invoice_status,
+                   MAX(CASE WHEN t.material_type = 4 THEN t.upload_status END) AS originals_status,
+                   MAX(CASE WHEN t.material_type = 5 THEN t.upload_status END) AS receipt_status,
+                   MAX(CASE WHEN t.material_type = 6 THEN t.upload_status END) AS transport_doc_status,
+                   MAX(CASE WHEN t.material_type = 7 THEN t.upload_status END) AS waybill_status,
+                   MAX(CASE WHEN t.material_type = 8 THEN t.upload_status END) AS refund_summary_status
+            FROM (
+                SELECT m.filing_id, m.material_type,
+                       CASE
+                           WHEN COUNT(fl.id) = 0 THEN #{materialStatusNone}
+                           WHEN m.material_type IN (1, 2)
+                               AND COUNT(DISTINCT CASE WHEN fl.id IS NOT NULL THEN m.id END) &lt; COUNT(DISTINCT m.id)
+                               THEN #{materialStatusPartial}
+                           ELSE #{materialStatusUploaded}
+                       END AS upload_status
+                FROM fms_tax_refund_filing_material m
+                LEFT JOIN fms_tax_refund_filing_material_file fl
+                    ON fl.material_id = m.id AND fl.delete_flag = 0
+                WHERE m.delete_flag = 0 AND m.org_id = #{orgId}
+                  AND m.material_type BETWEEN 1 AND 8
+                  AND <include refid="com.huake.erp.fms.dao.FmsTaxRefundFilingMapper.effectiveMaterialRow"/>
+                GROUP BY m.filing_id, m.material_type
+            ) t
+            GROUP BY t.filing_id
+        ) p ON p.filing_id = f.id
+    </sql>
+
+    <!-- 退税备案库列表分页（18 列 + 创建人并集/登记时间，数据权限 @DataScope 按 f.owner_id 锚定）。
+         ┌─ 各别名取数来源速查 ─────────────────────────────────────────────────────┐
+         │ f  主表:customs_no / owner_names(创建人并集快照) / create_time(登记时间)   │
+         │ g  货物报关单:export_date/declare_date/contract_no——按票号取最新行         │
+         │    (MAX(id) 子查询防一对多行膨胀;仅报关单来源的票命中,申报票为 NULL)        │
+         │ e  电子报关单:sales_prepared_name(销售人员)/customer_name/system_customs_no│
+         │    ——均为电子报关单模块导入/合同匹配后的快照列                              │
+         │ sr 关联销售单号:电子报关单→sales_order_rel→订单号 GROUP_CONCAT 去重并集     │
+         │ tb 申报批次:申报明细(sys_customs_no=去项号18位口径!)→批次号 并集             │
+         │ r  首笔到账:票→申报明细→批次→核销流水 MIN(write_off_time),逾期判定用        │
+         │ p  备案进度:8 类资料聚合"全部上传类数"(1/2 类按行三态,其余有文件即完成)      │
+         └─────────────────────────────────────────────────────────────────────────┘
+         派生表 sr/tb/r/p 均带 org_id 过滤(性能+多组织隔离);
+         GROUP_CONCAT 默认 1024 上限,极端多值会截断(已知小口径,暂接受);
+         注意：fms_tax_refund_declaration_item 明细表无 delete_flag 列（物理删除），不得引用 i.delete_flag。 -->
+    <select id="selectFilingPage" resultType="com.huake.erp.fms.filing.vo.resp.FilingPageRespVo">
+        SELECT f.id,
+               f.customs_no,
+               f.owner_names AS createNames,
+               f.create_time,
+               COALESCE(tb.export_date, g.export_date) AS export_date,
+               COALESCE(tb.declaration_date, g.declare_date) AS declare_date,
+               g.contract_no,
+               e.system_customs_no AS systemCustomsNo,
+               e.customer_name,
+               e.sales_prepared_name AS salesPerson,
+               sr.sales_order_nos AS salesOrderNo,
+               tb.batch_nos AS taxRefundBatchNo,
+               CONCAT(CAST(IFNULL(p.progress_count, 0) AS CHAR), '/8') AS filingProgress,
+               CASE
+                   WHEN <include refid="overdueCond"/> THEN 1
+                   ELSE 0
+                   END AS overdueFlag
+        FROM fms_tax_refund_filing f
+                 <include refid="filingDateCandidates"/>
+        <!-- ═══ 派生表 g(货物报关单,来源①数据源):按票号取最新一行 ═══
+             同一报关单号经多次覆盖导入会产生多行(历史行 delete_flag=0 保留留痕,
+             数据归属由 batch_id 区分"归属哪个批次"),MAX(id) 即最新行;
+             只对"有货物报关单行"的票命中(来源①),纯退税申报来源的票此 JOIN 全列 NULL
+             (export_date/declare_date/contract_no 显示 —,且关键字/日期筛选不命中) -->
+                 LEFT JOIN fms_tax_refund_customs_goods_declaration g
+                           ON g.id = (SELECT MAX(g2.id) FROM fms_tax_refund_customs_goods_declaration g2
+                                      WHERE g2.customs_no = f.customs_no AND g2.delete_flag = 0
+                                        AND g2.org_id = f.org_id AND g2.tenant_id = f.tenant_id)
+        <!-- ═══ 派生表 e(电子报关单):同样取最新一行(R-35 的 4 列取数来源) ═══
+             sales_prepared_name/customer_name/system_customs_no 均为电子报关单模块
+             导入/合同匹配后的快照列;纯退税申报来源的票此 JOIN 为 NULL -->
+                 LEFT JOIN fms_tax_refund_customs_declaration e
+                           ON e.id = (SELECT MAX(e2.id) FROM fms_tax_refund_customs_declaration e2
+                                      WHERE e2.customs_no = f.customs_no AND e2.delete_flag = 0
+                                        AND e2.org_id = f.org_id AND e2.tenant_id = f.tenant_id)
+        <!-- ═══ 派生表 sr(关联销售单号,R-35):票 → 电子报关单 → 销售订单关系(rel,电子报关单
+             模块的 AUTO/MANUAL 匹配结果,一票可多订单)→ 订单号 GROUP_CONCAT 去重并集 ═══
+             多订单时逗号拼接展示;按票号分组(电子报关单取最新行的口径与 g 一致) -->
+                 LEFT JOIN (SELECT ed.customs_no,
+                                   GROUP_CONCAT(DISTINCT rel.sales_order_no SEPARATOR ',') AS sales_order_nos
+                            FROM fms_tax_refund_customs_declaration ed
+                                     JOIN fms_tax_refund_customs_sales_order_rel rel
+                                          ON rel.customs_declaration_id = ed.id AND rel.delete_flag = 0
+                                             AND rel.sales_order_id IS NOT NULL
+                            WHERE ed.delete_flag = 0
+                              AND ed.org_id = #{orgId}
+                            GROUP BY ed.customs_no) sr
+                           ON sr.customs_no = f.customs_no
+        <!-- 申报主批次取批次号最小的一批，出口日期和申报日期优先取该批；
+             申报侧缺日期时回退货物报关单，申报文件无合同协议号字段。 -->
+                 LEFT JOIN (SELECT d.sys_customs_no,
+                                   GROUP_CONCAT(d.batch_no ORDER BY d.batch_no, d.batch_id SEPARATOR ',') AS batch_nos,
+                                   MAX(CASE WHEN d.batch_rank = 1 THEN d.export_date END) AS export_date,
+                                   MAX(CASE WHEN d.batch_rank = 1 THEN d.declaration_date END) AS declaration_date
+                            FROM (SELECT i.sys_customs_no, b.id AS batch_id, b.batch_no, b.declaration_date,
+                                         MIN(i.export_date) AS export_date,
+                                         ROW_NUMBER() OVER (PARTITION BY i.sys_customs_no ORDER BY b.batch_no, b.id) AS batch_rank
+                                  FROM fms_tax_refund_declaration_item i
+                                           JOIN fms_tax_refund_declaration_batch b ON b.id = i.batch_id
+                                                AND b.org_id = i.org_id AND b.tenant_id = i.tenant_id
+                                                AND b.delete_flag = 0
+                                  WHERE i.org_id = #{orgId}
+                                  GROUP BY i.sys_customs_no, b.id, b.batch_no, b.declaration_date) d
+                            GROUP BY d.sys_customs_no) tb
+                           ON tb.sys_customs_no = f.customs_no
+        <!-- ═══ 派生表 r(首笔到账,逾期判定的"退税到账日期"):票 → 申报明细 → 核销流水(write_off)
+             → MIN(receipt.receipt_date) = 最早收款日期 ═══
+             PRD 逾期口径(R-24):退税到账日期 = 退税申报单中该报关单关联的最早收款单收款日期;
+             无核销流水的票(未到账)不进 r → overdueCond 的 r.first_receipt_date IS NOT NULL 不命中 → 永不逾期 -->
+                 LEFT JOIN (SELECT i.sys_customs_no, DATE(MIN(receipt.receipt_date)) AS first_receipt_date
+                            FROM fms_tax_refund_declaration_item i
+                                     JOIN fms_tax_refund_write_off wo
+                                          ON wo.batch_id = i.batch_id AND wo.delete_flag = 0
+                                            AND wo.tenant_id = i.tenant_id AND wo.org_id = i.org_id
+                                     JOIN fms_other_receipt_base receipt ON receipt.id = wo.receipt_id
+                                          AND receipt.org_id = wo.org_id AND receipt.tenant_id = wo.tenant_id
+                                          AND receipt.delete_flag = 0
+                            WHERE i.org_id = #{orgId}
+                            GROUP BY i.sys_customs_no) r
+                           ON r.sys_customs_no = f.customs_no
+        <!-- ═══ 派生表 p(备案进度):按票×资料类型聚合"全部上传"的类数 done,SUM 即进度分母 8 的分子 ═══
+             两层聚合:内层 t 按 (filing_id, material_type) 判每类是否 done(1/0),外层 SUM 出该票完成类数;
+             done 的判定口径分两种(D-27):
+             · 类型 1 销售合同/2 采购合同(订单型):一行=一个关联订单,"全部上传"=**每一行都有文件**——
+               COUNT(fl.id)>0 保证至少一个文件,COUNT(DISTINCT 有文件的行id) >= COUNT(DISTINCT 总行数)
+               即"有文件的行数 >= 总行数"(双 COUNT 对比是防 LEFT JOIN 行膨胀:一文件一行时 fl.id
+               会把行数放大,必须 DISTINCT 回去);
+             · 其余 6 类(单据级资料):任一文件即 done(无"部分上传"语义)。
+             无任何资料行的票在 t 中不出现 → 外层 IFNULL(progress_count,0)=0 → 进度 0/8 -->
+                 <include refid="materialProgressJoin"/>
+        WHERE f.delete_flag = 0 AND f.org_id = #{orgId}
+        <!-- 关键字:报关单号/合同协议号/系统报关单/关联销售单号/申报批次 五字段 OR 模糊匹配 -->
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (f.customs_no LIKE CONCAT('%', #{req.keyword}, '%')
+            OR g.contract_no LIKE CONCAT('%', #{req.keyword}, '%')
+            OR e.system_customs_no LIKE CONCAT('%', #{req.keyword}, '%')
+            OR sr.sales_order_nos LIKE CONCAT('%', #{req.keyword}, '%')
+            OR tb.batch_nos LIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        <!-- 筛选值和展示值一致：申报主批次日期优先，缺失时回退货物报关单。 -->
+        <choose>
+            <when test="req.dateType == 'declareDate'">
+                <include refid="filingDateRange">
+                    <property name="dateColumn" value="COALESCE(tb.declaration_date, g.declare_date)"/>
+                </include>
+            </when>
+            <otherwise>
+                <include refid="filingDateRange">
+                    <property name="dateColumn" value="COALESCE(tb.export_date, g.export_date)"/>
+                </include>
+            </otherwise>
+        </choose>
+        <!-- 与列表逾期标记使用同一判定，未到账的票归入 NOT_OVERDUE。 -->
+        <if test="req.overdueFilter != null and !req.overdueFilter.isEmpty() and !req.overdueFilter.contains('ALL')">
+            AND CASE WHEN <include refid="overdueCond"/> THEN 'OVERDUE' ELSE 'NOT_OVERDUE' END IN
+            <foreach collection="req.overdueFilter" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+        <!-- 进度漏斗:0 类完成=NONE,1-7=PARTIAL,8=COMPLETE -->
+        <if test="req.progressFilter != null and !req.progressFilter.isEmpty() and !req.progressFilter.contains('ALL')">
+            AND CASE
+                WHEN IFNULL(p.progress_count, 0) = 0 THEN 'NONE'
+                WHEN p.progress_count &gt;= 8 THEN 'COMPLETE'
+                ELSE 'PARTIAL'
+            END IN
+            <foreach collection="req.progressFilter" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+        <!-- 同一类用 IN 匹配多个状态，不同资料类型逐个追加 AND 条件。 -->
+        <foreach collection="materialStatusFilters" index="mType" item="statuses">
+            AND COALESCE(CASE #{mType}
+                WHEN 1 THEN p.sales_contract_status
+                WHEN 2 THEN p.purchase_contract_status
+                WHEN 3 THEN p.vat_invoice_status
+                WHEN 4 THEN p.originals_status
+                WHEN 5 THEN p.receipt_status
+                WHEN 6 THEN p.transport_doc_status
+                WHEN 7 THEN p.waybill_status
+                WHEN 8 THEN p.refund_summary_status
+                END, #{materialStatusNone}) IN
+            <foreach collection="statuses" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </foreach>
+        <if test="req.ids != null and req.ids.size() > 0">
+            AND f.id IN
+            <foreach collection="req.ids" item="fid" open="(" separator="," close=")">#{fid}</foreach>
+        </if>
+        ORDER BY
+        <choose>
+            <when test="req.sorts != null and !req.sorts.isEmpty()">
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'declareDate'">
+                            (COALESCE(tb.declaration_date, g.declare_date) IS NULL) ASC, COALESCE(tb.declaration_date, g.declare_date)
+                        </when>
+                        <when test="sort.sortKey == 'filingProgress'">
+                            IFNULL(p.progress_count, 0)
+                        </when>
+                        <otherwise>
+                            (COALESCE(tb.export_date, g.export_date) IS NULL) ASC, COALESCE(tb.export_date, g.export_date)
+                        </otherwise>
+                    </choose>
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                (COALESCE(tb.export_date, g.export_date) IS NULL) ASC, COALESCE(tb.export_date, g.export_date) DESC
+            </otherwise>
+        </choose>
+        , f.id ASC
+    </select>
+
+    <!-- 详情按主键查询（@DataScope 按 f.owner_id 锚定数据权限，越权与不存在统一查无） -->
+    <select id="selectFilingById" resultType="com.huake.erp.fms.filing.entity.FmsTaxRefundFiling">
+        SELECT f.*
+        FROM fms_tax_refund_filing f
+        WHERE f.id = #{id}
+          AND f.org_id = #{orgId}
+          AND f.delete_flag = 0
+    </select>
+
+    <!-- 详情按报关单号查询（数据权限口径同 selectFilingById） -->
+    <select id="selectFilingByCustomsNo" resultType="com.huake.erp.fms.filing.entity.FmsTaxRefundFiling">
+        SELECT f.*
+        FROM fms_tax_refund_filing f
+        WHERE f.customs_no = #{customsNo}
+          AND f.org_id = #{orgId}
+          AND f.delete_flag = 0
+    </select>
+</mapper>

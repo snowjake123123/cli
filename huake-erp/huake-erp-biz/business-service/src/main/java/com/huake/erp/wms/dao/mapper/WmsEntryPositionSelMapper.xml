@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsEntryPositionSelMapper">
+    <insert id="insertAll">
+        insert into wms_entry_position_sel
+        (position_sel_id, order_related_id, position_id, system_batch_no, system_batch_type, source_receipt_batch_key,
+         external_batch_no, production_date, expiry_date, count, tenant_id)
+        values
+        <foreach collection="freightSpaceList" item="item" separator=",">
+            (#{item.positionSelId}, #{item.orderRelatedId}, #{item.positionId},
+            #{item.systemBatchNo}, #{item.systemBatchType}, #{item.sourceReceiptBatchKey}, #{item.externalBatchNo},
+             #{item.productionDate}, #{item.expiryDate}, #{item.count}, #{item.tenantId})
+        </foreach>
+    </insert>
+    <delete id="deleteByRelatedIds">
+        delete from wms_entry_position_sel where
+        <choose>
+            <when test="ids != null and ids.size() != 0">
+                wms_entry_position_sel.order_related_id in
+                <foreach collection="ids" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </when>
+            <otherwise>
+                false
+            </otherwise>
+        </choose>
+    </delete>
+    <select id="selectListByRelatedId" resultType="com.huake.erp.wms.entity.WmsEntryPositionSel">
+        select wfs.position_sel_id,
+               wfs.order_related_id,
+               wfs.position_id,
+               wfs.system_batch_no,
+               wfs.system_batch_type,
+               wfs.source_receipt_batch_key,
+               wfs.external_batch_no,
+               wfs.production_date,
+               wfs.expiry_date,
+               wfs.count,
+               swp.position_code
+        from wms_entry_position_sel wfs
+                 left join sys_warehouse_position swp on swp.id = wfs.position_id
+        where wfs.order_related_id = #{orderRelatedId}
+    </select>
+    <select id="selectListWithAreaIdAndShelfIdByRelatedId" resultType="com.huake.erp.wms.entity.WmsEntryPositionSel">
+        select
+        wfs.position_sel_id,
+        wfs.order_related_id,
+        wfs.position_id,
+        wfs.system_batch_no,
+        wfs.system_batch_type,
+        wfs.source_receipt_batch_key,
+        wfs.external_batch_no,
+        wfs.production_date,
+        wfs.expiry_date,
+        wfs.count,
+        swp.position_code,
+        swp.warehouse_area_id as warehouseAreaId,
+        swp.warehouse_shelf_id as warehouseShelfId,
+        swa.area_name as warehouseAreaName,
+        sws.shelf_name as warehouseShelfName
+        from wms_entry_position_sel wfs
+        left join sys_warehouse_position swp on swp.id = wfs.position_id
+        left join sys_warehouse_area swa on swa.warehouse_area_id = swp.warehouse_area_id and swa.warehouse_id
+        =swp.warehouse_id
+        left join sys_warehouse_shelf sws on sws.warehouse_shelf_id = swp.warehouse_shelf_id and sws.warehouse_area_id
+        =swa.warehouse_area_id
+        where wfs.order_related_id in
+        <foreach collection="baseProdIds" open="(" close=")" item="id" separator=",">
+            #{id}
+        </foreach>
+
+    </select>
+    <select id="selectListByOrderIds" resultType="com.huake.erp.wms.entity.WmsEntryPositionSel">
+        select wfs.position_sel_id,
+               wfs.order_related_id,
+               wfs.position_id,
+               wfs.system_batch_no,
+               wfs.system_batch_type,
+               wfs.source_receipt_batch_key,
+               wfs.external_batch_no,
+               wfs.production_date,
+               wfs.expiry_date,
+               wfs.count,
+               swp.position_code
+        from wms_entry_position_sel wfs
+                 left join sys_warehouse_position swp on swp.id = wfs.position_id
+                 left join wms_entry_product wep on wep.id = wfs.order_related_id
+        where wep.order_id = #{orderId}
+    </select>
+    <select id="selectProductPagePositions" resultType="com.huake.erp.wms.entity.WmsEntryPositionSel">
+        select wfs.position_sel_id,
+               wfs.order_related_id,
+               wfs.position_id,
+               wfs.system_batch_no,
+               wfs.system_batch_type,
+        wfs.source_receipt_batch_key,
+               wfs.external_batch_no,
+               wfs.production_date,
+               wfs.expiry_date,
+               wfs.count,
+               swp.position_code,
+               swp.warehouse_area_id as warehouseAreaId,
+               swp.warehouse_shelf_id as warehouseShelfId,
+               swa.area_name as warehouseAreaName,
+               sws.shelf_name as warehouseShelfName
+        from wms_entry_position_sel wfs
+                 left join sys_warehouse_position swp on swp.id = wfs.position_id
+                 left join sys_warehouse_area swa on swa.warehouse_area_id = swp.warehouse_area_id
+                 left join sys_warehouse_shelf sws on sws.warehouse_shelf_id = swp.warehouse_shelf_id
+        where wfs.order_related_id in
+        <foreach collection="productIds" open="(" close=")" item="productId" separator=",">
+            #{productId}
+        </foreach>
+    </select>
+
+</mapper>
+

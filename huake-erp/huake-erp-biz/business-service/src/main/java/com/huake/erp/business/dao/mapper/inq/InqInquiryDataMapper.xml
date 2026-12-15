@@ -1,0 +1,428 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.inq.InqInquiryDataMapper">
+    <select id="archivePackages" resultType="com.huake.erp.product.entity.PdPackage">
+        SELECT package_id, pd_id, related_type, tenant_id FROM pd_package
+        WHERE delete_flag = 0 AND package_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY package_id
+        <if test="lock">FOR SHARE</if>
+    </select>
+    <select id="personalProducts" resultType="com.huake.erp.business.vo.resp.inq.InqPurInquiryProductDetailRespVo">
+        SELECT p.inquiry_product_id, p.pur_inquiry_id, p.pd_id, p.pd_code, p.pd_cn_name, p.pd_cn_model,
+        p.specs_cn_name, p.meter_unit_name, p.meter_unit_en_name, p.meter_unit_symbol,
+        p.sale_remark, p.merge_flag, p.sale_intervened, p.is_quoted, p.is_inquired, p.create_time
+        FROM biz_inq_sale_inquiry_product_spu p
+        INNER JOIN biz_inq_pur_inquiry_sheet h ON h.inquiry_id = p.pur_inquiry_id AND h.source = 3 AND h.delete_flag = 0
+        WHERE p.pur_inquiry_id = #{query.inquiryId}
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (p.pd_code LIKE CONCAT('%', #{query.keyword}, '%') OR p.pd_cn_name LIKE CONCAT('%', #{query.keyword},
+            '%')
+            OR p.pd_cn_model LIKE CONCAT('%', #{query.keyword}, '%') OR p.specs_cn_name LIKE CONCAT('%',
+            #{query.keyword}, '%'))
+        </if>
+        ORDER BY p.create_time, p.inquiry_product_id
+    </select>
+    <update id="updateProductRemarks">
+        UPDATE biz_inq_sale_inquiry_product_spu SET sale_remark = CASE inquiry_product_id
+        <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN #{row.saleRemark}</foreach>
+        ELSE sale_remark END WHERE inquiry_product_id IN
+        <foreach collection="rows" item="row" open="(" separator="," close=")">#{row.inquiryProductId}</foreach>
+    </update>
+    <select id="products" resultType="com.huake.erp.business.entity.inq.InqSaleInquiryProductSpu">
+        SELECT inquiry_product_id, pur_inquiry_id, sale_inquiry_id, pd_id, pd_code, pd_cn_name, pd_cn_model,
+        specs_cn_name, meter_unit_name, meter_unit_en_name, meter_unit_symbol, sale_remark, is_quoted, is_inquired,
+        merge_flag, sale_intervened, org_id, tenant_id, create_time
+        FROM biz_inq_sale_inquiry_product_spu
+        WHERE (1 = 0
+        <if test="ids != null and !ids.isEmpty()">OR pur_inquiry_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="saleIds != null and !saleIds.isEmpty()">OR sale_inquiry_id IN
+            <foreach collection="saleIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        )
+        ORDER BY inquiry_product_id
+    </select>
+    <select id="quotations" resultType="com.huake.erp.business.entity.inq.InqPurInquiryProductQuotation">
+        SELECT id, inquiry_id, pd_info_id, spu_pd_type, pd_number, meter_unit_name, unit_price, is_quoted,
+        is_recommend_quotation, sku_pd_id, sku_pd_code, supplier_id, supplier_code, supplier_name, sale_guidance_price,
+        purchase_guidance_price, quotation_validity, delivery_cycle, factory_product_no, purchase_quoter_id,
+        purchase_quoter_name, purchase_remark, gross_margin, print_package_id, org_id, tenant_id
+        FROM biz_inq_pur_inquiry_product_quotation
+        WHERE inquiry_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach> ORDER
+        BY id
+    </select>
+    <select id="recommendations" resultType="com.huake.erp.business.entity.inq.InqPurInquiryProductSpuRecommend">
+        SELECT id, inquiry_id, inquiry_product_id, is_quoted, pd_id, pd_code, pd_cn_name, pd_cn_model, specs_cn_name,
+        meter_unit_name, meter_unit_en_name, meter_unit_symbol, merge_flag, org_id, tenant_id
+        FROM biz_inq_pur_inquiry_product_spu_recommend
+        WHERE inquiry_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach> ORDER
+        BY id
+    </select>
+    <select id="files" resultType="com.huake.erp.model.system.entity.SysFileRelated">
+        SELECT related_id, file_id, file_name, file_bytes, obj_type, obj_id, obj_file_name, org_id, tenant_id,
+        create_time, create_by, biz_type, aux_id, aux_name, remarks, is_main
+        FROM sys_file_related WHERE obj_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">
+        #{id}
+    </foreach> AND obj_type IN (174,175,178,179,180,181) ORDER BY related_id
+    </select>
+    <select id="demands" resultType="com.huake.erp.business.entity.inq.InqSaleInquiryPdCount">
+        SELECT id, inquiry_id, inquiry_product_id, `count`, org_id, tenant_id
+        FROM biz_inq_sale_inquiry_pd_count
+        WHERE inquiry_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach> ORDER
+        BY id
+    </select>
+    <select id="adoptedQuotationIds" resultType="java.lang.Long">
+        SELECT DISTINCT inquiry_product_quotation_id FROM biz_inq_sale_inquiry_relation WHERE
+        inquiry_product_quotation_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <insert id="insertProducts">
+        INSERT INTO biz_inq_sale_inquiry_product_spu (inquiry_product_id, pur_inquiry_id, sale_inquiry_id, pd_id,
+        pd_code, pd_cn_name, pd_cn_model, specs_cn_name, meter_unit_name, meter_unit_en_name, meter_unit_symbol,
+        sale_remark, is_quoted, is_inquired, merge_flag, sale_intervened, org_id, tenant_id, create_time) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.inquiryProductId}, #{row.purInquiryId}, #{row.saleInquiryId}, #{row.pdId}, #{row.pdCode},
+            #{row.pdCnName}, #{row.pdCnModel}, #{row.specsCnName}, #{row.meterUnitName}, #{row.meterUnitEnName},
+            #{row.meterUnitSymbol}, #{row.saleRemark}, #{row.isQuoted}, #{row.isInquired}, #{row.mergeFlag},
+            #{row.saleIntervened}, #{row.orgId}, #{row.tenantId}, #{row.createTime})
+        </foreach>
+    </insert>
+    <insert id="insertQuotations">
+        INSERT INTO biz_inq_pur_inquiry_product_quotation (id, inquiry_id, pd_info_id, spu_pd_type, pd_number,
+        meter_unit_name, unit_price, is_quoted, is_recommend_quotation, sku_pd_id, sku_pd_code, supplier_id,
+        supplier_code, supplier_name, sale_guidance_price, purchase_guidance_price, quotation_validity, delivery_cycle,
+        factory_product_no, purchase_quoter_id, purchase_quoter_name, purchase_remark, gross_margin, print_package_id,
+        org_id, tenant_id) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.id}, #{row.inquiryId}, #{row.pdInfoId}, #{row.spuPdType}, #{row.pdNumber}, #{row.meterUnitName},
+            #{row.unitPrice}, #{row.isQuoted}, #{row.isRecommendQuotation}, #{row.skuPdId}, #{row.skuPdCode},
+            #{row.supplierId}, #{row.supplierCode}, #{row.supplierName}, #{row.saleGuidancePrice},
+            #{row.purchaseGuidancePrice}, #{row.quotationValidity}, #{row.deliveryCycle}, #{row.factoryProductNo},
+            #{row.purchaseQuoterId}, #{row.purchaseQuoterName}, #{row.purchaseRemark}, #{row.grossMargin},
+            #{row.printPackageId}, #{row.orgId}, #{row.tenantId})
+        </foreach>
+    </insert>
+    <insert id="insertRecommendations">
+        INSERT INTO biz_inq_pur_inquiry_product_spu_recommend (id, inquiry_id, inquiry_product_id, is_quoted, pd_id,
+        pd_code, pd_cn_name, pd_cn_model, specs_cn_name, meter_unit_name, meter_unit_en_name, meter_unit_symbol,
+        merge_flag, org_id, tenant_id) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.id}, #{row.inquiryId}, #{row.inquiryProductId}, #{row.isQuoted}, #{row.pdId}, #{row.pdCode},
+            #{row.pdCnName}, #{row.pdCnModel}, #{row.specsCnName}, #{row.meterUnitName}, #{row.meterUnitEnName},
+            #{row.meterUnitSymbol}, #{row.mergeFlag}, #{row.orgId}, #{row.tenantId})
+        </foreach>
+    </insert>
+    <update id="updateProducts">
+        UPDATE biz_inq_sale_inquiry_product_spu SET
+        pur_inquiry_id = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.purInquiryId}
+    </foreach> END,
+        sale_inquiry_id = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId}
+        THEN #{row.saleInquiryId}
+    </foreach> END,
+        pd_id = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.pdId}
+    </foreach> END,
+        pd_code = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.pdCode}
+    </foreach> END,
+        pd_cn_name = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.pdCnName}
+    </foreach> END,
+        pd_cn_model = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.pdCnModel}
+    </foreach> END,
+        specs_cn_name = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.specsCnName}
+    </foreach> END,
+        meter_unit_name = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId}
+        THEN #{row.meterUnitName}
+    </foreach> END,
+        meter_unit_en_name = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId}
+        THEN #{row.meterUnitEnName}
+    </foreach> END,
+        meter_unit_symbol = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId}
+        THEN #{row.meterUnitSymbol}
+    </foreach> END,
+        sale_remark = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.saleRemark}
+    </foreach> END,
+        is_quoted = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.isQuoted}
+    </foreach> END,
+        is_inquired = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.isInquired}
+    </foreach> END,
+        merge_flag = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId} THEN
+        #{row.mergeFlag}
+    </foreach> END,
+        sale_intervened = CASE inquiry_product_id <foreach collection="rows" item="row">WHEN #{row.inquiryProductId}
+        THEN #{row.saleIntervened}
+    </foreach> END
+        WHERE inquiry_product_id IN
+        <foreach collection="rows" item="row" open="(" separator="," close=")">#{row.inquiryProductId}</foreach>
+    </update>
+    <update id="updateQuotations">
+        UPDATE biz_inq_pur_inquiry_product_quotation SET
+        inquiry_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.inquiryId}</foreach> END,
+        pd_info_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.pdInfoId}</foreach> END,
+        spu_pd_type = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.spuPdType}</foreach> END,
+        pd_number = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.pdNumber}</foreach> END,
+        meter_unit_name = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.meterUnitName}
+    </foreach> END,
+        unit_price = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.unitPrice}</foreach> END,
+        is_quoted = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.isQuoted}</foreach> END,
+        is_recommend_quotation = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN
+        #{row.isRecommendQuotation}
+    </foreach> END,
+        sku_pd_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.skuPdId}</foreach> END,
+        sku_pd_code = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.skuPdCode}</foreach> END,
+        supplier_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.supplierId}</foreach> END,
+        supplier_code = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.supplierCode}</foreach> END,
+        supplier_name = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.supplierName}</foreach> END,
+        sale_guidance_price = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN
+        #{row.saleGuidancePrice}
+    </foreach> END,
+        purchase_guidance_price = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN
+        #{row.purchaseGuidancePrice}
+    </foreach> END,
+        quotation_validity = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN
+        #{row.quotationValidity}
+    </foreach> END,
+        delivery_cycle = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.deliveryCycle}
+    </foreach> END,
+        factory_product_no = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.factoryProductNo}
+    </foreach> END,
+        purchase_quoter_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.purchaseQuoterId}
+    </foreach> END,
+        purchase_quoter_name = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN
+        #{row.purchaseQuoterName}
+    </foreach> END,
+        purchase_remark = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.purchaseRemark}
+    </foreach> END,
+        gross_margin = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.grossMargin}</foreach> END,
+        print_package_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.printPackageId}
+    </foreach> END
+        WHERE id IN
+        <foreach collection="rows" item="row" open="(" separator="," close=")">#{row.id}</foreach>
+    </update>
+    <update id="updateRecommendations">
+        UPDATE biz_inq_pur_inquiry_product_spu_recommend SET
+        inquiry_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.inquiryId}</foreach> END,
+        inquiry_product_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.inquiryProductId}
+    </foreach> END,
+        is_quoted = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.isQuoted}</foreach> END,
+        pd_id = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.pdId}</foreach> END,
+        pd_code = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.pdCode}</foreach> END,
+        pd_cn_name = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.pdCnName}</foreach> END,
+        pd_cn_model = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.pdCnModel}</foreach> END,
+        specs_cn_name = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.specsCnName}</foreach> END,
+        meter_unit_name = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.meterUnitName}
+    </foreach> END,
+        meter_unit_en_name = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.meterUnitEnName}
+    </foreach> END,
+        meter_unit_symbol = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.meterUnitSymbol}
+    </foreach> END,
+        merge_flag = CASE id <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.mergeFlag}</foreach> END
+        WHERE id IN
+        <foreach collection="rows" item="row" open="(" separator="," close=")">#{row.id}</foreach>
+    </update>
+    <delete id="deleteProducts">
+        DELETE FROM biz_inq_sale_inquiry_product_spu WHERE inquiry_product_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+    <delete id="deleteQuotations">
+        DELETE FROM biz_inq_pur_inquiry_product_quotation WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+    <delete id="deleteRecommendations">
+        DELETE FROM biz_inq_pur_inquiry_product_spu_recommend WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+    <delete id="deletePersonalHeads">
+        DELETE FROM biz_inq_pur_inquiry_sheet WHERE inquiry_id IN <foreach collection="ids" item="id" open="("
+                                                                           separator="," close=")">#{id}
+    </foreach> AND source = 3 AND delete_flag = 0
+    </delete>
+    <select id="archiveProducts" resultType="com.huake.erp.product.entity.PdInfoSpu">
+        SELECT pd_id,pd_code,pd_cn_name,pd_cn_model,specs_cn_name,pd_type,org_id,tenant_id FROM pd_info_spu FORCE INDEX
+        (PRIMARY) WHERE delete_flag = 0 AND pd_id IN <foreach collection="ids" item="id" open="(" separator=","
+                                                              close=")">#{id}
+    </foreach> ORDER BY pd_id
+        <if test="lock">FOR SHARE</if>
+    </select>
+    <select id="archiveSuppliers" resultType="com.huake.erp.bp.entity.BpSupplierArchivesBase">
+        SELECT supplier_id,supplier_code,supplier_name,status,org_id,tenant_id FROM bp_supplier_archives_base FORCE
+        INDEX (PRIMARY) WHERE delete_flag = 0 AND supplier_id IN <foreach collection="ids" item="id" open="("
+                                                                          separator="," close=")">#{id}
+    </foreach> ORDER BY supplier_id
+        <if test="lock">FOR SHARE</if>
+    </select>
+    <select id="archiveSkus" resultType="com.huake.erp.product.entity.PdInfoSku">
+        SELECT sku_pd_id,sku_pd_code,pd_id,supplier_id,org_id,tenant_id FROM pd_info_sku FORCE INDEX (PRIMARY) WHERE 1 =
+        1 AND sku_pd_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach> ORDER BY
+        sku_pd_id
+        <if test="lock">FOR SHARE</if>
+    </select>
+    <select id="sameQuotationKeys" resultType="java.lang.Long">
+        SELECT MIN(id)
+        FROM biz_inq_pur_inquiry_product_quotation
+        WHERE inquiry_id = #{inquiryId}
+          AND is_quoted != 2
+          AND supplier_id IS NOT NULL
+          AND pd_number IS NOT NULL
+          AND NULLIF(TRIM(meter_unit_name), '') IS NOT NULL
+        GROUP BY pd_info_id, spu_pd_type, supplier_id, pd_number, TRIM(meter_unit_name)
+        HAVING COUNT(*) > 1
+    </select>
+    <select id="archiveProductUnits" resultType="com.huake.erp.product.entity.PdInfoDetail">
+        SELECT pd_id, meter_unit_name, meter_unit_en_name, meter_unit_symbol FROM pd_info_detail WHERE pd_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="duplicateFinalQuotations" resultType="java.lang.Long">
+        SELECT MIN(q.id) FROM (
+        <foreach collection="rows" item="row" separator=" UNION ALL ">
+            SELECT #{row.id} AS id, #{row.pdInfoId} AS product_id, #{row.spuPdType} AS product_type,
+            #{row.supplierId} AS supplier_id, CAST(#{row.pdNumber} AS DECIMAL(20,6)) AS quantity,
+            CAST(#{row.meterUnitName} AS CHAR(64) CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci AS unit_name
+        </foreach>
+        ) q
+        WHERE q.supplier_id IS NOT NULL AND q.quantity IS NOT NULL AND NULLIF(TRIM(q.unit_name), '') IS NOT NULL
+        GROUP BY q.product_id, q.product_type, q.supplier_id, q.quantity, TRIM(q.unit_name) COLLATE utf8mb4_0900_ai_ci
+        HAVING COUNT(*) > 1
+    </select>
+    <select id="bindableFiles" resultType="com.huake.erp.model.system.entity.SysFile">
+        SELECT f.file_id, f.file_real_name, f.file_size FROM sys_file f
+        WHERE f.delete_flag = 0 AND f.file_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="quotationHistory" resultType="com.huake.erp.business.vo.resp.inq.InqQuotationHistoryRespVo">
+        SELECT h.id, h.supplier_id, h.supplier_name, h.supplier_code, h.quantity, h.unit_name,
+        h.sale_guide_price, h.purchase_guide_price, h.valid_date, h.delivery_cycle, h.remark,
+        h.quoter_id, h.quoter_name, h.quote_time
+        FROM biz_inq_quotation_history h
+        WHERE h.quotation_id = #{quotationId} AND h.org_id = #{orgId}
+        <if test="sale">AND h.is_latest = 0</if>
+        ORDER BY h.quote_time DESC, h.id DESC
+    </select>
+    <update id="updatePersonalCount">
+        UPDATE biz_inq_pur_inquiry_sheet
+        SET total_product_count  = #{productCount},
+            quoted_product_count = 0
+        WHERE inquiry_id = #{inquiryId}
+          AND source = 3
+          AND delete_flag = 0
+    </update>
+    <update id="updatePurchaseStatistics">
+        UPDATE biz_inq_pur_inquiry_sheet
+        SET total_product_count  = #{head.totalProductCount},
+            quoted_product_count = #{head.quotedProductCount},
+            quotation_status     = #{head.quotationStatus}
+        WHERE inquiry_id = #{head.inquiryId}
+          AND delete_flag = 0
+    </update>
+    <update id="updatePurchaseStatisticsBatch">
+        UPDATE biz_inq_pur_inquiry_sheet
+        SET total_product_count = CASE inquiry_id
+        <foreach collection="heads" item="head">WHEN #{head.inquiryId} THEN #{head.totalProductCount}</foreach>
+        END,
+        quoted_product_count = CASE inquiry_id
+        <foreach collection="heads" item="head">WHEN #{head.inquiryId} THEN #{head.quotedProductCount}</foreach>
+        END,
+        quotation_status = CASE inquiry_id
+        <foreach collection="heads" item="head">WHEN #{head.inquiryId} THEN #{head.quotationStatus}</foreach>
+        END
+        WHERE delete_flag = 0 AND source = 1 AND inquiry_id IN
+        <foreach collection="heads" item="head" open="(" separator="," close=")">#{head.inquiryId}</foreach>
+    </update>
+    <update id="updateSaleStatisticsBatch">
+        UPDATE biz_inq_sale_inquiry s INNER JOIN (
+        <foreach collection="heads" item="head" separator=" UNION ALL ">
+            SELECT CAST(#{head.sourceOrderId} AS SIGNED) AS sale_id, CAST(#{head.inquiryId} AS SIGNED) AS purchase_id,
+            CAST(#{head.totalProductCount} AS SIGNED) AS total_count, CAST(#{head.quotedProductCount} AS SIGNED) AS
+            quoted_count,
+            CAST(#{head.quotationStatus} AS SIGNED) AS quote_status
+        </foreach>
+        ) v ON s.inquiry_id = v.sale_id AND s.pur_inquiry_id = v.purchase_id
+        SET s.total_product_count = v.total_count, s.quoted_product_count = v.quoted_count, s.quotation_status =
+        v.quote_status
+        WHERE s.delete_flag = 0
+    </update>
+    <update id="updateSaleStatistics">
+        UPDATE biz_inq_sale_inquiry
+        SET total_product_count  = #{head.totalProductCount},
+            quoted_product_count = #{head.quotedProductCount},
+            quotation_status     = #{head.quotationStatus}
+        WHERE inquiry_id = #{head.sourceOrderId}
+          AND pur_inquiry_id = #{head.inquiryId}
+          AND delete_flag = 0
+    </update>
+    <update id="expireLatestHistory">
+        UPDATE biz_inq_quotation_history SET is_latest = 0
+        WHERE is_latest = 1 AND quotation_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+    <insert id="insertPublishedHistory">
+        INSERT INTO biz_inq_quotation_history
+        (id, inquiry_id, inquiry_product_id, quotation_id, supplier_id, supplier_name, supplier_code, quantity,
+        unit_name, unit_price, sale_guide_price, purchase_guide_price, valid_date, delivery_cycle, remark,
+        quoter_id, quoter_name, quote_time, is_latest, org_id, tenant_id, create_time)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.id}, #{row.inquiryId}, #{row.inquiryProductId}, #{row.quotationId}, #{row.supplierId},
+            #{row.supplierName},
+            #{row.supplierCode}, #{row.quantity}, #{row.unitName}, #{row.unitPrice}, #{row.saleGuidePrice},
+            #{row.purchaseGuidePrice},
+            #{row.validDate}, #{row.deliveryCycle}, #{row.remark}, #{row.quoterId}, #{row.quoterName}, #{row.quoteTime},
+            1, #{row.orgId}, #{row.tenantId}, #{row.createTime})
+        </foreach>
+    </insert>
+    <update id="invalidateProducts">
+        UPDATE biz_inq_sale_inquiry_product_spu SET is_quoted = 2, sale_intervened = 1
+        WHERE inquiry_product_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+    <update id="invalidateRecommendations">
+        UPDATE biz_inq_pur_inquiry_product_spu_recommend SET is_quoted = 2
+        WHERE inquiry_product_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+    <update id="invalidateProductQuotations">
+        UPDATE biz_inq_pur_inquiry_product_quotation q SET q.is_quoted = 2
+        WHERE (q.spu_pd_type = 0 AND q.pd_info_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>)
+        OR (q.spu_pd_type = 1 AND q.pd_info_id IN
+        (SELECT r.id FROM biz_inq_pur_inquiry_product_spu_recommend r WHERE r.inquiry_id = q.inquiry_id
+        AND r.inquiry_product_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>))
+    </update>
+    <select id="achievementProductIds" resultType="java.lang.Long">
+        SELECT p.inquiry_product_id FROM biz_inq_sale_inquiry_product_spu p
+        WHERE p.inquiry_product_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_quotation q
+        WHERE q.inquiry_id = p.pur_inquiry_id AND q.is_quoted = 1
+        AND (q.sale_guidance_price IS NOT NULL OR q.purchase_guidance_price IS NOT NULL)
+        AND ((q.spu_pd_type = 0 AND q.pd_info_id = p.inquiry_product_id)
+        OR (q.spu_pd_type = 1 AND EXISTS(SELECT 1 FROM biz_inq_pur_inquiry_product_spu_recommend r
+        WHERE r.id = q.pd_info_id AND r.inquiry_id = p.pur_inquiry_id
+        AND r.inquiry_product_id = p.inquiry_product_id AND r.is_quoted = 1))))
+    </select>
+    <select id="relations" resultType="com.huake.erp.business.entity.inq.InqSaleInquiryRelation">
+        SELECT relation_id, inquiry_id, bill_type, bill_id, inquiry_product_quotation_id, org_id, tenant_id
+        FROM biz_inq_sale_inquiry_relation WHERE (1 = 0
+        <if test="ids != null and !ids.isEmpty()">OR inquiry_product_quotation_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="saleIds != null and !saleIds.isEmpty()">OR inquiry_id IN
+            <foreach collection="saleIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        )
+        ORDER BY relation_id
+    </select>
+    <delete id="deleteDemands">
+        DELETE FROM biz_inq_sale_inquiry_pd_count WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+</mapper>

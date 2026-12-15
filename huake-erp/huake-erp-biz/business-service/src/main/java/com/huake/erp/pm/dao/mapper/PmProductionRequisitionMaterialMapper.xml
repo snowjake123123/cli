@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmProductionRequisitionMaterialMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.pm.entity.PmProductionRequisitionMaterial">
+        <id column="material_id" property="materialId"/>
+        <result column="requisition_id" property="requisitionId"/>
+        <result column="production_material_id" property="productionMaterialId"/>
+        <result column="material_quantity" property="materialQuantity"/>
+        <result column="residue_material_quantity" property="residueMaterialQuantity"/>
+        <result column="cease_material_quantity" property="ceaseMaterialQuantity"/>
+        <result column="refund_material_quantity" property="refundMaterialQuantity"/>
+        <result column="outbound_unit_price" property="outboundUnitPrice"/>
+        <result column="outbound_cost" property="outboundCost"/>
+        <result column="unit_price_FIFO" property="unitPriceFIFO"/>
+        <result column="unit_price_MWAM" property="unitPriceMWAM"/>
+        <result column="cost_FIFO" property="costFIFO"/>
+        <result column="cost_MWAM" property="costMWAM"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        material_id, requisition_id, production_material_id, material_quantity, residue_material_quantity, cease_material_quantity, refund_material_quantity, outbound_unit_price, outbound_cost, unit_price_FIFO, unit_price_MWAM, cost_FIFO, cost_MWAM
+    </sql>
+    <select id="listMaterialByRequisitionId"
+            resultType="com.huake.erp.pm.vo.resp.PmProductionRequisitionMaterialRespVo">
+        <include refid="baseSql"/>
+        <where>
+            requisition_id = #{requisitionId}
+        </where>
+    </select>
+    <select id="page" resultType="com.huake.erp.pm.vo.resp.PmProductionRequisitionMaterialRespVo">
+        <include refid="baseSql"/>
+        <where>
+            requisition_id = #{reqVo.requisitionId}
+        </where>
+    </select>
+
+    <!-- 单语句 JOIN 派生表批量更新：分号拼接多语句时 JDBC executeUpdate 只返回第一条语句的影响行数，
+         调用方按 == updates.size() 校验会误判失败；条件必须放 WHERE，保留 WHERE 才不会被
+         BlockAttackInnerInterceptor 当作全表更新拦截 -->
+    <update id="updateCostBatch">
+        UPDATE pm_production_requisition_material rmaterial
+        INNER JOIN (
+            <foreach collection="updates" item="item" separator="UNION ALL">
+                SELECT #{item.materialId} AS material_id,
+                       #{item.costFIFO} AS cost_fifo,
+                       #{item.costMWAM} AS cost_mwam,
+                       #{item.unitPriceFIFO} AS unit_price_fifo,
+                       #{item.unitPriceMWAM} AS unit_price_mwam,
+                       #{item.outboundCost} AS outbound_cost,
+                       #{item.outboundUnitPrice} AS outbound_unit_price
+            </foreach>
+        ) request_update
+        SET rmaterial.cost_FIFO = request_update.cost_fifo,
+            rmaterial.cost_MWAM = request_update.cost_mwam,
+            rmaterial.unit_price_FIFO = request_update.unit_price_fifo,
+            rmaterial.unit_price_MWAM = request_update.unit_price_mwam,
+            rmaterial.outbound_cost = request_update.outbound_cost,
+            rmaterial.outbound_unit_price = request_update.outbound_unit_price
+        WHERE rmaterial.material_id = request_update.material_id
+    </update>
+
+    <sql id="baseSql">
+        select rmaterial.*,
+               pmaterial.bom_code,
+               pmaterial.bom_version,
+               pmaterial.refund_material_quantity as production_refund_material_quantity,
+               pmaterial.suggested_material_quantity,
+               pmaterial.material_quantity as order_num,
+               spu.pd_id,
+               spu.pd_code,
+               spu.pd_cn_name,
+               spu.pd_cn_model,
+               spu.specs_cn_name,
+               spu.meter_unit_name,
+               sku.sku_pd_id,
+               sku.sku_pd_code
+        from pm_production_requisition_material rmaterial
+                 inner join biz_production_material pmaterial on pmaterial.material_id = rmaterial.production_material_id
+                 inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = pmaterial.spu_snapshot_id
+                 inner join biz_product_sku_snapshot sku on sku.sku_snapshot_id = pmaterial.sku_snapshot_id
+    </sql>
+
+</mapper>

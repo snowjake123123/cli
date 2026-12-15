@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.app.CustomerAppMapper">
+
+    <resultMap id="IncorporateCustomerResult" type="com.huake.erp.crm.vo.resp.app.CustomerIncorporatePageRespVo">
+        <id column="customer_id" property="id"/>
+        <result column="customer_name" property="name"/>
+        <result column="customer_code" property="code"/>
+        <result column="mail" property="mail"/>
+    </resultMap>
+
+    <select id="pageIncorporateCustomer" resultMap="IncorporateCustomerResult">
+        select
+        customer_id, customer_name, customer_code, mail
+        from
+        (
+        <trim suffixOverrides="union all">
+            (
+            <include refid="customerSql"/>
+            )
+            union all
+            (
+            <include refid="openPollCustomerSql"/>
+            )
+            union all
+            (
+            <include refid="silentCustomerSql"/>
+            )
+        </trim>
+        ) record
+        order by customer_id desc
+    </select>
+
+    <!--客户档案（私海客户、黑名单） -->
+    <sql id="customerSql">
+        select
+        distinct
+        base.customer_id,
+        base.customer_name,
+        base.customer_code,
+        contactMail.common_mail AS mail
+        from
+        crm_customer_base base
+        left join sys_contact contactMail on base.customer_id = contactMail.module_id and contactMail.module_name =
+        "Customer" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        left join crm_charge_user chargeUser on base.customer_id = chargeUser.customer_id and chargeUser.delete_flag = 0
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            and base.customer_status in (0, 3)
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (base.customer_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (
+                select 1
+                from sys_contact contact
+                <where>
+                    and contact.module_id = base.customer_id
+                    and contact.delete_flag = 0
+                    and (contact.contact_name like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.common_mail like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.alternative_mail like concat('%', #{reqVo.keyword}, '%')
+                    )
+                </where>
+                )
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!--客户档案（静默客户，不受数据权限限制） -->
+    <sql id="silentCustomerSql">
+        select
+        distinct
+        base.customer_id,
+        base.customer_name,
+        base.customer_code,
+        contactMail.common_mail AS mail
+        from
+        crm_customer_base base
+        left join sys_contact contactMail on base.customer_id = contactMail.module_id and contactMail.module_name =
+        "Customer" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        <where>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            and base.customer_status = 2
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (base.customer_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (
+                select 1
+                from sys_contact contact
+                <where>
+                    and contact.module_id = base.customer_id
+                    and contact.delete_flag = 0
+                    and (contact.contact_name like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.common_mail like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.alternative_mail like concat('%', #{reqVo.keyword}, '%')
+                    )
+                </where>
+                )
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!--客户档案（公海池） -->
+    <sql id="openPollCustomerSql">
+        select
+        distinct
+        base.customer_id,
+        base.customer_name,
+        base.customer_code,
+        contactMail.common_mail AS mail
+        from
+        crm_customer_base base
+        left join sys_contact contactMail on base.customer_id = contactMail.module_id and contactMail.module_name =
+        "Customer" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        left join crm_open_pool_dept_relation copdr on copdr.customer_id = base.customer_id
+        <where>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.openPollDeptIdList != null and reqVo.openPollDeptIdList.size() > 0">
+                and copdr.dept_id in
+                <foreach collection="reqVo.openPollDeptIdList" item="item" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and base.customer_status in (1)
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (base.customer_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (
+                select 1
+                from sys_contact contact
+                <where>
+                    and contact.module_id = base.customer_id
+                    and contact.delete_flag = 0
+                    and (contact.contact_name like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.common_mail like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.alternative_mail like concat('%', #{reqVo.keyword}, '%')
+                    )
+                </where>
+                )
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!-- 公共where条件数据 -->
+    <sql id="whereSql">
+        ${reqVo.params.dataScope}
+    </sql>
+
+</mapper>

@@ -1,0 +1,28 @@
+package com.huake.erp.model.edm.vo.marketing.exhibition.resp;
+
+import io.swagger.annotations.ApiModel;
+import io.swagger.annotations.ApiModelProperty;
+import lombok.Data;
+
+import java.io.Serial;
+import java.io.Serializable;
+
+/**
+ * 展会公共选项返参。
+ *
+ * @author 杨海生
+ * @since 2026-07-07
+ */
+@Data
+@ApiModel("展会公共选项返参")
+public class MarketingExhibitionOptionRespVo implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = -5066446249362340561L;
+
+    @ApiModelProperty("选项名称")
+    private String optionName;
+
+    @ApiModelProperty("选项ID")
+    private Long optionId;
+}

@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.PerfIndicatorBaseInfoMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.hr.entity.PerfIndicatorBaseInfo">
+        <id column="indicator_id" property="indicatorId"/>
+        <result column="code" property="code"/>
+        <result column="status" property="status"/>
+        <result column="category_id" property="categoryId"/>
+        <result column="property" property="property"/>
+        <result column="appraisal_type" property="appraisalType"/>
+        <result column="appraisal_cycle" property="appraisalCycle"/>
+        <result column="appraisal_rule" property="appraisalRule"/>
+        <result column="weight_or_score" property="weightOrScore"/>
+        <result column="data_sources" property="dataSources"/>
+        <result column="appraisal_indicator" property="appraisalIndicator"/>
+        <result column="by_law" property="byLaw"/>
+        <result column="appraisal_notes" property="appraisalNotes"/>
+        <result column="work_flow" property="workFlow"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="PageBaseResultMap" type="com.huake.erp.hr.vo.resp.PerfIndicatorBaseInfoPageRespVo" extends="BaseResultMap">
+        <result column="category_name" property="categoryName"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        indicator_id
+        , code, status, category_id, property, appraisal_type, appraisal_cycle, appraisal_rule, weight_or_score, data_sources, appraisal_indicator, by_law, appraisal_notes, work_flow, delete_flag, org_id, tenant_id, create_by, create_name, create_time, update_by, update_time
+    </sql>
+
+    <!--绩效指标-分页查询-->
+    <select id="page" resultMap="PageBaseResultMap">
+        select
+        info.*,
+        category.category_name
+        from perf_indicator_base_info info
+        left join perf_indicator_category category on info.category_id = category.category_id
+        <where>
+            info.org_id = #{reqVo.orgId}
+            <if test="reqVo.appraisalTypeList != null and reqVo.appraisalTypeList.size() > 0">
+                and info.appraisal_type in
+                <foreach collection="reqVo.appraisalTypeList" item="appraisalType" open="(" separator="," close=")">
+                    #{appraisalType}
+                </foreach>
+            </if>
+            <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+                and info.category_id in
+                <foreach collection="reqVo.categoryIdList" item="categoryId" open="(" separator="," close=")">
+                    #{categoryId}
+                </foreach>
+            </if>
+            <include refid="permission_sql" />
+            <if test="reqVo.appraisalCycleList != null and reqVo.appraisalCycleList.size() > 0">
+                and info.appraisal_cycle in
+                <foreach collection="reqVo.appraisalCycleList" item="appraisalCycle" open="(" separator="," close=")">
+                    #{appraisalCycle}
+                </foreach>
+            </if>
+            <if test="reqVo.propertyList != null and reqVo.propertyList.size() > 0">
+                and info.property in
+                <foreach collection="reqVo.propertyList" item="property" open="(" separator="," close=")">
+                    #{property}
+                </foreach>
+            </if>
+            <if test="reqVo.statusList != null and reqVo.statusList.size() > 0">
+                and info.status in
+                <foreach collection="reqVo.statusList" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.appraisalRuleList != null and reqVo.appraisalRuleList.size() > 0">
+                and info.appraisal_rule in
+                <foreach collection="reqVo.appraisalRuleList" item="appraisalRule" open="(" separator="," close=")">
+                    #{appraisalRule}
+                </foreach>
+            </if>
+            <if test="reqVo.startDate != null">
+                and info.create_time &gt;= #{reqVo.startDate}
+            </if>
+            <if test="reqVo.endDate != null">
+                and info.create_time &lt;= #{reqVo.endDate}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (
+                info.appraisal_indicator like concat('%',#{reqVo.keyword},'%')
+                or exists(
+                select 1
+                from perf_indicator_appraisal_object obj, sys_post post
+                <where>
+                    obj.obj_id = post.post_id
+                    and info.indicator_id = obj.indicator_id
+                    and info.appraisal_type = 1
+                    and post.post_name like concat('%',#{reqVo.keyword},'%')
+                    and post.delete_flag = 0
+                </where>
+                )
+                or exists(
+                select 1
+                from perf_indicator_appraisal_object obj, sys_dept dept
+                <where>
+                    obj.obj_id = dept.dept_id
+                    and info.indicator_id = obj.indicator_id
+                    and info.appraisal_type = 2
+                    and dept.dept_name like concat('%',#{reqVo.keyword},'%')
+                    and dept.delete_flag = 0
+                </where>
+                )
+                )
+            </if>
+            and info.delete_flag = 0
+        </where>
+        order by
+        <if test="reqVo.createDateSort != null and reqVo.createDateSort == 'asc'">
+            info.create_time asc,
+        </if>
+        <if test="reqVo.createDateSort != null and reqVo.createDateSort == 'desc'">
+            info.create_time desc,
+        </if>
+        info.indicator_id desc
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from perf_indicator_base_info info
+        <where>
+            info.indicator_id = #{reqVo.orderId}
+            and info.org_id = #{reqVo.orgId}
+            <include refid="permission_sql" />
+            and info.delete_flag = 0
+        </where>
+    </select>
+
+    <!--权限调整-->
+    <sql id="permission_sql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            info.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            <if test="reqVo.deptIdsPermission != null and reqVo.deptIdsPermission.size() > 0">
+                or exists (
+                select 1 from perf_indicator_appraisal_object obj
+                <where>
+                    obj.indicator_id = info.indicator_id
+                    and obj.obj_id in
+                    <foreach collection="reqVo.deptIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+            </if>
+            <if test="reqVo.postIdsPermission != null and reqVo.postIdsPermission.size() > 0">
+                or exists (
+                select 1 from perf_indicator_appraisal_object obj
+                <where>
+                    obj.indicator_id = info.indicator_id
+                    and obj.obj_id in
+                    <foreach collection="reqVo.postIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+            </if>
+            )
+        </if>
+    </sql>
+
+</mapper>

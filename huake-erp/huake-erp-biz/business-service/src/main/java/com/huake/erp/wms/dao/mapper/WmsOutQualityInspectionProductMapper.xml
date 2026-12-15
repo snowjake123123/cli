@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutQualityInspectionProductMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsOutQualityInspectionProduct">
+        <id column="id" property="id"/>
+        <result column="inspection_id" property="inspectionId"/>
+        <result column="spu_snapshot_id" property="spuSnapshotId"/>
+        <result column="inspection_result" property="inspectionResult"/>
+        <result column="out_warehouse_type" property="outWarehouseType"/>
+        <result column="source_bill_id" property="sourceBillId"/>
+        <result column="source_bill_code" property="sourceBillCode"/>
+        <result column="packing_product_id" property="packingProductId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <!-- JOIN方式映射（用于非分页的list查询） -->
+    <resultMap id="PageResultMap" type="com.huake.erp.wms.vo.resp.quality.WmsOutQualityInspectionProductDetailVo" extends="BaseResultMap">
+        <result column="pd_id" property="pdId"/>
+        <result column="pd_code" property="pdCode"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="pd_cn_model" property="pdCnModel"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <collection property="skuList" ofType="com.huake.erp.wms.entity.WmsOutQualityInspectionProductSku">
+            <id column="sku_id" property="id"/>
+            <result column="inspection_product_id" property="inspectionProductId"/>
+            <result column="sku_snapshot_id" property="skuSnapshotId"/>
+            <result column="sku_inspection_result" property="inspectionResult"/>
+            <result column="order_num" property="orderNum"/>
+            <result column="shipment_quantity_num" property="shipmentQuantityNum"/>
+            <result column="proportion" property="proportion"/>
+            <result column="inspection_num" property="inspectionNum"/>
+            <result column="qualified_num" property="qualifiedNum"/>
+            <result column="unqualified_num" property="unqualifiedNum"/>
+            <result column="qualified_rate" property="qualifiedRate"/>
+            <result column="unqualified_reason" property="unqualifiedReason"/>
+            <result column="system_batch_no" property="systemBatchNo"/>
+            <result column="system_batch_type" property="systemBatchType"/>
+            <result column="external_batch_no" property="externalBatchNo"/>
+            <result column="sku_tenant_id" property="tenantId"/>
+            <result property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+            <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+            <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+            <result property="supplierId" column="supplier_id" jdbcType="BIGINT"/>
+            <result property="supplierName" column="supplier_name" jdbcType="VARCHAR"/>
+            <result property="supplierType" column="supplier_type" jdbcType="INTEGER"/>
+            <result property="manufacturerNo" column="manufacturer_no" jdbcType="VARCHAR"/>
+            <result property="productionCycle" column="production_cycle" jdbcType="VARCHAR"/>
+            <result property="supplyGrade" column="supply_grade" jdbcType="INTEGER"/>
+            <result property="replenishSpecs" column="replenish_specs" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!-- 嵌套查询方式映射（用于分页查询，避免1对多JOIN导致分页不准） -->
+    <resultMap id="PageNestedResultMap" type="com.huake.erp.wms.vo.resp.quality.WmsOutQualityInspectionProductDetailVo" extends="BaseResultMap">
+        <result column="pd_id" property="pdId"/>
+        <result column="pd_code" property="pdCode"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="pd_cn_model" property="pdCnModel"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <collection property="skuList" column="id" ofType="com.huake.erp.wms.entity.WmsOutQualityInspectionProductSku"
+                    select="selectSkuByProductId"/>
+    </resultMap>
+
+    <!-- 分页查询：仅查主表+SPU快照，skuList通过嵌套查询加载 -->
+    <select id="page" resultMap="PageNestedResultMap">
+        select product.id,
+               product.inspection_id,
+               product.inspection_result,
+               product.out_warehouse_type,
+               product.source_bill_id,
+               product.source_bill_code,
+               product.packing_product_id,
+               product.tenant_id,
+               product.spu_snapshot_id,
+               spu.*
+        from wms_out_quality_inspection_product product
+                 left join biz_product_spu_snapshot spu on product.spu_snapshot_id = spu.spu_snapshot_id
+        <where>
+            <if test="record.inspectionId != null">
+                and product.inspection_id = #{record.inspectionId}
+            </if>
+        </where>
+        order by product.id desc
+    </select>
+
+    <select id="list" resultMap="PageResultMap">
+        <include refid="baseSql"/>
+        <where>
+            <if test="record.inspectionId != null">
+                and inspection_id = #{record.inspectionId}
+            </if>
+        </where>
+        order by id desc
+    </select>
+
+    <!-- 嵌套子查询：根据检验产品id查询SKU列表 -->
+    <select id="selectSkuByProductId" resultType="com.huake.erp.wms.entity.WmsOutQualityInspectionProductSku">
+        select product_sku.id,
+               product_sku.inspection_product_id,
+               product_sku.sku_snapshot_id,
+               product_sku.inspection_result,
+               product_sku.order_num,
+               product_sku.shipment_quantity_num,
+               product_sku.proportion,
+               product_sku.inspection_num,
+               product_sku.qualified_num,
+               product_sku.unqualified_num,
+               product_sku.qualified_rate,
+               product_sku.unqualified_reason,
+               product_sku.system_batch_no,
+               product_sku.system_batch_type,
+               product_sku.external_batch_no,
+               product_sku.tenant_id,
+               sku.*
+        from wms_out_quality_inspection_product_sku product_sku
+                 left join biz_product_sku_snapshot sku on sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        where product_sku.inspection_product_id = #{id}
+    </select>
+
+    <select id="getVoByInspectionIds" resultMap="PageResultMap">
+        <include refid="baseSql"/>
+        <where>
+            <if test="record.idList != null and record.idList.size() > 0">
+                and product.id in
+                <foreach item="item" collection="record.idList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="record.inspectionIdList != null and record.inspectionIdList.size() > 0">
+                and product.inspection_id in
+                <foreach collection="record.inspectionIdList" item="inspectionId" open="(" separator="," close=")">
+                    #{inspectionId}
+                </foreach>
+            </if>
+        </where>
+        order by product.id desc
+    </select>
+
+    <sql id="baseSql">
+        select product.id,
+               product.inspection_id,
+               product.inspection_result,
+               product.out_warehouse_type,
+               product.source_bill_id,
+               product.source_bill_code,
+               product.packing_product_id,
+               product.tenant_id,
+               product.spu_snapshot_id,
+               product_sku.id as sku_id,
+               product_sku.inspection_product_id,
+               product_sku.sku_snapshot_id,
+               product_sku.inspection_result as sku_inspection_result,
+               product_sku.order_num,
+               product_sku.shipment_quantity_num,
+               product_sku.proportion,
+               product_sku.inspection_num,
+               product_sku.qualified_num,
+               product_sku.unqualified_num,
+               product_sku.qualified_rate,
+               product_sku.unqualified_reason,
+               product_sku.system_batch_no,
+               product_sku.system_batch_type,
+               product_sku.external_batch_no,
+               product_sku.tenant_id as sku_tenant_id,
+               spu.*,
+               sku.*
+        from wms_out_quality_inspection_product product
+                 left join wms_out_quality_inspection_product_sku product_sku on product_sku.inspection_product_id = product.id
+                 left join biz_product_spu_snapshot spu on product.spu_snapshot_id = spu.spu_snapshot_id
+                 left join biz_product_sku_snapshot sku on sku.sku_snapshot_id = product_sku.sku_snapshot_id
+    </sql>
+
+</mapper>

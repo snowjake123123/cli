@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.HistoricalInventoryRepairScopeMapper">
+    <!-- 每表先按二元游标索引去重并限制页大小，合并最多表数×pageSize条范围，不全表物化。 -->
+    <!-- 历史/删除记录仅用于发现组织，业务候选的有效状态由原补修逻辑继续判断。 -->
+    <select id="selectScopes" resultType="com.huake.erp.wms.migration.model.InventoryRepairScope">
+        SELECT tenant_id AS tenantId, org_id AS orgId
+        FROM ((SELECT DISTINCT tenant_id AS tenant_id, org_id AS org_id
+               FROM biz_sale_return_order
+               WHERE tenant_id &gt; 0
+                 AND org_id &gt; 0
+                 AND (tenant_id &gt; #{afterTenantId}
+                   OR (tenant_id = #{afterTenantId} AND org_id &gt; #{afterOrgId}))
+               ORDER BY tenant_id, org_id
+               LIMIT #{pageSize})
+              UNION
+              (SELECT DISTINCT tenant_id AS tenant_id, org_id AS org_id
+               FROM wms_transfer_out_order
+               WHERE tenant_id &gt; 0
+                 AND org_id &gt; 0
+                 AND (tenant_id &gt; #{afterTenantId}
+                   OR (tenant_id = #{afterTenantId} AND org_id &gt; #{afterOrgId}))
+               ORDER BY tenant_id, org_id
+               LIMIT #{pageSize})
+              UNION
+              (SELECT DISTINCT tenant_id AS tenant_id, org_id AS org_id
+               FROM biz_ecommerce_order_base
+               WHERE tenant_id &gt; 0
+                 AND org_id &gt; 0
+                 AND (tenant_id &gt; #{afterTenantId}
+                   OR (tenant_id = #{afterTenantId} AND org_id &gt; #{afterOrgId}))
+               ORDER BY tenant_id, org_id
+               LIMIT #{pageSize})
+              UNION
+              (SELECT DISTINCT tenant_id AS tenant_id, org_id AS org_id
+               FROM wms_inventory_cost_layer
+               WHERE tenant_id &gt; 0
+                 AND org_id &gt; 0
+                 AND (tenant_id &gt; #{afterTenantId}
+                   OR (tenant_id = #{afterTenantId} AND org_id &gt; #{afterOrgId}))
+               ORDER BY tenant_id, org_id
+               LIMIT #{pageSize})
+              UNION
+              (SELECT DISTINCT tenant_id AS tenant_id, org_id AS org_id
+               FROM wms_inventory_cost_pool
+               WHERE tenant_id &gt; 0
+                 AND org_id &gt; 0
+                 AND (tenant_id &gt; #{afterTenantId}
+                   OR (tenant_id = #{afterTenantId} AND org_id &gt; #{afterOrgId}))
+               ORDER BY tenant_id, org_id
+               LIMIT #{pageSize})
+              UNION
+              (SELECT DISTINCT tenant_id AS tenant_id, org_id AS org_id
+               FROM wms_inventory_cost_settlement
+               WHERE tenant_id &gt; 0
+                 AND org_id &gt; 0
+                 AND (tenant_id &gt; #{afterTenantId}
+                   OR (tenant_id = #{afterTenantId} AND org_id &gt; #{afterOrgId}))
+               ORDER BY tenant_id, org_id
+               LIMIT #{pageSize})
+              UNION
+              (SELECT DISTINCT scope_tenant_id AS tenant_id, scope_org_id AS org_id
+               FROM wms_migration_cost_fragment
+               WHERE scope_tenant_id &gt; 0
+                 AND scope_org_id &gt; 0
+                 AND (scope_tenant_id &gt; #{afterTenantId}
+                   OR (scope_tenant_id = #{afterTenantId} AND scope_org_id &gt; #{afterOrgId}))
+               ORDER BY scope_tenant_id, scope_org_id
+               LIMIT #{pageSize})) scopes
+        ORDER BY tenant_id, org_id
+        LIMIT #{pageSize}
+    </select>
+</mapper>

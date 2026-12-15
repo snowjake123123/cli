@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizProductionGeneralMapper">
+    <select id="pageAll" resultType="com.huake.erp.business.vo.resp.BizProductionListGeneralResp">
+        SELECT
+        *
+        from (
+        <include refid="pageSql"/>
+        ) region_temp
+        <where>
+            <if test="req.keywordProperties != null and req.keywordProperties.size() > 0 and req.keyword != null">
+                and
+                <foreach collection="req.keywordProperties" item="property" open="(" close=")" separator="or">
+                    ${property} like concat('%', #{req.keyword}, '%')
+                </foreach>
+            </if>
+        </where>
+        <if test="req.sort != null and req.sort != ''">
+            ORDER BY ${req.sort}
+            <if test="req.order != null and req.order == 0">
+                ASC
+            </if>
+            <if test="req.order != null and req.order == 1">
+                DESC
+            </if>
+        </if>
+    </select>
+
+    <sql id="pageSql">
+        SELECT
+        base.id AS id,
+        base.order_code AS CODE,
+        base.order_time AS bill_date,
+        base.order_status AS bill_status,
+        base.prepared_by,
+        base.prepared_name,
+        base.dept_name,
+        base.customer_id,
+        base.customer_code,
+        cb.customer_name,
+        base.sale_type as source_order_type,
+        base.source_order_id,
+        base.source_order_code,
+        base.source_prepared_by as source_create_by,
+        base.source_prepared_name as source_create_by_name,
+        base.entry_status
+        FROM
+        biz_production_order_base base
+        <if test="req.isOnlyReturnable == true">
+            INNER JOIN (<include refid="getReturnableProductions"/>) returnable_orders
+            ON base.id = returnable_orders.production_id
+        </if>
+        LEFT JOIN crm_customer_base cb ON cb.customer_id = base.customer_id
+        <where>
+            AND base.org_id = #{req.orgId}
+            <if test="req.permissionScope != null and req.permissionScope == 1">
+                and base.prepared_by = #{req.createBy}
+            </if>
+            <if test="req.flowStateList != null and req.flowStateList.size() > 0">
+                and base.flow_status in
+                <foreach collection="req.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="req.entryStatusList != null and req.entryStatusList.size() > 0">
+                and base.entry_status in
+                <foreach collection="req.entryStatusList" item="entryStatus" open="(" close=")" separator=",">
+                    #{entryStatus}
+                </foreach>
+            </if>
+            <if test="req.startTime != null">
+                and base.order_time &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                and base.order_time &lt; #{req.endTime}
+            </if>
+            and order_status NOT IN (5, -1)
+        </where>
+        ORDER BY base.create_time DESC
+    </sql>
+
+    <!--  查询可退货的生产订单（不再按已退数量过滤，全部退完的订单保留展示）  -->
+    <sql id="getReturnableProductions">
+        SELECT ppd.order_id AS production_id
+        FROM biz_production_order_base ob
+                 LEFT JOIN biz_production_order_product ppd ON ppd.order_id = ob.id
+        WHERE ob.org_id = #{req.orgId}
+          AND ppd.actual_num &gt; 0
+        GROUP BY ppd.order_id
+    </sql>
+</mapper>

@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizProductSpuSnapshotMapper">
+
+
+    <resultMap id="SPU_COLUMN_RESULT" type="com.huake.erp.business.entity.pd.snapshot.BizProductSpuSnapshot">
+        <id property="spuSnapshotId" column="spu_snapshot_id" jdbcType="BIGINT"/>
+        <result property="snapshotOrderId" column="snapshot_order_id" jdbcType="BIGINT"/>
+        <result property="snapshotOrderType" column="snapshot_order_type" jdbcType="INTEGER"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+        <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+        <result property="pdEnName" column="pd_en_name" jdbcType="VARCHAR"/>
+        <result property="specsCnName" column="specs_cn_name" jdbcType="VARCHAR"/>
+        <result property="specsEnName" column="specs_en_name" jdbcType="VARCHAR"/>
+        <result property="pdCnModel" column="pd_cn_model" jdbcType="VARCHAR"/>
+        <result property="pdEnModel" column="pd_en_model" jdbcType="VARCHAR"/>
+        <result property="meterUnitName" column="meter_unit_name" jdbcType="VARCHAR"/>
+        <result property="meterUnitEnName" column="meter_unit_en_name" jdbcType="VARCHAR"/>
+        <result property="meterUnitSymbol" column="meter_unit_symbol" jdbcType="VARCHAR"/>
+        <result property="brandId" column="brand_id" jdbcType="BIGINT"/>
+        <result property="brandNameCn" column="brand_name_cn" jdbcType="VARCHAR"/>
+        <result property="brandNameEn" column="brand_name_en" jdbcType="VARCHAR"/>
+        <result property="countryId" column="country_id" jdbcType="BIGINT"/>
+        <result property="placeOrigin" column="place_origin" jdbcType="VARCHAR"/>
+        <result property="sellByDate" column="sell_by_date" jdbcType="INTEGER"/>
+        <result property="sellDateUnit" column="sell_date_unit" jdbcType="VARCHAR"/>
+        <result property="pdRemark" column="pd_remark" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!-- resultMap 映射 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.pd.snapshot.BizProductSpuSnapshot" extends="SPU_COLUMN_RESULT">
+        <collection property="skuSnapshotList" ofType="com.huake.erp.business.entity.pd.snapshot.BizProductSkuSnapshot">
+            <id property="skuSnapshotId" column="sku_snapshot_id" jdbcType="BIGINT"/>
+            <result property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+            <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+            <result property="supplierId" column="supplier_id" jdbcType="BIGINT"/>
+            <result property="supplierName" column="supplier_name" jdbcType="VARCHAR"/>
+            <result property="supplierType" column="supplier_type" jdbcType="INTEGER"/>
+            <result property="supplyGrade" column="supply_grade" jdbcType="INTEGER"/>
+            <result property="replenishSpecs" column="replenish_specs" jdbcType="VARCHAR"/>
+            <result property="manufacturerNo" column="manufacturer_no" jdbcType="VARCHAR"/>
+            <result property="productionCycle" column="production_cycle" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!-- sql 片段 -->
+    <sql id="allColumn">
+        select a.spu_snapshot_id,
+               a.snapshot_order_id,
+               a.snapshot_order_type,
+               a.pd_id,
+               a.pd_code,
+               a.pd_cn_name,
+               a.pd_en_name,
+               a.specs_cn_name,
+               a.specs_en_name,
+               a.pd_cn_model,
+               a.pd_en_model,
+               a.meter_unit_name,
+               a.meter_unit_en_name,
+               a.brand_id,
+               a.brand_name_cn,
+               a.brand_name_en,
+               a.country_id,
+               a.place_origin,
+               a.sell_by_date,
+               a.sell_date_unit,
+               a.pd_remark,
+               a.create_time,
+               a.org_id,
+               a.tenant_id,
+
+               b.sku_snapshot_id,
+               b.sku_pd_id,
+               b.sku_pd_code,
+               b.supplier_id,
+               b.supplier_name,
+               b.supplier_type,
+               b.supply_grade,
+               b.replenish_specs,
+               b.manufacturer_no,
+               b.production_cycle,
+               a.meter_unit_symbol
+        from biz_product_spu_snapshot a
+                 left join biz_product_sku_snapshot b on a.spu_snapshot_id = b.spu_snapshot_id
+    </sql>
+
+    <!--根据订单ID删除相关的SPU快照信息-->
+    <delete id="deleteByOrderIds">
+        delete from biz_product_spu_snapshot
+        WHERE snapshot_order_id in
+        <foreach collection="orderIds" item="orderId" index="index" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+    </delete>
+
+    <!--根据订单ID+产品ID集合批量删除相关的SPU快照信息-->
+    <delete id="deleteByOrderIdAndPdIds">
+        delete from biz_product_spu_snapshot
+        WHERE
+        snapshot_order_id = #{orderId} and pd_id in
+        <foreach collection="pdIds" item="pdId" index="index" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+    </delete>
+
+
+    <delete id="deleteBySpuIds">
+        delete from biz_product_spu_snapshot
+        where spu_snapshot_id in
+        <foreach collection="spuSnapshotIds" item="spuSnapshotId" index="index" open="(" close=")" separator=",">
+            #{spuSnapshotId}
+        </foreach>
+    </delete>
+
+
+    <!-- 根据订单ID查询相关的SPU快照信息 -->
+    <select id="querySpuSnapshotByOrderIds" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            a.snapshot_order_id in
+            <foreach collection="orderIds" item="orderId" index="index" open="(" close=")" separator=",">
+                #{orderId}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 根据订单类型和订单ID查询相关的SPU快照信息 -->
+    <select id="querySpuSnapshotByOrderTypeAndId" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        WHERE a.snapshot_order_type = #{orderType}
+        AND a.snapshot_order_id = #{orderId}
+    </select>
+
+
+    <select id="querySpuSnapshotByIds" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        WHERE a.spu_snapshot_id in
+        <foreach collection="snapshotIds" item="snapshotId" index="index" open="(" close=")" separator=",">
+            #{snapshotId}
+        </foreach>
+    </select>
+
+
+    <!--查询SPU产品信息快照-->
+    <select id="getSpuByPdIds4Snapshot" resultType="com.huake.erp.business.entity.pd.snapshot.BizProductSpuSnapshot">
+        SELECT
+        spu.pd_id,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_en_name,
+        spu.specs_cn_name,
+        spu.specs_en_name,
+        spu.pd_cn_model,
+        spu.pd_en_model,
+        pid.remark as pd_remark,
+
+        pid.meter_unit_name,
+        pid.meter_unit_en_name,
+        pid.meter_unit_symbol,
+        pid.country_id,
+        pid.place_origin,
+
+        spu.brand_id,
+        sb.brand_name_cn,
+        sb.brand_name_en,
+
+        pii.sell_by_date,
+        pii.sell_date_unit
+        FROM
+        pd_info_spu spu
+        left join pd_info_detail pid ON pid.pd_id = spu.pd_id
+        left join pd_info_inventory pii on pii.pd_id = spu.pd_id
+        left join sys_brand sb on sb.brand_id = spu.brand_id
+        <where>
+            spu.delete_flag = 0 and spu.pd_id in
+            <foreach collection="pdIds" item="pdId" index="index" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+        </where>
+    </select>
+
+    <!--查询SKU产品信息快照-->
+    <select id="getSkuByPdIds4Snapshot" resultType="com.huake.erp.business.vo.req.pd.snapshot.BizProductSkuSnapshotVo">
+        SELECT
+        sku.pd_id,
+        spu.pd_code,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        sku.supplier_id,
+        sku.supplier_name,
+        sku.supplier_type,
+        sku.supply_grade,
+        sku.replenish_specs,
+        sku.manufacturer_no,
+        sku.production_cycle,
+        sku.remarks as sku_pd_remark,
+        sku.org_id,
+        sku.tenant_id
+        FROM
+        pd_info_sku sku
+        left join pd_info_spu spu on spu.pd_id = sku.pd_id
+        <where>
+            sku.delete_flag = 0 and sku.sku_pd_id in
+            <foreach collection="skuPdIds" item="skuPdId" index="index" open="(" close=")" separator=",">
+                #{skuPdId}
+            </foreach>
+        </where>
+    </select>
+    <select id="listByOrderIds" resultType="com.huake.erp.business.entity.pd.snapshot.BizProductSpuSnapshot">
+        SELECT
+        *
+        FROM biz_product_spu_snapshot
+        WHERE snapshot_order_id IN
+        <foreach collection="saleIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="listSkuAndSpuByOrderIds" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        WHERE a.snapshot_order_id IN
+        <foreach collection="saleIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+</mapper>

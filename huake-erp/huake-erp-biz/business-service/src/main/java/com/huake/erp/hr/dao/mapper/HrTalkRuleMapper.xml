@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrTalkRuleMapper">
+
+    <!-- 规则分页：启用在前、停用在后，再按更新时间倒序，id 兜底保证翻页稳定；备选人员为 JSON 原文列（candidateUsersJson），由 Service 反序列化；
+         主谈人部门/人员名称按 R-13 查看态口径：启用对象取实时名，禁用/删除回退快照（状态列 0 正常 1 已禁用 2 已删除供前端标记） -->
+    <select id="page" resultType="com.huake.erp.hr.vo.resp.HrTalkRulePageRespVo">
+        SELECT
+            r.id,
+            r.rule_name,
+            r.enable_status,
+            r.trigger_apply,
+            r.plan_time_type,
+            r.offset_days,
+            r.plan_time,
+            r.plan_time_end,
+            r.scene,
+            r.template_id,
+            r.interviewer_type,
+            r.interviewer_dept_id,
+            (CASE WHEN sd.dept_id IS NULL OR sd.delete_flag = 1 OR sd.dept_status = 1
+                  THEN r.interviewer_dept_name ELSE sd.dept_name END) AS interviewerDeptName,
+            (CASE WHEN sd.dept_id IS NULL OR sd.delete_flag = 1 THEN 2
+                  WHEN sd.dept_status = 1 THEN 1 ELSE 0 END) AS interviewerDeptStatus,
+            r.interviewer_user_id,
+            (CASE WHEN su.user_id IS NULL OR su.delete_flag = 1 OR su.user_status = 1
+                  THEN r.interviewer_user_name ELSE su.real_name END) AS interviewerUserName,
+            (CASE WHEN su.user_id IS NULL OR su.delete_flag = 1 THEN 2
+                  WHEN su.user_status = 1 THEN 1 ELSE 0 END) AS interviewerUserStatus,
+            r.candidate_users AS candidateUsersJson,
+            r.default_high_risk,
+            r.default_need_sign,
+            r.scope_type,
+            r.last_generate_time,
+            r.create_time
+        FROM hr_talk_rule r
+        LEFT JOIN sys_dept sd ON sd.dept_id = r.interviewer_dept_id
+        LEFT JOIN sys_user su ON su.user_id = r.interviewer_user_id
+        <where>
+            r.delete_flag = 0
+            AND r.org_id = #{reqVo.orgId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND r.rule_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            </if>
+            <if test="reqVo.enableStatus != null">
+                AND r.enable_status = #{reqVo.enableStatus}
+            </if>
+            <if test="reqVo.enableStatuses != null and reqVo.enableStatuses.size() > 0">
+                AND r.enable_status IN
+                <foreach collection="reqVo.enableStatuses" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.scenes != null and reqVo.scenes.size() > 0">
+                AND r.scene IN
+                <foreach collection="reqVo.scenes" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.triggerApplies != null and reqVo.triggerApplies.size() > 0">
+                AND r.trigger_apply IN
+                <foreach collection="reqVo.triggerApplies" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.interviewerTypes != null and reqVo.interviewerTypes.size() > 0">
+                AND r.interviewer_type IN
+                <foreach collection="reqVo.interviewerTypes" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+        </where>
+        ORDER BY r.enable_status ASC, r.update_time DESC, r.id DESC
+    </select>
+
+    <!-- 忽略租户拦截；跑批传空读取全部规则，即时处理传 tenantId 限定当前租户 -->
+    <select id="listEnabledForGeneration" resultType="com.huake.erp.hr.entity.HrTalkRule">
+        SELECT
+            r.id,
+            r.rule_name,
+            r.create_time,
+            r.enable_time,
+            r.trigger_apply,
+            r.plan_time_type,
+            r.offset_days,
+            r.plan_time,
+            r.plan_time_end,
+            r.scene,
+            r.template_id,
+            r.interviewer_type,
+            r.interviewer_dept_id,
+            r.interviewer_user_id,
+            r.candidate_users,
+            r.default_high_risk,
+            r.default_need_sign,
+            r.scope_type,
+            r.org_id,
+            r.tenant_id
+        FROM hr_talk_rule r
+        WHERE r.delete_flag = 0
+          AND r.enable_status = 1
+          <if test="tenantId != null">
+              AND r.tenant_id = #{tenantId}
+          </if>
+        ORDER BY CASE WHEN r.plan_time_type = 1 THEN 0 ELSE COALESCE(r.offset_days, 0) END ASC,
+                 CASE WHEN r.plan_time_type = 1 THEN COALESCE(NULLIF(r.plan_time, ''), '00:00') ELSE '02:00' END ASC,
+                 r.create_time ASC, r.id ASC
+    </select>
+
+    <!-- 自动处理仅更新生成审计时间，不触碰规则修改时间及匹配优先级。 -->
+    <update id="updateLastGenerateTime">
+        UPDATE hr_talk_rule
+        SET last_generate_time = #{lastGenerateTime}
+        WHERE delete_flag = 0
+          AND id IN
+          <foreach collection="ruleIds" item="ruleId" open="(" separator="," close=")">#{ruleId}</foreach>
+    </update>
+</mapper>

@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.CrmDealStatisticMapper">
+
+    <select id="getDealStatistic" resultType="com.huake.erp.business.vo.resp.crm.CrmCustomerDealStatisticRespVo">
+        select
+            <include refid="basicSelSql" />
+        <include refid="basicTalbeSql" />
+        <where>
+            base.org_id = #{reqVo.orgId}
+            <if test="(reqVo.userIdList != null and reqVo.userIdList.size() > 0) || (reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+                and exists (
+                    select 1 from
+                    crm_charge_user us
+                    <where>
+                        us.customer_id = base.customer_id and us.delete_flag = 0
+                        <if test="reqVo.userIdList != null and reqVo.userIdList.size() > 0">
+                            and us.user_id in
+                            <foreach item="userId" index="index" collection="reqVo.userIdList" open="(" close=")" separator=",">
+                                #{userId}
+                            </foreach>
+                        </if>
+                        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                            and us.user_id in
+                            <foreach item="userId" index="index" collection="reqVo.userIdsPermission" open="(" close=")" separator=",">
+                                #{userId}
+                            </foreach>
+                        </if>
+                    </where>
+                )
+            </if>
+            and base.customer_status = 0
+            <include refid="basicWhereSql" />
+        </where>
+        <if test="reqVo.openPool">
+            union all
+            select
+                <include refid="basicSelSql" />
+            <include refid="basicTalbeSql" />
+            inner join crm_open_pool pool on pool.customer_id = base.customer_id and pool.delete_flag = 0
+            <where>
+                base.org_id = #{reqVo.orgId}
+                <if test="reqVo.deptIdList != null and reqVo.deptIdList.size() > 0">
+                    and exists (
+                        select 1
+                        from crm_open_pool_dept_relation dept
+                        <where>
+                            pool.customer_id = dept.customer_id
+                            and dept.dept_id in
+                            <foreach item="deptId" index="index" collection="reqVo.deptIdList" open="(" close=")" separator=",">
+                                #{deptId}
+                            </foreach>
+                        </where>
+                    )
+                </if>
+                and base.customer_status = 1
+                <include refid="basicWhereSql" />
+            </where>
+        </if>
+
+    </select>
+
+    <select id="getMainIndustry" resultType="java.lang.String">
+        select
+            pmindustry.name
+        from
+        crm_base_industry cbindustry
+        inner join pd_main_industry pmindustry on cbindustry.industry_id = pmindustry.industry_id
+        <where>
+            cbindustry.customer_id in
+            <foreach item="customerId" index="index" collection="customerIdList" open="(" close=")" separator=",">
+                #{customerId}
+            </foreach>
+            and pmindustry.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="basicTalbeSql">
+        from crm_customer_base base
+        inner join crm_customer_detail detail on base.customer_id = detail.customer_id
+    </sql>
+
+    <!--基础查询字段-->
+    <sql id="basicSelSql">
+        detail.country_name, base.customer_source_name, detail.focus_product, base.customer_type_name, base.business_type_name, base.customer_id
+    </sql>
+
+    <!--基础查询条件-->
+    <sql id="basicWhereSql">
+        <if test="reqVo.startDate != null and reqVo.endDate != null">
+            and exists (
+            select 1 from
+            (
+            select
+            customer_id
+            from biz_domestic_order_base base
+            <where>
+                base.org_id = #{reqVo.orgId}
+                and base.delete_flag = 0
+                and base.order_status in (-2, -1, 2, 3, 4, 8)
+                and base.submit_date >= #{reqVo.startDate}
+                and base.submit_date <![CDATA[ <= ]]> #{reqVo.endDate}
+            </where>
+            union
+            select
+            customer_id
+            from biz_export_order_base base
+            <where>
+                base.org_id = #{reqVo.orgId}
+                and base.delete_flag = 0
+                and base.document_status in (-2, -1, 2, 3, 4, 8)
+                and base.submit_date >= #{reqVo.startDate}
+                and base.submit_date <![CDATA[ <= ]]> #{reqVo.endDate}
+            </where>
+            ) order_customers
+            <where>
+                order_customers.customer_id = base.customer_id
+            </where>
+            )
+        </if>
+        and base.delete_flag = 0 and base.deal_status = 1 and base.recycle_type = 0
+    </sql>
+
+</mapper>
+

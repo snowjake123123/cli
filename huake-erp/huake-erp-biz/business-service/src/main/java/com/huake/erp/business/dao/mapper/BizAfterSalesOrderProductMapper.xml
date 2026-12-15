@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizAfterSalesOrderProductMapper">
+
+    <update id="batchUpdateSnapshotId">
+        <foreach collection="afterSalesOrderProducts" item="updateProduct" separator=";">
+            UPDATE biz_after_sales_order_product
+            SET spu_snapshot_id = #{updateProduct.spuSnapshotId},
+            sku_snapshot_id = #{updateProduct.skuSnapshotId}
+            WHERE id = #{updateProduct.id}
+        </foreach>
+    </update>
+
+    <select id="pageAfterSaleProductForSelectBack" resultType="com.huake.erp.business.entity.BizAfterSalesOrderProduct">
+        <if test="req.saleType != null and req.saleType == 12">
+            SELECT
+            distinct
+            bdop.order_id,
+            bpss.spu_snapshot_id,
+            bpss.pd_id,
+            bpss.pd_code,
+            bsss.sku_snapshot_id,
+            bsss.sku_pd_id,
+            bsss.sku_pd_code,
+            bpss.pd_cn_name,
+            bpss.pd_en_name,
+            bpss.pd_cn_model,
+            bpss.pd_en_model,
+            bpss.specs_cn_name,
+            bpss.specs_en_name,
+            bdop.count as order_num,
+            IFNULL(bdop.giveaway_count, 0) as giveaway_count,
+            bpss.meter_unit_name,
+            bpss.meter_unit_symbol,
+            bdop.actual_amount as sent_count,
+            bpss.sell_by_date,
+            bpss.sell_date_unit,
+            DATE_ADD(bdob.order_date, INTERVAL bpss.sell_by_date DAY) AS warranty_deadline,
+            bdob.order_id as source_bill_id,
+            12 as source_bill_type,
+            bdob.order_date as source_bill_date
+            FROM biz_domestic_order_product bdop
+            INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+            LEFT JOIN biz_domestic_order_base bdob on bdop.order_id = bdob.order_id
+            LEFT JOIN biz_supply_plan_base bspb ON bdob.order_id = bspb.source_order_id
+            LEFT JOIN biz_supply_plan_product bspp ON bspb.id = bspp.supply_plan_id
+            LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+            INNER JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = product_sku.sku_snapshot_id and bsss.spu_snapshot_id = bpss.spu_snapshot_id
+            where bdop.order_id = #{req.saleId}
+        </if>
+        <if test="req.saleType != null and req.saleType == 13">
+            SELECT
+            distinct
+            beop.export_od_id,
+            bpss.spu_snapshot_id,
+            bpss.pd_id,
+            bpss.pd_code,
+            bsss.sku_snapshot_id,
+            bsss.sku_pd_id,
+            bsss.sku_pd_code,
+            bpss.pd_cn_name,
+            bpss.pd_en_name,
+            bpss.pd_cn_model,
+            bpss.pd_en_model,
+            bpss.specs_cn_name,
+            bpss.specs_en_name,
+            beop.quantity as order_num,
+            IFNULL(beop.giveaway_count, 0) as giveaway_count,
+            bpss.meter_unit_name,
+            bpss.meter_unit_symbol,
+            ifnull(beop.normal_outbound_quantity, 0) + ifnull(beop.giveaway_outbound_quantity, 0) as sent_count,
+            bpss.sell_by_date,
+            bpss.sell_date_unit,
+            DATE_ADD(beob.document_date, INTERVAL bpss.sell_by_date DAY) AS warranty_deadline,
+            beob.id as source_bill_id,
+            13 as source_bill_type,
+            beob.document_date as source_bill_date
+            FROM biz_export_order_product beop
+            INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+            LEFT JOIN biz_export_order_base beob on beob.id = beop.export_od_id
+            LEFT JOIN biz_supply_plan_base bspb ON beob.id = bspb.source_order_id
+            LEFT JOIN biz_supply_plan_product bspp ON bspb.id = bspp.supply_plan_id
+            LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+            INNER JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = product_sku.sku_snapshot_id and bsss.spu_snapshot_id = bpss.spu_snapshot_id
+            where beop.export_od_id = #{req.saleId}
+        </if>
+    </select>
+
+    <select id="pageAfterSaleProductForSelect" resultType="com.huake.erp.business.vo.resp.BizAfterSaleSpuProductSelectRespVo">
+        SELECT
+               t.spu_snapshot_id,
+               t.pd_id,
+               t.pd_code,
+               t.pd_cn_name,
+               t.pd_en_name,
+               t.pd_cn_model,
+               t.pd_en_model,
+               t.specs_cn_name,
+               t.specs_en_name,
+               t.meter_unit_name,
+               t.meter_unit_symbol,
+               t.sell_by_date,
+               t.sell_date_unit
+        FROM (SELECT bspp.product_id as supply_plan_product_id,
+                     bspp.spu_snapshot_id,
+                     bpss.pd_id,
+                     bpss.pd_code,
+                     bpss.pd_cn_name,
+                     bpss.pd_en_name,
+                     bpss.pd_cn_model,
+                     bpss.pd_en_model,
+                     bpss.specs_cn_name,
+                     bpss.specs_en_name,
+                     bpss.meter_unit_name,
+                     bpss.meter_unit_symbol,
+                     bpss.sell_by_date,
+                     bpss.sell_date_unit,
+                     ROW_NUMBER() OVER (PARTITION BY bpss.pd_id ORDER BY bpss.create_time DESC) AS rn
+              FROM biz_supply_plan_product bspp
+                       INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bspp.spu_snapshot_id
+                       LEFT JOIN biz_supply_plan_base bspb ON bspp.supply_plan_id = bspb.id
+              WHERE bspb.status = 3
+                <if test="completeSupplyPlanIds != null and completeSupplyPlanIds.size() > 0">
+                      AND bspb.id IN
+                      <foreach collection="completeSupplyPlanIds" item="supplyPlanId" open="(" close=")" separator=",">
+                          #{supplyPlanId}
+                      </foreach>
+                </if>
+                <if test="keyword != null and keyword != ''">
+                    AND (bpss.pd_code LIKE concat('%', #{keyword}, '%')
+                        OR bpss.pd_cn_name LIKE concat('%', #{keyword}, '%'))
+                </if>
+              ) t
+        WHERE t.rn = 1;
+    </select>
+
+    <select id="selectSaleOrderProducts" resultType="com.huake.erp.business.vo.resp.sale.SaleOrderProductVO">
+        <if test="req.saleType != null and req.saleType == 12">
+            SELECT distinct bdop.order_id,
+                    bpss.pd_id,
+                    bpss.pd_code,
+                    bdop.count                                                as order_num,
+                    IFNULL(bdop.giveaway_count, 0)                            as giveaway_count,
+                    bdob.order_id                                             as source_bill_id,
+                    12                                                        as source_bill_type,
+                    bdob.order_date                                           as source_bill_date
+            FROM biz_domestic_order_product bdop
+            INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+            LEFT JOIN biz_domestic_order_base bdob on bdop.order_id = bdob.order_id
+            where bdop.order_id = #{req.saleId}
+        </if>
+        <if test="req.saleType != null and req.saleType == 13">
+            SELECT distinct
+                beop.export_od_id as orderId,
+                bpss.pd_id,
+                bpss.pd_code,
+                beop.quantity as order_num,
+                IFNULL(beop.giveaway_count, 0) as giveaway_count,
+                beob.id as source_bill_id,
+                13 as source_bill_type,
+                beob.document_date as source_bill_date
+                FROM biz_export_order_product beop
+                INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+                LEFT JOIN biz_export_order_base beob on beob.id = beop.export_od_id
+            where beop.export_od_id = #{req.saleId}
+        </if>
+    </select>
+
+    <select id="saleProductSkuPageForSelect" resultType="com.huake.erp.business.vo.resp.BizAfterSaleSkuProductSelectRespVo">
+        SELECT DISTINCT bpss2.sku_pd_id,
+                        bpss2.sku_pd_code
+        FROM biz_supply_plan_product bspp
+                 INNER join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bspp.spu_snapshot_id
+                 INNER JOIN biz_supply_plan_base bspb ON bspp.supply_plan_id = bspb.id
+                 INNER JOIN biz_supply_plan_product_sku bsps ON bspp.product_id = bsps.product_id
+                 INNER JOIN biz_product_sku_snapshot bpss2 ON bsps.sku_snapshot_id = bpss2.sku_snapshot_id
+        <where>
+            bspb.status = 3 AND bpss.pd_id = #{req.pdId}
+            <if test="supplyPlanIds != null and supplyPlanIds.size() > 0">
+                AND bspb.id IN
+                <foreach collection="supplyPlanIds" item="supplyPlanId" open="(" close=")" separator=",">
+                    #{supplyPlanId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <sql id="Base_Column">
+        basop.id, basop.bill_id, basop.source_bill_id, basop.source_bill_type, basop.source_bill_date,
+        basop.spu_snapshot_id, basop.sku_snapshot_id, bpss.pd_id, bpss.pd_code, bpss.pd_cn_name, bpss.pd_en_name, bpss.meter_unit_symbol,
+        bpss.pd_cn_model, bpss.pd_en_model, bpss.specs_cn_name, bpss.specs_en_name, bpss.meter_unit_name, bsss.sku_pd_id,
+        bsss.sku_pd_code, basop.order_num, basop.giveaway_count, basop.sent_count, bpss.sell_by_date, bpss.sell_date_unit,
+        basop.warranty_deadline, basop.return_quantity, basop.reissue_quantity, basop.after_sales_type_Id, basop.after_sales_type,
+        basop.after_sales_code, basop.after_sales_reason_id, basop.after_sales_reason,basop.remark, basop.tenant_id
+    </sql>
+
+    <select id="pageByBill" resultType="com.huake.erp.business.entity.BizAfterSalesOrderProduct">
+        select <include refid="Base_Column"/>
+        from biz_after_sales_order_product basop
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basop.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basop.sku_snapshot_id
+        where basop.bill_id = #{req.billId}
+    </select>
+
+    <select id="listByBillId" resultType="com.huake.erp.business.entity.BizAfterSalesOrderProduct">
+        select <include refid="Base_Column"/>
+        from biz_after_sales_order_product basop
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basop.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basop.sku_snapshot_id
+        where basop.bill_id = #{billId}
+    </select>
+
+    <select id="getAllTenantList" resultType="com.huake.erp.business.entity.BizAfterSalesOrderProduct">
+        select * from biz_after_sales_order_product
+    </select>
+    <select id="listBySourceBillId" resultType="com.huake.erp.business.entity.BizAfterSalesOrderProduct">
+        select <include refid="Base_Column"/>
+        from biz_after_sales_order_product basop
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basop.spu_snapshot_id
+        LEFT JOIN biz_product_sku_snapshot bsss ON bsss.sku_snapshot_id = basop.sku_snapshot_id
+        where  basop.source_bill_id = #{sourceBillId} AND source_bill_type = #{sourceBillType}
+        AND bsss.sku_pd_id IN
+        <foreach collection="skuPdIds" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        <if test="billId != null">
+            AND basop.bill_id != #{billId}
+        </if>
+        AND return_quantity IS NOT NULL
+    </select>
+</mapper>

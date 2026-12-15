@@ -1,0 +1,1692 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInvBaseMapper">
+
+    <resultMap id="statsPdCountMap" type="com.huake.erp.wms.vo.resp.inv.WmsInvStatsCount">
+        <result column="inv_id" property="invId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="sku_pd_id" property="skuPdId"/>
+        <result column="warehouse_id" property="warehouseId"/>
+        <result column="warehouse_type" property="warehouseType"/>
+        <result column="warehouse_name" property="warehouseName"/>
+        <result column="position_id" property="positionId"/>
+        <result column="position_code" property="positionCode"/>
+        <result column="inv_count" property="invCount"/>
+        <result column="avl_count" property="avlCount"/>
+        <result column="frz_count" property="frzCount"/>
+        <result column="lock_count" property="lockCount"/>
+    </resultMap>
+    <select id="querySkuPdAvlCountInStandardWarehouses" resultMap="statsPdCountMap">
+        SELECT inv.sku_pd_id,
+               IFNULL(SUM(inv.avl_count), 0) AS avl_count
+        FROM wms_inv_base inv
+                 INNER JOIN sys_warehouse sw ON sw.warehouse_id = inv.warehouse_id
+        <where>
+            inv.org_id = #{orgId}
+            <if test="skuPdIds != null and skuPdIds.size() > 0">
+                AND inv.sku_pd_id IN
+                <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+                    #{skuPdId}
+                </foreach>
+            </if>
+            AND sw.warehouse_type = 1
+        </where>
+        GROUP BY inv.sku_pd_id
+    </select>
+    <select id="queryInvList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvQueryVo">
+        SELECT
+        t.pd_id,
+        t.pd_code,
+        t.sku_pd_id,
+        t.sku_pd_code,
+        t.pd_cn_name,
+        t.specs_cn_name,
+        t.pd_cn_model,
+        t.whs_type,
+        t.inv_id,
+        t.whs_id,
+        t.whs_name,
+        t.pos_id,
+        t.pos_code,
+        t.inv_count,
+        t.avl_count,
+        t.frz_count,
+        t.lock_count,
+        t.meter_unit_name
+        FROM
+        (SELECT
+        inv.pd_id,
+        inv.inv_id,
+        pb.pd_code,
+        inv.sku_pd_id,
+        sku.sku_pd_code,
+        CONCAT(pb.specs_cn_name , if(sku.replenish_specs is null or trim(sku.replenish_specs) = '', '', concat('; ',
+        sku.replenish_specs))) specs_cn_name,
+        pb.pd_cn_name,
+        pb.pd_cn_model,
+        pid.meter_unit_name,
+        wh.warehouse_type AS whs_type,
+        <choose>
+            <when test="req.skuPdId == null">
+                GROUP_CONCAT(DISTINCT wh.warehouse_id order by inv.warehouse_id SEPARATOR ',') AS whs_id,
+                GROUP_CONCAT(DISTINCT wh.warehouse_name order by inv.warehouse_id SEPARATOR ',' ) AS whs_name,
+                null AS pos_id,
+                null AS pos_code,
+            </when>
+            <otherwise>
+                wh.warehouse_id AS whs_id,
+                wh.warehouse_name AS whs_name,
+                GROUP_CONCAT(DISTINCT ps.id SEPARATOR '，') AS pos_id,
+                GROUP_CONCAT(DISTINCT ps.position_code SEPARATOR '，') AS pos_code,
+            </otherwise>
+        </choose>
+        SUM(inv.inv_count) AS inv_count,
+        SUM(inv.frz_count) AS frz_count,
+        SUM(inv.avl_count) AS avl_count,
+        SUM(inv.lock_count) AS lock_count
+        FROM wms_inv_base inv
+        LEFT JOIN pd_info_sku sku ON sku.sku_pd_id = inv.sku_pd_id
+        LEFT JOIN pd_info_spu pb ON sku.pd_id = pb.pd_id
+        LEFT JOIN pd_info_detail pid ON pid.pd_id = pb.pd_id
+        LEFT JOIN sys_warehouse wh ON wh.warehouse_id = inv.warehouse_id
+        LEFT JOIN sys_warehouse_position ps ON ps.id = inv.position_id
+        <where>
+            inv.org_id = #{req.orgId}
+            AND pb.pd_id is not null
+            <if test="req.isShowZero != null and !req.isShowZero">
+                AND inv.inv_count > 0
+            </if>
+            <if test="req.skuPdId != null">
+                AND inv.sku_pd_id = #{req.skuPdId}
+            </if>
+            <if test="req.skuPdIds != null and req.skuPdIds.size() > 0">
+                AND inv.sku_pd_id IN
+                <foreach collection="req.skuPdIds" item="pid" open="(" close=")" separator=",">
+                    #{pid}
+                </foreach>
+            </if>
+            <if test="req.sourceType != null">
+                AND inv.source_type = #{req.sourceType}
+            </if>
+            <if test="req.whsIdList != null and req.whsIdList.size() > 0">
+                AND inv.warehouse_id IN
+                <foreach collection="req.whsIdList" item="whsId" open="(" close=")" separator=",">
+                    #{whsId}
+                </foreach>
+            </if>
+            <if test="req.whsTypeList != null and req.whsTypeList.size() > 0">
+                AND wh.warehouse_type IN
+                <foreach collection="req.whsTypeList" item="whsType" open="(" close=")" separator=",">
+                    #{whsType}
+                </foreach>
+            </if>
+            <if test="req.keyword != null and req.keyword != ''">
+                AND
+                (
+                pb.pd_code LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                pb.pd_cn_name LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                pb.specs_cn_name LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                pb.pd_cn_model LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                sku.sku_pd_code LIKE CONCAT('%',#{req.keyword},'%')
+                )
+            </if>
+        </where>
+        GROUP BY
+        <choose>
+            <when test="req.skuPdId == null">
+                inv.sku_pd_id,wh.warehouse_type
+            </when>
+            <otherwise>
+                inv.sku_pd_id,inv.warehouse_id
+            </otherwise>
+        </choose>
+        ) t
+        order by
+        <if test="req.invCountSort != null and req.invCountSort == 0">
+            t.inv_count desc,
+        </if>
+        <if test="req.invCountSort != null and req.invCountSort == 1">
+            t.inv_count asc,
+        </if>
+        <if test="req.avlCountSort != null and req.avlCountSort == 0">
+            t.avl_count desc,
+        </if>
+        <if test="req.avlCountSort != null and req.avlCountSort == 1">
+            t.avl_count asc,
+        </if>
+        <if test="req.frzCountSort != null and req.frzCountSort == 0">
+            t.frz_count desc,
+        </if>
+        <if test="req.frzCountSort != null and req.frzCountSort == 1">
+            t.frz_count asc,
+        </if>
+        t.pd_id desc,t.whs_id
+    </select>
+
+    <select id="statsSkuPdCount" resultMap="statsPdCountMap">
+        SELECT
+        inv.inv_id,
+        inv.pd_id,
+        inv.sku_pd_id,
+        inv.warehouse_id,
+        sw.warehouse_type,
+        sw.warehouse_name,
+        inv.position_id,
+        swp.position_code,
+        inv.inv_count,
+        inv.avl_count,
+        inv.frz_count,
+        inv.lock_count
+        FROM wms_inv_base inv
+        INNER JOIN sys_warehouse sw ON sw.warehouse_id = inv.warehouse_id
+        LEFT JOIN sys_warehouse_position swp on inv.position_id = swp.id
+        <where>
+            <if test="whsTypes != null and whsTypes.size() > 0">
+                sw.warehouse_type IN
+                <foreach collection="whsTypes" item="whsType" open="(" close=")" separator=",">
+                    #{whsType}
+                </foreach>
+            </if>
+            <choose>
+                <when test="paramList != null and paramList.size() > 0">
+                    AND
+                    <foreach collection="paramList" item="param" open="(" close=")" separator="or">
+                        (
+                        inv.org_id = #{param.orgId}
+                        <if test="param.pdId != null">
+                            AND inv.pd_id = #{param.pdId}
+                        </if>
+                        <if test="param.skuPdId != null">
+                            AND inv.sku_pd_id = #{param.skuPdId}
+                        </if>
+                        <if test="param.warehouseId != null and param.warehouseId >= 0">
+                            AND inv.warehouse_id = #{param.warehouseId}
+                        </if>
+                        <if test="param.positionId != null and param.positionId.size() > 0">
+                            AND inv.position_id IN
+                            <foreach collection="param.positionId" item="pId" open="(" close=")" separator=",">
+                                #{pId}
+                            </foreach>
+                        </if>
+                        )
+                    </foreach>
+                </when>
+                <otherwise>
+                    AND false
+                </otherwise>
+            </choose>
+        </where>
+        GROUP BY
+        inv.inv_id, inv.sku_pd_id, inv.warehouse_id, inv.position_id
+    </select>
+
+    <select id="queryIbdList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvIbdRecordVo">
+        SELECT
+        ibd.*,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) AS inv_count,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) - IFNULL( frz.frz_count, 0 ) AS avl_count,
+        IFNULL( frz.frz_count, 0 ) AS frz_count,
+        IFNULL( obd.obd_count, 0 ) AS obd_count
+        FROM
+        wms_inv_ibd_record ibd
+        LEFT JOIN (
+        SELECT ibd_id, SUM( IFNULL( operate_count, 0 )) AS frz_count
+        FROM wms_inv_frz_record
+        WHERE is_enabled = 1 AND inv_id IN
+        <foreach collection="invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY ibd_id
+        ) frz ON frz.ibd_id = ibd.ibd_id
+        LEFT JOIN (
+        SELECT obd.ibd_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = obd.ibd_id
+        AND ibd.is_enabled = 1
+        AND obd.record_status = 0
+        WHERE obd.inv_id IN
+        <foreach collection="invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY obd.ibd_id
+        ) obd ON obd.ibd_id = ibd.ibd_id
+        WHERE
+        ibd.inv_id IN
+        <foreach collection="invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        AND ibd.operate_count - IFNULL( obd.obd_count, 0 ) - IFNULL( frz.frz_count, 0 )> 0
+        AND ibd.is_enabled = 1
+        AND ibd.record_status = 0
+        ORDER BY
+        ibd.operate_time
+    </select>
+
+    <select id="queryList" resultType="com.huake.erp.wms.entity.WmsInvBase">
+        SELECT inv.*
+        FROM wms_inv_base inv
+        <where>
+            <foreach collection="list" item="item" separator="or">
+                (
+                inv.org_id = #{item.orgId}
+                <if test="item.warehouseId != null and item.warehouseId != -1">
+                    AND inv.warehouse_id = #{item.warehouseId}
+                </if>
+                <if test="item.positionId != null and item.positionId != -1">
+                    AND inv.position_id = #{item.positionId}
+                </if>
+                <if test="item.skuPdId != null and item.skuPdId != -1">
+                    AND inv.sku_pd_id = #{item.skuPdId}
+                </if>
+                )
+            </foreach>
+        </where>
+    </select>
+
+    <select id="queryInvIdList" resultType="java.lang.Long">
+        SELECT inv_id
+        FROM wms_inv_base
+        WHERE
+        org_id = #{req.orgId}
+        <if test="req.skuPdId != null">
+            AND sku_pd_id = #{req.skuPdId}
+        </if>
+        <if test="req.whsIdList != null and req.whsIdList.size() > 0">
+            AND warehouse_id IN
+            <foreach collection="req.whsIdList" item="whsId" open="(" close=")" separator=",">
+                #{whsId}
+            </foreach>
+        </if>
+    </select>
+
+    <sql id="queryRecordColumns">
+        rcd
+        .
+        operate_count
+        ,
+            iro.order_id,
+            iro.order_type,
+            iro.order_code,
+            iro.order_create_by,
+            rcd.remark,
+            rcd.inv_id,
+            rcd.relation_id
+        FROM wms_inv_relation_order iro
+    </sql>
+    <sql id="queryRecordCondition">
+        <where>
+            <if test="req.searchAll == true">
+                iro.org_id = #{req.orgId}
+            </if>
+            <if test="req.searchAll == false">
+                rcd.inv_id IN
+                <foreach collection="req.invIdList" item="invId" open="(" close=")" separator=",">
+                    #{invId}
+                </foreach>
+            </if>
+        </where>
+    </sql>
+
+    <!--入库操作记录-->
+    <sql id="queryIbdRecords">
+        SELECT
+        rcd.ibd_id AS record_id,
+        1 AS operate_type,
+        rcd.operate_time,
+        rcd.unit_price,
+        rcd.remnant_avl_count,
+        rcd.remnant_inv_count,
+        rcd.sale_order_code,
+        rcd.record_status,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_ibd_record rcd ON iro.relation_id = rcd.relation_id
+        <include refid="queryRecordCondition"/>
+    </sql>
+    <!--入库冲回操作记录-->
+    <sql id="queryIbdRushBackRecords">
+        SELECT
+        (cast(rcd.ibd_id as DECIMAL(20,0)) * 10 + 1) AS record_id,
+        7 AS operate_type,
+        rcd.rush_back_time AS operate_time,
+        rcd.unit_price,
+        rcd.rush_back_remnant_avl_count remnant_avl_count,
+        rcd.rush_back_remnant_inv_count remnant_inv_count,
+        rcd.sale_order_code,
+        0 record_status,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_ibd_record rcd ON iro.relation_id = rcd.relation_id
+        <include refid="queryRecordCondition"/>
+        AND rcd.record_status = 2
+    </sql>
+
+    <!--冻结操作记录-->
+    <sql id="queryFrzRecords">
+        SELECT
+        rcd.frz_id AS record_id,
+        2 AS operate_type,
+        rcd.operate_time,
+        inv_rcd.unit_price,
+        null remnant_avl_count,
+        null remnant_inv_count,
+        null sale_order_code,
+        0 record_status,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_frz_record rcd ON iro.relation_id = rcd.relation_id
+        inner join wms_inv_ibd_record inv_rcd on inv_rcd.ibd_id = rcd.ibd_id
+        <include refid="queryRecordCondition"/>
+    </sql>
+
+
+    <!--解冻操作记录-->
+    <sql id="queryRlsRecords">
+        SELECT
+        rcd.rls_id AS record_id,
+        3 AS operate_type,
+        rcd.operate_time,
+        inv_rcd.unit_price,
+        null remnant_avl_count,
+        null remnant_inv_count,
+        null sale_order_code,
+        0 record_status,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_rls_record rcd ON iro.relation_id = rcd.relation_id
+        INNER JOIN wms_inv_frz_record frz_rcd ON frz_rcd.frz_id = rcd.frz_id
+        INNER JOIN wms_inv_ibd_record inv_rcd ON inv_rcd.ibd_id = frz_rcd.ibd_id
+        <include refid="queryRecordCondition"/>
+    </sql>
+
+    <!--绑定操作记录-->
+    <sql id="queryBdRecords">
+        SELECT
+        rcd.bind_id AS record_id,
+        4 AS operate_type,
+        rcd.operate_time,
+        inv_rcd.unit_price,
+        null remnant_avl_count,
+        null remnant_inv_count,
+        null sale_order_code,
+        0 record_status,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_bd_record rcd ON iro.relation_id = rcd.relation_id
+        INNER JOIN wms_inv_frz_record frz_rcd ON frz_rcd.frz_id = rcd.frz_id
+        INNER JOIN wms_inv_ibd_record inv_rcd ON inv_rcd.ibd_id = frz_rcd.ibd_id
+        <include refid="queryRecordCondition"/>
+    </sql>
+
+
+    <!--解绑操作记录-->
+    <sql id="queryUbdRecords">
+        SELECT
+        (cast(rcd.bind_id as DECIMAL(20,0)) * 10 + 1) AS record_id,
+        6 AS operate_type,
+        ifnull(rcd.un_bind_time, rcd.operate_time) operate_time,
+        inv_rcd.unit_price,
+        null remnant_avl_count,
+        null remnant_inv_count,
+        null sale_order_code,
+        0 record_status,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_bd_record rcd ON iro.relation_id = rcd.relation_id
+        INNER JOIN wms_inv_frz_record frz_rcd ON frz_rcd.frz_id = rcd.frz_id
+        INNER JOIN wms_inv_ibd_record inv_rcd ON inv_rcd.ibd_id = frz_rcd.ibd_id
+        <include refid="queryRecordCondition"/>
+        AND rcd.is_enabled = 0
+    </sql>
+
+    <!--出库操作记录-->
+    <sql id="queryObdRecords">
+        SELECT
+        rcd.obd_id AS record_id,
+        5 AS operate_type,
+        rcd.operate_time,
+        inv_rcd.unit_price,
+        rcd.remnant_avl_count,
+        rcd.remnant_inv_count,
+        rcd.sale_order_code,
+        rcd.record_status,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_obd_record rcd ON iro.relation_id = rcd.relation_id
+        INNER JOIN wms_inv_ibd_record inv_rcd ON inv_rcd.ibd_id = rcd.ibd_id
+        <include refid="queryRecordCondition"/>
+    </sql>
+
+
+    <!--出库冲回操作记录-->
+    <sql id="queryObdRushBackRecords">
+        SELECT
+        (cast(rcd.obd_id as DECIMAL(20,0)) * 10 + 1) AS record_id,
+        8 AS operate_type,
+        rcd.rush_back_time operate_time,
+        inv_rcd.unit_price,
+        rcd.rush_back_remnant_avl_count remnant_avl_count,
+        rcd.rush_back_remnant_inv_count remnant_inv_count,
+        rcd.sale_order_code,
+        0,
+        <include refid="queryRecordColumns"/>
+        INNER JOIN wms_inv_obd_record rcd ON iro.relation_id = rcd.relation_id
+        INNER JOIN wms_inv_ibd_record inv_rcd ON inv_rcd.ibd_id = rcd.ibd_id
+        <include refid="queryRecordCondition"/>
+        AND rcd.record_status = 2
+    </sql>
+
+    <select id="queryRecords" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvRecordVo">
+        WITH base_records AS (
+        SELECT
+        rcd.*,
+        inv.pd_id,
+        pd.pd_code,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        pd.pd_cn_name,
+        pd.pd_cn_model,
+        pd.pd_en_model,
+        CONCAT(pd.specs_cn_name , if(sku.replenish_specs is null or trim(sku.replenish_specs) = '', '', concat('; ',
+        sku.replenish_specs))) specs_cn_name,
+        u.real_name AS order_create_name,
+        inv.warehouse_id,
+        sw.warehouse_name,
+        inv.position_id,
+        IFNULL(swp.position_code, '-') AS position_code
+        FROM
+        (
+        <choose>
+            <when test="req.typeList != null and req.typeList.size() > 0">
+                <foreach collection="req.typeList" item="type" separator=" union all ">
+                    <choose>
+                        <when test="type == 1">
+                            <include refid="queryIbdRecords"/>
+                        </when>
+                        <when test="type == 2">
+                            <include refid="queryFrzRecords"/>
+                        </when>
+                        <when test="type == 3">
+                            <include refid="queryRlsRecords"/>
+                        </when>
+                        <when test="type == 4">
+                            <include refid="queryBdRecords"/>
+                        </when>
+                        <when test="type == 5">
+                            <include refid="queryObdRecords"/>
+                        </when>
+                        <when test="type == 6">
+                            <include refid="queryUbdRecords"/>
+                        </when>
+                        <when test="type == 7">
+                            <include refid="queryIbdRushBackRecords"/>
+                        </when>
+                        <when test="type == 8">
+                            <include refid="queryObdRushBackRecords"/>
+                        </when>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                <include refid="queryIbdRecords"/>
+                UNION ALL
+                <include refid="queryFrzRecords"/>
+                UNION ALL
+                <include refid="queryRlsRecords"/>
+                UNION ALL
+                <include refid="queryBdRecords"/>
+                UNION ALL
+                <include refid="queryObdRecords"/>
+                UNION ALL
+                <include refid="queryUbdRecords"/>
+                UNION ALL
+                <include refid="queryIbdRushBackRecords"/>
+                UNION ALL
+                <include refid="queryObdRushBackRecords"/>
+            </otherwise>
+        </choose>
+        ) AS rcd
+        INNER JOIN wms_inv_base inv ON inv.inv_id = rcd.inv_id
+        INNER JOIN sys_warehouse sw ON sw.warehouse_id = inv.warehouse_id AND sw.delete_flag = 0
+        LEFT JOIN sys_warehouse_position swp ON swp.id = inv.position_id
+        LEFT JOIN sys_user u ON u.user_id = rcd.order_create_by
+        LEFT JOIN pd_info_sku sku ON sku.sku_pd_id = inv.sku_pd_id
+        LEFT JOIN pd_info_spu pd ON pd.pd_id = sku.pd_id
+        <where>
+            <if test="req.keyword != null and req.keyword != ''">
+                AND
+                (
+                sw.warehouse_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR
+                swp.position_code LIKE CONCAT('%', #{req.keyword}, '%')
+                OR
+                rcd.order_code LIKE CONCAT('%', #{req.keyword}, '%')
+                OR
+                rcd.sale_order_code LIKE CONCAT('%', #{req.keyword}, '%')
+                OR
+                u.real_name LIKE CONCAT('%', #{req.keyword}, '%')
+                )
+            </if>
+            <if test="req.startTime != null and req.endTime != null">
+                AND rcd.operate_time BETWEEN #{req.startTime} AND #{req.endTime}
+            </if>
+        </where>
+        ),
+        inv_changes AS (
+        -- 计算每条记录的库存变化值
+        SELECT
+        r.*,
+        CASE
+        WHEN r.operate_type = 1 THEN r.operate_count -- 入库
+        WHEN r.operate_type = 5 THEN -r.operate_count -- 出库
+        WHEN r.operate_type = 7 THEN -r.operate_count -- 入库冲回
+        WHEN r.operate_type = 8 THEN r.operate_count -- 出库冲回
+        ELSE 0
+        END as inv_change
+        FROM base_records r
+        ),
+        current_stats AS (
+        SELECT
+        r.*,
+        CASE
+        -- 入库类操作，直接使用remnant_inv_count
+        WHEN r.operate_type IN (1, 8) THEN r.remnant_inv_count
+        -- 出库类操作，直接使用remnant_inv_count
+        WHEN r.operate_type IN (5, 7) THEN r.remnant_inv_count
+        -- 其他操作，查找最近一次的库存记录
+        ELSE (
+        SELECT b.remnant_inv_count
+        FROM base_records b
+        WHERE b.inv_id = r.inv_id
+        AND b.operate_time <![CDATA[ <= ]]> r.operate_time
+        AND (
+        b.operate_time <![CDATA[ < ]]> r.operate_time
+        OR (b.operate_time = r.operate_time AND b.record_id <![CDATA[ < ]]> r.record_id)
+        )
+        AND b.operate_type IN (1,5,7,8)
+        ORDER BY b.operate_time DESC, b.record_id DESC
+        LIMIT 1
+        )
+        END as current_inv_count,
+        CASE
+        -- 入库类操作，直接使用remnant_avl_count
+        WHEN r.operate_type IN (1, 8) THEN r.remnant_avl_count
+        -- 出库类操作，直接使用remnant_avl_count
+        WHEN r.operate_type IN (5, 7) THEN r.remnant_avl_count
+        -- 其他操作，查找最近一次的库存记录
+        ELSE (
+        SELECT b.remnant_avl_count
+        FROM base_records b
+        WHERE b.inv_id = r.inv_id
+        AND b.operate_time <![CDATA[ <= ]]> r.operate_time
+        AND (
+        b.operate_time <![CDATA[ < ]]> r.operate_time
+        OR (b.operate_time = r.operate_time AND b.record_id <![CDATA[ < ]]> r.record_id)
+        )
+        AND b.operate_type IN (1,5,7,8)
+        ORDER BY b.operate_time DESC, b.record_id DESC
+        LIMIT 1
+        )
+        END as current_avl_count
+        FROM base_records r
+        )
+        SELECT
+        cs.*
+        FROM current_stats cs
+        ORDER BY cs.operate_time DESC, cs.record_id DESC
+    </select>
+
+    <select id="queryMobileRecords" resultType="com.huake.erp.wms.vo.resp.inv.WmsMobileInvRecordVo">
+        SELECT
+        rcd.*,
+        inv.position_id,
+        IFNULL(swp.position_code, '-') AS position_code,
+        u.real_name AS order_create_name
+        FROM
+        (
+        <choose>
+            <when test="req.typeList != null and req.typeList.size() > 0">
+                <foreach collection="req.typeList" item="type" separator=" union all ">
+                    <choose>
+                        <when test="type == 1">
+                            <include refid="queryIbdRecordsForMobile"/>
+                        </when>
+                        <when test="type == 5">
+                            <include refid="queryObdRecordsForMobile"/>
+                        </when>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                <include refid="queryIbdRecordsForMobile"/>
+                UNION ALL
+                <include refid="queryObdRecordsForMobile"/>
+            </otherwise>
+        </choose>
+        ) AS rcd
+        INNER JOIN wms_inv_base inv ON inv.inv_id = rcd.inv_id
+        LEFT JOIN sys_warehouse_position swp ON swp.id = inv.position_id
+        LEFT JOIN sys_user u ON u.user_id = rcd.order_create_by
+        <where>
+            inv.warehouse_id = #{req.whsId} AND inv.sku_pd_id = #{req.skuPdId}
+            <if test="req.keyword != null and req.keyword != ''">
+                AND
+                (
+                <if test="req.orderTypes != null and req.orderTypes.size() > 0">
+                    (rcd.order_type IN
+                    <foreach collection="req.orderTypes" item="orderType" open="(" close=")" separator=",">
+                        #{orderType}
+                    </foreach>)
+                    OR
+                </if>
+                swp.position_code LIKE CONCAT('%', #{req.keyword}, '%')
+                OR
+                rcd.order_code LIKE CONCAT('%', #{req.keyword}, '%')
+                OR
+                u.real_name LIKE CONCAT('%', #{req.keyword}, '%')
+                )
+            </if>
+        </where>
+        ORDER BY rcd.operate_time DESC, rcd.record_id DESC
+    </select>
+
+    <sql id="queryIbdRecordsForMobile">
+        SELECT rcd.ibd_id AS record_id,
+               1          AS operate_type,
+               rcd.operate_count,
+               rcd.operate_time,
+               iro.order_type,
+               iro.order_code,
+               iro.order_create_by,
+               rcd.inv_id,
+               rcd.relation_id,
+               rcd.record_status
+        FROM wms_inv_relation_order iro
+                 INNER JOIN wms_inv_ibd_record rcd ON iro.relation_id = rcd.relation_id
+    </sql>
+
+    <sql id="queryObdRecordsForMobile">
+        SELECT rcd.obd_id AS record_id,
+               5          AS operate_type,
+               rcd.operate_count,
+               rcd.operate_time,
+               iro.order_type,
+               iro.order_code,
+               iro.order_create_by,
+               rcd.inv_id,
+               rcd.relation_id,
+               rcd.record_status
+        FROM wms_inv_relation_order iro
+                 INNER JOIN wms_inv_obd_record rcd ON iro.relation_id = rcd.relation_id
+    </sql>
+
+
+    <select id="queryMobileInvList" resultType="com.huake.erp.wms.vo.resp.inv.WmsMobileInvPageVo">
+        SELECT t.pd_id,
+        t.pd_code,
+        t.sku_pd_id,
+        t.sku_pd_code,
+        t.pd_cn_name,
+        t.pd_en_name,
+        t.specs_cn_name,
+        t.pd_cn_model,
+        SUM(t.avl_count) avl_count
+        FROM (
+        SELECT inv.pd_id,
+        pb.pd_code,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        pb.pd_cn_name,
+        pb.pd_en_name,
+        pb.specs_cn_name,
+        pb.pd_cn_model,
+        inv.avl_count
+        FROM wms_inv_base inv
+        LEFT JOIN pd_info_sku sku ON sku.sku_pd_id = inv.sku_pd_id
+        LEFT JOIN pd_info_spu pb ON pb.pd_id = sku.pd_id
+        LEFT JOIN sys_warehouse wh ON wh.warehouse_id = inv.warehouse_id
+        WHERE inv.inv_count > 0
+        AND inv.org_id = #{orgId}
+        <if test="keyword != null and keyword != ''">
+            AND
+            (
+            pb.pd_code LIKE CONCAT('%',#{keyword},'%')
+            OR
+            sku.sku_pd_code LIKE CONCAT('%',#{keyword},'%')
+            OR
+            pb.pd_cn_name LIKE CONCAT('%',#{keyword},'%')
+            OR
+            wh.warehouse_name LIKE CONCAT('%',#{keyword},'%')
+            OR
+            wh.warehouse_code LIKE CONCAT('%',#{keyword},'%')
+            )
+        </if>
+        ) t
+        GROUP BY t.sku_pd_id
+    </select>
+
+    <select id="queryMobileWhsList" resultType="com.huake.erp.wms.vo.resp.WmsMobileWhsPageVo">
+        SELECT t.pd_id,
+        t.pd_cn_name,
+        t.sku_pd_id,
+        t.sku_pd_code,
+        t.specs_cn_name,
+        t.pd_cn_model,
+        t.whs_type,
+        t.warehouse_type_name as whs_type_name,
+        t.whs_id,
+        t.whs_name,
+        t.whs_code,
+        SUM(t.inv_count) AS inv_count,
+        SUM(t.frz_count) AS frz_count,
+        SUM(t.avl_count) AS avl_count,
+        SUM(t.lock_count) AS lock_count
+        FROM (
+        SELECT inv.pd_id,
+        inv.sku_pd_id,
+        sku.sku_pd_code,
+        pb.pd_cn_name,
+        pb.specs_cn_name,
+        pb.pd_cn_model,
+        inv.warehouse_id AS whs_id,
+        wh.warehouse_name AS whs_name,
+        wh.warehouse_code AS whs_code,
+        wh.warehouse_type AS whs_type,
+        case wh.warehouse_type
+        when 1 then '标准仓库'
+        when 2 then '赠品仓库'
+        when 3 then '次品仓库'
+        end AS warehouse_type_name,
+        inv.inv_count,
+        inv.avl_count,
+        inv.frz_count,
+        inv.lock_count
+        FROM wms_inv_base inv
+        LEFT JOIN pd_info_sku sku ON sku.sku_pd_id = inv.sku_pd_id
+        LEFT JOIN pd_info_spu pb ON pb.pd_id = sku.pd_id
+        LEFT JOIN sys_warehouse wh ON wh.warehouse_id = inv.warehouse_id
+        WHERE inv.inv_count > 0 AND inv.sku_pd_id = #{req.skuPdId}
+        AND inv.org_id = #{req.orgId}
+        ) t
+        <where>
+            <if test="req.keyword != null and req.keyword != ''">
+                (
+                t.whs_name LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                t.warehouse_type_name LIKE CONCAT('%',#{req.keyword},'%')
+                )
+            </if>
+        </where>
+        GROUP BY t.sku_pd_id, t.whs_id
+    </select>
+    <select id="queryAvlCount" resultType="java.math.BigDecimal">
+        SELECT
+        SUM(t.avl_count) AS avlCount
+        FROM
+        (SELECT
+        inv.avl_count
+        FROM wms_inv_base inv
+        LEFT JOIN pd_info_sku sku ON sku.sku_pd_id = inv.sku_pd_id
+        LEFT JOIN pd_info_spu pb ON pb.pd_id = sku.pd_id
+        LEFT JOIN pd_info_detail pid ON pid.pd_id = pb.pd_id
+        LEFT JOIN sys_warehouse wh ON wh.warehouse_id = inv.warehouse_id
+        LEFT JOIN sys_warehouse_position ps ON ps.id = inv.position_id
+        <where>
+            inv.inv_count > 0
+            AND inv.org_id = #{req.orgId}
+            <if test="req.skuPdId != null">
+                AND inv.sku_pd_id = #{req.skuPdId}
+            </if>
+            <if test="req.sourceType != null">
+                AND inv.source_type = #{req.sourceType}
+            </if>
+            <if test="req.whsIdList != null and req.whsIdList.size() > 0">
+                AND inv.warehouse_id IN
+                <foreach collection="req.whsIdList" item="whsId" open="(" close=")" separator=",">
+                    #{whsId}
+                </foreach>
+            </if>
+            <if test="req.whsTypeList != null and req.whsTypeList.size() > 0">
+                AND wh.warehouse_type IN
+                <foreach collection="req.whsTypeList" item="whsType" open="(" close=")" separator=",">
+                    #{whsType}
+                </foreach>
+            </if>
+            <if test="req.keyword != null and req.keyword != ''">
+                AND
+                (
+                pb.pd_code LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                pb.pd_cn_name LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                pb.specs_cn_name LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                pb.pd_cn_model LIKE CONCAT('%',#{req.keyword},'%')
+                OR
+                sku.sku_pd_code LIKE CONCAT('%',#{req.keyword},'%')
+                )
+            </if>
+        </where>
+        ) t
+    </select>
+    <select id="selectAllInv" resultType="com.huake.erp.wms.entity.WmsInvBase">
+        SELECT *
+        FROM wms_inv_base
+    </select>
+    <select id="queryIbdBySkuPdIds" resultType="com.huake.erp.wms.vo.resp.cal.WmsInvIbdCalVo">
+        SELECT
+        inv.sku_pd_id,
+        ibd.*,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) AS cal_count,
+        IFNULL( obd.obd_count, 0 ) AS obd_count
+        FROM wms_inv_ibd_record ibd
+        LEFT JOIN wms_inv_base inv ON inv.inv_id = ibd.inv_id
+        left join sys_warehouse sw on sw.warehouse_id = inv.warehouse_id and sw.warehouse_status =0
+        LEFT JOIN (
+        SELECT obd.ibd_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = obd.ibd_id
+        AND ibd.is_enabled = 1
+        AND obd.record_status = 0
+        GROUP BY obd.ibd_id
+        ) obd ON obd.ibd_id = ibd.ibd_id
+        WHERE ibd.is_enabled =1
+        AND ibd.record_status != 2
+        and (ibd.sale_order_code = '—' or ibd.sale_order_code is null)
+        and inv.sku_pd_id IN
+        <foreach collection="skuPdIds" item="skuPdId" open="(" close=")" separator=",">
+            #{skuPdId}
+        </foreach>
+        <if test="whsTypes != null and whsTypes.size()>0">
+            AND sw.warehouse_type in
+            <foreach collection="whsTypes" item="whsType" open="(" close=")" separator=",">
+                #{whsType}
+            </foreach>
+        </if>
+        AND ibd.operate_count - IFNULL( obd.obd_count, 0 ) > 0
+        ORDER BY
+        ibd.operate_time
+    </select>
+    <select id="queryBindIbdList" resultType="com.huake.erp.wms.vo.resp.cal.WmsInvIbdCalVo">
+        select ibd.*,
+               inv.pd_id,
+               inv.sku_pd_id,
+               ro2.order_id          saleOrderId,
+               ro3.order_id          entryId,
+               ro3.order_type        entryOrderType,
+               sw.warehouse_type,
+               sum(bd.operate_count) cal_count
+        from wms_inv_relation_order ro
+                 inner join wms_inv_bd_record bd on bd.relation_id = ro.relation_id
+                 inner join wms_inv_base inv on inv.inv_id = bd.inv_id
+                 inner join wms_inv_frz_record frz on bd.frz_id = frz.frz_id
+                 inner JOIN wms_inv_relation_order ro2 ON ro2.relation_id = frz.relation_id
+                 inner join wms_inv_ibd_record ibd on ibd.ibd_id = frz.ibd_id
+                 inner JOIN wms_inv_relation_order ro3 ON ro3.relation_id = ibd.relation_id
+                 left join sys_warehouse sw on sw.warehouse_id = inv.warehouse_id
+        where ro.order_id = #{orderId}
+          and bd.is_enabled = 1
+          and bd.operate_count > 0
+        group by inv.sku_pd_id,
+                 ro2.order_id,
+                 ibd.ibd_id
+    </select>
+    <select id="queryIbdEntry" resultType="com.huake.erp.wms.vo.req.WmsEntrySupplyInfoVo">
+        select ibd.ibd_id,
+        ro.order_id entryId,
+        ro.order_code entryCode
+        from wms_inv_relation_order ro
+        inner join wms_inv_ibd_record ibd on ibd.relation_id = ro.relation_id
+        where ibd.ibd_id in
+        <foreach collection="ibdIds" item="ibdId" open="(" close=")" separator=",">
+            #{ibdId}
+        </foreach>
+    </select>
+
+    <select id="selectCalParamByOrderIds" resultType="com.huake.erp.wms.vo.resp.cal.WmsInvCalVo">
+        SELECT ifr.ibd_id,
+               ifr.frz_id,
+               inv.pd_id,
+               inv.sku_pd_id,
+               ro.order_id,
+               ifr.operate_count cal_count,
+               ibd.unit_price
+        FROM wms_inv_relation_order ro
+                 LEFT JOIN wms_inv_frz_record ifr ON ifr.relation_id = ro.relation_id
+                 LEFT JOIN wms_inv_base inv ON inv.inv_id = ifr.inv_id
+                 LEFT JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = ifr.ibd_id
+        WHERE ro.order_id in
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+          AND NOT exists(SELECT 1 FROM wms_inv_rls_record wirr2 WHERE wirr2.frz_id = ifr.frz_id)
+        ORDER BY ifr.operate_count
+    </select>
+
+    <select id="querySaleFrzIbdList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvIbdRecordVo">
+        select ro.order_id outbound_id,
+        inv.pd_id,
+        inv.sku_pd_id,
+        ro2.order_id sale_id,
+        ro3.order_id entry_id,
+        obd.operate_count entry_count,
+        ibd.unit_price entry_unit_price,
+        eb.source_bill_id,
+        eb.source_bill_code,
+        eb.source_bill_type
+        from wms_inv_relation_order ro
+        inner join wms_inv_obd_record obd on obd.relation_id = ro.relation_id
+        inner join wms_inv_base inv on inv.inv_id = obd.inv_id
+        inner join wms_inv_frz_record frz on frz.frz_id = obd.frz_id
+        LEFT JOIN wms_inv_relation_order ro2 on ro2.relation_id =frz.relation_id
+        inner join wms_inv_ibd_record ibd on ibd.ibd_id = obd.ibd_id
+        LEFT JOIN wms_inv_relation_order ro3 on ro3.relation_id =ibd.relation_id
+        LEFT join wms_entry_base eb on eb.entry_id = ro3.order_id
+        where ro.order_id in
+        <foreach collection="outboundIds" item="outboundId" separator="," open="(" close=")">
+            #{outboundId}
+        </foreach>
+        group by inv.sku_pd_id,ro2.order_id,ro3.order_id
+    </select>
+
+
+    <select id="selectIbdRecordByObdIds" resultType="com.huake.erp.wms.entity.WmsInvIbdRecord">
+        select
+        ibd.*,
+        inv.pd_id
+        from
+        wms_inv_ibd_record ibd
+        left join wms_inv_base inv on ibd.inv_id = inv.inv_id
+        where
+        ibd.ibd_id in
+        <foreach collection="ibdIds" item="ibdId" separator="," open="(" close=")">
+            #{ibdId}
+        </foreach>
+    </select>
+    <select id="getAllIbdsByEntryIds" resultType="com.huake.erp.wms.entity.WmsInvIbdRecord">
+        select ibd.*,
+        inv.sku_pd_id,
+        inv.warehouse_id,
+        inv.pd_id,
+        inv.position_id
+        from
+        wms_inv_ibd_record ibd
+        left join wms_inv_relation_order ro on ibd.relation_id = ro.relation_id
+        left join wms_inv_base inv on inv.inv_id = ibd.inv_id
+        where ro.order_id in
+        <foreach collection="entryIds" item="entryId" separator="," open="(" close=")">
+            #{entryId}
+        </foreach>
+    </select>
+    <select id="getUnUseIbdsByEntryIds" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvIbdRecordVo">
+        SELECT
+        ibd.*,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) AS inv_count,
+        ibd.operate_count - IFNULL( obd.obd_count, 0 ) - IFNULL( frz.frz_count, 0 ) AS avl_count,
+        IFNULL( frz.frz_count, 0 ) AS frz_count,
+        IFNULL( obd.obd_count, 0 ) AS obd_count
+        FROM
+        wms_inv_ibd_record ibd
+        left join wms_inv_relation_order ro on ibd.relation_id = ro.relation_id
+        LEFT JOIN (
+        SELECT ibd_id, SUM( IFNULL( operate_count, 0 )) AS frz_count
+        FROM wms_inv_frz_record
+        WHERE is_enabled = 1
+        GROUP BY ibd_id
+        ) frz ON frz.ibd_id = ibd.ibd_id
+        LEFT JOIN (
+        SELECT obd.ibd_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = obd.ibd_id
+        AND ibd.is_enabled = 1
+        WHERE obd.record_status = 0
+        GROUP BY obd.ibd_id
+        ) obd ON obd.ibd_id = ibd.ibd_id
+        WHERE
+        ro.order_id in
+        <foreach collection="entryIds" item="entryId" separator="," open="(" close=")">
+            #{entryId}
+        </foreach>
+        AND ibd.operate_count - IFNULL( obd.obd_count, 0 ) - IFNULL( frz.frz_count, 0 )> 0
+        AND ibd.is_enabled = 1
+        ORDER BY
+        ibd.operate_time
+    </select>
+    <select id="queryObdRecordByOutboundIds" resultType="com.huake.erp.wms.entity.WmsInvObdRecord">
+        select obd.*,
+        inv.sku_pd_id,
+        inv.warehouse_id,
+        inv.pd_id,
+        inv.position_id
+        from wms_inv_obd_record obd
+        left join wms_inv_ibd_record ibd on obd.ibd_id = ibd.ibd_id
+        left join wms_inv_relation_order ro on obd.relation_id = ro.relation_id
+        left join wms_inv_base inv on inv.inv_id = obd.inv_id
+        where ro.order_id in
+        <foreach collection="outboundIds" item="outboundId" separator="," open="(" close=")">
+            #{outboundId}
+        </foreach>
+    </select>
+    <sql id="queryEntryOrder">
+        <if test="type ==11">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join wms_entry_base a on a.entry_id = ro.order_id
+            where ro.order_type = 11
+        </if>
+    </sql>
+    <sql id="querySaleReturnEntryOrder">
+        <if test="type ==116">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join wms_sale_return_entry a on a.entry_id = ro.order_id
+            where ro.order_type = 116
+        </if>
+    </sql>
+    <sql id="queryProductionEntryOrder">
+        <if test="type ==108">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join pm_production_entry a on a.entry_id = ro.order_id
+            where ro.order_type = 108
+        </if>
+    </sql>
+    <sql id="queryOutsourcingEntryOrder">
+        <if test="type ==111">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join pm_outsourcing_entry a on a.entry_id = ro.order_id
+            where ro.order_type = 111
+        </if>
+    </sql>
+    <sql id="queryOtherEntryOrder">
+        <if test="type ==14">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.prepared_by prepared_by,
+            a.prepared_name prepared_name
+            from wms_inv_relation_order ro
+            left join wms_other_out_order a on a.other_id = ro.order_id
+            where ro.order_type = 14
+        </if>
+    </sql>
+    <sql id="queryTransferInOrder">
+        <if test="type ==21">
+            <include refid="col"/>
+            a.order_date as order_date,
+            a.order_status as order_status,
+            a.create_by prepared_by,
+            a.create_name prepared_name
+            from wms_inv_relation_order ro
+            left join wms_transfer_in_order a on a.order_id = ro.order_id
+            where ro.order_type = 21
+        </if>
+    </sql>
+    <sql id="queryProductionReturnEntryOrder">
+        <if test="type ==110">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join pm_production_return_entry a on a.entry_id = ro.order_id
+            where ro.order_type = 110
+        </if>
+    </sql>
+    <sql id="queryImportRecords">
+        <if test="type ==0">
+            <include refid="col"/>
+            null as order_date,
+            null as order_status,
+            a.user_id as prepared_by,
+            a.real_name as prepared_name
+            from wms_inv_relation_order ro
+            left join sys_user a on a.user_id = ro.order_create_by
+            where ro.order_type = 0
+        </if>
+    </sql>
+    <sql id="col">
+        select ro.relation_id,
+               ro.order_id,
+               ro.order_code,
+               ro.order_type as order_type,
+    </sql>
+    <select id="queryInvDetail" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvDetailRespVo">
+        select
+        pd_id,
+        sku_pd_id,
+        inv_id,
+        relation_id,
+        order_id,
+        order_code,
+        order_type,
+        prepared_by,
+        prepared_name,
+        order_date,
+        order_status,
+        ibd_count,
+        inv_count,
+        avl_count,
+        frz_count,
+        obd_count
+        from
+        (
+        SELECT
+        inv.pd_id,
+        inv.sku_pd_id,
+        inv.inv_id,
+        ro1.*,
+        sum(ibd.operate_count) ibd_count,
+        sum(ibd.operate_count - IFNULL( obd.obd_count, 0 )) AS inv_count,
+        sum(ibd.operate_count - IFNULL( obd.obd_count, 0 ) - IFNULL( frz.frz_count, 0 )) AS avl_count,
+        sum(IFNULL( frz.frz_count, 0 )) AS frz_count,
+        sum(IFNULL( obd.obd_count, 0 )) AS obd_count
+        FROM
+        wms_inv_ibd_record ibd
+        left join (
+        <foreach collection="req.orderTypeList" item="type" separator=" union all ">
+            <include refid="queryEntryOrder"/>
+            <include refid="querySaleReturnEntryOrder"/>
+            <include refid="queryProductionEntryOrder"/>
+            <include refid="queryOutsourcingEntryOrder"/>
+            <include refid="queryOtherEntryOrder"/>
+            <include refid="queryTransferInOrder"/>
+            <include refid="queryProductionReturnEntryOrder"/>
+            <include refid="queryImportRecords"/>
+        </foreach>
+        ) ro1 on ibd.relation_id = ro1.relation_id
+        left join wms_inv_base inv on inv.inv_id = ibd.inv_id
+        LEFT JOIN (
+        SELECT ibd_id, SUM( IFNULL( operate_count, 0 )) AS frz_count
+        FROM wms_inv_frz_record
+        WHERE is_enabled = 1 AND inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY ibd_id
+        ) frz ON frz.ibd_id = ibd.ibd_id
+        LEFT JOIN (
+        SELECT obd.ibd_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = obd.ibd_id
+        AND ibd.is_enabled = 1
+        AND obd.record_status = 0
+        WHERE obd.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY obd.ibd_id
+        ) obd ON obd.ibd_id = ibd.ibd_id
+        WHERE
+        ibd.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        AND ibd.operate_count - IFNULL( obd.obd_count, 0 )> 0
+        AND ibd.is_enabled = 1
+        AND ibd.record_status in (0,1)
+        AND (ro1.order_status in (2,3) or ro1.order_status is null)
+        group by ro1.relation_id,ro1.order_id,ro1.prepared_by,inv.pd_id, inv.sku_pd_id
+
+        ) t
+        <where>
+            <if test="req.orderStatusList != null and req.orderStatusList.size() >0">
+                and t.order_status in
+                <foreach collection="req.orderStatusList" item="orderStatus" separator="," open="(" close=")">
+                    #{orderStatus}
+                </foreach>
+            </if>
+            <if test="req.orderTypeList != null and req.orderTypeList.size() >0">
+                and t.order_type in
+                <foreach collection="req.orderTypeList" item="orderType" separator="," open="(" close=")">
+                    #{orderType}
+                </foreach>
+            </if>
+            <if test="req.preparedList != null and req.preparedList.size() >0">
+                and t.prepared_by in
+                <foreach collection="req.preparedList" item="prepared" separator="," open="(" close=")">
+                    #{prepared}
+                </foreach>
+            </if>
+        </where>
+        order by
+        <if test="req.invCountSort != null and req.invCountSort == 0">
+            t.inv_count desc,
+        </if>
+        <if test="req.invCountSort != null and req.invCountSort == 1">
+            t.inv_count asc,
+        </if>
+        <if test="req.orderDateSort != null and req.orderDateSort == 0">
+            t.order_date desc,
+        </if>
+        <if test="req.orderDateSort != null and req.orderDateSort == 1">
+            t.order_date asc,
+        </if>
+        t.order_status
+    </select>
+    <sql id="queryOtherOutboundOrder">
+        <if test="type ==15">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.prepared_by prepared_by,
+            a.prepared_name prepared_name
+            from wms_inv_relation_order ro
+            left join wms_other_in_order a on a.other_id = ro.order_id
+            where ro.order_type = 15
+        </if>
+    </sql>
+    <sql id="queryExportOrder">
+        <if test="type ==13">
+            <include refid="col"/>
+            a.document_date as order_date,
+            a.document_status as order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join biz_export_order_base a on a.id = ro.order_id
+            where ro.order_type = 13
+        </if>
+    </sql>
+    <sql id="queryDomesticOrder">
+        <if test="type ==12">
+            <include refid="col"/>
+            a.order_date,
+            a.order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join biz_domestic_order_base a on a.order_id = ro.order_id
+            where ro.order_type = 12
+        </if>
+    </sql>
+    <sql id="queryTransferOutOrder">
+        <if test="type ==20">
+            <include refid="col"/>
+            a.order_date as order_date,
+            a.order_status as order_status,
+            a.create_by prepared_by,
+            a.create_name prepared_name
+            from wms_inv_relation_order ro
+            left join wms_transfer_out_order a on a.order_id = ro.order_id
+            where ro.order_type = 20
+        </if>
+    </sql>
+    <sql id="queryProductionOrder">
+        <if test="type ==7">
+            <include refid="col"/>
+            a.order_time as order_date,
+            a.order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join biz_production_order_base a on a.id = ro.order_id
+            where ro.order_type = 7
+        </if>
+    </sql>
+    <sql id="queryOutsourcingOrder">
+        <if test="type ==112">
+            <include refid="col"/>
+            a.bill_date order_date,
+            a.bill_status order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join pm_outsourcing_order a on a.order_id = ro.order_id
+            where ro.order_type = 112
+        </if>
+    </sql>
+    <sql id="queryOutsourcingIssueOrder">
+        <if test="type ==113">
+            <include refid="col"/>
+            a.bill_date order_date,
+            a.bill_status order_status,
+            a.prepared_by,
+            a.prepared_name
+            from wms_inv_relation_order ro
+            left join pm_outsourcing_issue a on a.issue_id = ro.order_id
+            where ro.order_type = 113
+        </if>
+    </sql>
+    <sql id="queryAfterSalesOrder">
+        <if test="type ==40">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.create_by prepared_by,
+            a.create_name prepared_name
+            from wms_inv_relation_order ro
+            left join biz_after_sales_order a on a.id = ro.order_id
+            where ro.order_type = 40
+        </if>
+    </sql>
+    <sql id="queryProductionReturnOrder">
+        <if test="type ==43">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.create_by prepared_by,
+            a.create_name prepared_name
+            from wms_inv_relation_order ro
+            left join biz_supply_return a on a.id = ro.order_id and a.bill_type = 43
+            where ro.order_type = 43
+        </if>
+    </sql>
+    <sql id="queryPurchaseReturnOrder">
+        <if test="type ==42">
+            <include refid="col"/>
+            a.bill_date as order_date,
+            a.bill_status as order_status,
+            a.create_by prepared_by,
+            a.create_name prepared_name
+            from wms_inv_relation_order ro
+            left join biz_supply_return a on a.id = ro.order_id and a.bill_type = 42
+            where ro.order_type =42
+        </if>
+    </sql>
+    <select id="queryFrzDetail" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvDetailRespVo">
+        select
+        pd_id,
+        sku_pd_id,
+        inv_id,
+        relation_id,
+        order_id,
+        order_code,
+        order_type,
+        prepared_by,
+        prepared_name,
+        order_date,
+        order_status,
+        frz_count,
+        obd_count,
+        rls_count
+        from
+        ( SELECT
+        inv.pd_id,
+        inv.sku_pd_id,
+        inv.inv_id,
+        ro1.*,
+        sum(frz.operate_count- ifnull(obd.obd_count,0) - ifnull(rls.rls_count,0)) frz_count,
+        sum(obd.obd_count) AS obd_count,
+        sum(rls.rls_count) AS rls_count
+        FROM wms_inv_frz_record frz
+        left join wms_inv_base inv on inv.inv_id = frz.inv_id
+        inner join (
+        <foreach collection="req.orderTypeList" item="type" separator=" union all ">
+            <include refid="queryExportOrder"/>
+            <include refid="queryDomesticOrder"/>
+            <include refid="queryOtherOutboundOrder"/>
+            <include refid="queryTransferOutOrder"/>
+            <include refid="queryProductionOrder"/>
+            <include refid="queryOutsourcingOrder"/>
+            <include refid="queryAfterSalesOrder"/>
+            <include refid="queryProductionReturnOrder"/>
+            <include refid="queryPurchaseReturnOrder"/>
+            <include refid="queryOutsourcingIssueOrder"/>
+        </foreach>
+        ) ro1 on frz.relation_id = ro1.relation_id
+        LEFT JOIN (
+        SELECT obd.frz_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_frz_record frz ON frz.frz_id = obd.frz_id
+        AND frz.is_enabled = 1
+        AND obd.record_status = 0
+        WHERE obd.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY obd.frz_id
+        ) obd ON obd.frz_id = frz.frz_id
+
+        LEFT JOIN (
+        SELECT rls.frz_id, SUM( IFNULL( rls.operate_count, 0 )) AS rls_count
+        FROM wms_inv_rls_record rls
+        INNER JOIN wms_inv_frz_record frz ON frz.frz_id = rls.frz_id
+        WHERE rls.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY rls.frz_id
+        ) rls ON rls.frz_id = frz.frz_id
+
+        WHERE
+        frz.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        AND frz.is_enabled = 1
+        and frz.operate_count- ifnull(obd.obd_count,0) - ifnull(rls.rls_count,0)>0
+        AND (
+        ro1.order_status in (1,2,3) or
+        ro1.order_status is null)
+        group by ro1.relation_id,ro1.order_id,inv.pd_id, inv.sku_pd_id
+
+        ) t
+        <where>
+            <if test="req.orderStatusList != null and req.orderStatusList.size() >0">
+                and t.order_status in
+                <foreach collection="req.orderStatusList" item="orderStatus" separator="," open="(" close=")">
+                    #{orderStatus}
+                </foreach>
+            </if>
+            <if test="req.orderTypeList != null and req.orderTypeList.size() >0">
+                and t.order_type in
+                <foreach collection="req.orderTypeList" item="orderType" separator="," open="(" close=")">
+                    #{orderType}
+                </foreach>
+            </if>
+            <if test="req.preparedList != null and req.preparedList.size() >0">
+                and t.prepared_by in
+                <foreach collection="req.preparedList" item="prepared" separator="," open="(" close=")">
+                    #{prepared}
+                </foreach>
+            </if>
+        </where>
+        order by
+        <if test="req.frzCountSort != null and req.frzCountSort == 0">
+            t.frz_count desc,
+        </if>
+        <if test="req.frzCountSort != null and req.frzCountSort == 1">
+            t.frz_count asc,
+        </if>
+        <if test="req.orderDateSort != null and req.orderDateSort == 0">
+            t.order_date desc,
+        </if>
+        <if test="req.orderDateSort != null and req.orderDateSort == 1">
+            t.order_date asc,
+        </if>
+        t.order_status
+    </select>
+    <select id="queryInvDetailPrepared" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT
+        ro1.prepared_by AS user_id,
+        ro1.prepared_name AS real_name
+        FROM
+        wms_inv_ibd_record ibd
+        left join (
+        <foreach collection="req.orderTypeList" item="type" separator=" union all ">
+            <include refid="queryEntryOrder"/>
+            <include refid="querySaleReturnEntryOrder"/>
+            <include refid="queryProductionEntryOrder"/>
+            <include refid="queryOutsourcingEntryOrder"/>
+            <include refid="queryOtherEntryOrder"/>
+            <include refid="queryTransferInOrder"/>
+            <include refid="queryProductionReturnEntryOrder"/>
+            <include refid="queryImportRecords"/>
+        </foreach>
+        ) ro1 on ibd.relation_id = ro1.relation_id
+        LEFT JOIN (
+        SELECT obd.ibd_id, SUM( IFNULL( obd.operate_count, 0 )) AS obd_count
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = obd.ibd_id
+        AND ibd.is_enabled = 1
+        AND obd.record_status = 0
+        WHERE obd.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        GROUP BY obd.ibd_id
+        ) obd ON obd.ibd_id = ibd.ibd_id
+        WHERE
+        ibd.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        AND ibd.operate_count - IFNULL( obd.obd_count, 0 )> 0
+        AND ibd.is_enabled = 1
+        AND (ro1.order_status in (2,3) or ro1.order_status is null)
+    </select>
+    <select id="queryFrzDetailPrepared" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT
+        ro1.prepared_by AS user_id,
+        ro1.prepared_name AS real_name
+        FROM wms_inv_frz_record frz
+        inner join (
+        <foreach collection="req.orderTypeList" item="type" separator=" union all ">
+            <include refid="queryExportOrder"/>
+            <include refid="queryDomesticOrder"/>
+            <include refid="queryOtherOutboundOrder"/>
+            <include refid="queryTransferOutOrder"/>
+            <include refid="queryProductionOrder"/>
+            <include refid="queryOutsourcingOrder"/>
+            <include refid="queryAfterSalesOrder"/>
+            <include refid="queryProductionReturnOrder"/>
+            <include refid="queryPurchaseReturnOrder"/>
+            <include refid="queryOutsourcingIssueOrder"/>
+        </foreach>
+        ) ro1 on frz.relation_id = ro1.relation_id
+        WHERE
+        frz.inv_id IN
+        <foreach collection="req.invIdList" open="(" close=")" item="invId" separator=",">
+            #{invId}
+        </foreach>
+        AND frz.is_enabled = 1
+    </select>
+    <select id="queryProductStockInAllWarehouses" resultMap="statsPdCountMap">
+        SELECT inv.pd_id, ifnull(sum(inv.inv_count), 0) as invCount
+        FROM wms_inv_base inv
+        INNER JOIN sys_warehouse sw ON sw.warehouse_id = inv.warehouse_id
+        <where>
+            inv.org_id = #{orgId}
+            <if test="pdIds != null and pdIds.size() > 0">
+                and inv.pd_id IN
+                <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                    #{pdId}
+                </foreach>
+            </if>
+            AND sw.warehouse_type not in(2, 3)
+        </where>
+        GROUP BY inv.pd_id
+    </select>
+    <select id="queryProductStockInWarehouses" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvStatsCount">
+        SELECT inv.pd_id, ifnull(sum(inv.inv_count), 0) as invCount
+        FROM wms_inv_base inv
+        <where>
+            inv.org_id = #{orgId}
+            <if test="pdIds != null and pdIds.size() > 0">
+                and inv.pd_id IN
+                <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                    #{pdId}
+                </foreach>
+            </if>
+            <if test="warehouseIds != null and warehouseIds.size() > 0">
+                AND inv.warehouse_id IN
+                <foreach collection="warehouseIds" item="warehouseId" open="(" separator="," close=")">
+                    #{warehouseId}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY inv.pd_id
+    </select>
+    <select id="getObtainStorageTimeBySaleId" resultType="com.huake.erp.wms.vo.resp.WmsInvIbdQuantityRespVo">
+        SELECT
+            ro.order_id,
+            sum(frz.operate_count) operate_count,
+            inv.pd_id,
+            inv.sku_pd_id,
+            inv.warehouse_id,
+            inv.position_id,
+            ibd.ibd_id,
+            ibd.operate_time,
+            ibd.sale_order_code
+        FROM
+        wms_inv_frz_record frz
+        INNER JOIN wms_inv_relation_order ro ON frz.relation_id = ro.relation_id
+        INNER JOIN wms_inv_base inv ON frz.inv_id = inv.inv_id
+        INNER JOIN wms_inv_ibd_record ibd ON ibd.ibd_id = frz.ibd_id
+        LEFT JOIN wms_inv_rls_record rls ON frz.frz_id = rls.frz_id
+        <where>
+            ro.order_id = #{saleId} and rls.rls_id is null
+        </where>
+        group by ibd.ibd_id
+    </select>
+
+    <select id="queryObdCount" resultType="com.huake.erp.wms.entity.WmsInvObdRecord">
+        SELECT obd.*,
+               inv.pd_id,
+               inv.sku_pd_id
+        FROM wms_inv_obd_record obd
+                 INNER JOIN wms_inv_frz_record frz ON obd.frz_id = frz.frz_id
+                 INNER JOIN wms_inv_relation_order ro ON frz.relation_id = ro.relation_id
+                 INNER JOIN wms_inv_base inv ON frz.inv_id = inv.inv_id
+        WHERE ro.order_id = #{orderId}
+          AND obd.record_status = 0
+    </select>
+
+    <!-- 临时组装当前组织全部存量产品 SKU 快照；上线后删除。 -->
+    <select id="temporarySelectProductSkuBatchItems" resultType="com.huake.erp.wms.api.dto.SkuBatchSyncItemDto">
+        SELECT DISTINCT sku.sku_pd_id                                          AS sku_pd_id,
+                        sku.pd_id                                              AS pd_id,
+                        sku.sku_pd_code                                        AS sku_code,
+                        spu.pd_code                                            AS product_code,
+                        spu.pd_cn_name                                         AS product_name,
+                        spu.pd_cn_model                                        AS product_model,
+                        LEFT(spu.specs_cn_name, 512)                           AS product_specification,
+                        spu.pd_cn_name                                         AS sku_name,
+                        LEFT(spu.specs_cn_name, 512)                           AS specification,
+                        sku.replenish_specs                                    AS replenish_specs,
+                        detail.meter_unit_id                                   AS meter_unit_id,
+                        COALESCE(NULLIF(detail.meter_unit_name, ''), '未维护') AS meter_unit_name_cn,
+                        detail.meter_unit_en_name                              AS meter_unit_name_en,
+                        detail.meter_unit_symbol                               AS meter_unit_symbol,
+                        setting.warehouse_id                                   AS default_warehouse_id,
+                        setting.in_warehouse_type                              AS inbound_inspection_type,
+                        setting.in_warehouse_proportion                        AS inbound_inspection_ratio,
+                        setting.out_warehouse_type                             AS outbound_inspection_type,
+                        setting.out_warehouse_proportion                       AS outbound_inspection_ratio,
+                        setting.out_warehouse_day                              AS outbound_inspection_days,
+                        COALESCE(setting.expiry_enabled, 0)                    AS expiry_enabled,
+                        setting.sell_by_date                                   AS shelf_life_days,
+                        COALESCE(sku.is_enabled, 0)                            AS status,
+                        CAST(sku.sku_pd_id AS CHAR)                            AS line_key
+        FROM pd_info_sku sku
+                 INNER JOIN pd_info_spu spu ON spu.pd_id = sku.pd_id
+                 LEFT JOIN pd_info_detail detail ON detail.pd_id = sku.pd_id
+                 LEFT JOIN pd_info_inventory setting ON setting.id = (SELECT MIN(cfg.id)
+                                                                      FROM pd_info_inventory cfg
+                                                                      WHERE cfg.pd_id = sku.pd_id)
+        WHERE spu.org_id = #{orgId}
+          AND spu.delete_flag = 0
+          AND COALESCE(spu.pd_type, 0) &lt;&gt; 2
+          AND sku.sku_pd_id > #{lastSkuPdId}
+        ORDER BY sku.sku_pd_id ASC
+        LIMIT #{limit}
+    </select>
+
+</mapper>
+

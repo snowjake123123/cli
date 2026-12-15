@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttOvertimeRuleMapper">
+
+    <!-- 分页查询字段（租户条件由拦截器统一处理） -->
+    <sql id="record_columns">
+        r.id, r.rule_name, r.owner_user_id, r.is_default, r.update_time,
+        u.real_name AS owner_user_name
+    </sql>
+
+    <!-- 分页基础条件：组织过滤 + keyword 模糊（规则名称） -->
+    <sql id="page_base_where">
+        r.org_id = #{reqVo.orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND r.rule_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+        </if>
+    </sql>
+
+    <!-- 分页查询加班规则（默认规则置顶，其余按更新时间倒序） -->
+    <select id="selectRulePage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttOvertimeRulePageRespVo">
+        SELECT <include refid="record_columns"/>
+        FROM hr_att_overtime_rule r
+        LEFT JOIN sys_user u ON u.user_id = r.owner_user_id
+        WHERE <include refid="page_base_where"/>
+        ORDER BY r.is_default DESC, r.update_time DESC, r.id DESC
+    </select>
+
+    <!-- 按名称统计（唯一性校验） -->
+    <select id="countByName" resultType="int">
+        SELECT COUNT(1) FROM hr_att_overtime_rule
+        WHERE org_id = #{orgId}
+          AND rule_name = #{ruleName}
+          <if test="excludeId != null">
+              AND id != #{excludeId}
+          </if>
+    </select>
+
+    <!-- 全公司默认规则唯一性统计 -->
+    <select id="countDefault" resultType="int">
+        SELECT COUNT(1) FROM hr_att_overtime_rule
+        WHERE org_id = #{orgId}
+          AND is_default = 1
+          <if test="excludeId != null">
+              AND id != #{excludeId}
+          </if>
+    </select>
+
+</mapper>

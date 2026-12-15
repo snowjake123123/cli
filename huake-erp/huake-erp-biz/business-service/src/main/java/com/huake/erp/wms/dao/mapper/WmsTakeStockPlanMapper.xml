@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTakeStockPlanMapper">
+
+    <!-- 分页查询库存盘点单计划列表 -->
+    <select id="findList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInventoryCheckPlanPageVo">
+        SELECT planId,
+        planCode,
+        stockDate,
+        planName,
+        planState,
+        inventoryType,
+        remark,
+        createName,
+        checkerName,
+        updateTime
+        FROM (SELECT wicp.plan_id AS planId,
+        wicp.plan_code AS planCode,
+        wicp.stock_date AS stockDate,
+        wicp.plan_name AS planName,
+        wicp.plan_state AS planState,
+        wicp.inventory_type AS inventoryType,
+        wicp.remark AS remark,
+        wicp.create_name AS createName,
+        group_concat(wicr.checker_name) AS checkerName,
+        wicp.update_time AS updateTime
+        FROM wms_inventory_check_plan wicp
+        LEFT JOIN wms_inventory_checker_relation wicr ON wicp.plan_id = wicr.plan_id
+        WHERE wicp.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND wicp.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (wicp.plan_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR wicp.plan_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR wicp.create_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.startTime != null">
+            AND wicp.stock_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND wicp.stock_date &lt;= #{reqVo.endTime}
+        </if>
+        ${reqVo.params.dataScope}
+        GROUP BY wicp.plan_id) temp
+        ORDER BY temp.updateTime DESC
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+    SELECT count(*) > 0
+        FROM wms_inventory_check_plan wicp
+        <where>
+            wicp.plan_id = #{reqVo.orderId}
+            AND wicp.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            AND wicp.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

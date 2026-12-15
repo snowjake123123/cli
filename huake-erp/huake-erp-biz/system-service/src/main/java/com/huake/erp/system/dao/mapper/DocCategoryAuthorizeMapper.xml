@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.DocCategoryAuthorizeMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.DocCategoryAuthorize">
+        <!--@Table doc_category_authorize-->
+        <result property="id" column="id" jdbcType="INTEGER"/>
+        <result property="objId" column="category_id" jdbcType="INTEGER"/>
+        <result property="objType" column="category_type" jdbcType="INTEGER"/>
+        <result property="deptOrUserId" column="dept_or_user_id" jdbcType="INTEGER"/>
+        <result property="deptOrUser" column="dept_or_user" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="INTEGER"/>
+    </resultMap>
+    <sql id="selectRoot">
+        SELECT pc.category_id, pc.parent_id, dca.id, dca.dept_or_user, dca.dept_or_user_id,pc.tenant_id
+        FROM
+        <if test="objType != null and objType == 4">
+            pd_category
+        </if>
+        <if test="objType != null and objType == 1">
+            co_public_doc_category
+        </if>
+        <if test="objType != null and objType == 5">
+            asset_category
+        </if>
+        pc
+        LEFT JOIN doc_category_authorize dca ON pc.category_id = dca.obj_id AND dca.obj_type=#{objType}
+        where pc.org_id =#{orgId}
+        <if test="isOrgGeneralManager == false">
+            AND (dca.id IS NULL OR (
+            ( dca.dept_or_user = 0 AND dca.dept_or_user_id = #{userId} )
+            OR (
+            dca.dept_or_user = 1
+            AND dca.dept_or_user_id IN ( SELECT dept_id FROM sys_user_dept WHERE user_id = #{userId} ))) )
+        </if>
+    </sql>
+    <select id="selectCategoryIds" resultType="java.lang.Long">
+        WITH recursive visible_categories AS (
+        SELECT
+        t1.category_id,
+        t1.parent_id,
+        t1.tenant_id
+        FROM (<include refid="selectRoot"/>)
+        t1
+        WHERE
+        t1.parent_id = 0
+        UNION ALL
+        SELECT
+        t2.category_id,
+        t2.parent_id,
+        t2.tenant_id
+        FROM (<include refid="selectRoot"/>) t2
+        INNER JOIN visible_categories vc ON t2.parent_id = vc.category_id
+        ) SELECT DISTINCT
+        category_id
+        FROM
+        visible_categories
+    </select>
+    <select id="selectCategoryObjIds" resultType="java.lang.Long">
+        SELECT
+        distinct category_id
+        FROM
+        <if test="objType != null and objType == 4">
+            pd_category
+        </if>
+        <if test="objType != null and objType == 1">
+            co_public_doc_category
+        </if>
+        <if test="objType != null and objType == 5">
+            asset_category
+        </if>
+        pc
+        LEFT JOIN doc_category_authorize dca ON pc.category_id = dca.obj_id
+        and obj_type=#{objType}
+        <where>
+            pc.parent_id in
+            <foreach collection="objIds" close=")" open="(" separator="," item="objId">
+                #{objId}
+            </foreach>
+            and pc.org_id =#{orgId}
+            AND (dca.id IS NULL
+            <!-- 查询当前登录人为被授权人的分类 -->
+            <if test="userId !=null">
+                or ( (dept_or_user =0 and dept_or_user_id = #{userId})
+                <!-- 查询当前登录人的部门为被授权部门的分类 -->
+                or (dept_or_user =1 and dept_or_user_id in (select dept_id from sys_user_dept where
+                user_id=#{userId})))
+            </if>)
+        </where>
+    </select>
+    <select id="selectUserAuthObjIds" resultType="java.lang.Long">
+        select distinct obj_id
+        from doc_category_authorize
+        <where>
+            org_id =#{orgId} and obj_type=#{objType}
+            <!-- 查询当前登录人为被授权人的分类 -->
+            <if test="userId !=null">
+                and( (dept_or_user =0 and dept_or_user_id = #{userId})
+                <!-- 查询当前登录人的部门为被授权部门的分类 -->
+                or (dept_or_user =1 and dept_or_user_id in (select dept_id from sys_user_dept where
+                user_id=#{userId} and org_id =#{orgId})))
+            </if>
+        </where>
+    </select>
+    <select id="selectAuth" resultType="com.huake.erp.model.system.entity.DocCategoryAuthorize">
+        select id, obj_id, obj_type, dept_or_user_id, dept_or_user, org_id, tenant_id from doc_category_authorize dca
+        <where>
+            dca.org_id =#{orgId}
+            and dca.obj_type=#{objType}
+            and dca.obj_id in
+            <foreach collection="objIds" close=")" open="(" separator="," item="objId">
+                #{objId}
+            </foreach>
+        </where>
+    </select>
+</mapper>
+

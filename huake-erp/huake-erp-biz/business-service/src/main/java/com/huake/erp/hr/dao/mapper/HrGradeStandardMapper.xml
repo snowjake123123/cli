@@ -1,0 +1,301 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.HrGradeStandardMapper">
+
+    <sql id="page_base_where">
+        t.delete_flag = 0
+        AND t.org_id = #{reqVo.orgId}
+        <if test="reqVo.channelId != null">
+            AND l.channel_id IN (
+            WITH RECURSIVE region_temp AS (
+            SELECT id FROM hr_grade_channel WHERE id = #{reqVo.channelId} AND delete_flag = 0
+            UNION ALL
+            SELECT gc.id FROM hr_grade_channel gc INNER JOIN region_temp r ON gc.parent_id = r.id WHERE gc.delete_flag = 0
+            )
+            SELECT id FROM region_temp
+            )
+        </if>
+        <if test="reqVo.visiblePostIds != null and reqVo.visiblePostIds.size() > 0">
+            AND EXISTS (
+            SELECT 1 from hr_grade_level_post glp
+            <where>
+                glp.level_id = t.level_id
+                AND glp.post_id in
+                <foreach collection="reqVo.visiblePostIds" item="postId" open="(" separator="," close=")">
+                    #{postId}
+                </foreach>
+            </where>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (l.level_full_mark LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR l.level_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR post.post_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="getPage" resultType="com.huake.erp.hr.vo.resp.HrGradeStandardRespVo">
+        SELECT DISTINCT
+            t.*,
+            l.level_full_mark,
+            l.level_name,
+            l.level_rank,
+            c.channel_name,
+            u1.real_name AS create_name,
+            u2.real_name AS update_name
+        FROM hr_grade_standard t
+        LEFT JOIN hr_grade_level l ON t.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_channel c ON l.channel_id = c.id AND c.delete_flag = 0
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN sys_user u2 ON t.update_by = u2.user_id
+        LEFT JOIN hr_grade_level_post lp ON lp.level_id = l.id
+        LEFT JOIN sys_post post ON lp.post_id = post.post_id AND post.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+                AND t.status IN
+                <foreach collection="reqVo.statuses" item="statusVal" open="(" separator="," close=")">
+                    #{statusVal}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelCreateBys != null and reqVo.funnelCreateBys.size() > 0">
+                AND t.create_by IN
+                <foreach collection="reqVo.funnelCreateBys" item="createBy" open="(" separator="," close=")">
+                    #{createBy}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelUpdateBys != null and reqVo.funnelUpdateBys.size() > 0">
+                AND t.update_by IN
+                <foreach collection="reqVo.funnelUpdateBys" item="updateBy" open="(" separator="," close=")">
+                    #{updateBy}
+                </foreach>
+            </if>
+            <if test="reqVo.levelRanks != null and reqVo.levelRanks.size > 0">
+                AND l.level_rank IN
+                <foreach collection="reqVo.levelRanks" item="levelRank" open="(" close=")" separator=",">
+                    #{levelRank}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelVersionCodes != null and reqVo.funnelVersionCodes.size() > 0">
+                <choose>
+                    <when test="reqVo.funnelVersionCodes.contains('')">
+                        AND (t.version_code IS NULL
+                        <foreach collection="reqVo.funnelVersionCodes" item="versionCode" separator="OR">
+                            <if test="versionCode != ''">
+                                OR t.version_code = #{versionCode}
+                            </if>
+                        </foreach>
+                        )
+                    </when>
+                    <otherwise>
+                        AND t.version_code IN
+                        <foreach collection="reqVo.funnelVersionCodes" item="versionCode" open="(" separator="," close=")">
+                            #{versionCode}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        t.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                        t.update_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'levelFullMark'">
+                        l.level_mark ${sort.sortValue}, l.mark_num ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY t.status, t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelCreateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            t.create_by AS id,
+            su.real_name AS `value`
+        FROM hr_grade_standard t
+        INNER JOIN sys_user su ON t.create_by = su.user_id
+        LEFT JOIN hr_grade_level l ON t.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_level_post lp ON lp.level_id = l.id
+        LEFT JOIN sys_post post ON lp.post_id = post.post_id AND post.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY su.user_id, su.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN su.user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                t.create_time DESC
+            </when>
+            <otherwise>
+                t.status, t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelUpdateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            t.update_by AS id,
+            su.real_name AS `value`
+        FROM hr_grade_standard t
+        INNER JOIN sys_user su ON t.update_by = su.user_id
+        LEFT JOIN hr_grade_level l ON t.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_level_post lp ON lp.level_id = l.id
+        LEFT JOIN sys_post post ON lp.post_id = post.post_id AND post.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY su.user_id, su.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN su.user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                t.update_time DESC
+            </when>
+            <otherwise>
+                t.status, t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelVersionCode" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            IFNULL(t.version_code, '') AS value
+        FROM hr_grade_standard t
+        LEFT JOIN hr_grade_level l ON t.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_channel c ON l.channel_id = c.id AND c.delete_flag = 0
+        LEFT JOIN hr_grade_level_post lp ON lp.level_id = l.id
+        LEFT JOIN sys_post post ON lp.post_id = post.post_id AND post.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND t.version_code LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                <choose>
+                    <when test="reqVo.funnelSorts.contains('')">
+                        CASE WHEN t.version_code IS NULL THEN 1
+                        <if test="reqVo.funnelSorts.size() > 1">
+                            WHEN t.version_code IN
+                            <foreach collection="reqVo.funnelSorts" item="sortCode" open="(" separator="," close=")">
+                                <if test="sortCode != ''">#{sortCode}</if>
+                            </foreach>
+                            THEN 1
+                        </if>
+                        ELSE 10000 END,
+                    </when>
+                    <otherwise>
+                        CASE WHEN t.version_code IN
+                        <foreach collection="reqVo.funnelSorts" item="sortCode" open="(" separator="," close=")">
+                            #{sortCode}
+                        </foreach>
+                        THEN 1 ELSE 10000 END,
+                    </otherwise>
+                </choose>
+                t.version_code ASC
+            </when>
+            <otherwise>
+                CASE WHEN t.version_code IS NULL THEN 9999 ELSE 10000 END, t.version_code ASC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getDetail" resultType="com.huake.erp.hr.vo.resp.HrGradeStandardRespVo">
+        SELECT
+            t.*,
+            l.level_name,
+            l.level_full_mark,
+            l.level_rank,
+            l.enable AS levelEnable,
+            c.channel_name,
+            u1.real_name AS create_name,
+            u2.real_name AS update_name
+        FROM hr_grade_standard t
+        LEFT JOIN hr_grade_level l ON t.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_channel c ON l.channel_id = c.id AND c.delete_flag = 0
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN sys_user u2 ON t.update_by = u2.user_id
+        WHERE t.id = #{id} AND t.delete_flag = 0 AND t.org_id = #{orgId}
+    </select>
+
+    <select id="selectEnableByLevelId" resultType="com.huake.erp.hr.entity.HrGradeStandard">
+        SELECT id FROM hr_grade_standard
+        WHERE level_id = #{levelId} AND status = 0 AND delete_flag = 0
+        LIMIT 1
+    </select>
+    <select id="getLevelsByPostId" resultType="com.huake.erp.hr.vo.resp.HrGradeLevelRespVo">
+        SELECT DISTINCT
+            l.id,
+            l.level_full_mark,
+            l.level_name,
+            l.enable
+        FROM hr_grade_standard t
+             LEFT JOIN hr_grade_level l ON t.level_id = l.id AND l.delete_flag = 0
+             LEFT JOIN hr_grade_level_post lp ON lp.level_id = l.id
+        <where>
+            t.status = 0
+            and t.delete_flag = 0
+            and l.enable = 0
+            and lp.post_id = #{postId}
+            <if test="visiblePostIds != null and visiblePostIds.size() > 0">
+                AND lp.post_id in
+                <foreach collection="visiblePostIds" item="postId" open="(" separator="," close=")">
+                    #{postId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_grade_standard t
+        <where>
+            <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+                and t.id in
+                <foreach collection="reqVo.ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            AND t.org_id = #{reqVo.orgId}
+            <if test="reqVo.visiblePostIds != null and reqVo.visiblePostIds.size() > 0">
+                AND EXISTS (
+                    SELECT 1 from hr_grade_level_post glp
+                    <where>
+                        glp.level_id = t.level_id
+                        AND glp.post_id in
+                        <foreach collection="reqVo.visiblePostIds" item="postId" open="(" separator="," close=")">
+                            #{postId}
+                        </foreach>
+                    </where>
+                )
+            </if>
+            AND t.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizImportBatchMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.common.entity.BizImportBatch">
+        <id property="batchId" column="batch_id" jdbcType="INTEGER"/>
+        <result property="batchNo" column="batch_no" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="INTEGER"/>
+        <result property="createByName" column="create_by_name" jdbcType="VARCHAR"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+
+    <!--保存导入批次记录-->
+    <insert id="saveBatchRecord">
+        insert into biz_import_batch_record(record_id, batch_id, bill_id)
+        values
+        <foreach collection="records" item="entity" separator=",">
+            (#{entity.recordId}, #{entity.batchId}, #{entity.billId})
+        </foreach>
+    </insert>
+    <delete id="deleteRecordsByBillIds">
+        delete from biz_import_batch_record
+        <where>
+            <choose>
+                <when test="billIds != null and billIds.size() > 0">
+                    bill_id in
+                    <foreach collection="billIds" item="item" open="(" separator="," close=")">
+                        #{item}
+                    </foreach>
+                </when>
+                <otherwise>
+                    false
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+
+
+    <select id="getImportRecord" resultType="com.huake.erp.common.entity.BizImportBatchRecord">
+        select a.record_id, a.batch_id, a.bill_id from biz_import_batch_record a
+        left join biz_import_batch b on a.batch_id = b.batch_id
+        where b.bill_type = #{billType}
+          and b.org_id = #{orgId}
+          and b.tenant_id = #{tenantId}
+        <if test="batchId != null">
+            and a.batch_id = #{batchId}
+        </if>
+    </select>
+
+    <delete id="deleteRecordsByBatchId">
+        delete from biz_import_batch_record where batch_id = #{batchId}
+    </delete>
+
+    <select id="countBillReferencesOutsideBatch" resultType="int">
+        select count(1)
+        from biz_import_batch_record record
+        inner join biz_import_batch batch on batch.batch_id = record.batch_id
+        where record.bill_id in
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+          and record.batch_id &lt;&gt; #{batchId}
+          and batch.bill_type = #{billType}
+          and batch.org_id = #{orgId}
+          and batch.tenant_id = #{tenantId}
+          and batch.delete_flag = 0
+    </select>
+
+    <!--
+        逻辑删除导入批次：与其它单据类型口径一致，只把批次置为删除状态，保留批次记录用于追溯。
+    -->
+    <update id="logicalDeleteBatch">
+        update biz_import_batch
+        set delete_flag = 1
+        where batch_id = #{batchId}
+          and bill_type = #{billType}
+          and org_id = #{orgId}
+          and tenant_id = #{tenantId}
+    </update>
+
+
+    <select id="getPage" resultType="com.huake.erp.common.entity.BizImportBatch">
+        select batch_id,
+               batch_no,
+               bill_type,
+               bill_count,
+               create_by,
+               create_by_name,
+               create_time,
+               org_id,
+               tenant_id,
+               delete_flag
+        from biz_import_batch
+        where bill_type = #{condition.billType}
+          and org_id = #{condition.orgId}
+          and delete_flag = 0
+        <if test="condition.batchNos != null and condition.batchNos.size() > 0">
+            and batch_no in
+            <foreach collection="condition.batchNos" item="batchNo" separator="," open="(" close=")">
+                #{batchNo}
+            </foreach>
+        </if>
+        order by create_time desc
+    </select>
+
+    <!--
+        获取导入产品数据列表：bill_id 记 SKU id（有供货商）或产品 id（无供货商、没有 SKU），
+        先按 SKU 匹配，匹配不到再按产品匹配；两者都已删除的记录不显示。
+    -->
+    <select id="getImportPdData" resultType="com.huake.erp.common.vo.BizInitialDataVo">
+        select
+        bib.batch_id,
+        bib.batch_no,
+        bib.bill_type,
+        bib.create_time,
+        bib.create_by_name,
+        pib.pd_id as billId,
+        bibr.bill_id as secondLevelBillId,
+        pib.pd_code as billCode,
+        pib.pd_cn_name as billCnName,
+        pib.pd_en_name as billEnName,
+        sku.sku_pd_code as secondLevelBillCode
+        from biz_import_batch_record bibr
+        left join biz_import_batch bib on bibr.batch_id = bib.batch_id
+        left join pd_info_sku sku on sku.sku_pd_id = bibr.bill_id
+        inner join pd_info_spu pib on pib.pd_id = coalesce(sku.pd_id, bibr.bill_id)
+        <where>
+            bib.bill_type = #{condition.billType} and bib.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (pib.pd_cn_name like concat('%',#{condition.keyword},'%')
+                or pib.pd_en_name like concat('%',#{condition.keyword},'%')
+                or pib.pd_code like concat('%',#{condition.keyword},'%'))
+            </if>
+            <if test="condition.batchNos != null and condition.batchNos.size() > 0">
+                and bib.batch_no in
+                <foreach collection="condition.batchNos" item="batchNo" separator="," open="(" close=")">
+                    #{batchNo}
+                </foreach>
+            </if>
+        </where>
+        order by bib.create_time desc, pib.pd_code desc
+    </select>
+
+    <!--获取导入供应商数据列表-->
+    <select id="getImportSupData" resultType="com.huake.erp.common.vo.BizInitialDataVo">
+        select
+        bib.batch_id,
+        bib.batch_no,
+        bib.bill_type,
+        bib.create_time,
+        bib.create_by_name,
+        bibr.bill_id,
+        c.supplier_code as billCode,
+        c.supplier_name as billCnName
+        from biz_import_batch_record bibr
+        left join biz_import_batch bib on bibr.batch_id = bib.batch_id
+        inner join bp_supplier_archives_base c on c.supplier_id = bibr.bill_id
+        <where>
+            bib.bill_type = #{condition.billType} and bib.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (c.supplier_code like concat('%',#{condition.keyword},'%')
+                or c.supplier_name like concat('%',#{condition.keyword},'%'))
+            </if>
+            <if test="condition.batchNos != null and condition.batchNos.size() > 0">
+                and bib.batch_no in
+                <foreach collection="condition.batchNos" item="batchNo" separator="," open="(" close=")">
+                    #{batchNo}
+                </foreach>
+            </if>
+        </where>
+        order by bib.create_time desc
+    </select>
+
+    <!--获取导入客户数据列表-->
+    <select id="getImportCrmData" resultType="com.huake.erp.common.vo.BizInitialDataVo">
+        select
+        bib.batch_id,
+        bib.batch_no,
+        bib.bill_type,
+        bib.create_time,
+        bib.create_by_name,
+        bibr.bill_id,
+        c.customer_code as billCode,
+        c.customer_name as billCnName
+        from biz_import_batch_record bibr
+        left join biz_import_batch bib on bibr.batch_id = bib.batch_id
+        inner join crm_customer_base c on c.customer_id = bibr.bill_id
+        <where>
+            bib.bill_type = #{condition.billType} and bib.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (c.customer_code like concat('%',#{condition.keyword},'%')
+                or c.customer_name like concat('%',#{condition.keyword},'%'))
+            </if>
+            <if test="condition.batchNos != null and condition.batchNos.size() > 0">
+                and bib.batch_no in
+                <foreach collection="condition.batchNos" item="batchNo" separator="," open="(" close=")">
+                    #{batchNo}
+                </foreach>
+            </if>
+        </where>
+        order by bib.create_time desc
+    </select>
+
+
+    <!--获取导入库存数据列表：旧睿贝导入批次走 wms_inv_ibd_record 关联，久火期初导入批次走行记录表，UNION 新旧兼容-->
+    <sql id="importInvDataConditions">
+        <if test="condition.billIds != null and condition.billIds.size() > 0">
+            and a.bill_id in
+            <foreach collection="condition.billIds" item="billId" separator="," open="(" close=")">
+                #{billId}
+            </foreach>
+        </if>
+        <if test="condition.keyword != null and condition.keyword != ''">
+            and (pb.pd_code like concat('%',#{condition.keyword},'%')
+            or pb.pd_cn_name like concat('%',#{condition.keyword},'%')
+            or wh.warehouse_name like concat('%',#{condition.keyword},'%')
+            )
+        </if>
+        <if test="condition.batchNos != null and condition.batchNos.size() > 0">
+            and b.batch_no in
+            <foreach collection="condition.batchNos" item="batchNo" separator="," open="(" close=")">
+                #{batchNo}
+            </foreach>
+        </if>
+    </sql>
+
+    <select id="getImportInvData" resultType="com.huake.erp.common.vo.BizInitialDataVo">
+        select * from (
+            select
+            a.bill_id as billId,
+            b.batch_id,
+            b.batch_no,
+            b.bill_type,
+            b.create_time,
+            b.create_by_name,
+            pb.pd_code as billCode,
+            pb.pd_cn_name as billCnName,
+            wiir.operate_count as invCount,
+            wh.warehouse_name as wareHouseName,
+            sku.sku_pd_code as secondLevelBillCode
+            from biz_import_batch_record a
+            left join biz_import_batch b on a.batch_id = b.batch_id
+            left join wms_inv_ibd_record wiir on a.bill_id = wiir.ibd_id
+            left join wms_inv_base inv on wiir.inv_id = inv.inv_id
+            LEFT JOIN pd_info_spu pb ON pb.pd_id = inv.pd_id
+            left join pd_info_sku sku on inv.sku_pd_id = sku.sku_pd_id
+            LEFT JOIN sys_warehouse wh ON wh.warehouse_id = inv.warehouse_id
+            where b.bill_type = #{condition.billType} and b.org_id = #{condition.orgId}
+            and b.delete_flag = 0
+            and inv.source_type = 2
+            <include refid="importInvDataConditions"/>
+            group by a.record_id
+            union all
+            select
+            a.bill_id as billId,
+            b.batch_id,
+            b.batch_no,
+            b.bill_type,
+            b.create_time,
+            b.create_by_name,
+            pb.pd_code as billCode,
+            pb.pd_cn_name as billCnName,
+            r.import_quantity as invCount,
+            wh.warehouse_name as wareHouseName,
+            sku.sku_pd_code as secondLevelBillCode
+            from biz_import_batch_record a
+            left join biz_import_batch b on a.batch_id = b.batch_id
+            inner join wms_initial_import_record r on r.batch_id = a.batch_id and r.line_seq = a.bill_id
+            and r.org_id = b.org_id and r.delete_flag = 0
+            LEFT JOIN pd_info_spu pb ON pb.pd_id = r.pd_id
+            left join pd_info_sku sku on r.sku_pd_id = sku.sku_pd_id
+            LEFT JOIN sys_warehouse wh ON wh.warehouse_id = r.warehouse_id
+            where b.bill_type = #{condition.billType} and b.org_id = #{condition.orgId}
+            and b.delete_flag = 0
+            <include refid="importInvDataConditions"/>
+            group by a.record_id
+        ) t
+        order by t.create_time desc
+    </select>
+
+    <!--获取导入资产档案数据列表-->
+    <select id="getImportAssetData" resultType="com.huake.erp.common.vo.BizInitialDataVo">
+        select
+        bib.batch_id,
+        bib.batch_no,
+        bib.bill_type,
+        bib.create_time,
+        bib.create_by_name,
+        bibr.bill_id,
+        ai.bill_code as billCode,
+        ai.asset_name as billCnName
+        from biz_import_batch_record bibr
+        left join biz_import_batch bib on bibr.batch_id = bib.batch_id
+        inner join asset_info ai on ai.asset_id = bibr.bill_id
+        <where>
+            bib.bill_type = #{condition.billType} and bib.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (ai.bill_code like concat('%',#{condition.keyword},'%')
+                or ai.asset_name like concat('%',#{condition.keyword},'%'))
+            </if>
+            <if test="condition.batchNos != null and condition.batchNos.size() > 0">
+                and bib.batch_no in
+                <foreach collection="condition.batchNos" item="batchNo" separator="," open="(" close=")">
+                    #{batchNo}
+                </foreach>
+            </if>
+        </where>
+        order by bib.create_time desc
+    </select>
+    <select id="selectRecordListByBatchIds" resultType="com.huake.erp.common.entity.BizImportBatchRecord">
+        select record_id, batch_id, bill_id from biz_import_batch_record
+        <where>
+            <choose>
+                <when test="batchIds != null and batchIds.size() > 0">
+                    batch_id in
+                    <foreach collection="batchIds" item="batchId" separator="," open="(" close=")">
+                        #{batchId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    false
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+    <insert id="savaOne">
+        insert into biz_import_batch
+        (batch_id,
+         batch_no,
+         bill_type,
+         bill_count,
+         create_time,
+         create_by,
+         create_by_name,
+         org_id,
+         tenant_id,
+         delete_flag)
+        values (#{i.batchId},
+                #{i.batchNo},
+                #{i.billType},
+                #{i.billCount},
+                #{i.createTime},
+                #{i.createBy},
+                #{i.createByName},
+                #{i.orgId},
+                #{i.tenantId},
+                #{i.deleteFlag})
+
+    </insert>
+
+    <!-- 货物报关单导入记录分页（三类业务类型；数据权限 @DataScope 按 b.create_by 锚定导入人）。
+         列表展示全部批次（含已删除 delete_flag=1，前端按 deleteFlag 展示"是否删除"）；
+         bill_count=导入数据量（实际导入成功的数据量：批量=成功行数/单一=成功excel数/原件=成功原件数） -->
+    <select id="selectTaxRefundCustomsGoodsBatchPage" resultType="com.huake.erp.common.entity.BizImportBatch">
+        SELECT b.batch_id,
+               b.batch_no,
+               b.bill_type,
+               b.bill_count,
+               b.delete_flag,
+               b.create_by,
+               b.create_by_name,
+               b.create_time
+        FROM biz_import_batch b
+        WHERE b.bill_type IN
+        <foreach collection="billTypes" item="bt" open="(" separator="," close=")">#{bt}</foreach>
+        and b.org_id = #{orgId} ${paramVo.params.dataScope}
+        ORDER BY b.create_time DESC
+    </select>
+</mapper>

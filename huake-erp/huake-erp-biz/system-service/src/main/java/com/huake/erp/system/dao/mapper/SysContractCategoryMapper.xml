@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysContractCategoryMapper">
+
+    <!-- 根据分类id集合查询子分类的个数 -->
+    <select id="countChildByIds" resultType="java.lang.Long">
+        SELECT count(1)
+        FROM sys_contract_category
+        WHERE delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+          AND parent_id IN
+        <foreach collection="categoryIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <!-- 根据分类id集合查询关联合同的个数 -->
+    <select id="countContractByCategoryIds" resultType="java.lang.Long">
+        SELECT count(1)
+        FROM sys_contract_category_relation r
+                 INNER JOIN sys_contract c ON r.contract_id = c.contract_id
+        WHERE r.category_id IN
+        <foreach collection="categoryIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+                 AND c.delete_flag IN (${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}, ${@com.huake.erp.model.base.enums.NormalDeleteEnum@DELETED.key})
+    </select>
+
+    <!-- 合同分类分页：主表 c，左联父分类 p -->
+    <select id="selectCategoryPage" resultType="com.huake.erp.model.system.vo.resp.ContractCategoryRespVo">
+        WITH RECURSIVE category_tree AS (
+        <!-- 第一步：找到指定 parentId 的节点（作为根节点） -->
+        SELECT category_id, tenant_id, category_cn_name, category_en_name
+            FROM sys_contract_category
+            WHERE delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+              AND org_id = #{reqVo.orgId} and is_init = 0
+              AND contract_type = #{reqVo.contractType}
+              <if test="reqVo.parentId != null and reqVo.parentId != 0">
+                  AND category_id = #{reqVo.parentId}
+              </if>
+            UNION ALL
+        <!-- 第二步：递归查询所有子节点 -->
+        SELECT child.category_id, child.tenant_id, child.category_cn_name, child.category_en_name
+            FROM sys_contract_category child
+            INNER JOIN category_tree parent ON child.parent_id = parent.category_id
+            WHERE child.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} and child.is_init = 0
+        )
+        SELECT
+            c.category_id,
+            c.category_code,
+            c.category_cn_name,
+            c.category_en_name,
+            c.parent_id,
+            c.contract_type,
+            c.sort,
+            c.is_init AS init_data,
+              c.is_enabled AS enabled,
+            c.remarks,
+            su.real_name as create_name,
+            c.create_by,
+            c.create_time,
+            CASE
+                WHEN c.parent_id = 0 THEN '合同目录'
+                ELSE p.category_cn_name
+            END AS parent_category_cn_name,
+
+            CASE
+                WHEN c.parent_id = 0 THEN 'Contract Category'
+                ELSE p.category_en_name
+            END AS parent_category_en_name
+        FROM sys_contract_category c
+        LEFT JOIN sys_contract_category p ON p.category_id = c.parent_id AND p.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+        LEFT JOIN sys_user su ON c.create_by = su.user_id
+        WHERE c.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key} and c.is_init = 0
+          AND c.org_id = #{reqVo.orgId}
+          AND c.contract_type = #{reqVo.contractType}
+        <!-- 关键：只查询递归树中的节点 -->
+        <if test="reqVo.parentId != null">
+              AND c.category_id IN (SELECT category_id FROM category_tree)
+          </if>
+        ORDER BY c.create_time DESC
+    </select>
+
+    <select id="getTreeDepth" resultType="com.huake.erp.model.system.vo.resp.ContractCategoryTreeDepthVo">
+        SELECT max(temp.lvl) AS treeDepth, group_concat(temp.category_id) AS childIds
+        FROM (WITH RECURSIVE region_temp AS
+                                 (SELECT 1 AS lvl, parent_id, category_id
+                                  FROM sys_contract_category
+                                  WHERE delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+                                    AND contract_type = #{contractType}
+                                    AND org_id = #{orgId}
+                                    AND category_id = #{categoryId}
+                                  UNION ALL
+                                  SELECT lvl + 1, bc.parent_id, bc.category_id
+                                  FROM sys_contract_category bc
+                                           JOIN region_temp c ON bc.parent_id = c.category_id AND bc.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+                                      AND bc.contract_type = #{contractType}
+                                      AND bc.org_id = #{orgId})
+              SELECT *
+              FROM region_temp) temp
+    </select>
+
+    <select id="getNodeDepth" resultType="java.lang.Integer">
+        SELECT ifnull(max(temp.lvl), 0) AS nodeDepth
+        FROM (WITH RECURSIVE region_temp AS
+                                 (SELECT 1 AS lvl, parent_id, category_id
+                                  FROM sys_contract_category
+                                  WHERE delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+                                    AND contract_type = #{contractType}
+                                    AND org_id = #{orgId}
+                                    AND category_id = #{categoryId}
+                                  UNION ALL
+                                  SELECT lvl + 1, bc.parent_id, bc.category_id
+                                  FROM sys_contract_category bc
+                                           JOIN region_temp c ON bc.category_id = c.parent_id AND bc.delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+                                      AND bc.contract_type = #{contractType}
+                                      AND bc.org_id = #{orgId})
+              SELECT *
+              FROM region_temp) temp
+    </select>
+
+    <!--查询预置的未分组分类-->
+    <select id="getOrgNonGroupedCategory" resultType="com.huake.erp.model.system.entity.SysContractCategory">
+        select *
+        from sys_contract_category
+        where delete_flag = ${@com.huake.erp.model.base.enums.NormalDeleteEnum@NORMAL.key}
+          and is_init = 1
+          and org_id = #{orgId}
+          and contract_type = #{contractType} limit 1
+    </select>
+
+</mapper>

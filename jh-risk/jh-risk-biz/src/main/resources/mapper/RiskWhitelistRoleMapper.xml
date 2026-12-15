@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskWhitelistRoleMapper">
+
+    <!--  查询指定角色集合在组织下启用中的豁免模块ID（含 0=全部模块），供风控判定用  -->
+    <select id="selectEnabledModuleIdsByRoles" resultType="java.lang.Long">
+        SELECT module_id
+        FROM risk_whitelist_role
+        WHERE delete_flag = 0
+          AND status = 1
+          AND org_id = #{orgId}
+        <if test="roleIds != null and roleIds.size() > 0">
+            AND role_id IN
+            <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">#{roleId}</foreach>
+        </if>
+    </select>
+
+    <!--  查询组织下所有启用中的角色白名单（角色/模块关系、备注，供管理页展示）  -->
+    <select id="selectEnabledByOrgId" resultType="com.huake.erp.risk.model.entity.RiskWhitelistRole">
+        SELECT
+        whitelist_id AS whitelistId,
+        role_id AS roleId,
+        module_id AS moduleId,
+        status AS status,
+        remarks AS remarks,
+        org_id AS orgId,
+        tenant_id AS tenantId
+        FROM risk_whitelist_role
+        WHERE delete_flag = 0
+          AND status = 1
+        <if test="orgId != null">
+            AND org_id = #{orgId}
+        </if>
+        ORDER BY role_id, module_id
+    </select>
+
+    <!--  查询组织下全部角色白名单明细（关联角色名 sys_role、模块名 risk_module，供管理页聚合展示）  -->
+    <select id="selectRoleWhitelistRows" resultType="com.huake.erp.risk.model.vo.resp.RiskWhitelistRoleRespVo">
+        SELECT wr.whitelist_id AS whitelistId,
+               wr.role_id AS roleId,
+               IFNULL(sr.role_name, '') AS roleName,
+               wr.module_id AS moduleId,
+               wr.status AS status,
+               wr.remarks AS remarks,
+               NULLIF(rm.module_name, '') AS moduleName
+        FROM risk_whitelist_role wr
+                 LEFT JOIN ${erp_db}.sys_role sr
+                           ON sr.role_id = wr.role_id AND sr.delete_flag = 0
+                 LEFT JOIN risk_module rm
+                           ON rm.module_id = wr.module_id AND rm.delete_flag = 0
+        WHERE wr.delete_flag = 0
+          AND wr.org_id = #{orgId}
+        ORDER BY wr.role_id, wr.module_id
+    </select>
+
+    <!--  按组织+角色物理删除（批量保存整体替换前调用，避免唯一索引撞键）  -->
+    <delete id="physicalDeleteByRoleId">
+        DELETE FROM risk_whitelist_role WHERE org_id = #{orgId} AND role_id = #{roleId}
+    </delete>
+
+</mapper>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysDingTalkDepartmentMapper">
+
+    <insert id="batchUpsert">
+        INSERT INTO sys_dingtalk_department
+        (id, ding_org_id, ding_dept_id, ding_parent_dept_id, dept_name, create_by, create_time,
+         update_by, update_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{item.id}, #{item.dingOrgId}, #{item.dingDeptId}, #{item.dingParentDeptId}, #{item.deptName},
+             #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            ding_org_id = VALUES(ding_org_id),
+            ding_parent_dept_id = VALUES(ding_parent_dept_id),
+            dept_name = VALUES(dept_name),
+            update_by = VALUES(update_by),
+            update_time = VALUES(update_time)
+    </insert>
+
+    <select id="selectByScope" resultType="com.huake.erp.user.entity.SysDingTalkDepartment">
+        SELECT * FROM sys_dingtalk_department
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+    </select>
+
+    <select id="selectMissingIds" resultType="java.lang.Long">
+        SELECT id FROM sys_dingtalk_department
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+        <if test="dingDeptIds != null and dingDeptIds.size() > 0">
+            AND ding_dept_id NOT IN
+            <foreach collection="dingDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+    </select>
+
+    <delete id="deleteByIdsInScope">
+        DELETE FROM sys_dingtalk_department
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+          AND id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <delete id="deleteAllByOrg">
+        DELETE FROM sys_dingtalk_department
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND ding_org_id = #{dingOrgId}
+    </delete>
+</mapper>

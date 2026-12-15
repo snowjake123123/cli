@@ -1,0 +1,582 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpArchivesChatMapper">
+
+    <select id="supplierPage" resultType="com.huake.erp.bp.vo.resp.BpArchivesChatPageVo">
+        SELECT DISTINCT bsab.supplier_id      AS id,
+                bsab.supplier_code    AS code,
+                bsab.supplier_name    AS name,
+                bsab.supplier_short_name   AS short_name,
+                COALESCE(MIN(
+                    CASE
+                        <if test="reqVo.chatContactId != null">
+                            WHEN acr.chat_contact_id = #{reqVo.chatContactId} AND acr.is_primary_whatsapp = 1 THEN 0
+                            WHEN acr.chat_contact_id = #{reqVo.chatContactId} THEN 1
+                        </if>
+                        ELSE 2
+                    END
+                ), 2) AS relationStatus
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_category_correlation bcc ON bsab.supplier_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        LEFT JOIN archive_chat_relation acr on acr.bill_id = bsab.supplier_id
+        WHERE bsab.delete_flag = 0
+        <if test="reqVo.keyword == null or reqVo.keyword == ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.changeUserIds != null and reqVo.changeUserIds.size() > 0">
+            AND EXISTS (
+            SELECT 1
+            FROM bp_charge_user bcu_check
+            WHERE bcu_check.obj_id = bsab.supplier_id
+            AND bcu_check.user_id IN
+            <foreach collection="reqVo.changeUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.changeUserIsNull != null and reqVo.changeUserIsNull == true">
+                OR bcu_check.user_id IS NULL
+            </if>
+            )
+        </if>
+        <if test="reqVo.supplierType != null">
+            and bsab.supplier_type =#{reqVo.supplierType}
+        </if>
+        <if test="reqVo.orgId != null">
+            AND bsab.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bsab.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bsab.supplier_code  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bsab.supplier_name  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bsab.supplier_short_name  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                WHERE sc.module_id = bsab.supplier_id
+                AND (
+                sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+                WHERE sc.module_id = bsab.supplier_id
+                -- 用 IN 一次性匹配三种联系方式类型
+                AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            ))
+        </if>
+        GROUP BY bsab.supplier_id, bsab.supplier_code, bsab.supplier_name, bsab.supplier_short_name
+        ORDER BY relationStatus ASC, bsab.create_time DESC;
+    </select>
+
+    <select id="supplierChangeUserFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT
+        bcu2.user_id AS userId,
+        su.real_name AS realName
+        FROM
+            (SELECT DISTINCT bsab.supplier_id
+            FROM bp_supplier_archives_base bsab
+            INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+            LEFT JOIN archive_chat_relation acr ON acr.bill_id = bsab.supplier_id
+        WHERE bsab.delete_flag = 0
+            <if test="reqVo.supplierType != null">
+                AND bsab.supplier_type = #{reqVo.supplierType}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND bsab.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.status != null">
+                AND bsab.status = #{reqVo.status}
+            </if>
+            <if test="(reqVo.keyword == null or reqVo.keyword == '') and reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+                 ${reqVo.params.dataScope}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                bsab.supplier_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bsab.supplier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bsab.supplier_short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                WHERE sc.module_id = bsab.supplier_id
+                AND (
+                sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+                )
+                OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+                WHERE sc.module_id = bsab.supplier_id
+                AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+                )
+            </if>
+            ) AS qualified_suppliers
+        INNER JOIN bp_charge_user bcu2 ON qualified_suppliers.supplier_id = bcu2.obj_id
+        LEFT JOIN sys_user su ON bcu2.user_id = su.user_id
+        <where>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                 su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        -- 排序：保证结果稳定
+        ORDER BY bcu2.user_id ASC;
+    </select>
+
+
+    <select id="supplierCategoryFunnel" resultType="com.huake.erp.bp.entity.BpCategory">
+        SELECT DISTINCT
+            bcc.category_id as categoryId,
+            bc.category_name as categoryName
+        FROM
+        (SELECT DISTINCT bsab.supplier_id
+        FROM bp_supplier_archives_base bsab
+        INNER JOIN bp_charge_user bcu ON bsab.supplier_id = bcu.obj_id
+        LEFT JOIN archive_chat_relation acr ON acr.bill_id = bsab.supplier_id
+        WHERE bsab.delete_flag = 0
+        <if test="reqVo.supplierType != null">
+            AND bsab.supplier_type = #{reqVo.supplierType}
+        </if>
+        <if test="reqVo.orgId != null">
+            AND bsab.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bsab.status = #{reqVo.status}
+        </if>
+        <if test="(reqVo.keyword == null or reqVo.keyword == '') and reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+                bsab.supplier_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bsab.supplier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bsab.supplier_short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                WHERE sc.module_id = bsab.supplier_id
+                AND (
+                sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+                WHERE sc.module_id = bsab.supplier_id
+                AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            )
+        </if>
+        ) AS qualified_suppliers
+        INNER JOIN bp_category_correlation bcc ON qualified_suppliers.supplier_id = bcc.obj_id AND obj_type = 0
+        LEFT JOIN bp_category bc on bc.category_id = bcc.category_id
+        <where>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                 bc.category_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY bc.category_id ASC;
+    </select>
+
+
+    <select id="carrierPage" resultType="com.huake.erp.bp.vo.resp.BpArchivesChatPageVo">
+        SELECT DISTINCT bcab.carrier_id      AS id,
+        bcab.carrier_code    AS code,
+        bcab.carrier_name    AS name,
+        bcab.carrier_short_name   AS short_name,
+        COALESCE(MIN(
+            CASE
+                <if test="reqVo.chatContactId != null">
+                    WHEN acr.chat_contact_id = #{reqVo.chatContactId} AND acr.is_primary_whatsapp = 1 THEN 0
+                    WHEN acr.chat_contact_id = #{reqVo.chatContactId} THEN 1
+                </if>
+                ELSE 2
+            END
+        ), 2) AS relationStatus
+        FROM bp_carrier_archives_base bcab
+        INNER JOIN bp_category_correlation bcc ON bcab.carrier_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bcab.carrier_id = bcu.obj_id
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        LEFT JOIN archive_chat_relation acr on acr.bill_id = bcab.carrier_id
+        WHERE bcab.delete_flag = 0
+        <if test="reqVo.keyword == null or reqVo.keyword == ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.changeUserIds != null and reqVo.changeUserIds.size() > 0">
+            AND EXISTS (
+            SELECT 1
+            FROM bp_charge_user bcu_check
+            WHERE bcu_check.obj_id = bcab.carrier_id  <!-- 关联同一个承运商 -->
+            AND bcu_check.user_id IN
+            <foreach collection="reqVo.changeUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <!-- 保留“无分管人”的逻辑（如需） -->
+            <if test="reqVo.changeUserIsNull != null and reqVo.changeUserIsNull == true">
+                OR bcu_check.user_id IS NULL
+            </if>
+            )
+        </if>
+        <if test="reqVo.orgId != null">
+            AND bcab.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bcab.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bcab.carrier_code  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bcab.carrier_name  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bcab.carrier_short_name  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            WHERE sc.module_id = bcab.carrier_id
+            AND (
+            sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+            WHERE sc.module_id = bcab.carrier_id
+            -- 用 IN 一次性匹配三种联系方式类型
+            AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+            AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            ))
+        </if>
+        GROUP BY bcab.carrier_id, bcab.carrier_code, bcab.carrier_name, bcab.carrier_short_name
+        ORDER BY relationStatus ASC, bcab.create_time DESC;
+    </select>
+
+    <select id="carrierChangeUserFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT
+        bcu2.user_id AS userId,
+        su.real_name AS realName
+        FROM
+        (SELECT DISTINCT bcab.carrier_id
+        FROM bp_carrier_archives_base bcab
+        INNER JOIN bp_charge_user bcu ON bcab.carrier_id = bcu.obj_id
+        LEFT JOIN archive_chat_relation acr ON acr.bill_id = bcab.carrier_id
+        WHERE bcab.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bcab.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bcab.status = #{reqVo.status}
+        </if>
+        <if test="(reqVo.keyword == null or reqVo.keyword == '') and reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            bcab.carrier_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bcab.carrier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bcab.carrier_short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                WHERE sc.module_id = bcab.carrier_id
+                AND (
+                sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM sys_contact sc
+                INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+                WHERE sc.module_id = bcab.carrier_id
+                AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            )
+        </if>
+        ) AS qualified_carriers
+        INNER JOIN bp_charge_user bcu2 ON qualified_carriers.carrier_id = bcu2.obj_id
+        LEFT JOIN sys_user su ON bcu2.user_id = su.user_id
+        <where>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+             su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        -- 排序：保证结果稳定
+        ORDER BY bcu2.user_id ASC;
+    </select>
+
+
+    <select id="carrierCategoryFunnel" resultType="com.huake.erp.bp.entity.BpCategory">
+        SELECT DISTINCT
+        bcc.category_id as categoryId,
+        bc.category_name as categoryName
+        FROM
+        (SELECT DISTINCT bacb.carrier_id
+        FROM bp_carrier_archives_base bacb
+        INNER JOIN bp_charge_user bcu ON bacb.carrier_id = bcu.obj_id
+        LEFT JOIN archive_chat_relation acr ON acr.bill_id = bacb.carrier_id
+        WHERE bacb.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bacb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bacb.status = #{reqVo.status}
+        </if>
+        <if test="(reqVo.keyword == null or reqVo.keyword == '') and reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            bacb.carrier_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bacb.carrier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bacb.carrier_short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            WHERE sc.module_id = bacb.carrier_id
+            AND (
+            sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+            WHERE sc.module_id = bacb.carrier_id
+            AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+            AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+        </if>
+        ) AS qualified_carriers
+        INNER JOIN bp_category_correlation bcc ON qualified_carriers.carrier_id = bcc.obj_id AND obj_type = 1
+        LEFT JOIN bp_category bc on bc.category_id = bcc.category_id
+        <where>
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+             bc.category_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        </where>
+        ORDER BY bc.category_id ASC;
+    </select>
+
+
+    <select id="dealingsPage" resultType="com.huake.erp.bp.vo.resp.BpArchivesChatPageVo">
+        SELECT DISTINCT bdcb.dealings_id      AS id,
+        bdcb.dealings_code    AS code,
+        bdcb.dealings_name    AS name,
+        bdcb.dealings_short_name   AS short_name,
+        COALESCE(MIN(
+            CASE
+                <if test="reqVo.chatContactId != null">
+                    WHEN acr.chat_contact_id = #{reqVo.chatContactId} AND acr.is_primary_whatsapp = 1 THEN 0
+                    WHEN acr.chat_contact_id = #{reqVo.chatContactId} THEN 1
+                </if>
+                ELSE 2
+            END
+        ), 2) AS relationStatus
+        FROM bp_dealings_company_base bdcb
+        INNER JOIN bp_category_correlation bcc ON bdcb.dealings_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bdcb.dealings_id = bcu.obj_id
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        LEFT JOIN archive_chat_relation acr on acr.bill_id = bdcb.dealings_id
+        WHERE bdcb.delete_flag = 0
+        <if test="reqVo.keyword == null or reqVo.keyword == ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.changeUserIds != null and reqVo.changeUserIds.size() > 0">
+            AND EXISTS (
+            SELECT 1
+            FROM bp_charge_user bcu_check
+            WHERE bcu_check.obj_id = bdcb.dealings_id
+            AND bcu_check.user_id IN
+            <foreach collection="reqVo.changeUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <if test="reqVo.changeUserIsNull != null and reqVo.changeUserIsNull == true">
+                OR bcu_check.user_id IS NULL
+            </if>
+            )
+        </if>
+        <if test="reqVo.orgId != null">
+            AND bdcb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bdcb.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bdcb.dealings_code  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_name  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_short_name  LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            WHERE sc.module_id = bdcb.dealings_id
+            AND (
+            sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+            WHERE sc.module_id = bdcb.dealings_id
+            AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+            AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            ))
+        </if>
+        GROUP BY bdcb.dealings_id, bdcb.dealings_code, bdcb.dealings_name, bdcb.dealings_short_name
+        ORDER BY relationStatus ASC, bdcb.create_time DESC;
+    </select>
+
+    <select id="dealingsChangeUserFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT
+        bcu2.user_id AS userId,
+        su.real_name AS realName
+        FROM
+        (SELECT DISTINCT bdcb.dealings_id
+        FROM bp_dealings_company_base bdcb
+        INNER JOIN bp_charge_user bcu ON bdcb.dealings_id = bcu.obj_id
+        LEFT JOIN archive_chat_relation acr ON acr.bill_id = bdcb.dealings_id
+        WHERE bdcb.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bdcb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bdcb.status = #{reqVo.status}
+        </if>
+        <if test="(reqVo.keyword == null or reqVo.keyword == '') and reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            bdcb.dealings_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            WHERE sc.module_id = bdcb.dealings_id
+            AND (
+            sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+            WHERE sc.module_id = bdcb.dealings_id
+            AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+            AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+        </if>
+        ) AS qualified_dealings
+        INNER JOIN bp_charge_user bcu2 ON qualified_dealings.dealings_id = bcu2.obj_id
+        LEFT JOIN sys_user su ON bcu2.user_id = su.user_id
+        <where>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY bcu2.user_id ASC;
+    </select>
+
+
+    <select id="dealingsCategoryFunnel" resultType="com.huake.erp.bp.entity.BpCategory">
+        SELECT DISTINCT
+        bcc.category_id as categoryId,
+        bc.category_name as categoryName
+        FROM
+        (SELECT DISTINCT bdcb.dealings_id
+        FROM bp_dealings_company_base bdcb
+        INNER JOIN bp_charge_user bcu ON bdcb.dealings_id = bcu.obj_id
+        LEFT JOIN archive_chat_relation acr ON acr.bill_id = bdcb.dealings_id
+        WHERE bdcb.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bdcb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bdcb.status = #{reqVo.status}
+        </if>
+        <if test="(reqVo.keyword == null or reqVo.keyword == '') and reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            bdcb.dealings_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            WHERE sc.module_id = bdcb.dealings_id
+            AND (
+            sc.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.common_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.alternative_mail LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+            OR EXISTS (
+            SELECT 1
+            FROM sys_contact sc
+            INNER JOIN contact_type_filed_value ctfv ON ctfv.contact_id = sc.contact_id
+            WHERE sc.module_id = bdcb.dealings_id
+            AND ctfv.contact_type_code IN ('PHONE', 'WECHAT', 'WHATSAPP')
+            AND ctfv.value LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+        </if>
+        ) AS qualified_dealings
+        INNER JOIN bp_category_correlation bcc ON qualified_dealings.dealings_id = bcc.obj_id AND obj_type = 2
+        LEFT JOIN bp_category bc on bc.category_id = bcc.category_id
+        <where>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                bc.category_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY bc.category_id ASC;
+    </select>
+
+</mapper>

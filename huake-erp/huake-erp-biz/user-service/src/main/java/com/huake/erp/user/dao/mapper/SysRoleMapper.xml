@@ -1,0 +1,357 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysRoleMapper">
+
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.user.vo.resp.SysRoleVo">
+        <id property="roleId" column="role_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="roleName" column="role_name" jdbcType="VARCHAR"/>
+        <result property="roleCode" column="role_code" jdbcType="VARCHAR"/>
+        <result property="orgName" column="org_name" jdbcType="VARCHAR"/>
+        <result property="roleType" column="role_type" jdbcType="INTEGER"/>
+        <result property="buildInRoleId" column="build_in_role_id" jdbcType="INTEGER"/>
+        <result property="buildInRoleName" column="buildInRoleName" jdbcType="INTEGER"/>
+        <result property="dataScopeType" column="data_scope_type" jdbcType="INTEGER"/>
+        <result property="roleStatus" column="role_status" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="updateName" column="update_name" jdbcType="VARCHAR"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <collection property="deptList" column="d_dept_id" ofType="com.huake.erp.model.base.vo.DeptIdName">
+            <id column="d_dept_id" property="deptId"/>
+            <result column="d_dept_name" property="deptName"/>
+        </collection>
+    </resultMap>
+    <insert id="batchInsertRole">
+        insert into sys_role(role_id, role_name, role_code, role_type, build_in_role_id, delete_flag, role_status,
+        remarks, create_by, create_time, update_by, update_time, org_id, tenant_id)
+        values
+        <foreach collection="roleList" item="item" separator=",">
+            (#{item.roleId}, #{item.roleName}, #{item.roleCode}, #{item.roleType}, #{item.buildInRoleId},
+            #{item.deleteFlag}, #{item.roleStatus}, #{item.remarks}, #{item.createBy}, #{item.createTime},
+            #{item.updateBy}, #{item.updateTime}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+    <!-- 根据ID列表查询角色详情 -->
+    <select id="listRoleByIds" resultMap="BaseResultVOMap">
+        <include refid="RoleUserOrgPermission"/>
+        WHERE r.role_id IN
+        <foreach collection="roleIds" item="roleId" separator="," open="(" close=")">
+            #{roleId}
+        </foreach>
+        ORDER BY r.role_status, r.create_time DESC
+    </select>
+    <!-- 先查询角色ID的SQL -->
+    <select id="pageRoleIds" resultType="java.lang.Long">
+        SELECT DISTINCT r.role_id
+        FROM sys_role r
+        LEFT JOIN sys_role_dept srd ON srd.role_id = r.role_id AND srd.org_id = r.org_id
+        LEFT JOIN sys_dept sd ON sd.dept_id = srd.dept_id AND sd.org_id = r.org_id
+        LEFT JOIN sys_role_data_permission rp ON rp.role_id = r.role_id
+        WHERE r.tenant_id = #{req.tenantId}
+        AND r.role_type != 0
+        AND r.delete_flag = 0
+        AND r.role_name != '注册角色'
+        AND r.role_name != '试用角色'
+        <if test="req.roleStatusList != null and req.roleStatusList.size() > 0">
+            AND r.role_status IN
+            <foreach collection="req.roleStatusList" item="roleStatus" separator="," open="(" close=")">
+                #{roleStatus}
+            </foreach>
+        </if>
+        <if test="req.orgIdList != null and req.orgIdList.size() > 0">
+            AND r.org_id IN
+            <foreach collection="req.orgIdList" item="orgId" separator="," open="(" close=")">
+                #{orgId}
+            </foreach>
+        </if>
+        <if test="req.deptId != null and req.deptId != ''">
+            AND r.role_id IN (
+            SELECT DISTINCT srd2.role_id
+            FROM sys_role_dept srd2
+            WHERE srd2.dept_id IN (
+            WITH RECURSIVE region_temp AS (
+            SELECT dept_id
+            FROM sys_dept
+            WHERE dept_id = #{req.deptId}
+            AND delete_flag = 0
+            UNION ALL
+            SELECT t.dept_id
+            FROM sys_dept t
+            INNER JOIN region_temp ON region_temp.dept_id = t.parent_id
+            WHERE t.delete_flag = 0
+            )
+            SELECT dept_id FROM region_temp
+            )
+            )
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (
+            r.role_name like CONCAT('%', #{req.keyword}, '%')
+            OR sd.dept_name like CONCAT('%', #{req.keyword}, '%')
+            )
+        </if>
+        <if test="req.dataScopeTypes != null and req.dataScopeTypes.size() > 0">
+            AND (
+            rp.data_scope_type IN
+            <foreach collection="req.dataScopeTypes" item="dataScopeType" separator="," open="(" close=")">
+                #{dataScopeType}
+            </foreach>
+            )
+        </if>
+        ORDER BY r.role_status, r.create_time DESC
+    </select>
+    <sql id="RoleUserOrgPermission">
+        SELECT DISTINCT
+               r.role_id,
+               r.role_name,
+               r.role_code,
+               r.role_type,
+               r.build_in_role_id,
+               sbir.role_name as buildInRoleName,
+               r.delete_flag,
+               r.role_status,
+               r.remarks,
+               r.create_by,
+               CASE
+                   when r.create_by = -1 THEN '系统内置'
+                   when r.create_by = -2 THEN t.admin_name
+                   ELSE u1.real_name
+                   END        as create_name,
+               r.create_time,
+               r.update_by,
+               u2.real_name   AS update_name,
+               r.update_time,
+               r.org_id,
+               o.org_name,
+               r.tenant_id,
+               if(rp.data_scope_type is null, 1, rp.data_scope_type) as data_scope_type,
+               sd.dept_name   as d_dept_name,
+               sd.dept_id     as d_dept_id
+        FROM sys_role r
+                 LEFT JOIN sys_user u1 ON u1.user_id = r.create_by
+                 LEFT JOIN sys_user u2 ON u2.user_id = r.update_by
+                 LEFT JOIN sys_organization o ON o.org_id = r.org_id
+                 left join sys_build_in_role sbir on sbir.role_id = r.build_in_role_id
+                 left join sys_role_data_permission rp on rp.role_id = r.role_id
+                 left join sys_tenant t on t.tenant_id = r.tenant_id
+                 left join sys_role_dept srd on srd.role_id = r.role_id and srd.org_id = r.org_id
+                 left join sys_dept sd on sd.dept_id = srd.dept_id and sd.org_id = r.org_id
+    </sql>
+    <select id="pageRole" resultMap="BaseResultVOMap">
+        <include refid="RoleUserOrgPermission"/>
+        WHERE
+        r.tenant_id = #{req.tenantId}
+        AND r.role_type !=0
+        AND r.delete_flag = 0
+        AND r.role_name != '注册角色'
+        <if test="req.roleStatusList != null and req.roleStatusList.size() > 0">
+            AND r.role_status IN
+            <foreach collection="req.roleStatusList" item="roleStatus" separator="," open="(" close=")">
+                #{roleStatus}
+            </foreach>
+        </if>
+        <if test="req.orgIdList != null and req.orgIdList.size() > 0">
+            AND r.org_id IN
+            <foreach collection="req.orgIdList" item="orgId" separator="," open="(" close=")">
+                #{orgId}
+            </foreach>
+        </if>
+        <if test="req.deptId != null">
+            AND srd.dept_id in
+            (
+            with recursive region_temp as (
+            select sd.dept_id
+            from sys_dept sd
+            inner join sys_role_dept srd on srd.dept_id = sd.dept_id
+            where sd.dept_id = #{req.deptId}
+            and sd.delete_flag = 0
+            union all
+            select t.dept_id
+            from sys_dept t
+            inner join region_temp on region_temp.dept_id = t.parent_id and t.delete_flag = 0)
+            select *
+            from region_temp
+            )
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (
+            r.role_name like CONCAT('%', #{req.keyword}, '%')
+            or sd.dept_name like CONCAT('%', #{req.keyword}, '%')
+            )
+        </if>
+        <if test="req.dataScopeTypes != null and req.dataScopeTypes.size() > 0">
+            AND (rp.data_scope_type IN
+            <foreach collection="req.dataScopeTypes" item="dataScopeType" separator="," open="(" close=")">
+                #{dataScopeType}
+            </foreach>
+        </if>
+        ORDER BY r.role_status, r.create_time DESC
+    </select>
+
+    <select id="getRoleList" resultType="com.huake.erp.user.vo.resp.SysRoleVo">
+        select * from sys_role r
+        WHERE
+        <choose>
+            <when test="roleIdList != null and roleIdList.size() > 0">
+                r.role_id IN
+                <foreach collection="roleIdList" item="roleId" separator="," open="(" close=")">
+                    #{roleId}
+                </foreach>
+            </when>
+            <otherwise>
+                FALSE
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getDetail" resultMap="BaseResultVOMap">
+        <include refid="RoleUserOrgPermission"/>
+        WHERE
+        r.role_id = #{roleId}
+    </select>
+
+
+    <!--逻辑删除角色-->
+    <update id="updateRoleStatus">
+        update sys_role set delete_flag = 1
+        <where>
+            <choose>
+                <when test="roleIds != null and roleIds.size > 0">
+                    role_id in
+                    <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+                        #{roleId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+    <!--启用|禁用角色-->
+    <update id="enableOrDisable">
+        update sys_role set role_status = #{status}
+        <where>
+            <choose>
+                <when test="roleIds != null and roleIds.size > 0">
+                    role_id in
+                    <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+                        #{roleId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+    <select id="getSuperRole" resultType="com.huake.erp.user.entity.SysRole">
+        SELECT role_id,
+        role_name,
+        org_id,
+        role_code,
+        role_type
+        FROM sys_role
+        WHERE delete_flag = 0
+        AND (
+        <if test="orgId !=null">
+            org_id = #{orgId} AND
+        </if>
+        role_type = #{roleType} and tenant_id =#{tenantId})
+    </select>
+
+    <!--查询当前用户组织的未删除且启用的角色列表-->
+    <select id="queryRoleByCurOrgId" resultType="com.huake.erp.user.entity.SysRole">
+        SELECT r.role_id,
+        r.build_in_role_id,
+        r.role_name,
+        r.role_code,
+        r.role_level,
+        r.role_type,
+        r.delete_flag,
+        r.role_status,
+        r.remarks,
+        r.create_by,
+        r.create_time,
+        r.update_by,
+        r.update_time,
+        r.org_id,
+        r.tenant_id
+        FROM sys_role r
+        <if test="role != null and role.deptIds != null and role.deptIds.size() > 0">
+            left join sys_role_dept srd on srd.role_id = r.role_id and srd.org_id = r.org_id
+        </if>
+        <where>
+            r.delete_flag = 0 and r.role_status = 0
+            <if test="orgId != null">
+                and r.org_id = #{orgId}
+            </if>
+            <if test="role != null and role.deptIds != null and role.deptIds.size() > 0">
+                and srd.dept_id in
+                <foreach collection="role.deptIds" item="deptId" separator="," open="(" close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="userCount" resultType="com.huake.erp.model.base.vo.GroupCountVo">
+        SELECT
+        r.role_id id,
+        r.role_name name,
+        count(u.user_id) count
+        FROM sys_role r
+        LEFT JOIN sys_user_role sur ON sur.role_id = r.role_id
+        LEFT JOIN sys_user u ON sur.user_id = u.user_id and u.delete_flag = 0
+        and u.user_status = 0
+        WHERE r.delete_flag = 0 and r.role_status= 0
+        <if test="roleIds != null and roleIds.size() > 0">
+            and r.role_id in
+            <foreach collection="roleIds" item="roleId" separator="," open="(" close=")">
+                #{roleId}
+            </foreach>
+        </if>
+        GROUP BY r.role_id
+    </select>
+
+
+    <select id="getDeptByRoleIds" resultMap="BaseResultVOMap">
+        SELECT r.role_id,
+        sd.dept_id as d_dept_id,
+        sd.dept_name as d_dept_name
+        FROM sys_role r
+        left join sys_role_dept srd on srd.role_id = r.role_id and srd.org_id = r.org_id
+        left join sys_dept sd on sd.dept_id = srd.dept_id and sd.org_id = r.org_id
+        where r.role_id in
+        <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+            #{roleId}
+        </foreach>
+    </select>
+    <select id="getRoleByCode" resultType="com.huake.erp.user.entity.SysRole">
+        SELECT *
+        FROM sys_role
+        WHERE role_code = #{roleCode}
+          and org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and delete_flag = 0
+          and role_status = 0
+    </select>
+    <select id="getAllRoleByIds" resultType="com.huake.erp.user.entity.SysRole">
+        SELECT
+            *
+        FROM sys_role WHERE role_id in
+        <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+            #{roleId}
+        </foreach>
+    </select>
+
+</mapper>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomResignationHandoverOperationLogMapper">
+
+    <sql id="handoverOperationLogColumns">
+        operation_log_id
+        , handover_task_id, org_bind_id, operation_type, operator_type,
+        operator_user_id, operator_user_name, handover_internal_user_id, handover_user_name,
+        takeover_user_summary, before_status, after_status, total_count, success_count,
+        fail_count, pending_count, operation_message, operation_time, delete_flag, tenant_id,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <insert id="insertOperationLog">
+        INSERT INTO wecom_resignation_handover_operation_log
+        (operation_log_id, handover_task_id, org_bind_id, operation_type, operator_type,
+         operator_user_id, operator_user_name, handover_internal_user_id, handover_user_name,
+         takeover_user_summary, before_status, after_status, total_count, success_count,
+         fail_count, pending_count, operation_message, operation_time, delete_flag, tenant_id,
+         create_by, create_time, update_by, update_time)
+        VALUES (#{log.operationLogId}, #{log.handoverTaskId}, #{log.orgBindId},
+                #{log.operationType}, #{log.operatorType}, #{log.operatorUserId},
+                #{log.operatorUserName}, #{log.handoverInternalUserId}, #{log.handoverUserName},
+                #{log.takeoverUserSummary}, #{log.beforeStatus}, #{log.afterStatus},
+                #{log.totalCount}, #{log.successCount}, #{log.failCount}, #{log.pendingCount},
+                #{log.operationMessage}, #{log.operationTime}, #{log.deleteFlag}, #{log.tenantId},
+                #{log.createBy}, #{log.createTime}, #{log.updateBy}, #{log.updateTime})
+    </insert>
+
+    <select id="selectPageByOrgBind" resultType="com.huake.erp.wecom.entity.WecomResignationHandoverOperationLog">
+        SELECT
+        <include refid="handoverOperationLogColumns"/>
+        FROM wecom_resignation_handover_operation_log
+        WHERE org_bind_id = #{req.orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        <if test="req.handoverTaskId != null">
+            AND handover_task_id = #{req.handoverTaskId}
+        </if>
+        <if test="req.startTime != null">
+            AND operation_time &gt;= #{req.startTime}
+        </if>
+        <if test="req.endTime != null">
+            AND operation_time &lt;= #{req.endTime}
+        </if>
+        <if test="req.keyword != null and req.keyword.trim() != ''">
+            AND (
+                operator_user_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR handover_user_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR (#{systemOperatorMatched} = TRUE
+                    AND (operator_user_id = -1 OR operator_type = 2))
+            )
+        </if>
+        ORDER BY operation_time DESC, operation_log_id DESC
+    </select>
+
+</mapper>

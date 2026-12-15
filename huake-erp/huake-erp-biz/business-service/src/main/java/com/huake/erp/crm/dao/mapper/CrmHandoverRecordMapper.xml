@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmHandoverRecordMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.entity.CrmHandoverRecord">
+        <id column="id" property="id"/>
+        <result column="customer_id" property="customerId"/>
+        <result column="customer_code" property="customerCode"/>
+        <result column="user_id" property="userId"/>
+        <result column="user_name" property="userName"/>
+        <result column="reson" property="reson"/>
+        <result column="original_person_in_charge" property="originalPersonInCharge"/>
+        <result column="current_person_in_charge" property="currentPersonInCharge"/>
+        <result column="handover_time" property="handoverTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        id
+        , customer_id, customer_code, user_id, user_name, reson, original_person_in_charge, current_person_in_charge, handover_time, org_id, tenant_id
+    </sql>
+    <insert id="saveBatch">
+        insert into crm_handover_record(id, customer_id, customer_code, user_id, user_name, reson,
+        original_person_in_charge,
+        current_person_in_charge, handover_time, org_id, tenant_id)
+        values
+        <foreach collection="batch" separator="," item="item">
+            (#{item.id}, #{item.customerId}, #{item.customerCode}, #{item.userId}, #{item.userName}, #{item.reson},
+            #{item.originalPersonInCharge}, #{item.currentPersonInCharge}, #{item.handoverTime}, #{item.orgId},
+            #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <!--分页数据查询 调整为动态数据权限-->
+    <select id="pageCrmOperationRecord" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from crm_handover_record record
+        <where>
+            record.org_id = #{record.orgId}
+            <if test="record.customerIds != null and record.customerIds.size() > 0">
+                and record.customer_id in
+                <foreach collection="record.customerIds" item="customerId" open="(" separator="," close=")">
+                    #{customerId}
+                </foreach>
+            </if>
+            and exists (
+                select
+                    1
+                from crm_customer_base base
+                <where>
+                    base.customer_id = record.customer_id
+                    and base.customer_id in(
+                        select
+                            us.customer_id
+                        from crm_charge_user us
+                        <where>
+                            us.org_id = #{record.orgId}
+                            ${record.params.dataScope}
+                            and us.delete_flag = 0
+                        </where>
+                    )
+                    and base.org_id = #{record.orgId}
+                    and base.delete_flag = 0
+                    and base.recycle_type = 0
+                </where>
+            )
+        </where>
+        order by record.id desc
+    </select>
+
+</mapper>

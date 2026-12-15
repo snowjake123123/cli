@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsDeclarationOrderMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.vo.resp.declaration.WmsDeclarationOrderPageVo">
+        <!--@Table wms_declaration_contract_base-->
+        <id property="orderId" column="order_id" jdbcType="BIGINT"/>
+        <result property="billDate" column="bill_date" jdbcType="TIMESTAMP"/>
+        <result property="billCode" column="bill_code" jdbcType="VARCHAR"/>
+        <result property="billStatus" column="bill_status" jdbcType="INTEGER"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="customerCountryName" column="customer_country_name" jdbcType="VARCHAR"/>
+        <result property="settlementMethodName" column="settlement_method_name" jdbcType="VARCHAR"/>
+        <result property="tradeTerm" column="trade_term" jdbcType="VARCHAR"/>
+        <result property="totalOrderAmount" column="total_order_amount" jdbcType="VARCHAR"/>
+        <result property="currencyName" column="currency_name" jdbcType="VARCHAR"/>
+        <result property="sourceContractId" column="source_contract_id" jdbcType="VARCHAR"/>
+        <result property="sourceContractCode" column="source_contract_code" jdbcType="VARCHAR"/>
+        <result property="printStatus" column="print_status" jdbcType="INTEGER"/>
+        <result property="printTimes" column="print_times" jdbcType="INTEGER"/>
+        <result property="contractNo" column="contract_no" jdbcType="VARCHAR"/>
+        <result property="printTemplate" column="print_template" jdbcType="BIGINT"/>
+        <result property="templateType" column="template_type" jdbcType="INTEGER"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="BOOLEAN"/>
+    </resultMap>
+
+    <select id="getOrderList" resultMap="BaseResultMap">
+        SELECT wdob.order_id, wdob.bill_code, wdob.bill_date, wdob.bill_status, wdob.bill_type, wdob.source_contract_id,
+        wdob.source_contract_code, wdob.customer_name, wdob.customer_country_name, wdob.settlement_method_name,
+        wdob.total_order_amount, wdob.currency_name, wdob.print_status,wdob.order_freeze_status, wdob.print_times,
+        wdct.trade_term,
+        wdob.contract_no, wdob.print_template,pt.template_type
+        FROM wms_declaration_order_base wdob
+        LEFT JOIN wms_declaration_contract_trade wdct on wdob.source_contract_id = wdct.contract_id
+        left join (select template_id,template_type from sys_print_template
+        union select template_id,template_type from m_print_template) pt on pt.template_id =
+        wdob.print_template
+        <where>
+            <if test="orgId != null">
+                AND wdob.org_id = #{orgId}
+            </if>
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND (wdob.bill_code like concat('%', #{queryReq.keyword}, '%')
+                OR wdob.contract_no like concat('%', #{queryReq.keyword}, '%')
+                OR wdob.customer_name like concat('%', #{queryReq.keyword}, '%')
+                OR wdob.customer_country_name like concat('%', #{queryReq.keyword}, '%')
+                OR wdob.settlement_method_name like concat('%', #{queryReq.keyword}, '%')
+                OR wdob.currency_name like concat('%', #{queryReq.keyword}, '%')
+                OR wdct.trade_term like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <if test="queryReq.orderTimeStart != null">
+                AND wdob.bill_date >= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND wdob.bill_date <![CDATA[ <= ]]> #{queryReq.orderTimeEnd}
+            </if>
+            <if test="queryReq.billStatus != null and queryReq.billStatus.size() != 0">
+                AND wdob.bill_status in
+                <foreach collection="queryReq.billStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="queryReq.printStatus != null and queryReq.printStatus.size() != 0">
+                AND wdob.print_status in
+                <foreach collection="queryReq.printStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        <if test="queryReq.orderDateSortMark == null">
+            ORDER BY wdob.bill_status, wdob.update_time DESC, wdob.bill_date
+        </if>
+        <if test="queryReq.orderDateSortMark == 1">
+            ORDER BY wdob.bill_date
+        </if>
+        <if test="queryReq.orderDateSortMark == 0">
+            ORDER BY wdob.bill_date DESC
+        </if>
+
+    </select>
+
+    <select id="getProducts" resultType="com.huake.erp.wms.vo.resp.declaration.WmsDeclarationOrderProductResp">
+        SELECT a.id,
+               a.pd_id,
+               a.pd_code,
+               a.unit_price,
+               a.order_num,
+               a.meter_unit_name,
+               a.order_amount,
+               a.currency_name,
+               a.origin_country_id,
+               a.origin_country,
+               a.goods_source,
+               case when a.customs_code is null or a.customs_code = ''
+                        then b.customs_code else a.customs_code end as customs_code,
+               a.pd_cn_name,
+               a.pd_cn_model,
+               a.specs_cn_name,
+               a.tax_exemption_method,
+               a.order_remark,
+               a.destination_country,
+               a.destination_country_id,
+               a.brand_id,
+               a.brand_name,
+               a.brand_name_en,
+               a.brand_type,
+               a.is_discounts
+        FROM wms_declaration_contract_product a
+                 LEFT JOIN pd_info_detail b ON b.pd_id = a.pd_id
+                 left join sys_hs_code c on b.hs_id = c.hs_id
+        WHERE a.contract_id = #{contractId}
+    </select>
+
+
+    <select id="checkTemplateUse" resultType="java.lang.Integer">
+        SELECT count(order_id)
+        FROM wms_declaration_order_base
+        WHERE print_template = #{templateId}
+    </select>
+
+
+</mapper>

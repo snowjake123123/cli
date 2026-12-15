@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailContactsMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailContacts">
+        <id column="id" property="id"/>
+        <result column="mail_id" property="mailId"/>
+        <result column="contact_type" property="contactType"/>
+        <result column="contact_address" property="contactAddress"/>
+        <result column="contact_alias" property="contactAlias"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        id
+        , mail_id, contact_type, contact_address, contact_alias
+    </sql>
+
+    <!-- 批量插入或更新 -->
+    <insert id="insertBatch">
+        insert into mail_contacts (id, mail_id, contact_type, contact_address, contact_alias)
+        values
+        <if test="records != null and records.size() > 0">
+            <foreach collection="records" item="item" separator=",">
+                (#{item.id}, #{item.mailId}, #{item.contactType}, #{item.contactAddress}, #{item.contactAlias})
+            </foreach>
+        </if>
+        on duplicate key update
+        contact_type = values(contact_type),
+        contact_address = values(contact_address),
+        contact_alias = values(contact_alias)
+    </insert>
+
+
+    <!--物理删除邮件信息-->
+    <delete id="physicsDelMailsByMailIds">
+        delete from mail_contacts where mail_id in
+        <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+            #{mailId}
+        </foreach>
+    </delete>
+
+
+    <!--查询邮件的联系人记录-->
+    <select id="queryByMailId" resultType="com.huake.erp.mail.entity.MailContacts">
+        select
+        <include refid="Base_Column_List"/>
+        from mail_contacts
+        where mail_id = #{mailId}
+    </select>
+
+    <!--根据邮件ID集合获取联系人地址列表-->
+    <select id="getContactAddressByMailIds" resultMap="BaseResultMap">
+        select
+        id, mail_id, contact_type, contact_alias,contact_address
+        from mail_contacts
+        where mail_id in
+        <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+            #{mailId}
+        </foreach>
+    </select>
+
+    <!-- 游标分页查询需要迁移的联系人数据 -->
+    <select id="selectContactsForMigrationCursor" resultType="java.util.Map">
+        SELECT
+            mc.id,
+            mi.account_id,
+            mc.contact_address,
+            mc.contact_alias
+        FROM mail_contacts mc
+        INNER JOIN mail_info mi ON mc.mail_id = mi.mail_id
+        WHERE
+            mi.delete_flag = 0
+            AND mc.contact_address IS NOT NULL
+            AND mc.contact_address != ''
+            AND mc.id > #{lastMaxId}
+        ORDER BY mc.id ASC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

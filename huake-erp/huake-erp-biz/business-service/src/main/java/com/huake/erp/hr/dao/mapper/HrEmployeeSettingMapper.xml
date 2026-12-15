@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrParamSettingMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.hr.vo.resp.HrParamSettingRespVo">
+        <id column="param_id" property="paramId"/>
+        <result column="module_id" property="moduleId"/>
+        <result column="menu_name" property="menuName"/>
+        <result column="menu_key" property="menuKey"/>
+        <result column="param_key" property="paramKey"/>
+        <result column="param_label" property="paramLabel"/>
+        <result column="param_sub_label" property="paramSubLabel"/>
+        <result column="param_value_type" property="paramValueType"/>
+        <result column="param_value" property="paramValue"/>
+        <result column="param_order" property="paramOrder"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+    </resultMap>
+
+
+    <select id="getSettingsRespVoByModuleId" resultMap="BaseResultMap">
+        select
+        spi.param_id,
+        spi.module_id,
+        spi.menu_name,
+        spi.menu_key,
+        spi.param_key,
+        spi.param_label,
+        spi.param_sub_label,
+        spi.param_value_type,
+        IFNULL(spa.param_value, spi.param_default_value) as param_value,
+        spi.param_sort as param_order,
+        spa.tenant_id,
+        spa.org_id
+        from hr_param_item spi
+        left join (
+        select setting_id, param_key, param_value, org_id, tenant_id
+        from hr_param_org_setting
+        where org_id = #{orgId}
+        ) spa on spa.param_key = spi.param_key
+        <where>
+           <if test="moduleIds != null and moduleIds.size() > 0">
+               and spi.module_id in
+               <foreach collection="moduleIds" item="module" open="(" close=")" separator=",">
+                   #{module}
+               </foreach>
+           </if>
+        </where>
+        order by spi.param_sort
+    </select>
+</mapper>

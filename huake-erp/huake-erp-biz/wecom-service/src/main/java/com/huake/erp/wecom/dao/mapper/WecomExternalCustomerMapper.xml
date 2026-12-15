@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomExternalCustomerMapper">
+
+    <sql id="externalCustomerColumns">
+        customer
+        .
+        external_customer_id
+        , customer.corp_app_id, customer.external_user_id,
+        customer.customer_name, customer.mobile1, customer.mobile2, customer.mobile_source,
+        customer.customer_type, customer.avatar_url, customer.gender, customer.union_id,
+        customer.corp_name, customer.corp_full_name, customer.position, customer.external_status,
+        customer.raw_data, customer.last_sync_time, customer.last_seen_task_id,
+        customer.delete_flag, customer.tenant_id, customer.create_by, customer.create_time,
+        customer.update_by, customer.update_time
+    </sql>
+
+    <sql id="visibleCustomerJoins">
+        LEFT JOIN wecom_external_customer_follow follow_relation
+               ON follow_relation.external_customer_id = customer.external_customer_id
+              AND follow_relation.follow_status = 0
+              AND follow_relation.delete_flag = 0
+        LEFT JOIN wecom_internal_user_bind employee_bind
+               ON employee_bind.internal_user_id = follow_relation.internal_user_id
+              AND employee_bind.org_bind_id =
+        #{orgBindId}
+        AND
+        employee_bind
+        .
+        match_status
+        =
+        1
+        AND
+        employee_bind
+        .
+        sys_user_id
+        IS
+        NOT
+        NULL
+        AND
+        employee_bind
+        .
+        delete_flag
+        =
+        0
+        LEFT
+        JOIN
+        sys_user
+        scope_user
+        ON
+        scope_user
+        .
+        user_id
+        =
+        employee_bind
+        .
+        sys_user_id
+        AND
+        scope_user
+        .
+        delete_flag
+        =
+        0
+    </sql>
+
+    <select id="selectPageByOrgBind" resultType="com.huake.erp.wecom.entity.WecomExternalCustomer">
+        SELECT DISTINCT
+        <include refid="externalCustomerColumns"/>
+        FROM wecom_external_customer customer
+        <include refid="visibleCustomerJoins"/>
+        WHERE customer.corp_app_id = #{corpAppId}
+          AND customer.delete_flag = 0
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (customer.customer_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR customer.corp_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR customer.mobile1 LIKE CONCAT('%', #{req.keyword}, '%')
+                OR customer.mobile2 LIKE CONCAT('%', #{req.keyword}, '%')
+            )
+        </if>
+         ${req.params.dataScope}
+        ORDER BY customer.customer_name, customer.external_customer_id
+    </select>
+
+    <select id="countVisibleById" resultType="int">
+        SELECT COUNT(DISTINCT customer.external_customer_id)
+        FROM wecom_external_customer customer
+        <include refid="visibleCustomerJoins"/>
+        WHERE customer.external_customer_id = #{externalCustomerId}
+          AND customer.corp_app_id = #{corpAppId}
+          AND customer.delete_flag = 0
+          AND (
+              (scope_user.user_id IS NULL AND #{req.includeUnmatched} = TRUE)
+              OR
+              (scope_user.user_id IS NOT NULL
+                  ${req.params.dataScope}
+              )
+          )
+    </select>
+
+    <select id="selectByExternalUserId" resultType="com.huake.erp.wecom.entity.WecomExternalCustomer">
+        SELECT
+        <include refid="externalCustomerColumns"/>
+        FROM wecom_external_customer customer
+        WHERE customer.corp_app_id = #{corpAppId}
+          AND customer.external_user_id = #{externalUserId}
+          AND customer.tenant_id = #{tenantId}
+          AND customer.delete_flag = 0 LIMIT 1
+    </select>
+
+    <select id="selectByExternalUserIds" resultType="com.huake.erp.wecom.entity.WecomExternalCustomer">
+        SELECT
+        <include refid="externalCustomerColumns"/>
+        FROM wecom_external_customer customer
+        WHERE customer.corp_app_id = #{corpAppId}
+          AND customer.external_user_id IN
+        <foreach collection="externalUserIds" item="externalUserId"
+                 open="(" separator="," close=")">
+            #{externalUserId}
+        </foreach>
+          AND customer.tenant_id = #{tenantId}
+          AND customer.delete_flag = 0
+    </select>
+
+    <select id="selectByIdAndTenant" resultType="com.huake.erp.wecom.entity.WecomExternalCustomer">
+        SELECT
+        <include refid="externalCustomerColumns"/>
+        FROM wecom_external_customer customer
+        WHERE customer.external_customer_id = #{externalCustomerId}
+          AND customer.corp_app_id = #{corpAppId}
+          AND customer.tenant_id = #{tenantId}
+          AND customer.delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdForTenant" resultType="com.huake.erp.wecom.entity.WecomExternalCustomer">
+        SELECT
+        <include refid="externalCustomerColumns"/>
+        FROM wecom_external_customer customer
+        WHERE customer.external_customer_id = #{externalCustomerId}
+          AND customer.tenant_id = #{tenantId}
+          AND customer.delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdsForTenant" resultType="com.huake.erp.wecom.entity.WecomExternalCustomer">
+        SELECT
+        <include refid="externalCustomerColumns"/>
+        FROM wecom_external_customer customer
+        WHERE customer.external_customer_id IN
+        <foreach collection="externalCustomerIds" item="externalCustomerId"
+                 open="(" separator="," close=")">
+            #{externalCustomerId}
+        </foreach>
+          AND customer.corp_app_id = #{corpAppId}
+          AND customer.external_status = 0
+          AND customer.tenant_id = #{tenantId}
+          AND customer.delete_flag = 0
+    </select>
+
+    <select id="selectActiveByMobiles" resultType="com.huake.erp.wecom.entity.WecomExternalCustomer">
+        SELECT
+        <include refid="externalCustomerColumns"/>
+        FROM wecom_external_customer customer
+        WHERE customer.corp_app_id = #{corpAppId}
+          AND customer.external_status = 0
+          AND customer.tenant_id = #{tenantId}
+          AND customer.delete_flag = 0
+          AND (customer.mobile1 IN
+        <foreach collection="mobiles" item="mobile" open="(" separator="," close=")">
+            #{mobile}
+        </foreach>
+          OR customer.mobile2 IN
+        <foreach collection="mobiles" item="mobile" open="(" separator="," close=")">
+            #{mobile}
+        </foreach>
+          )
+    </select>
+
+    <insert id="insertExternalCustomer">
+        INSERT INTO wecom_external_customer
+        (external_customer_id, corp_app_id, external_user_id, customer_name,
+         mobile1, mobile2, mobile_source, customer_type, avatar_url, gender, union_id, corp_name, corp_full_name,
+         position, external_status, raw_data, last_sync_time, last_seen_task_id, delete_flag, tenant_id,
+         create_by, create_time, update_by, update_time)
+        VALUES (#{customer.externalCustomerId}, #{customer.corpAppId}, #{customer.externalUserId},
+                #{customer.customerName}, #{customer.mobile1}, #{customer.mobile2}, #{customer.mobileSource},
+                #{customer.customerType},
+                #{customer.avatarUrl}, #{customer.gender}, #{customer.unionId}, #{customer.corpName},
+                #{customer.corpFullName}, #{customer.position}, #{customer.externalStatus},
+                #{customer.rawData}, #{customer.lastSyncTime}, #{customer.lastSeenTaskId}, #{customer.deleteFlag},
+                #{customer.tenantId}, #{customer.createBy}, #{customer.createTime},
+                #{customer.updateBy}, #{customer.updateTime})
+    </insert>
+
+    <update id="updateExternalCustomer">
+        UPDATE wecom_external_customer
+        SET customer_name     = #{customer.customerName},
+            mobile1           = #{customer.mobile1},
+            mobile2           = #{customer.mobile2},
+            mobile_source     = #{customer.mobileSource},
+            customer_type     = #{customer.customerType},
+            avatar_url        = #{customer.avatarUrl},
+            gender            = #{customer.gender},
+            union_id          = #{customer.unionId},
+            corp_name         = #{customer.corpName},
+            corp_full_name    = #{customer.corpFullName},
+            position          = #{customer.position},
+            external_status   = #{customer.externalStatus},
+            raw_data          = #{customer.rawData},
+            last_sync_time    = #{customer.lastSyncTime},
+            last_seen_task_id = COALESCE(#{customer.lastSeenTaskId}, last_seen_task_id),
+            update_by         = #{customer.updateBy},
+            update_time       = #{customer.updateTime}
+        WHERE external_customer_id = #{customer.externalCustomerId}
+          AND corp_app_id = #{customer.corpAppId}
+          AND tenant_id = #{customer.tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markMissingInactive">
+        UPDATE wecom_external_customer
+        SET external_status = 1,
+            update_by       = #{updateBy},
+            update_time     = #{updateTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND external_status = 0
+          AND (last_seen_task_id IS NULL OR last_seen_task_id != #{syncTaskId})
+    </update>
+
+</mapper>

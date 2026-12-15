@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.security.dao.SecurityResourceMapper">
+    <resultMap id="resourceResultMap" type="com.huake.erp.security.model.SecurityResource">
+        <result column="action" property="action"/>
+        <result column="permission" property="permission"/>
+    </resultMap>
+    <select id="findAllResource" resultMap="resourceResultMap">
+        with t1 as (select sm.request_path as action, CONCAT('ROLE_', sr.role_code) as permission, sr.tenant_id
+        from sys_menu sm
+            left join sys_role_menu srm
+        on sm.menu_id = srm.menu_id
+            left join sys_role sr on sr.role_id = srm.role_id),
+            t2 as (
+        select sm.menu_id, sm.request_path action, sm.permission
+
+        from sys_menu sm
+        where sm.delete_flag = 0
+          and sm.request_path is not null)
+
+        select t1.action,
+               t1.permission
+        from t1
+        where t1.tenant_id = #{tenantId}
+          and t1.action is not null
+        union
+        select t2.action, t2.permission
+        from t2
+    </select>
+
+</mapper>

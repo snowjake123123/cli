@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.inq.InqPurInquiryProductSpuRecommendMapper">
+
+    <!--检查当前询价单推荐产品中是否存在重复产品-->
+    <select id="countDuplicateProduct" resultType="int">
+        SELECT COUNT(1) FROM biz_inq_pur_inquiry_product_spu_recommend
+        WHERE inquiry_id = #{inquiryId}
+        <if test="excludeId != null">
+            AND id != #{excludeId}
+        </if>
+        AND pd_cn_name = #{pdCnName}
+        <if test="specsCnName != null and specsCnName != ''">
+            AND specs_cn_name = #{specsCnName}
+        </if>
+        <if test="pdCnModel != null and pdCnModel != ''">
+            AND pd_cn_model = #{pdCnModel}
+        </if>
+    </select>
+    <select id="recommendProductsByPdInfoId"
+            resultType="com.huake.erp.business.vo.resp.inq.InqPurInquiryProductSpuRecommendDetailRespVO">
+        select ipipsr.id,
+        ipipsr.inquiry_product_id,
+        ipipsr.inquiry_id,
+        ipipsr.pd_id,
+        ipipsr.is_quoted,
+        COALESCE(spu.pd_code, ipipsr.pd_code) AS pd_code,
+        COALESCE(spu.pd_cn_name, ipipsr.pd_cn_name) AS pd_cn_name,
+        COALESCE(spu.pd_cn_model, ipipsr.pd_cn_model) AS pd_cn_model,
+        COALESCE(spu.specs_cn_name, ipipsr.specs_cn_name) AS specs_cn_name,
+        COALESCE(pd.meter_unit_name, ipipsr.meter_unit_name) AS meter_unit_name,
+        COALESCE(pd.meter_unit_en_name, ipipsr.meter_unit_en_name) AS meter_unit_en_name,
+        COALESCE(pd.meter_unit_symbol, ipipsr.meter_unit_symbol) AS meter_unit_symbol,
+        ipipsr.org_id,
+        ipipsr.tenant_id
+        from biz_inq_pur_inquiry_product_spu_recommend ipipsr
+        left join pd_info_spu spu on spu.pd_id = ipipsr.pd_id
+        left join pd_info_detail pd on spu.pd_id = pd.pd_id
+        <where>
+            <if test="inquiryId != null">
+                and ipipsr.inquiry_id = #{inquiryId}
+            </if>
+            and ipipsr.inquiry_product_id in
+            <foreach item="item" index="index" collection="pdInfoIds" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </where>
+        order by ipipsr.id asc
+    </select>
+</mapper>

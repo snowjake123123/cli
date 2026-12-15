@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmOutsourcingOutboundMaterialMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.pm.entity.PmOutsourcingOutboundMaterial">
+        <id column="material_id" property="materialId" />
+        <result column="outbound_id" property="outboundId" />
+        <result column="spu_snapshot_id" property="spuSnapshotId" />
+        <result column="sku_snapshot_id" property="skuSnapshotId" />
+        <result column="order_num" property="orderNum" />
+        <result column="send_num" property="sendNum" />
+        <result column="qualified_num" property="qualifiedNum" />
+        <result column="packing_num" property="packingNum" />
+        <result column="packing_status" property="packingStatus" />
+        <result column="outbound_unit_price" property="outboundUnitPrice" />
+        <result column="outbound_cost" property="outboundCost" />
+        <result column="unit_price_FIFO" property="unitPriceFIFO" />
+        <result column="unit_price_MWAM" property="unitPriceMWAM" />
+        <result column="cost_FIFO" property="costFIFO" />
+        <result column="cost_MWAM" property="costMWAM" />
+        <result column="parcel_group_code" property="parcelGroupCode" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        material_id, outbound_id, spu_snapshot_id, sku_snapshot_id, order_num, send_num, qualified_num, packing_num, packing_status, outbound_unit_price, outbound_cost, unit_price_FIFO, unit_price_MWAM, cost_FIFO, cost_MWAM
+    </sql>
+    <select id="selectByOutboundId" resultMap="BaseResultMap">
+        select
+            rmaterial.*,
+            spu.pd_id, spu.pd_code, spu.pd_cn_name, spu.pd_cn_model, spu.specs_cn_name, spu.meter_unit_name,
+            sku.sku_pd_id, sku.sku_pd_code, sku.supplier_id, sku.supplier_code, sku.supplier_name
+        from
+        pm_outsourcing_outbound_material rmaterial
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = rmaterial.spu_snapshot_id
+        inner join biz_product_sku_snapshot sku on sku.sku_snapshot_id = rmaterial.sku_snapshot_id
+        <where>
+            outbound_id = #{outboundId}
+        </where>
+    </select>
+    <!-- 单语句 JOIN 派生表批量更新：分号拼接多语句时 JDBC executeUpdate 只返回第一条语句的影响行数，
+         调用方按 == updates.size() 校验会误判失败；条件必须放 WHERE，保留 WHERE 才不会被
+         BlockAttackInnerInterceptor 当作全表更新拦截 -->
+    <update id="updateCostBatch">
+        UPDATE pm_outsourcing_outbound_material rmaterial
+        INNER JOIN (
+            <foreach collection="updates" item="item" separator="UNION ALL">
+                SELECT #{item.materialId} AS material_id,
+                       #{item.costFIFO} AS cost_fifo,
+                       #{item.costMWAM} AS cost_mwam,
+                       #{item.unitPriceFIFO} AS unit_price_fifo,
+                       #{item.unitPriceMWAM} AS unit_price_mwam,
+                       #{item.outboundCost} AS outbound_cost,
+                       #{item.outboundUnitPrice} AS outbound_unit_price
+            </foreach>
+        ) request_update
+        SET rmaterial.cost_FIFO = request_update.cost_fifo,
+            rmaterial.cost_MWAM = request_update.cost_mwam,
+            rmaterial.unit_price_FIFO = request_update.unit_price_fifo,
+            rmaterial.unit_price_MWAM = request_update.unit_price_mwam,
+            rmaterial.outbound_cost = request_update.outbound_cost,
+            rmaterial.outbound_unit_price = request_update.outbound_unit_price
+        WHERE rmaterial.material_id = request_update.material_id
+    </update>
+
+    <!-- 发料单下游已完成出库单（bill_status=3 已完成）的确认出库数量合计：
+         出库单经其拣配单（outbound.source_order_id = packing.order_id）回溯发料单；
+         出库/拣配单头表逻辑删除手工过滤，物料行无 delete_flag 列（物理删除）、
+         无 sku_pd_id 列，靠 SKU 快照 join 定位 -->
+    <select id="sumCompletedSendNum" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(poom.send_num), 0)
+        FROM pm_outsourcing_outbound_material poom
+                 INNER JOIN pm_outsourcing_outbound poob ON poob.outbound_id = poom.outbound_id
+                 INNER JOIN pm_outsourcing_packing_base popb ON popb.order_id = poob.source_order_id
+                 INNER JOIN biz_product_sku_snapshot bpss ON bpss.sku_snapshot_id = poom.sku_snapshot_id
+        WHERE popb.source_order_id = #{issueId}
+          AND poob.bill_status = 3
+          AND poob.delete_flag = 0
+          AND popb.delete_flag = 0
+          AND bpss.sku_pd_id = #{skuPdId}
+    </select>
+
+</mapper>

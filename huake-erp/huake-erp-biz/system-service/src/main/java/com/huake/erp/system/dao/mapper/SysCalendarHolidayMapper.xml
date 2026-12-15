@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysCalendarHolidayMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysCalendarHoliday">
+        <id property="holidayId" column="holiday_id" jdbcType="BIGINT"/>
+        <result property="holidayDate" column="holiday_date" jdbcType="DATE"/>
+        <result property="holidayYear" column="holiday_year" jdbcType="INTEGER"/>
+        <result property="holidayNameZh" column="holiday_name_zh" jdbcType="VARCHAR"/>
+        <result property="holidayNameEn" column="holiday_name_en" jdbcType="VARCHAR"/>
+        <result property="localName" column="local_name" jdbcType="VARCHAR"/>
+        <result property="countryAlpha2" column="country_alpha2" jdbcType="VARCHAR"/>
+        <result property="countryNameZh" column="country_name_zh" jdbcType="VARCHAR"/>
+        <result property="countryNameEn" column="country_name_en" jdbcType="VARCHAR"/>
+        <result property="regionCode" column="region_code" jdbcType="VARCHAR"/>
+        <result property="regionNameZh" column="region_name_zh" jdbcType="VARCHAR"/>
+        <result property="regionNameEn" column="region_name_en" jdbcType="VARCHAR"/>
+        <result property="globalFlag" column="global_flag" jdbcType="BOOLEAN"/>
+        <result property="holidayType" column="holiday_type" jdbcType="INTEGER"/>
+        <result property="dayStatus" column="day_status" jdbcType="INTEGER"/>
+        <result property="sourceType" column="source_type" jdbcType="INTEGER"/>
+        <result property="sourceKey" column="source_key" jdbcType="VARCHAR"/>
+        <result property="allDay" column="all_day" jdbcType="BOOLEAN"/>
+        <result property="enableFlag" column="enable_flag" jdbcType="BOOLEAN"/>
+        <result property="sortNo" column="sort_no" jdbcType="INTEGER"/>
+        <result property="syncBatchNo" column="sync_batch_no" jdbcType="VARCHAR"/>
+        <result property="lastSyncTime" column="last_sync_time" jdbcType="TIMESTAMP"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="BaseColumnList">
+        holiday_id,
+        holiday_date,
+        holiday_year,
+        holiday_name_zh,
+        holiday_name_en,
+        local_name,
+        country_alpha2,
+        country_name_zh,
+        country_name_en,
+        region_code,
+        region_name_zh,
+        region_name_en,
+        global_flag,
+        holiday_type,
+        day_status,
+        source_type,
+        source_key,
+        all_day,
+        enable_flag,
+        sort_no,
+        sync_batch_no,
+        last_sync_time,
+        create_time,
+        update_time
+    </sql>
+
+    <select id="queryCalendarHolidays" resultMap="BaseResultMap">
+        select
+        <include refid="BaseColumnList"/>
+        from sys_calendar_holiday
+        where enable_flag = 1
+          and holiday_date <![CDATA[ >= ]]> #{startDate}
+          and holiday_date <![CDATA[ <= ]]> #{endDate}
+          and source_type in (2, 3, 5)
+        order by holiday_date,
+                 sort_no,
+                 case day_status when 2 then 1 when 1 then 2 else 3 end,
+                 case when country_alpha2 in ('CN', 'CN_SEA') then 1 else 2 end,
+                 case when global_flag = 1 then 1 else 2 end,
+                 holiday_name_zh,
+                 holiday_id
+    </select>
+
+    <insert id="batchUpsert">
+        insert into sys_calendar_holiday (
+        <include refid="BaseColumnList"/>
+        )
+        values
+        <foreach collection="holidays" item="holiday" separator=",">
+            (
+            #{holiday.holidayId},
+            #{holiday.holidayDate},
+            #{holiday.holidayYear},
+            #{holiday.holidayNameZh},
+            #{holiday.holidayNameEn},
+            #{holiday.localName},
+            #{holiday.countryAlpha2},
+            #{holiday.countryNameZh},
+            #{holiday.countryNameEn},
+            #{holiday.regionCode},
+            #{holiday.regionNameZh},
+            #{holiday.regionNameEn},
+            #{holiday.globalFlag},
+            #{holiday.holidayType},
+            #{holiday.dayStatus},
+            #{holiday.sourceType},
+            #{holiday.sourceKey},
+            #{holiday.allDay},
+            #{holiday.enableFlag},
+            #{holiday.sortNo},
+            #{holiday.syncBatchNo},
+            #{holiday.lastSyncTime},
+            #{holiday.createTime},
+            #{holiday.updateTime}
+            )
+        </foreach>
+        on duplicate key update
+            holiday_date = values(holiday_date),
+            holiday_year = values(holiday_year),
+            holiday_name_zh = values(holiday_name_zh),
+            holiday_name_en = values(holiday_name_en),
+            local_name = values(local_name),
+            country_alpha2 = values(country_alpha2),
+            country_name_zh = values(country_name_zh),
+            country_name_en = values(country_name_en),
+            region_code = values(region_code),
+            region_name_zh = values(region_name_zh),
+            region_name_en = values(region_name_en),
+            global_flag = values(global_flag),
+            holiday_type = values(holiday_type),
+            day_status = values(day_status),
+            all_day = values(all_day),
+            enable_flag = values(enable_flag),
+            sort_no = values(sort_no),
+            sync_batch_no = values(sync_batch_no),
+            last_sync_time = values(last_sync_time),
+            update_time = values(update_time)
+    </insert>
+
+    <update id="disableMissingSourceKeys">
+        update sys_calendar_holiday
+        set enable_flag = 0,
+            update_time = #{updateTime}
+        where source_type = #{sourceType}
+          and holiday_year in
+        <foreach collection="holidayYears" item="holidayYear" open="(" separator="," close=")">
+            #{holidayYear}
+        </foreach>
+        <if test="sourceKeys != null and sourceKeys.size() > 0">
+            and source_key not in
+            <foreach collection="sourceKeys" item="sourceKey" open="(" separator="," close=")">
+                #{sourceKey}
+            </foreach>
+        </if>
+    </update>
+
+</mapper>

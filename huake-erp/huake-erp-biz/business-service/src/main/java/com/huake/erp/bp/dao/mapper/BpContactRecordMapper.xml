@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpContactRecordMapper">
+
+    <select id="findList" resultType="com.huake.erp.bp.vo.resp.BpFollowUpRecordRespVo">
+        SELECT
+        2 AS recordType,
+        bcr.record_id AS recordId,
+        bcr.is_into AS isInto,
+        bcr.record_theme AS subject,
+        bcr.create_name AS userInfo,
+        bcr.create_time AS createTime
+        FROM bp_contact_record bcr
+        WHERE bcr.delete_flag = 0
+        <if test="reqVo.isInto != null">
+            AND bcr.is_into = #{reqVo.isInto}
+        </if>
+        <if test="reqVo.chargeUserId != null">
+            AND bcr.create_by = #{reqVo.chargeUserId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bcr.record_theme LIKE concat('%', #{reqVo.keyword}, '%')
+            or bcr.content like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.objId != null">
+            AND bcr.obj_id = #{reqVo.objId}
+        </if>
+        <if test="reqVo.objType != null">
+            AND bcr.obj_type = #{reqVo.objType}
+        </if>
+        <if test="reqVo.contactId != null">
+            AND bcr.contact_id = #{reqVo.contactId}
+        </if>
+        ORDER BY bcr.create_time DESC
+    </select>
+
+    <update id="updateForMigration">
+        UPDATE bp_contact_record bcr
+        join sys_contact contact on contact.contact_id = #{targetContactId}
+        SET bcr.obj_id = #{targetObjId},
+        bcr.contact_id = #{targetContactId},
+        bcr.contact_name = contact.contact_name
+        WHERE bcr.obj_id = #{sourceObjId}
+        AND bcr.obj_type = #{objType}
+        <if test="sourceContactId != null">
+            AND bcr.contact_id = #{sourceContactId}
+        </if>
+        AND bcr.create_time &gt;= #{startTime}
+        AND bcr.create_time &lt;= #{endTime}
+        AND bcr.delete_flag = 0
+    </update>
+
+    <!-- 迁移预计数量统计（非精确值） -->
+    <select id="countForMigration" resultType="int">
+        SELECT COUNT(1)
+        FROM bp_contact_record
+        WHERE obj_id = #{sourceObjId}
+          AND obj_type = #{objType}
+        <if test="sourceContactId != null">
+            AND contact_id = #{sourceContactId}
+        </if>
+          AND create_time &gt;= #{startTime}
+          AND create_time &lt;= #{endTime}
+          AND delete_flag = 0
+    </select>
+
+</mapper>

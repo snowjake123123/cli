@@ -1,0 +1,37 @@
+package com.huake.erp.hr.vo.resp;
+
+import com.huake.erp.hr.entity.HrGradeLevel;
+import com.huake.erp.hr.entity.HrGradeStandardItemLib;
+import io.swagger.annotations.ApiModel;
+import io.swagger.annotations.ApiModelProperty;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
+
+import java.io.Serial;
+import java.util.List;
+
+/**
+ * 入围标准库响应结果
+ *
+ * @author lwk
+ * @since 2026-06-15
+ */
+@Getter
+@Setter
+@EqualsAndHashCode(callSuper = true)
+@ApiModel(value = "HrGradeStandardItemLibRespVo", description = "入围标准库响应结果")
+public class HrGradeStandardItemLibRespVo extends HrGradeStandardItemLib {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    @ApiModelProperty("创建人名称")
+    private String createName;
+
+    @ApiModelProperty("更新人名称")
+    private String updateName;
+
+    @ApiModelProperty("适用职级列表")
+    private List<HrGradeLevel> levels;
+}

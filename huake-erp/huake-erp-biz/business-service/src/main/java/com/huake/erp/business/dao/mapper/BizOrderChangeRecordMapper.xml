@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizOrderChangeRecordMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.BizOrderChangeRecord">
+        <!--@Table biz_order_change_record-->
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="dataId" column="data_id" jdbcType="BIGINT"/>
+        <result property="dataCode" column="data_code" jdbcType="VARCHAR"/>
+        <result property="sourceType" column="source_type" jdbcType="INTEGER"/>
+        <result property="operateType" column="operate_type" jdbcType="VARCHAR"/>
+        <result property="operateEnum" column="operate_enum" jdbcType="INTEGER"/>
+        <result property="fieldName" column="field_name" jdbcType="VARCHAR"/>
+        <result property="orderStatus" column="order_status" jdbcType="VARCHAR"/>
+        <result property="changeDescription" column="change_description" jdbcType="VARCHAR"/>
+        <result property="operateBy" column="operate_by" jdbcType="BIGINT"/>
+        <result property="operateAccount" column="operate_account" jdbcType="VARCHAR"/>
+        <result property="operateName" column="operate_name" jdbcType="VARCHAR"/>
+        <result property="operateTime" column="operate_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select id,
+               data_id,
+               data_code,
+               source_type,
+               operate_type,
+               operate_enum,
+               field_name,
+               order_status,
+               change_description,
+               operate_by,
+               operate_account,
+               operate_name,
+               operate_time,
+               org_id,
+               tenant_id
+        from biz_order_change_record
+    </sql>
+
+
+    <select id="getChangeRecord" resultType="com.huake.erp.business.entity.BizOrderChangeRecord">
+        <include refid="selectVo"/>
+        <where>
+            org_id = #{condition.orgId}
+            and operate_enum not in (9, 10, 11, 12)
+            <if test="condition.dataId != null">
+                and data_id = #{condition.dataId}
+            </if>
+            <if test="condition.sourceType != null">
+                and source_type = #{condition.sourceType}
+            </if>
+            <if test="condition.operateEnumList != null and condition.operateEnumList.size() > 0">
+                and operate_enum in
+                <foreach collection="condition.operateEnumList" item="operateEnum" separator="," open="(" close=")">
+                    #{operateEnum}
+                </foreach>
+            </if>
+
+            <if test="condition.startTime != null">
+                and operate_time >= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and operate_time <![CDATA[ <= ]]> #{condition.endTime}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (operate_name like concat('%', #{condition.keyword}, '%')
+                or data_code like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+        group by
+        data_id,
+        data_code,
+        source_type,
+        operate_type,
+        operate_by,
+        operate_time,
+        org_id,
+        tenant_id
+        order by operate_time
+    </select>
+
+
+    <select id="getTraceRecord" resultType="com.huake.erp.business.entity.BizOrderChangeRecord">
+        select id,
+        data_id,
+        data_code,
+        source_type,
+        operate_type,
+        operate_enum,
+        field_name,
+        order_status,
+        change_description,
+        operate_by,
+        operate_account,
+        operate_name,
+        max(operate_time) as operate_time,
+        org_id,
+        tenant_id
+        from biz_order_change_record
+        <where>
+            data_id = #{dataId} and operate_enum not in (6, 7, 8)
+        </where>
+        group by
+        data_id,
+        data_code,
+        source_type,
+        operate_type,
+        operate_enum,
+        operate_by,
+        org_id,
+        tenant_id
+        order by operate_time
+    </select>
+
+
+    <!--操作记录-新 支持多数据ID查询 如不指定数据ID则查询最近30天-->
+    <select id="getChangeRecordNew" resultType="com.huake.erp.business.entity.BizOrderChangeRecord">
+        <include refid="selectVo"/>
+        <where>
+            org_id = #{condition.orgId}
+            <choose>
+                <when test="condition.sourceType != null and (condition.sourceType == 135 or condition.sourceType == 136)">
+                    and operate_enum not in (7, 9, 12)
+                </when>
+                <otherwise>
+                    and operate_enum not in (9, 10, 11, 12)
+                </otherwise>
+            </choose>
+            <if test="condition.dataIds != null and condition.dataIds.size() > 0 ">
+                and data_id in
+                <foreach collection="condition.dataIds" item="dataId" separator="," open="(" close=")">
+                    #{dataId}
+                </foreach>
+            </if>
+            <if test="condition.operateEnumList != null and condition.operateEnumList.size() > 0">
+                and operate_enum in
+                <foreach collection="condition.operateEnumList" item="operateEnum" separator="," open="(" close=")">
+                    #{operateEnum}
+                </foreach>
+            </if>
+            <if test="condition.sourceType != null">
+                and source_type = #{condition.sourceType}
+            </if>
+
+            <if test="condition.startTime != null">
+                and operate_time >= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and operate_time <![CDATA[ <= ]]> #{condition.endTime}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (operate_name like concat('%', #{condition.keyword}, '%')
+                or data_code like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+        group by
+        data_id,
+        data_code,
+        source_type,
+        operate_type,
+        operate_by,
+        operate_time,
+        org_id,
+        tenant_id
+        order by operate_time desc
+    </select>
+
+    <select id="getDeletedRecordDataIds" resultType="java.lang.Long">
+        select distinct data_id
+        from biz_order_change_record
+        where source_type = #{sourceType}
+        and org_id = #{orgId}
+        and operate_enum = 18
+        <if test="dataIds != null and dataIds.size() > 0">
+            and data_id in
+            <foreach collection="dataIds" item="dataId" separator="," open="(" close=")">
+                #{dataId}
+            </foreach>
+        </if>
+    </select>
+
+
+</mapper>

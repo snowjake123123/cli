@@ -1,0 +1,384 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.ad.dao.BizAdLedgerMapper">
+
+    <!-- 费用金额字段：优先本位币（提交时按提交时汇率换算），历史数据本位币为 NULL 或 0 时回退原币 -->
+    <sql id="amountField">
+        COALESCE(NULLIF(am.base_currency_amount, 0), am.cost_amount)
+    </sql>
+
+    <!--
+        广告台账列表查询条件（PRD 4.2.1 / 4.2.2）
+        数据来源：已审批(2)/执行中(4)/已完成(5) 状态广告申请的素材明细（marketing_ad_material）
+        关联 marketing_ad_apply 获取渠道、品牌、申请人、申请日期等上层信息
+        关联 marketing_ad_channel_shop 获取店铺名称
+    -->
+    <sql id="listLedgerCondition">
+        <!-- 视图与卡片筛选 -->
+        <!-- 按渠道视图：必须以 channel_name + shop_account_id 联合过滤。
+             投放渠道取自客户来源，channel_id 常为空，不能靠 channel_id 过滤，
+             否则跨渠道同名店铺会污染数据；且需与卡片分组口径一致，避免选中卡片后列表展示全部数据。 -->
+        <if test="reqVo.viewType == 'channel'">
+            <!-- 渠道名称：大小写 / 首尾空格不敏感，与卡片归一化分组口径一致，可命中同渠道的不同写法 -->
+            <if test="reqVo.channelName != null and reqVo.channelName != ''">
+                AND LOWER(TRIM(aa.channel_name)) = LOWER(TRIM(#{reqVo.channelName}))
+            </if>
+            <!-- 未填渠道名称的卡片（客户来源未解析）：仅展示未填渠道的数据，避免回退成“展示全部数据” -->
+            <if test="reqVo.channelName == null or reqVo.channelName == ''">
+                AND aa.channel_name IS NULL
+            </if>
+            <!-- 店铺维度：选择「渠道×店铺」卡片时按店铺精确过滤（VARCHAR，去空格后比较，防跨渠道 shop_id 重复污染） -->
+            <if test="reqVo.shopAccountId != null and reqVo.shopAccountId != ''">
+                AND TRIM(aa.shop_account_id) = TRIM(#{reqVo.shopAccountId})
+            </if>
+        </if>
+        <if test="reqVo.brandProduct != null and reqVo.brandProduct != ''">
+            AND aa.brand_product = #{reqVo.brandProduct}
+        </if>
+        <if test="reqVo.applyId != null">
+            AND am.apply_id = #{reqVo.applyId}
+        </if>
+        <!-- 资源状态多选 -->
+        <if test="reqVo.resourceStatusList != null and reqVo.resourceStatusList.size() > 0">
+            AND am.resource_status IN
+            <foreach collection="reqVo.resourceStatusList" item="rs" open="(" close=")" separator=",">
+                #{rs}
+            </foreach>
+        </if>
+        <!-- 资源类型多选 -->
+        <if test="reqVo.resourceTypeList != null and reqVo.resourceTypeList.size() > 0">
+            AND am.material_type IN
+            <foreach collection="reqVo.resourceTypeList" item="rt" open="(" close=")" separator=",">
+                #{rt}
+            </foreach>
+        </if>
+        <!-- 费用类型多选 -->
+        <if test="reqVo.costTypeList != null and reqVo.costTypeList.size() > 0">
+            AND am.cost_type IN
+            <foreach collection="reqVo.costTypeList" item="ct" open="(" close=")" separator=",">
+                #{ct}
+            </foreach>
+        </if>
+        <!-- 申请人模糊 -->
+        <if test="reqVo.applicantName != null and reqVo.applicantName != ''">
+            AND aa.applicant_name LIKE CONCAT('%', #{reqVo.applicantName}, '%')
+        </if>
+        <!-- 品牌名称动态漏斗（多选） -->
+        <if test="reqVo.brandProductList != null and reqVo.brandProductList.size() > 0">
+            AND aa.brand_product IN
+            <foreach collection="reqVo.brandProductList" item="bp" open="(" close=")" separator=",">
+                #{bp}
+            </foreach>
+        </if>
+        <!-- 渠道名称动态漏斗（多选，投放渠道取自客户来源，以名称为准） -->
+        <if test="reqVo.channelNameList != null and reqVo.channelNameList.size() > 0">
+            AND aa.channel_name IN
+            <foreach collection="reqVo.channelNameList" item="cn" open="(" close=")" separator=",">
+                #{cn}
+            </foreach>
+        </if>
+        <!-- 申请人动态漏斗（多选） -->
+        <if test="reqVo.applicantNameList != null and reqVo.applicantNameList.size() > 0">
+            AND aa.applicant_name IN
+            <foreach collection="reqVo.applicantNameList" item="an" open="(" close=")" separator=",">
+                #{an}
+            </foreach>
+        </if>
+        <!-- 时间维度筛选：dateDimension 决定按哪个日期字段过滤 -->
+        <if test="reqVo.dateBegin != null and reqVo.dateDimension != null and reqVo.dateDimension == 'plan_start'">
+            AND am.plan_start_date &gt;= #{reqVo.dateBegin}
+        </if>
+        <if test="reqVo.dateEnd != null and reqVo.dateDimension != null and reqVo.dateDimension == 'plan_start'">
+            AND am.plan_start_date &lt;= #{reqVo.dateEnd}
+        </if>
+        <if test="reqVo.dateBegin != null and reqVo.dateDimension != null and reqVo.dateDimension == 'plan_end'">
+            AND am.plan_end_date &gt;= #{reqVo.dateBegin}
+        </if>
+        <if test="reqVo.dateEnd != null and reqVo.dateDimension != null and reqVo.dateDimension == 'plan_end'">
+            AND am.plan_end_date &lt;= #{reqVo.dateEnd}
+        </if>
+        <if test="reqVo.dateBegin != null and reqVo.dateDimension != null and reqVo.dateDimension == 'actual_start'">
+            AND am.actual_start_date &gt;= #{reqVo.dateBegin}
+        </if>
+        <if test="reqVo.dateEnd != null and reqVo.dateDimension != null and reqVo.dateDimension == 'actual_start'">
+            AND am.actual_start_date &lt;= #{reqVo.dateEnd}
+        </if>
+        <if test="reqVo.dateBegin != null and reqVo.dateDimension != null and reqVo.dateDimension == 'actual_end'">
+            AND am.actual_end_date &gt;= #{reqVo.dateBegin}
+        </if>
+        <if test="reqVo.dateEnd != null and reqVo.dateDimension != null and reqVo.dateDimension == 'actual_end'">
+            AND am.actual_end_date &lt;= #{reqVo.dateEnd}
+        </if>
+        <!-- 综合关键字：仅匹配推广产品/关键词(material_name)、申请人(applicant_name)、关联广告申请单(apply_no)，与搜索框占位提示一致 -->
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (am.material_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR aa.applicant_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR aa.apply_no LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!--
+        分页查询广告台账执行列表（PRD 4.2.2）
+        计算规则：
+          计划执行月数 = GREATEST(CEIL(DATEDIFF(计划结束, 计划开始)/30), 1)
+          实际执行月数 = 有实际结束日期时 GREATEST(CEIL(DATEDIFF(实际结束, 实际开始)/30), 1)，否则 NULL
+          计划月均摊 = 免费赠送为0，否则 费用金额 / 计划执行月数
+          实际月均摊 = 未开始为NULL；执行中=计划月均摊；已完成=免费为0否则 费用金额/实际执行月数
+    -->
+    <select id="listAdLedger" resultType="com.huake.erp.ad.vo.resp.AdLedgerPageVo">
+        SELECT
+            am.material_id                  AS ledgerId,
+            am.material_id                  AS materialId,
+            am.apply_id                    AS applyId,
+            aa.apply_no                    AS applyNo,
+            aa.channel_id                  AS channelId,
+            aa.channel_name                AS channelCategory,
+            aa.brand_product               AS brandProduct,
+            cs.shop_name                   AS shopName,
+            am.material_type               AS resourceType,
+            am.material_name               AS productKeyword,
+            aa.applicant_id                AS applicantId,
+            aa.applicant_name              AS applicantName,
+            aa.apply_date                  AS applyDate,
+            am.cost_type                   AS costType,
+            <include refid="amountField"/> AS costAmount,
+            aa.currency                    AS currency,
+            am.plan_start_date             AS planStartDate,
+            am.plan_end_date               AS planEndDate,
+            <!-- 计划执行月数：与广告申请 calcPlanExecMonths 一致——按覆盖的自然月数计算（自然月差+1，计入起始月），不足1月按1月 -->
+            GREATEST(CASE WHEN am.plan_start_date IS NULL OR am.plan_end_date IS NULL THEN 0
+                          ELSE (YEAR(am.plan_end_date) - YEAR(am.plan_start_date)) * 12
+                               + (MONTH(am.plan_end_date) - MONTH(am.plan_start_date)) + 1
+                   END, 1) AS planExecMonths,
+            am.actual_start_date           AS actualStartDate,
+            am.actual_end_date             AS actualEndDate,
+            CASE WHEN am.actual_end_date IS NOT NULL AND am.actual_start_date IS NOT NULL
+                 THEN GREATEST((YEAR(am.actual_end_date) - YEAR(am.actual_start_date)) * 12
+                      + (MONTH(am.actual_end_date) - MONTH(am.actual_start_date)) + 1, 1)
+                 ELSE NULL
+            END                             AS actualExecMonths,
+            CASE WHEN am.cost_type = 'free' THEN 0
+                 ELSE ROUND(<include refid="amountField"/> / GREATEST(CASE WHEN am.plan_start_date IS NULL OR am.plan_end_date IS NULL THEN 0
+                      ELSE (YEAR(am.plan_end_date) - YEAR(am.plan_start_date)) * 12
+                           + (MONTH(am.plan_end_date) - MONTH(am.plan_start_date)) + 1
+                      END, 1), 2)
+            END                             AS planMonthlyAmort,
+            CASE
+                 WHEN am.resource_status = 0 THEN NULL
+                 WHEN am.resource_status = 1 THEN
+                      CASE WHEN am.cost_type = 'free' THEN 0
+                           ELSE ROUND(<include refid="amountField"/> / GREATEST(CASE WHEN am.plan_start_date IS NULL OR am.plan_end_date IS NULL THEN 0
+                                ELSE (YEAR(am.plan_end_date) - YEAR(am.plan_start_date)) * 12
+                                     + (MONTH(am.plan_end_date) - MONTH(am.plan_start_date)) + 1
+                                END, 1), 2)
+                      END
+                 WHEN am.resource_status = 2 AND am.actual_end_date IS NOT NULL AND am.actual_start_date IS NOT NULL THEN
+                      CASE WHEN am.cost_type = 'free' THEN 0
+                           ELSE ROUND(<include refid="amountField"/> / GREATEST((YEAR(am.actual_end_date) - YEAR(am.actual_start_date)) * 12
+                                + (MONTH(am.actual_end_date) - MONTH(am.actual_start_date)) + 1, 1), 2)
+                      END
+                 ELSE NULL
+            END                             AS actualMonthlyAmort,
+            am.resource_status             AS resourceStatus,
+            am.remark                      AS remark
+        FROM marketing_ad_material am
+        INNER JOIN marketing_ad_apply aa ON am.apply_id = aa.apply_id
+        LEFT JOIN marketing_ad_channel_shop cs ON aa.channel_name = cs.channel_name
+                                         AND aa.shop_account_id = cs.shop_id
+                                         AND cs.delete_flag = 0
+                                         AND cs.status = 1
+                                         AND cs.org_id = #{orgId}
+        WHERE am.delete_flag = 0
+          AND aa.delete_flag = 0
+          AND aa.status IN (2, 4, 5)
+          <!-- 组织隔离：台账列表仅展示当前登录组织的数据 -->
+          AND aa.org_id = #{orgId}
+          <!-- 数据权限：与广告申请一致，按角色配置过滤（申请人维度）；审批人参与的单据仍可见 -->
+          AND (
+              1=1
+              <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">${reqVo.params.dataScope}</if>
+              OR EXISTS (
+                  SELECT 1
+                  FROM pcs_hi_execution e
+                  WHERE e.form_id = aa.apply_id
+                    AND e.bill_type = 192
+                    AND e.is_enabled = 1
+                    AND (
+                        EXISTS (
+                            SELECT 1 FROM pcs_ru_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                        OR
+                        EXISTS (
+                            SELECT 1 FROM pcs_hi_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                    )
+              )
+          )
+        <include refid="listLedgerCondition"/>
+        <choose>
+            <!-- 表头排序（费用金额/计划月均摊/实际月均摊），与广告申请列表同口径 -->
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'costAmount'">
+                            <include refid="amountField"/> ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'planMonthlyAmort'">
+                            planMonthlyAmort ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'actualMonthlyAmort'">
+                            actualMonthlyAmort ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'createTime'">
+                            am.create_time ${sort.sortValue}
+                        </when>
+                        <otherwise>
+                            am.create_time DESC
+                        </otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY am.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--
+        品牌卡片查询（PRD 4.2.3：按品牌视图显示品牌名称、资源数量、合同金额）
+    -->
+    <select id="listBrandCards" resultType="com.huake.erp.ad.vo.resp.AdBrandCardVo">
+        SELECT
+            aa.brand_product               AS brandProduct,
+            COUNT(am.material_id)          AS resourceCount,
+            COALESCE(SUM(<include refid="amountField"/>), 0) AS contractAmount
+        FROM marketing_ad_material am
+        INNER JOIN marketing_ad_apply aa ON am.apply_id = aa.apply_id
+        WHERE am.delete_flag = 0
+          AND aa.delete_flag = 0
+          AND aa.status IN (2, 4, 5)
+          AND aa.brand_product IS NOT NULL
+          AND aa.brand_product != ''
+          <!-- 组织隔离：品牌卡片仅统计当前登录组织的数据 -->
+          AND aa.org_id = #{orgId}
+          <!-- 数据权限：与 listAdLedger 一致，按角色配置过滤（申请人维度）；审批人参与的单据仍可见 -->
+          AND (
+              1=1
+              <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">${reqVo.params.dataScope}</if>
+              OR EXISTS (
+                  SELECT 1
+                  FROM pcs_hi_execution e
+                  WHERE e.form_id = aa.apply_id
+                    AND e.bill_type = 192
+                    AND e.is_enabled = 1
+                    AND (
+                        EXISTS (
+                            SELECT 1 FROM pcs_ru_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                        OR
+                        EXISTS (
+                            SELECT 1 FROM pcs_hi_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                    )
+              )
+          )
+        GROUP BY aa.brand_product
+        ORDER BY aa.brand_product ASC
+    </select>
+
+    <!--
+        动态漏斗：查询去重的字段值（仅统计台账可见的已审批(2)/执行中(4)/已完成(5)申请）。
+        fieldType: brand - 品牌，channel - 渠道名称，applicant - 申请人
+        与列表 listAdLedger 同源：join 物料 + listLedgerCondition + 数据权限，
+        使漏斗选项只展示列表实际查询出的数据，而非全库所有值。
+        字段模糊输入用 funnelKeyword（列表综合关键字 keyword 仍由 listLedgerCondition 生效）。
+    -->
+    <select id="listFunnelOptions" resultType="com.huake.erp.ad.vo.resp.AdFunnelOptionVo">
+        SELECT DISTINCT
+            <choose>
+                <when test="reqVo.fieldType == 'brand'">
+                    aa.brand_product AS name, aa.brand_product AS value
+                </when>
+                <when test="reqVo.fieldType == 'channel'">
+                    <!-- 渠道取自客户来源辅助资料，channel_id 常为空，漏斗值以名称为准 -->
+                    aa.channel_name AS name, aa.channel_name AS value
+                </when>
+                <when test="reqVo.fieldType == 'applicant'">
+                    aa.applicant_name AS name, aa.applicant_name AS value
+                </when>
+            </choose>
+        FROM marketing_ad_material am
+        INNER JOIN marketing_ad_apply aa ON am.apply_id = aa.apply_id
+        WHERE am.delete_flag = 0
+          AND aa.delete_flag = 0
+          AND aa.status IN (2, 4, 5)
+          <!-- 组织隔离：漏斗选项与列表同口径，仅统计当前登录组织的数据 -->
+          AND aa.org_id = #{orgId}
+          <!-- 数据权限：listFunnelOptions 已加 @DataScope 注解，由切面按角色配置注入 dataScope（申请人维度）；
+               当前用户作为审批人参与过的单据仍通过 OR EXISTS 子查询保留。 -->
+          AND (
+              1=1
+              <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">${reqVo.params.dataScope}</if>
+              OR EXISTS (
+                  SELECT 1
+                  FROM pcs_hi_execution e
+                  WHERE e.form_id = aa.apply_id
+                    AND e.bill_type = 192
+                    AND e.is_enabled = 1
+                    AND (
+                        EXISTS (
+                            SELECT 1 FROM pcs_ru_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                        OR
+                        EXISTS (
+                            SELECT 1 FROM pcs_hi_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                    )
+              )
+          )
+          <!-- 复用列表筛选条件：与列表 listAdLedger 完全一致，保证漏斗选项只展示列表实际命中的数据 -->
+          <include refid="listLedgerCondition"/>
+          <choose>
+              <when test="reqVo.fieldType == 'brand'">
+                  AND aa.brand_product IS NOT NULL AND aa.brand_product != ''
+                  <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                      AND aa.brand_product LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                  </if>
+              </when>
+              <when test="reqVo.fieldType == 'channel'">
+                  AND aa.channel_name IS NOT NULL AND aa.channel_name != ''
+                  <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                      AND aa.channel_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                  </if>
+              </when>
+              <when test="reqVo.fieldType == 'applicant'">
+                  AND aa.applicant_name IS NOT NULL AND aa.applicant_name != ''
+                  <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                      AND aa.applicant_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                  </if>
+              </when>
+          </choose>
+        ORDER BY name ASC
+        LIMIT 100
+    </select>
+
+</mapper>

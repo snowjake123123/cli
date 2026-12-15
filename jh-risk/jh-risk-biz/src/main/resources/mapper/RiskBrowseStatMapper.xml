@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskBrowseStatMapper">
+
+    <!--  计数自增（Redis 降级链路）  -->
+    <insert id="increaseCount">
+        INSERT INTO risk_browse_stat (stat_id, user_id, module_id, stat_date, browse_count,
+                                      org_id, tenant_id, delete_flag, create_by, create_time,
+                                      update_by, update_time)
+        VALUES (#{stat.statId}, #{stat.userId}, #{stat.moduleId}, #{stat.statDate}, 1,
+                #{stat.orgId}, #{stat.tenantId}, 0, #{stat.createBy}, NOW(),
+                #{stat.updateBy}, NOW())
+        ON DUPLICATE KEY UPDATE browse_count = browse_count + 1,
+                                update_time  = NOW()
+    </insert>
+
+    <!--  批量写入/累加计数（Redis 计数定时落库）  -->
+    <insert id="batchUpsert">
+        INSERT INTO risk_browse_stat (stat_id, user_id, module_id, stat_date, browse_count,
+        org_id, tenant_id, delete_flag, create_by, create_time,
+        update_by, update_time) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.statId}, #{item.userId}, #{item.moduleId}, #{item.statDate}, #{item.browseCount},
+            #{item.orgId}, #{item.tenantId}, 0, #{item.createBy}, NOW(),
+            #{item.updateBy}, NOW())
+        </foreach>
+        ON DUPLICATE KEY UPDATE browse_count = GREATEST(browse_count, VALUES(browse_count)),
+        update_time = NOW()
+    </insert>
+
+    <!--  查询某日计数  -->
+    <select id="selectByDate" resultType="com.huake.erp.risk.model.entity.RiskBrowseStat">
+        SELECT
+        stat_id AS statId,
+        user_id AS userId,
+        module_id AS moduleId,
+        stat_date AS statDate,
+        browse_count AS browseCount,
+        locked_until AS lockedUntil,
+        org_id AS orgId,
+        tenant_id AS tenantId
+        FROM risk_browse_stat
+        WHERE delete_flag = 0
+        AND stat_date = #{statDate}
+        <if test="userIds != null and userIds.size() > 0">
+            AND user_id IN
+            <foreach collection="userIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        <if test="moduleIds != null and moduleIds.size() > 0">
+            AND module_id IN
+            <foreach collection="moduleIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+    </select>
+
+    <!--  使用量矩阵用户分页  -->
+    <select id="selectUsageUserPage" resultType="com.huake.erp.risk.model.vo.resp.RiskUsageRowVo">
+        SELECT
+        u.user_id AS userId,
+        u.real_name AS userName,
+        u.user_no AS userNo,
+        (SELECT MIN(ud.dept_id) FROM ${erp_db}.sys_user_dept ud WHERE ud.user_id = u.user_id) AS deptId,
+        (SELECT GROUP_CONCAT(DISTINCT sd.dept_name ORDER BY sd.dept_name SEPARATOR ',')
+         FROM ${erp_db}.sys_user_dept ud
+         LEFT JOIN ${erp_db}.sys_dept sd ON sd.dept_id = ud.dept_id AND sd.delete_flag = 0
+         WHERE ud.user_id = u.user_id) AS deptName,
+        (SELECT GROUP_CONCAT(DISTINCT sr.role_name ORDER BY sr.role_name SEPARATOR ',')
+         FROM ${erp_db}.sys_user_role ur
+         LEFT JOIN ${erp_db}.sys_role sr ON sr.role_id = ur.role_id AND sr.delete_flag = 0
+         WHERE ur.user_id = u.user_id) AS roleName,
+        IFNULL(st.total_count, 0) AS totalCount
+        FROM ${erp_db}.sys_user u
+        LEFT JOIN (
+            SELECT s.user_id AS user_id, SUM(s.browse_count) AS total_count
+            FROM risk_browse_stat s
+            WHERE s.stat_date = #{statDate} AND s.delete_flag = 0
+            GROUP BY s.user_id
+        ) st ON st.user_id = u.user_id
+        <where>
+            AND u.delete_flag = 0
+            AND u.tenant_id = #{vo.tenantId}
+            AND u.org_id = #{vo.orgId}
+            AND u.user_status = 0
+            <if test="vo.deptId != null">
+                AND EXISTS (SELECT 1 FROM ${erp_db}.sys_user_dept ud2 WHERE ud2.user_id = u.user_id AND ud2.dept_id = #{vo.deptId})
+            </if>
+            <if test="vo.keyword != null and vo.keyword != ''">
+                AND (u.real_name LIKE CONCAT('%', #{vo.keyword}, '%') OR u.user_no LIKE CONCAT('%', #{vo.keyword}, '%'))
+            </if>
+            <if test="&quot;WHITELIST&quot;.equals(vo.status)">
+                AND EXISTS (SELECT 1 FROM risk_whitelist w
+                WHERE w.user_id = u.user_id AND w.delete_flag = 0 AND w.status = 1)
+            </if>
+            <if test="&quot;BLOCKED&quot;.equals(vo.status)">
+                AND EXISTS (SELECT 1 FROM risk_event e
+                WHERE e.user_id = u.user_id AND e.delete_flag = 0 AND e.status = 'BLOCKED'
+                AND (e.lock_until IS NULL OR e.lock_until &gt; NOW()))
+            </if>
+            <if test="&quot;PENDING_CHALLENGE&quot;.equals(vo.status)">
+                AND EXISTS (SELECT 1 FROM risk_event e
+                WHERE e.user_id = u.user_id AND e.delete_flag = 0 AND e.status = 'PENDING_CHALLENGE'
+                AND (e.lock_until IS NULL OR e.lock_until &gt; NOW()))
+            </if>
+            <if test="&quot;EXCEED&quot;.equals(vo.status)">
+                AND EXISTS (
+                SELECT 1 FROM risk_browse_stat s2
+                INNER JOIN risk_module m2 ON m2.module_id = s2.module_id
+                AND m2.delete_flag = 0 AND m2.enabled = 1 AND m2.default_limit &gt; 0
+                WHERE s2.user_id = u.user_id AND s2.stat_date = #{statDate} AND s2.delete_flag = 0
+                AND s2.browse_count &gt;= GREATEST(m2.default_limit, IFNULL((
+                SELECT MAX(o2.override_limit) FROM risk_limit_override o2
+                WHERE o2.module_id = m2.module_id AND o2.delete_flag = 0
+                AND ((o2.scope_type = 'USER' AND o2.scope_id = u.user_id)
+                OR (o2.scope_type = 'DEPT' AND o2.scope_id IN
+                (SELECT ud3.dept_id FROM ${erp_db}.sys_user_dept ud3 WHERE ud3.user_id = u.user_id))
+                OR (o2.scope_type = 'ROLE' AND o2.scope_id IN
+                (SELECT ur3.role_id FROM ${erp_db}.sys_user_role ur3 WHERE ur3.user_id = u.user_id)))
+                ), 0))
+                )
+            </if>
+        </where>
+        GROUP BY u.user_id, u.real_name, u.user_no
+        <choose>
+            <when test="&quot;userName&quot;.equals(vo.sortField)">
+                ORDER BY u.real_name
+                <if test="&quot;asc&quot;.equals(vo.sortOrder)">ASC</if>
+                <if test="!&quot;asc&quot;.equals(vo.sortOrder)">DESC</if>
+            </when>
+            <otherwise>
+                ORDER BY totalCount
+                <if test="&quot;asc&quot;.equals(vo.sortOrder)">ASC</if>
+                <if test="!&quot;asc&quot;.equals(vo.sortOrder)">DESC</if>
+                , u.user_id ASC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--  清理过期计数数据  -->
+    <delete id="deleteExpired">
+        DELETE
+        FROM risk_browse_stat
+        WHERE stat_date &lt; #{before}
+    </delete>
+
+    <!--  各模块当日最高使用量（含最高用户，供风控概览模块使用率）  -->
+    <select id="selectModuleMaxUsage" resultType="java.util.Map">
+        SELECT s.module_id           AS moduleId,
+               MAX(s.browse_count)   AS maxCount,
+               MIN(u.real_name)      AS maxUserName
+        FROM risk_browse_stat s
+        LEFT JOIN ${erp_db}.sys_user u ON u.user_id = s.user_id AND u.delete_flag = 0
+        WHERE s.delete_flag = 0
+          AND s.stat_date = #{statDate}
+        <if test="orgId != null">
+            AND s.org_id = #{orgId}
+        </if>
+        GROUP BY s.module_id
+    </select>
+
+</mapper>

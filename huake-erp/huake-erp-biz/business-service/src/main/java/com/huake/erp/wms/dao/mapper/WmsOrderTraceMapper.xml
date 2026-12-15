@@ -1,0 +1,1298 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOrderTraceMapper">
+    <!-- 只穿过采购3、生产7、委外112至供货计划76；有界且防环，不沿销售旁支猜根。 -->
+    <select id="selectMaterialOriginLeaves" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        WITH RECURSIVE material_origins AS (
+            SELECT t.*, 0 AS origin_depth, CAST(t.order_id AS CHAR(1024)) AS origin_path
+            FROM wms_order_trace t
+            WHERE t.order_type = #{orderType} AND t.order_id = #{orderId} AND t.org_id = #{orgId}
+            UNION ALL
+            SELECT p.*, c.origin_depth + 1, CONCAT(c.origin_path, ',', p.order_id)
+            FROM wms_order_trace p
+            INNER JOIN material_origins c ON p.order_id = c.pre_order_id AND p.org_id = c.org_id
+            WHERE c.order_type != 76 AND c.origin_depth &lt; 16 AND p.order_type IN (3, 7, 112, 76)
+              AND FIND_IN_SET(p.order_id, c.origin_path) = 0
+        )
+        SELECT DISTINCT c.id, c.order_type, c.order_id, c.order_code, c.pre_order_id, c.trace_time, c.org_id
+        FROM material_origins c
+        WHERE c.order_type = 76 OR c.origin_depth = 16 OR NOT EXISTS (
+            SELECT 1 FROM wms_order_trace p
+            WHERE p.order_id = c.pre_order_id AND p.org_id = c.org_id AND p.order_type IN (3, 7, 112, 76)
+              AND FIND_IN_SET(p.order_id, c.origin_path) = 0
+        )
+    </select>
+
+    <sql id="columns">
+        id
+        ,order_type,order_id,order_code,pre_order_id,trace_time,org_id
+    </sql>
+
+    <sql id="t_columns">
+        t
+        .
+        id
+        ,t.order_type,t.order_id,t.order_code,t.pre_order_id,t.trace_time,t.org_id
+    </sql>
+
+    <insert id="batchInsertOrUpdate">
+        INSERT INTO wms_order_trace
+        (id,
+        order_code,
+        order_type,
+        order_id,
+        pre_order_id,
+        trace_time,
+        org_id
+        )
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.id},
+            #{item.orderCode},
+            #{item.orderType},
+            #{item.orderId},
+            #{item.preOrderId},
+            #{item.traceTime},
+            #{item.orgId}
+            )
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+        `order_id` = values(order_id),
+        `pre_order_id` = values(pre_order_id)
+    </insert>
+
+    <sql id="forward">
+        WITH recursive region_temp AS (SELECT
+        <include refid="columns"/>
+        FROM wms_order_trace
+        WHERE order_id = #{orderId}
+        UNION ALL
+        SELECT
+        <include refid="t_columns"/>
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2
+        ON t.order_id = region_temp2.pre_order_id
+        AND t.pre_order_id != t.order_id)
+        SELECT DISTINCT *
+        FROM region_temp
+    </sql>
+
+    <sql id="backward">
+        WITH recursive region_temp AS (SELECT
+        <include refid="columns"/>
+        FROM wms_order_trace
+        WHERE order_id = #{orderId}
+        UNION ALL
+        SELECT
+        <include refid="t_columns"/>
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2
+        ON t.pre_order_id = region_temp2.order_id AND t.pre_order_id != t.order_id)
+        SELECT DISTINCT *
+        FROM region_temp
+    </sql>
+
+    <sql id="backwards">
+        WITH recursive region_temp AS (SELECT
+        <include refid="columns"/>
+        FROM wms_order_trace
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        UNION ALL
+        SELECT
+        <include refid="t_columns"/>
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2 ON t.pre_order_id = region_temp2.order_id AND t.pre_order_id != t.order_id)
+        SELECT DISTINCT *
+        FROM region_temp
+    </sql>
+
+    <select id="queryTrace" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        SELECT DISTINCT
+        <include refid="t_columns"/>
+        FROM
+        (
+        <if test="direction==1">
+            <include refid="forward"/>
+        </if>
+        <if test="direction==2">
+            <include refid="backward"/>
+        </if>
+        ) t
+        <where>
+            <if test="targetTypes != null and targetTypes.size > 0">
+                t.order_type in
+                <foreach collection="targetTypes" item="targetType" index="index" separator="," open="(" close=")">
+                    <if test="targetType!=null and targetType>0">
+                        #{targetType}
+                    </if>
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        trace_time ASC
+    </select>
+
+
+    <select id="getPre" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        SELECT
+        <include refid="t_columns"/>
+        FROM
+        wms_order_trace ct
+        INNER JOIN wms_order_trace t ON t.order_id = ct.pre_order_id
+        WHERE
+        ct.order_id = #{orderId}
+    </select>
+
+    <select id="getFirst" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        WITH recursive region_temp AS (
+        SELECT
+        <include refid="columns"/>
+        FROM
+        wms_order_trace
+        WHERE
+        <if test="orderIds != null and orderIds.size > 0">
+            order_id in
+            <foreach collection="orderIds" item="orderId" index="index" separator="," open="(" close=")">
+                #{orderId}
+            </foreach>
+        </if>
+        UNION ALL
+        SELECT
+        <include refid="t_columns"/>
+        FROM
+        wms_order_trace t
+        INNER JOIN region_temp region_temp2 ON t.order_id = region_temp2.pre_order_id
+        AND t.pre_order_id != t.order_id
+        ) SELECT DISTINCT
+        <include refid="columns"/>
+        FROM
+        region_temp
+        WHERE
+        pre_order_id = 0
+        ORDER BY
+        trace_time ASC
+    </select>
+
+    <sql id="queryTraceAllFirst">
+        WITH recursive region_temp AS (
+        SELECT
+        <include refid="columns"/>
+        FROM
+        wms_order_trace
+        WHERE
+        order_id = #{orderId} UNION ALL
+        SELECT
+        <include refid="t_columns"/>
+        FROM
+        wms_order_trace t
+        INNER JOIN region_temp region_temp2 ON t.order_id = region_temp2.pre_order_id
+        ) SELECT
+        <include refid="columns"/>
+        FROM
+        region_temp
+        WHERE
+        pre_order_id = 0
+        ORDER BY
+        trace_time ASC
+    </sql>
+
+    <sql id="queryTraceAllBackward">
+        WITH recursive region_temp AS (SELECT
+        <include refid="t_columns"/>
+        FROM wms_order_trace t
+        INNER JOIN (<include refid="queryTraceAllFirst"/>) fst ON t.order_id = fst.order_id
+        UNION ALL
+        SELECT
+        <include refid="t_columns"/>
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2
+        ON t.pre_order_id = region_temp2.order_id
+        AND t.pre_order_id != t.order_id)
+        SELECT DISTINCT *
+        FROM region_temp
+    </sql>
+
+    <select id="queryTraceAll" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        SELECT DISTINCT
+        <include refid="t_columns"/>
+        FROM
+        (
+        <include refid="backwards"/>
+        ) t
+        <where>
+            <if test="targetTypes != null and targetTypes.size > 0">
+                t.order_type in
+                <foreach collection="targetTypes" item="targetType" index="index" separator="," open="(" close=")">
+                    <if test="targetType!=null and targetType>0">
+                        #{targetType}
+                    </if>
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        trace_time ASC,
+        pre_order_id ASC
+    </select>
+
+    <sql id="tableCols">
+        select #{order.orderType} as order_type,
+               #{order.orderName} as order_name,
+               #{order.orderId}   as order_id,
+               #{order.orderCode} as order_code,
+               #{order.traceTime} as trace_time,
+    </sql>
+
+    <!-- 查询销售报价单 2 -->
+    <sql id="querySaleQuotationSheet">
+        <if test="order.orderType == 2">
+            <include refid="tableCols"/>
+            sheet_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_sale_quotation_sheet
+            where quotation_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询采购订单 3 -->
+    <sql id="queryPurchaseOrder">
+        <if test="order.orderType == 3">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_purchase_order_base
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询入库检验单 4 -->
+    <sql id="queryInQualityInspection">
+        <if test="order.orderType == 4">
+            <include refid="tableCols"/>
+            inspection_status as bill_status,
+            false as is_red_bill,
+            inspector_id as create_by
+            from
+            wms_in_quality_inspection
+            where inspection_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询工厂发货单 6 -->
+    <sql id="queryReceiptNotice">
+        <if test="order.orderType == 6">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_factory_invoice_order
+            where notice_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询生产任务单 7 -->
+    <sql id="queryProductionOrder">
+        <if test="order.orderType == 7">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_production_order_base
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询出库检验单 8 -->
+    <sql id="queryOutQualityInspection">
+        <if test="order.orderType == 8">
+            <include refid="tableCols"/>
+            inspection_status as bill_status,
+            false as is_red_bill,
+            inspector_id as create_by
+            from
+            wms_out_quality_inspection
+            where inspection_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询出库单 9 -->
+    <sql id="queryOutboundDelivery">
+        <if test="order.orderType == 9">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            wms_outbound_delivery_base
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询入库单 11 -->
+    <sql id="queryEntryOrder">
+        <if test="order.orderType ==11">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            wms_entry_base
+            where entry_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询内销订单 12 -->
+    <sql id="queryDomesticOrder">
+        <if test="order.orderType == 12">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_domestic_order_base
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询出口订单 13 -->
+    <sql id="queryExportOrder">
+        <if test="order.orderType == 13">
+            <include refid="tableCols"/>
+            document_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_export_order_base
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询电商订单 135/136 -->
+    <sql id="queryEcommerceOrder">
+        <if test="order.orderType == 135 or order.orderType == 136">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_ecommerce_order_base
+            where order_id = #{order.orderId}
+            and order_type = #{order.orderType}
+        </if>
+    </sql>
+
+    <!-- 查询电商出库单 137 -->
+    <sql id="queryEcommerceOutbound">
+        <if test="order.orderType == 137">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_ecommerce_outbound_base
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询其他入库单 14、其他出库单 15 -->
+    <sql id="queryWmsOtherBase">
+        <if test="order.orderType == 14">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            wms_other_out_order
+            where other_id = #{order.orderId}
+        </if>
+        <if test="order.orderType == 15">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            wms_other_in_order
+            where other_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询库存盘点计划单 16 -->
+    <sql id="queryCheckPlan">
+        <if test="order.orderType == 16">
+            <include refid="tableCols"/>
+            plan_state as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_inventory_check_plan
+            where plan_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询库存盘点单 17 -->
+    <sql id="queryCheckBase">
+        <if test="order.orderType == 17">
+            <include refid="tableCols"/>
+            check_state as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_inventory_check_base
+            where check_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询出运计划单 18 -->
+    <sql id="queryInvoice">
+        <if test="order.orderType == 18">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_invoice_base
+            where invoice_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询拣配包装单 19 -->
+    <sql id="queryPacking">
+        <if test="order.orderType == 19">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            wms_packing_base
+            where packing_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询库存调拨出库单 20 -->
+    <sql id="queryTransferOut">
+        <if test="order.orderType == 20">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_transfer_out_order
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询库存调拨入库单 21 -->
+    <sql id="queryTransferIn">
+        <if test="order.orderType == 21">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_transfer_in_order
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询物流结算单 24 -->
+    <sql id="querySettlement">
+        <if test="order.orderType == 24">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_settlement_base
+            where settlement_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询快递运输单 25 -->
+    <sql id="queryExpressTrans">
+        <if test="order.orderType == 25">
+            <include refid="tableCols"/>
+            trans_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_express_trans
+            where trans_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询付款申请单 26 -->
+    <sql id="queryPaymentApply">
+        <if test="order.orderType == 26">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            fms_payment_apply_bill_base
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询广告申请单 192
+         制单人维度用 applicant_id（申请人）而非 create_by（系统创建人）：
+         - 广告申请单业务归属 = 申请人（列表 @DataScope 也按 applicant_id 过滤，口径一致）
+         - create_by 是"一诺产品"等系统账号创建，导致溯源列表"制单人"显示错误、
+           authorize 详情查看校验（getBillDataScopePermission 用 createBy）对申请人返回 false -->
+    <sql id="queryAdApply">
+        <if test="order.orderType == 192">
+            <include refid="tableCols"/>
+            status as bill_status,
+            false as is_red_bill,
+            applicant_id as create_by
+            from
+            marketing_ad_apply
+            where apply_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询其他收据 56 -->
+    <sql id="queryOtherReceipt">
+            <if test="order.orderType == 56">
+            <include refid="tableCols"/>
+            document_status as bill_status,
+            false as is_red_bill,
+            create_by as create_by
+            from
+                fms_other_receipt_base
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询报关合同 27 -->
+    <sql id="queryDeclarationDocuments">
+        <if test="order.orderType == 27">
+            <include refid="tableCols"/>
+            document_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_declaration_documents_base
+            where document_id = #{order.orderId}
+        </if>
+    </sql>
+    <!--    <sql id="queryDeclarationContract">-->
+    <!--        <if test="order.orderType == 27">-->
+    <!--            <include refid="tableCols"/>-->
+    <!--            bill_status as bill_status,-->
+    <!--            false as is_red_bill,-->
+    <!--            create_by-->
+    <!--            from-->
+    <!--            wms_declaration_contract_base-->
+    <!--            where contract_id = #{order.orderId}-->
+    <!--        </if>-->
+    <!--    </sql>-->
+
+    <!-- 查询报关单 28 -->
+    <sql id="queryDeclarationOrder">
+        <if test="order.orderType == 28">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_declaration_order_base
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询商业发票 29 -->
+    <sql id="queryCommercialInvoice">
+        <if test="order.orderType == 29">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_commercial_invoice_base
+            where invoice_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询装箱单 30 -->
+    <sql id="queryBoxingOrder">
+        <if test="order.orderType == 30">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_boxing_order_base
+            where boxing_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询报关委托书 31 -->
+    <sql id="queryDeclarationEntrust">
+        <if test="order.orderType == 31">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_declaration_entrust_base
+            where entrust_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询申报要素 32 -->
+    <sql id="queryDeclarationElements">
+        <if test="order.orderType == 32">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            wms_declaration_elements_base
+            where elements_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询付款单 33 -->
+    <sql id="queryPaymentBill">
+        <if test="order.orderType == 33">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            is_red_bill,
+            create_by
+            from
+            fms_payment_bill_base
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询收款认领单/外汇到账单/收款单 34/35/36 -->
+    <sql id="queryCollectionClaim">
+        <if test="order.orderType == 34 or order.orderType == 35 or order.orderType == 36">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            is_red_bill,
+            create_by
+            from
+            fms_collection_claim
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询售后服务单 40 -->
+    <sql id="queryAfterSales">
+        <if test="order.orderType == 40">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            biz_after_sales_order
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询销售退货单 41 -->
+    <sql id="querySaleReturn">
+        <if test="order.orderType == 41">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            biz_sale_return_order
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询采购退货单/生产退货单 42/43 -->
+    <sql id="queryReturn">
+        <if test="order.orderType == 42 or order.orderType == 43">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            biz_supply_return
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询费用报销单/差旅报销单 44/45 -->
+    <sql id="queryExpenseApply">
+        <if test="order.orderType == 44 or order.orderType == 45">
+            <include refid="tableCols"/>
+            apply_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            fms_expense_apply
+            where apply_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询借款单 46 -->
+    <sql id="queryBorrowMoney">
+        <if test="order.orderType == 46">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            fms_borrow_money_bill_base
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询还款单 47 -->
+    <sql id="queryRepaymentBill">
+        <if test="order.orderType == 47">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            fms_repayment_bill_base
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询销项发票 49 -->
+<!--    <sql id="queryOutputInvoice">-->
+<!--        <if test="order.orderType == 49">-->
+<!--            <include refid="tableCols"/>-->
+<!--            bill_status as bill_status,-->
+<!--            is_red_bill,-->
+<!--            create_by-->
+<!--            from-->
+<!--            fms_output_invoice-->
+<!--            where invoice_id = #{order.orderId}-->
+<!--        </if>-->
+<!--    </sql>-->
+
+    <!-- 查询进项发票 50 -->
+    <sql id="queryInputInvoice">
+        <if test="order.orderType == 50">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            is_red_bill,
+            create_by
+            from
+            fms_input_invoice
+            where invoice_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询退款申请单 51 -->
+    <sql id="queryRefundApply">
+        <if test="order.orderType == 51">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            fms_refund_apply_bill_base
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询开票申请单 55 -->
+<!--    <sql id="queryInvoicingApplication">-->
+<!--        <if test="order.orderType == 55">-->
+<!--            <include refid="tableCols"/>-->
+<!--            document_status as bill_status,-->
+<!--            false as is_red_bill,-->
+<!--            create_by-->
+<!--            from-->
+<!--            fms_invoicing_application-->
+<!--            where application_id = #{order.orderId}-->
+<!--        </if>-->
+<!--    </sql>-->
+
+    <!-- 查询其他付款单 57 -->
+    <sql id="queryOtherPaymentReceipt">
+        <if test="order.orderType == 57">
+            <include refid="tableCols"/>
+            document_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            fms_other_payment_receipt
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询赠品订单 62 -->
+    <sql id="queryGiveawayOrder">
+        <if test="order.orderType == 62">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            biz_giveaway_order_base
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+    <!-- 入库通知单 67 -->
+    <sql id="queryArrivalOrder">
+        <if test="order.orderType == 67">
+            <include refid="tableCols"/>
+            ifnull(bill_status,3) bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            biz_arrival_warn_base
+            where id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 生产供货单 76 -->
+    <sql id="querySupplyPlanBase">
+        <if test="order.orderType == 76">
+            <include refid="tableCols"/>
+            `status` as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_supply_plan_base
+            where id = #{order.orderId}
+        </if>
+    </sql>
+    <!-- 开票通知单 72 -->
+    <sql id="queryInvoiceNotification">
+        <if test="order.orderType == 72">
+            <include refid="tableCols"/>
+            `order_status` as bill_status,
+            false as is_red_bill,
+            create_by
+            from
+            fms_invoice_notification
+            where invoice_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询入库提醒单 10 -->
+    <sql id="queryInventoryReminderOrder">
+        <if test="order.orderType == 10">
+            <include refid="tableCols"/>
+            order_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_inventory_reminder_order
+            where notice_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!--生产入库单-->
+    <sql id="queryProductionEntry">
+        <if test="order.orderType == 108">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_production_entry
+            where entry_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询生产领料单 -->
+    <sql id="queryProductionRequisition">
+        <if test="order.orderType == 109">
+            <include refid="tableCols"/>
+            bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_production_requisition
+            where requisition_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!--退料入库单-->
+    <sql id="queryProductionReturnEntry">
+        <if test="order.orderType == 110">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_production_return_entry
+            where entry_id = #{order.orderId}
+        </if>
+    </sql>
+    <!--委外入库单-->
+    <sql id="queryOutsourcingEntry">
+        <if test="order.orderType == 111">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_outsourcing_entry
+            where entry_id = #{order.orderId}
+        </if>
+    </sql>
+    <!--委外订单-->
+    <sql id="queryOutsourcingOrder">
+        <if test="order.orderType == 112">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_outsourcing_order
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!--委外发料单-->
+    <sql id="queryOutsourcingIssue">
+        <if test="order.orderType == 113">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_outsourcing_issue
+            where issue_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!--委外出库单-->
+    <sql id="queryOutsourcingOutbound">
+        <if test="order.orderType == 114">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_outsourcing_outbound
+            where outbound_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!--委外拣配单-->
+    <sql id="queryOutsourcingPacking">
+        <if test="order.orderType == 115">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            pm_outsourcing_packing_base
+            where order_id = #{order.orderId}
+        </if>
+    </sql>
+
+    <!-- 查询入库单 11 -->
+    <sql id="querySaleReturnEntryOrder">
+        <if test="order.orderType ==116">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            wms_sale_return_entry
+            where entry_id = #{order.orderId}
+        </if>
+    </sql>
+    <!-- 查询退货出库单 117 -->
+    <sql id="queryReturnOutboundDelivery">
+        <if test="order.orderType == 117">
+            <include refid="tableCols"/>
+            bill_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            wms_return_outbound_delivery
+            where bill_id = #{order.orderId}
+        </if>
+    </sql>
+    <sql id="querySaleInquiry">
+        <if test="order.orderType == 22">
+            <include refid="tableCols"/>
+            sheet_status as bill_status,
+            false as is_red_bill,
+            prepared_by as create_by
+            from
+            biz_inq_sale_inquiry
+            where inquiry_id = #{order.orderId}
+        </if>
+    </sql>
+    <sql id="queryPurInquiry">
+        <if test="order.orderType == 23">
+            <include refid="tableCols"/>
+            sheet_status as bill_status,
+            false as is_red_bill,
+            create_by as create_by
+            from
+            biz_inq_pur_inquiry_sheet
+            where inquiry_id = #{order.orderId}
+        </if>
+    </sql>
+
+
+    <!-- 修改注意注意：需要确认是否需要同步修改 BizCommonOrderQueryMapper.queryOrderInfo -->
+    <select id="getTable" resultType="com.huake.erp.wms.vo.resp.WmsOrderTraceTable">
+        SELECT * FROM
+        (SELECT
+        t.order_type,
+        t.order_name,
+        t.order_id,
+        t.order_code,
+        FROM_UNIXTIME(left(t.trace_time,10), '%Y-%m-%d %T') as trace_time,
+        t.bill_status,
+        t.is_red_bill,
+        t.create_by,
+        CASE
+              WHEN t.order_type = 41 THEN (SELECT create_name FROM biz_sale_return_order WHERE id = t.order_id)
+              WHEN t.create_by = -1 THEN null
+              ELSE u.real_name
+            END as create_name
+        FROM
+        (
+        <foreach collection="orders" item="order" separator=" union all ">
+            <include refid="querySaleQuotationSheet"/>
+            <include refid="queryPurchaseOrder"/>
+            <include refid="queryInQualityInspection"/>
+            <include refid="queryProductionOrder"/>
+            <include refid="queryProductionRequisition"/>
+            <include refid="queryOutQualityInspection"/>
+            <include refid="queryOutboundDelivery"/>
+            <include refid="queryEntryOrder"/>
+            <include refid="querySaleReturnEntryOrder"/>
+            <include refid="queryReceiptNotice"/>
+            <include refid="queryDomesticOrder"/>
+            <include refid="queryExportOrder"/>
+            <include refid="queryEcommerceOrder"/>
+            <include refid="queryEcommerceOutbound"/>
+            <include refid="queryWmsOtherBase"/>
+            <include refid="queryCheckPlan"/>
+            <include refid="queryCheckBase"/>
+            <include refid="queryInvoice"/>
+            <include refid="queryPacking"/>
+            <include refid="queryTransferOut"/>
+            <include refid="queryTransferIn"/>
+            <include refid="querySettlement"/>
+            <include refid="queryExpressTrans"/>
+            <include refid="queryPaymentApply"/>
+            <include refid="queryDeclarationDocuments"/>
+            <!--            <include refid="queryDeclarationOrder"/>-->
+            <!--            <include refid="queryCommercialInvoice"/>-->
+            <!--            <include refid="queryBoxingOrder"/>-->
+            <!--            <include refid="queryDeclarationEntrust"/>-->
+            <!--            <include refid="queryDeclarationElements"/>-->
+            <include refid="queryPaymentBill"/>
+            <include refid="queryCollectionClaim"/>
+            <include refid="queryAfterSales"/>
+            <include refid="querySaleReturn"/>
+            <include refid="queryReturn"/>
+            <include refid="queryExpenseApply"/>
+            <include refid="queryBorrowMoney"/>
+            <include refid="queryRepaymentBill"/>
+<!--            <include refid="queryOutputInvoice"/>-->
+<!--            <include refid="queryInputInvoice"/>-->
+            <include refid="queryRefundApply"/>
+<!--             <include refid="queryInvoicingApplication"/>-->
+            <include refid="queryOtherPaymentReceipt"/>
+            <include refid="queryGiveawayOrder"/>
+            <include refid="queryArrivalOrder"/>
+            <include refid="querySupplyPlanBase"/>
+<!--             <include refid="queryInvoiceNotification"/>-->
+            <include refid="queryInventoryReminderOrder"/>
+            <include refid="queryProductionEntry"/>
+            <include refid="queryProductionReturnEntry"/>
+            <include refid="queryOutsourcingOrder"/>
+            <include refid="queryOutsourcingEntry"/>
+            <include refid="queryOutsourcingIssue"/>
+            <include refid="queryOutsourcingOutbound"/>
+            <include refid="queryOutsourcingPacking"/>
+            <include refid="queryReturnOutboundDelivery"/>
+            <include refid="querySaleInquiry"/>
+            <include refid="queryPurInquiry"/>
+            <include refid="queryAdApply"/>
+            <include refid="queryOtherReceipt"/>
+        </foreach>
+        ) t
+        LEFT JOIN sys_user u ON u.user_id = t.create_by
+        ORDER BY t.trace_time) t1
+        <where>
+            <if test="keyword != null and keyword != ''">
+                t1.order_name LIKE CONCAT('%', #{keyword}, '%')
+                OR
+                t1.order_code LIKE CONCAT('%', #{keyword}, '%')
+                OR
+                t1.create_name LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+        </where>
+
+    </select>
+
+    <select id="queryTraces" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        SELECT DISTINCT
+        <include refid="t_columns"/>
+        FROM
+        (
+        <if test="direction==1">
+            <include refid="forwards"/>
+        </if>
+        ) t
+        <where>
+            <if test="targetTypes != null and targetTypes.size > 0">
+                t.order_type in
+                <foreach collection="targetTypes" item="targetType" index="index" separator="," open="(" close=")">
+                    <if test="targetType!=null and targetType>0">
+                        #{targetType}
+                    </if>
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        trace_time ASC
+    </select>
+
+    <select id="queryTracesWithOrderIds" resultType="com.huake.erp.wms.vo.resp.WmsOrderTraceRespVo">
+        SELECT DISTINCT
+        t.id,t.order_type,t.order_id,t.order_code,t.pre_order_id,t.trace_time,t.org_id, t.origin_order_id
+        FROM
+        (
+        <if test="direction==1">
+            <include refid="forwardsWithOriginOrderId"/>
+        </if>
+        <if test="direction==2">
+            <include refid="backwardsWithOriginOrderId"/>
+        </if>
+        ) t
+        <where>
+            <if test="targetTypes != null and targetTypes.size > 0">
+                t.order_type in
+                <foreach collection="targetTypes" item="targetType" index="index" separator="," open="(" close=")">
+                    <if test="targetType!=null and targetType>0">
+                        #{targetType}
+                    </if>
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        trace_time ASC
+    </select>
+    <select id="queryByOrderIdList" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        select order_type,order_id,order_code from wms_order_trace
+        <where>
+            order_id IN
+            <foreach collection="orderList" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </where>
+
+    </select>
+
+    <sql id="forwards">
+        WITH recursive region_temp AS (SELECT
+        <include refid="columns"/>
+        FROM wms_order_trace
+        WHERE order_id IN
+        <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        UNION ALL
+        SELECT
+        <include refid="t_columns"/>
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2
+        ON t.order_id = region_temp2.pre_order_id
+        AND t.pre_order_id != t.order_id)
+        SELECT DISTINCT *
+        FROM region_temp
+    </sql>
+
+    <sql id="forwardsWithOriginOrderId">
+        WITH recursive region_temp AS (SELECT
+        id ,order_type,order_id,order_code,pre_order_id,trace_time,org_id, order_id as origin_order_id
+        FROM wms_order_trace
+        WHERE order_id IN
+        <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        UNION ALL
+        SELECT
+        t.id,t.order_type,t.order_id,t.order_code,t.pre_order_id,t.trace_time,t.org_id, region_temp2.origin_order_id
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2
+        ON t.order_id = region_temp2.pre_order_id
+        AND t.pre_order_id != t.order_id)
+        SELECT DISTINCT *
+        FROM region_temp
+    </sql>
+
+    <sql id="backwardsWithOriginOrderId">
+        WITH recursive region_temp AS (SELECT
+        id ,order_type,order_id,order_code,pre_order_id,trace_time,org_id, order_id as origin_order_id
+        FROM wms_order_trace
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        UNION ALL
+        SELECT
+        t.id,t.order_type,t.order_id,t.order_code,t.pre_order_id,t.trace_time,t.org_id, region_temp2.origin_order_id
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2 ON t.pre_order_id = region_temp2.order_id AND t.pre_order_id != t.order_id)
+        SELECT DISTINCT *
+        FROM region_temp
+    </sql>
+
+    <sql id="forwards_priority">
+        WITH recursive region_temp AS (SELECT
+        <include refid="columns"/>,
+        CASE
+        WHEN order_type IN ( 12, 13 ) THEN 1
+        WHEN order_type = 3 THEN 2
+        ELSE 3
+        END AS priority
+        FROM wms_order_trace
+        WHERE order_id IN
+        <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        UNION ALL
+        SELECT
+        <include refid="t_columns"/>,
+        CASE
+        WHEN t.order_type IN ( 12, 13 ) THEN 2
+        when t.order_type = 3 THEN 1
+        ELSE 0
+        END AS priority
+        FROM wms_order_trace t
+        INNER JOIN region_temp region_temp2
+        ON t.order_id = region_temp2.pre_order_id
+        AND t.pre_order_id != t.order_id)
+    </sql>
+
+    <select id="queryTracesForwardsAndPriority" resultType="com.huake.erp.wms.entity.WmsOrderTrace">
+        <include refid="forwards_priority"/>
+        SELECT DISTINCT
+        <include refid="t_columns"/>
+        FROM (
+        SELECT
+        *,
+        ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY priority ASC) AS rn
+        FROM region_temp
+        WHERE order_type IN (3, 12, 13)
+        ) t
+        WHERE t.rn = 1;
+    </select>
+
+</mapper>
+

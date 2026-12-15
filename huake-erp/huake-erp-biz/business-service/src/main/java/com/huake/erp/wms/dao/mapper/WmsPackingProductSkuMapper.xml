@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsPackingProductSkuMapper">
+
+    <resultMap id="PackingAndProductSkuMap" type="com.huake.erp.wms.vo.resp.WmsPackingOrderAndProductSkuVo">
+        <!-- 主键映射 -->
+        <id column="packing_id" property="packingId" jdbcType="BIGINT"/>
+        <result column="source_order_id" property="sourceOrderId" jdbcType="BIGINT"/>
+        <result column="source_order_code" property="sourceOrderCode" jdbcType="BIGINT"/>
+        <result column="source_order_code" property="sourceOrderCode" jdbcType="VARCHAR"/>
+        <result column="packing_product_id" property="packingProductId" jdbcType="BIGINT"/>
+        <result column="sale_order_id" property="saleOrderId" jdbcType="BIGINT"/>
+        <!-- 映射 product 列表 -->
+        <collection property="productSkus" ofType="com.huake.erp.wms.entity.WmsPackingProductSkuInfo">
+            <id column="packing_product_sku_id" property="packingProductSkuId"/>
+            <result column="packing_product_id" property="packingProductId"/>
+            <result column="sku_pd_id" property="skuPdId"/>
+            <result column="sku_pd_code" property="skuPdCode"/>
+            <result column="send_num" property="sendNum"/>
+            <result column="direct_delivery_num" property="directDeliveryNum"/>
+            <result column="non_direct_delivery_num" property="nonDirectDeliveryNum"/>
+            <result column="replenish_specs" property="replenishSpecs"/>
+            <result column="outbound_unit_price" property="outboundUnitPrice"/>
+            <result column="outbound_cost" property="outboundCost"/>
+            <result column="unit_price_FIFO" property="unitPriceFIFO"/>
+            <result column="cost_FIFO" property="costFIFO"/>
+            <result column="unit_price_MWAM" property="unitPriceMWAM"/>
+            <result column="cost_MWAM" property="costMWAM"/>
+        </collection>
+    </resultMap>
+
+
+    <!-- 通过【拣配包装订单ID集】查询产品的出库总成本 -->
+    <select id="sumPdTotalCostByPackingIdList" resultType="java.util.Map">
+        SELECT
+            t2.`pd_id`,
+            IFNULL(SUM(t1.`outbound_cost`), 0) AS `outbound_cost`
+        FROM
+            `wms_packing_product_sku` t1
+            JOIN `wms_packing_product` t2 ON t1.`packing_product_id` = t2.`packing_product_id`
+            join `wms_outbound_delivery_base` t3 on t3.`source_bill_id` = t2.`packing_id`
+        WHERE
+            t3.`delete_flag` = 0 AND t3.`bill_status` = 3 AND t2.`sale_order_id` IN
+            <foreach collection="saleOrderIds" item="saleOrderId" separator="," open="(" close=")">
+                #{saleOrderId}
+            </foreach>
+        GROUP BY t2.`pd_id`
+    </select>
+
+    <select id="getAllProductSkus" resultMap="PackingAndProductSkuMap">
+        SELECT wpb.packing_id, wpb.source_order_id, wpb.source_order_code, wpp.packing_product_id, wpp.sale_order_id, wpps.*
+        FROM wms_packing_base wpb
+                 LEFT JOIN wms_packing_product wpp on wpp.packing_id = wpb.packing_id
+                 LEFT JOIN wms_packing_product_sku wpps on wpps.packing_product_id = wpp.packing_product_id;
+    </select>
+
+    <!--批量更新产品快照(迁移数据专用)-->
+    <update id="updateProductSkuSnapshot">
+        <foreach collection="products" item="item" index="index" separator=";">
+            update wms_packing_product_sku set sku_snapshot_id = #{item.skuSnapshotId}
+            where packing_product_sku_id = #{item.packingProductSkuId}
+        </foreach>
+    </update>
+
+    <select id="getSukInfosByPackingProductIds" resultType="com.huake.erp.wms.entity.WmsPackingProductSkuInfo">
+        SELECT  wpps.*, bpss.sku_pd_id, bpss.sku_pd_code, bpss.replenish_specs
+        FROM wms_packing_product_sku wpps
+                 LEFT JOIN biz_product_sku_snapshot bpss on wpps.sku_snapshot_id = bpss.sku_snapshot_id
+        WHERE wpps.packing_product_id IN
+        <foreach collection="packingProductIds" item="packingProductId" separator="," open="(" close=")">
+            #{packingProductId}
+        </foreach>
+    </select>
+</mapper>
+

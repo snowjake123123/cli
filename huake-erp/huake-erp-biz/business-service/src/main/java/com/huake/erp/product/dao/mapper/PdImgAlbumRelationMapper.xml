@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdImgAlbumRelationMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.PdImgAlbumRelation">
+        <!--@Table pd_img_album_relation-->
+        <id property="relationId" column="relation_id" jdbcType="BIGINT"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="albumId" column="album_id" jdbcType="BIGINT"/>
+        <result property="albumCode" column="album_code" jdbcType="VARCHAR"/>
+        <result property="itemId" column="img_id" jdbcType="BIGINT"/>
+        <result property="imgMainPath" column="img_main_path" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+
+    <!--删除产品关联图库信息-->
+    <delete id="deletePdImgRelation">
+        delete
+        from pd_img_album_relation
+        where pd_id = #{pdId}
+    </delete>
+
+
+    <!--批量获取产品主图-->
+    <select id="selectPdMainImgPathByPdIds" resultMap="BaseResultMap">
+        select piar.relation_id,
+        piar.pd_id,
+        piar.album_id,
+        pa.album_code,
+        ifnull(sf.file_path, '') as img_main_path,
+        piar.create_by,
+        piar.create_time,
+        piar.update_by,
+        piar.update_time,
+        piar.org_id,
+        piar.tenant_id
+        from pd_img_album_relation piar
+        left join pd_img_album pa on pa.album_id = piar.album_id
+        inner join sys_file_related re on re.obj_id = piar.pd_id and re.is_main = 0
+        left join sys_file sf on sf.file_id = re.file_id
+        where
+        piar.sku_pd_id IS NULL
+        <if test="pdIds != null and pdIds.size > 0 ">
+            and piar.pd_id in
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+        </if>
+        and sf.delete_flag = 0
+    </select>
+
+    <!--根据图库id获取产品id-->
+    <select id="getPdIdsByAlbumId" resultType="java.lang.Long">
+        select distinct pd_id
+        from pd_img_album_relation
+        where album_id = #{albumId}
+    </select>
+
+    <select id="getPdIdsByAlbumIds" resultMap="BaseResultMap">
+        select relation_id, pd_id, album_id, tenant_id
+        from pd_img_album_relation
+        <where>
+            album_id in
+            <foreach collection="albumIds" item="albumId" open="(" close=")" separator=",">
+                #{albumId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="getByPdIds" resultMap="BaseResultMap">
+        select relation_id, pd_id, album_id
+        from pd_img_album_relation
+        <where>
+            pd_id in
+            <foreach collection="pdIdList" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+            and sku_pd_id IS NULL
+        </where>
+    </select>
+
+
+    <!--通过产品ID查询产品和图集关联-->
+    <select id="getPdImgAlbumRelationByPdId" resultType="com.huake.erp.product.entity.PdImgAlbumRelation">
+        select piar.relation_id,
+        piar.pd_id,
+        piar.album_id,
+        piar.item_id,
+        pa.album_code,
+        pc.category_cn_name,
+        pc.category_en_name,
+        piar.create_by,
+        piar.create_time,
+        piar.update_by,
+        piar.update_time,
+        piar.org_id,
+        piar.tenant_id
+        from pd_img_album_relation piar
+        left join pd_img_album pa on pa.album_id = piar.album_id
+        left join pd_category pc on pc.category_id = pa.category_id
+        <where>
+            pd_id in
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+            and sku_pd_id IS NULL
+        </where>
+    </select>
+    <select id="countByPdId" resultType="java.lang.Long">
+        SELECT
+            if(count(1) > 0, 1, 0)
+        FROM pd_img_album_relation
+        WHERE pd_id = #{pdId}
+    </select>
+
+    <select id="getPdSkuImgAlbumRelationByPdId" resultType="com.huake.erp.product.entity.PdImgAlbumRelation">
+        select piar.relation_id,
+        piar.pd_id,
+        piar.sku_pd_id,
+        pis.sku_pd_code,
+        piar.album_id,
+        piar.item_id,
+        pa.album_code,
+        pc.category_cn_name,
+        pc.category_en_name,
+        piar.create_by,
+        piar.create_time,
+        piar.update_by,
+        piar.update_time,
+        piar.org_id,
+        piar.tenant_id,
+        su.real_name as createName
+        from pd_img_album_relation piar
+        left join pd_img_album pa on pa.album_id = piar.album_id
+        left join pd_category pc on pc.category_id = pa.category_id
+        left join sys_user su on su.user_id = piar.create_by
+        left join pd_info_sku pis  on pis.sku_pd_id = piar.sku_pd_id
+        <where>
+            piar.pd_id = #{pdId} AND piar.sku_pd_id IS NOT NULL
+        </where>
+        order by piar.create_time desc
+    </select>
+
+    <!--删除产品关联图库信息-->
+    <delete id="deletePdSkuImgRelations">
+        delete
+        from pd_img_album_relation
+        <where>
+            sku_pd_id in
+            <foreach collection="skePdIds" item="skuPdId" open="(" close=")" separator=",">
+                #{skuPdId}
+            </foreach>
+        </where>
+    </delete>
+
+</mapper>

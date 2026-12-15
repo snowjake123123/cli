@@ -1,0 +1,574 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailAccountInfoMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailAccountInfo">
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="accountType" column="account_type" jdbcType="INTEGER"/>
+        <result property="accountNickname" column="account_nickname" jdbcType="VARCHAR"/>
+        <result property="accountNo" column="account_no" jdbcType="VARCHAR"/>
+        <result property="accountPass" column="account_pass" jdbcType="VARCHAR"/>
+        <result property="accountStatus" column="account_status" jdbcType="INTEGER"/>
+        <result property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="brandId" column="brand_id" jdbcType="BIGINT"/>
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="needAuth" column="need_auth" jdbcType="BOOLEAN"/>
+        <result property="mailProtocol" column="mail_protocol" jdbcType="VARCHAR"/>
+        <result property="receiveFrequency" column="receive_frequency" jdbcType="INTEGER"/>
+        <result property="defaultCcs" column="default_ccs" jdbcType="VARCHAR"/>
+        <result property="smtpName" column="smtp_name" jdbcType="VARCHAR"/>
+        <result property="smtpPass" column="smtp_pass" jdbcType="VARCHAR"/>
+        <result property="localDelSync" column="local_del_sync" jdbcType="INTEGER"/>
+        <result property="serverDelSync" column="server_del_sync" jdbcType="INTEGER"/>
+        <result property="serverSyncSwitch" column="server_sync_switch" jdbcType="BOOLEAN"/>
+        <result property="authFailDays" column="auth_fail_days" jdbcType="INTEGER"/>
+        <result property="lastAuthFailDate" column="last_auth_fail_date" jdbcType="DATE"/>
+        <result property="lastAuthFailReason" column="last_auth_fail_reason" jdbcType="VARCHAR"/>
+        <result property="lastAuthSuccessDate" column="last_auth_success_date" jdbcType="DATE"/>
+        <result property="inboxFolder" column="inbox_folder" jdbcType="VARCHAR"/>
+        <result property="sendFolder" column="send_folder" jdbcType="VARCHAR"/>
+        <result property="junkFolder" column="junk_folder" jdbcType="VARCHAR"/>
+        <result property="sortOrder" column="sort_order" jdbcType="INTEGER"/>
+        <result property="junkSwitch" column="junk_switch" jdbcType="BOOLEAN"/>
+        <result property="supportWatch" column="support_watch" jdbcType="BOOLEAN"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.mail.vo.account.MailAccountVo" extends="BaseResultMap">
+        <result property="brandName" column="brand_name" jdbcType="VARCHAR"/>
+        <result property="receiveHost" column="receive_host" jdbcType="VARCHAR"/>
+        <result property="receivePort" column="receive_port" jdbcType="INTEGER"/>
+        <result property="smtpHost" column="smtp_host" jdbcType="VARCHAR"/>
+        <result property="smtpPort" column="smtp_port" jdbcType="INTEGER"/>
+        <result property="smtpEnableSsl" column="smtp_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="smtpSslType" column="smtp_ssl_type" jdbcType="VARCHAR"/>
+        <result property="popEnableSsl" column="pop_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="imapEnableSsl" column="imap_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="deptName" column="dept_name" jdbcType="VARCHAR"/>
+        <result property="chargeUserName" column="charge_user_name" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="retryCount" column="retry_count" jdbcType="INTEGER"/>
+        <result property="overseasRetryEnabled" column="overseas_retry_enabled" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap id="accountFolderMap" type="com.huake.erp.mail.vo.account.MailAccountVo" extends="BaseResultVOMap">
+        <collection property="allMailFolders" ofType="com.huake.erp.mail.entity.MailFolderInfo">
+            <id property="folderId" column="folder_id" jdbcType="BIGINT"/>
+            <result property="accountId" column="folder_account_id" jdbcType="BIGINT"/>
+            <result property="folderName" column="folder_name" jdbcType="VARCHAR"/>
+            <result property="folderType" column="folder_type" jdbcType="TINYINT"/>
+            <result property="folderOrder" column="folder_order" jdbcType="INTEGER"/>
+            <result property="parentFolderId" column="parent_folder_id" jdbcType="BIGINT"/>
+            <result property="folderFullName" column="folder_full_name" jdbcType="VARCHAR"/>
+            <result property="lastSyncTime" column="last_sync_time" jdbcType="TIMESTAMP"/>
+            <result property="lastSyncUid" column="last_sync_uid" jdbcType="VARCHAR"/>
+            <result property="folderStatus" column="folder_status" jdbcType="TINYINT"/>
+        </collection>
+    </resultMap>
+
+    <!--full sql-->
+    <sql id="allColumn">
+        select a.account_id,
+               a.account_type,
+               a.account_nickname,
+               a.account_no,
+               a.account_pass,
+               a.account_status,
+               a.dept_id,
+               a.brand_id,
+               mb.brand_name,
+               case
+                   when a.mail_protocol = 'imap' then mb.imap_host
+                   when a.mail_protocol = 'pop3s' then mb.pop_host end as receive_host,
+               case
+                   when a.mail_protocol = 'imap' then mb.imap_port
+                   when a.mail_protocol = 'pop3s' then mb.pop_port end as receive_port,
+               mb.smtp_host,
+               mb.smtp_port,
+
+               mb.smtp_enable_ssl,
+               mb.smtp_ssl_type,
+               mb.pop_enable_ssl,
+               mb.imap_enable_ssl,
+               mb.retry_count,
+               mb.overseas_retry_enabled,
+               sd.dept_name,
+               ifnull(a.user_id, -999)                                 as user_id,
+               u2.real_name                                            as charge_user_name,
+               a.need_auth,
+               a.mail_protocol,
+               a.receive_frequency,
+               a.default_ccs,
+               a.smtp_name,
+               a.smtp_pass,
+               a.local_del_sync,
+               a.server_del_sync,
+               a.server_sync_switch,
+               a.auth_fail_days,
+               a.last_auth_fail_date,
+               a.last_auth_fail_reason,
+               a.last_auth_success_date,
+               a.inbox_folder,
+               a.send_folder,
+               a.junk_folder,
+               a.junk_switch,
+               a.support_watch,
+               ifnull(a.sort_order, 999)                                  sort_order,
+               a.org_id,
+               a.delete_flag,
+               a.create_by,
+               u.real_name                                             as create_name,
+               a.create_time,
+               a.update_by,
+               a.update_time,
+               a.tenant_id,
+
+               fi.folder_id,
+               fi.account_id                                           as folder_account_id,
+               fi.folder_name,
+               fi.folder_type,
+               fi.folder_order,
+               fi.parent_folder_id,
+               fi.folder_full_name,
+               fi.last_sync_time,
+               fi.last_sync_uid,
+               fi.folder_status
+        from mail_account a
+                 left join ${erp_db}.sys_user u on a.create_by = u.user_id
+                 left join ${erp_db}.sys_user u2 on a.user_id = u2.user_id
+                 left join ${erp_db}.sys_dept sd on sd.dept_id = a.dept_id
+                 left join mail_brand mb on mb.id = a.brand_id
+                 left join mail_folder_info fi on fi.account_id = a.account_id
+    </sql>
+
+    <!--page sql-->
+    <sql id="pageColumn">
+        select a.account_id,
+               a.account_type,
+               a.account_nickname,
+               a.account_no,
+               a.account_pass,
+               a.account_status,
+               a.dept_id,
+               a.brand_id,
+               mb.brand_name,
+               case
+                   when a.mail_protocol = 'imap' then mb.imap_host
+                   when a.mail_protocol = 'pop3s' then mb.pop_host end as receive_host,
+               case
+                   when a.mail_protocol = 'imap' then mb.imap_port
+                   when a.mail_protocol = 'pop3s' then mb.pop_port end as receive_port,
+               mb.smtp_host,
+               mb.smtp_port,
+
+               mb.smtp_enable_ssl,
+               mb.smtp_ssl_type,
+               mb.pop_enable_ssl,
+               mb.imap_enable_ssl,
+               mb.retry_count,
+               mb.overseas_retry_enabled,
+               sd.dept_name,
+               ifnull(a.user_id, -999)                                 as user_id,
+               u2.real_name                                            as charge_user_name,
+               a.need_auth,
+               a.mail_protocol,
+               a.receive_frequency,
+               a.default_ccs,
+               a.smtp_name,
+               a.smtp_pass,
+               a.local_del_sync,
+               a.server_del_sync,
+               a.server_sync_switch,
+               a.auth_fail_days,
+               a.last_auth_fail_date,
+               a.last_auth_fail_reason,
+               a.last_auth_success_date,
+               a.junk_switch,
+               a.support_watch,
+               ifnull(a.sort_order, 999)                                  sort_order,
+               a.org_id,
+               a.delete_flag,
+               a.create_by,
+               u.real_name                                             as create_name,
+               a.create_time,
+               a.update_by,
+               a.update_time,
+               a.tenant_id
+        from mail_account a
+                 left join ${erp_db}.sys_user u on a.create_by = u.user_id
+                 left join ${erp_db}.sys_user u2 on a.user_id = u2.user_id
+                 left join ${erp_db}.sys_dept sd on sd.dept_id = a.dept_id
+                 left join mail_brand mb on mb.id = a.brand_id
+    </sql>
+    <insert id="batchInsertPartColumn">
+        insert into mail_account(account_id, account_type, account_status, user_id, org_id, delete_flag, create_by,
+        create_time, update_by, update_time, tenant_id)
+        values
+        <foreach collection="list" item="item" index="index" separator=",">
+            ( #{item.accountId}, #{item.accountType}, #{item.accountStatus}, #{item.userId}, #{item.orgId},
+            #{item.deleteFlag}, #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime}, #{item.tenantId}
+            )
+        </foreach>
+    </insert>
+
+    <!--关闭组织的垃圾邮件开关-->
+    <update id="closeJunkSwitch">
+        update mail_account
+        set junk_switch = 0
+        where org_id = #{orgId}
+    </update>
+
+    <!--修改邮箱账号排序-->
+    <update id="sortAccount">
+        <foreach collection="sortVos" item="account" index="index" separator=";">
+            update mail_account
+            set sort_order = #{account.sortOrder}
+            where account_id = #{account.accountId}
+        </foreach>
+    </update>
+
+    <!--更新邮箱账号的监听状态-->
+    <update id="updateAccountSupportWatch">
+        update mail_account
+        set support_watch = 0
+        where account_id in
+        <foreach collection="accountIds" item="accountId" open="(" close=")" separator=",">
+            #{accountId}
+        </foreach>
+    </update>
+
+    <!--更新邮箱账号的认证失败状态-->
+    <update id="updateAuthFailureState">
+        update mail_account
+        set auth_fail_days = #{authFailDays},
+            last_auth_fail_date = #{lastAuthFailDate},
+            last_auth_fail_reason = #{lastAuthFailReason},
+            last_auth_success_date = null
+            <if test="disableSync">
+                , server_sync_switch = false
+            </if>
+        where account_id = #{accountId}
+    </update>
+
+    <!--清除邮箱账号的认证失败状态-->
+    <update id="clearAuthFailureState">
+        update mail_account
+        set auth_fail_days = 0,
+            last_auth_fail_date = null,
+            last_auth_fail_reason = null,
+            last_auth_success_date = now()
+        where account_id = #{accountId}
+    </update>
+
+    <!--记录邮箱账号的认证成功状态-->
+    <update id="recordAuthenticationSuccess">
+        update mail_account
+        set auth_fail_days = 0,
+            last_auth_fail_date = null,
+            last_auth_fail_reason = null,
+            last_auth_success_date = #{lastAuthSuccessDate}
+        where account_id = #{accountId}
+          and (coalesce(auth_fail_days, 0) != 0
+               or last_auth_fail_date is not null
+               or last_auth_fail_reason is not null
+               or last_auth_success_date is null
+               or last_auth_success_date != #{lastAuthSuccessDate})
+    </update>
+
+    <!--一次性更新账号认证状态-->
+    <update id="updateAuthenticationState">
+        update mail_account
+        set auth_fail_days = #{authFailDays},
+            last_auth_fail_date = #{lastAuthFailDate},
+            last_auth_fail_reason = #{lastAuthFailReason},
+            last_auth_success_date = #{lastAuthSuccessDate}
+            <if test="disableSync">
+                , server_sync_switch = false
+            </if>
+        where account_id = #{accountId}
+    </update>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        where a.account_id = #{accountId}
+    </select>
+
+    <!--查询分页列表-->
+    <select id="getPage" resultMap="BaseResultVOMap">
+        <include refid="pageColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_type != -1 and a.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (a.account_no like concat('%',#{condition.keyword},'%')
+                or u2.real_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+
+            <if test="condition.deptId != null">
+                and (sd.dept_id = #{condition.deptId} or sd.parent_id = #{condition.deptId} )
+            </if>
+            <if test="condition.userId != null">
+                and a.user_id = #{condition.userId}
+            </if>
+            <if test="condition.accountStatus != null">
+                and a.account_status = #{condition.accountStatus}
+            </if>
+            <if test="condition.accountStatusList != null and condition.accountStatusList.size() > 0">
+                AND a.account_status IN
+                <foreach collection="condition.accountStatusList" item="accountStatus" open="(" close=")" separator=",">
+                    #{accountStatus}
+                </foreach>
+            </if>
+            <if test="condition.serverSyncSwitchList != null and condition.serverSyncSwitchList.size() > 0">
+                AND a.server_sync_switch IN
+                <foreach collection="condition.serverSyncSwitchList" item="serverSyncSwitch" open="(" close=")" separator=",">
+                    #{serverSyncSwitch}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!--查询列表-->
+    <select id="getList" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_type != -1 and a.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (a.account_no like concat('%',#{condition.keyword},'%')
+                or u.real_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.deptId != null">
+                and (sd.dept_id = #{condition.deptId} or sd.parent_id = #{condition.deptId} )
+            </if>
+            <if test="condition.userId != null">
+                and a.user_id = #{condition.userId}
+            </if>
+            <if test="condition.accountStatus != null">
+                and a.account_status = #{condition.accountStatus}
+            </if>
+            <if test="condition.accountStatusList != null and condition.accountStatusList.size() > 0">
+                AND a.account_status IN
+                <foreach collection="condition.accountStatusList" item="accountStatus" open="(" close=")" separator=",">
+                    #{accountStatus}
+                </foreach>
+            </if>
+            <if test="condition.serverSyncSwitchList != null and condition.serverSyncSwitchList.size() > 0">
+                AND a.server_sync_switch IN
+                <foreach collection="condition.serverSyncSwitchList" item="serverSyncSwitch" open="(" close=")" separator=",">
+                    #{serverSyncSwitch}
+                </foreach>
+            </if>
+        </where>
+        order by a.sort_order, a.account_type, fi.folder_order
+    </select>
+
+
+    <!--通过邮箱账号id批量查询-->
+    <select id="queryByAccountIds" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0
+        </where>
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND a.account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" close=")" separator=",">
+                #{accountId}
+            </foreach>
+        </if>
+        order by a.sort_order
+    </select>
+
+    <!--查询所有租户的启用且开启同步的邮箱账号-->
+    <select id="getAllEnableAndSyncAccount" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_status = 0 and a.server_sync_switch = true and a.account_type != -1
+        </where>
+    </select>
+
+    <!--查询所有租户开启同步的邮箱账号-->
+    <select id="getAllSyncAccount" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_status = 0 and a.server_sync_switch = true and a.account_type != -1
+        </where>
+    </select>
+
+    <!--根据accountId查询单个同步账号-->
+    <select id="getSyncAccountById" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_status = 0 and a.server_sync_switch = true and a.account_type != -1 and a.account_id = #{accountId}
+        </where>
+    </select>
+
+    <!--根据accountIds查询所有租户的启用邮箱账号-->
+    <select id="getAllEnableAccountByAccountIds" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_status = 0 and a.server_sync_switch = true and a.account_type != -1
+        </where>
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND a.account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" close=")" separator=",">
+                #{accountId}
+            </foreach>
+        </if>
+    </select>
+
+
+    <!--查询组织下所有未删除的邮箱账号-->
+    <select id="getAllAccountByOrgId" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0
+            <if test="orgId != null">
+                and a.org_id = #{orgId}
+            </if>
+        </where>
+    </select>
+
+    <!--查询组织下所有未删除的非虚拟邮箱账号-->
+    <select id="getAllNonVirtualAccountByOrgId" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_type != -1
+            <if test="orgId != null">
+                and a.org_id = #{orgId}
+            </if>
+        </where>
+    </select>
+
+    <!--查询未删除的所有的非虚拟邮箱账号-->
+    <select id="getAllAccount" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.account_type != -1 and a.delete_flag = 0
+        </where>
+    </select>
+
+    <!--根据email查询所有的账号id-->
+    <select id="loadMailAccountInfoByEmails" resultMap="accountFolderMap">
+        select
+        a.account_id,
+        a.account_type,
+        a.account_nickname,
+        a.account_no,
+        a.account_pass,
+        a.account_status,
+        a.dept_id,
+        a.brand_id,
+        ifnull(a.user_id, -999) as user_id,
+        a.need_auth,
+        a.mail_protocol,
+        a.receive_frequency,
+        a.default_ccs,
+        a.smtp_name,
+        a.smtp_pass,
+        a.local_del_sync,
+            a.server_del_sync,
+            a.server_sync_switch,
+            a.auth_fail_days,
+            a.last_auth_fail_date,
+            a.last_auth_fail_reason,
+            a.last_auth_success_date,
+            a.sort_order,
+        a.junk_switch,
+        a.support_watch,
+        a.org_id,
+        a.delete_flag,
+        a.create_by,
+        a.create_time,
+        a.update_by,
+        a.update_time,
+        a.tenant_id
+        from mail_account a
+        <where>
+            a.delete_flag = 0 and a.account_status = 0 and a.server_sync_switch = true
+            <if test="emails != null and emails.size() > 0">
+                AND a.account_no IN
+                <foreach collection="emails" item="email" open="(" close=")" separator=",">
+                    #{email}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!-- 跨租户查询并锁定已启用的邮箱账号，用于保证同一邮箱只在一个组织启用 -->
+    <select id="selectEnabledAccountForUpdateByAccountNos"
+            resultType="com.huake.erp.mail.entity.MailAccountInfo">
+        select account_id, account_no, org_id, tenant_id
+        from mail_account
+        where delete_flag = 0
+          and account_status = 0
+          and account_type != -1
+          and lower(trim(account_no)) in
+        <foreach collection="accountNos" item="accountNo" open="(" close=")" separator=",">
+            #{accountNo}
+        </foreach>
+        for update
+    </select>
+
+    <!-- 获取账号邮件地址列表 -->
+    <select id="getAccountMailList" resultType="java.lang.String">
+        select
+        distinct account.account_no mail
+        from
+        mail_account account
+        <where>
+            <if test="reqVo.orgId != null">
+                and org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.accountIdList != null and reqVo.accountIdList.size() > 0">
+                and account_id in
+                <foreach collection="reqVo.accountIdList" item="item" index="index" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <!--查询所有未删除的且正常同步的邮箱账号-->
+    <select id="getAllOrgSyncAccount" resultMap="accountFolderMap">
+        <include refid="allColumn"/>
+        <where>
+            a.delete_flag = 0 and a.account_status = 0 and a.server_sync_switch = true and a.account_type != -1
+            <if test="orgId != null">
+                and a.org_id = #{orgId}
+            </if>
+        </where>
+    </select>
+
+    <!--查询用户的虚拟邮箱账号-->
+    <select id="queryVirtualAccountByUserId" resultType="com.huake.erp.mail.entity.MailAccountInfo">
+        select * from mail_account
+        <where>
+            user_id = #{userId}
+            and account_type = -1
+            and delete_flag = 0
+        </where>
+        LIMIT 1
+    </select>
+    <select id="listAll" resultType="com.huake.erp.mail.entity.MailAccountInfo">
+        select * from mail_account where account_type != -1 and delete_flag = 0
+    </select>
+
+    <delete id="physicalDeleteById">
+        DELETE FROM mail_account WHERE account_id = #{accountId}
+    </delete>
+
+    <select id="selectDeletedAccountIds" resultType="java.lang.Long">
+        SELECT account_id FROM mail_account WHERE delete_flag = 1
+    </select>
+
+</mapper>
+

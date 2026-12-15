@@ -1,0 +1,478 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmCommonParamMapper">
+
+    <!--私海客户/监管客户 搜索框内容搜索-->
+    <sql id="pageSearchKeySql">
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+                base.customer_code like concat('%',#{record.keyword},'%')
+                or REPLACE(base.customer_name ,' ','') like concat('%',REPLACE(#{record.keyword} ,' ',''),'%')
+                or base.customer_short_name like concat('%',#{record.keyword},'%')
+                or exists (
+                    select 1
+                    from sys_contact contact
+                    left join contact_type_filed_value ctfv ON ctfv.contact_id = contact.contact_id
+                    <where>
+                        contact.module_id = base.customer_id
+                        and contact.delete_flag = 0
+                        and ((ctfv.contact_type_code IN ( 'PHONE', 'LANDLINE_PHONE', 'WORK_PHONE','WHATSAPP','WECHAT','TRADE_MANAGER' )
+                        AND ctfv.`value` LIKE concat('%',#{record.keyword}, '%'))
+                        or contact.common_mail like concat('%', #{record.keyword}, '%')
+                        or contact.alternative_mail like concat('%', #{record.keyword}, '%')
+                        or contact.contact_name like concat('%', #{record.keyword}, '%')
+                        )
+                    </where>
+                )
+                or base.customer_id in (
+                    select bi.customer_id
+                    from crm_base_industry bi
+                    inner join pd_main_industry ind ON ind.industry_id = bi.industry_id
+                    and ind.delete_flag = 0
+                    and ind.name like concat('%', #{record.keyword}, '%')
+                    <where>
+                        bi.customer_id = base.customer_id
+                    </where>
+                )
+                or exists (
+                    select 1
+                    from crm_customer_detail detail
+                    where detail.customer_id = base.customer_id
+                    and detail.delete_flag = 0
+                    and (
+                        detail.focus_product like concat('%', #{record.keyword}, '%')
+                        or detail.country_name like concat('%', #{record.keyword}, '%')
+                    )
+                )
+            )
+        </if>
+    </sql>
+
+    <!--私海客户/监管客户/我的收藏 高级搜索-->
+    <sql id="advanced_sql">
+        <!-- 基础数据查询 -->
+        <if test="record.advancedBase != null and record.advancedBase.size() > 0">
+            <foreach collection="record.advancedBase" item="advanced">
+                <!-- 字段：0-客户编码，1-成交状态，2-跟进状态，3-客户来源，4-客户等级，5-客户类型，6-业务类型，7-分管人，8-地理区域，9-国家，
+                            10-城市，11-创建人，12-关注产品，13-关注行业
+                    条件：0-包含，1-不包含，2-介于，3-小于，4-大于，5-小于等于，6-大于等于-->
+                <choose>
+                    <when test="advanced.key == 0 and advanced.value.size() > 0">
+                        and
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                <property name="field" value="base.customer_code"/>
+                            </include>
+                    </when>
+                    <when test="advanced.key == 1 and advanced.value.size() > 0">
+                        and
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.in_value">
+                                <property name="field" value="base.deal_status"/>
+                            </include>
+                    </when>
+                    <when test="advanced.key == 2 and advanced.value.size() > 0">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.trace_status"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 3 and advanced.value.size() > 0">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.customer_source_name"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 4 and advanced.value.size() > 0">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.customer_level"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 5 and advanced.value.size() > 0">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.customer_type"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 6 and advanced.value.size() > 0">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                            <property name="field" value="base.business_type_name"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 11 and advanced.value.size() > 0">
+                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                                <property name="field" value="base.create_by"/>
+                            </include>
+                    </when>
+                </choose>
+            </foreach>
+        </if>
+        <!-- 详情高级查询条件 -->
+        <if test="record.advancedDetail != null and record.advancedDetail.size() > 0">
+            and exists( select 1 from crm_customer_detail detail
+            <where>
+                base.customer_id = detail.customer_id
+                <foreach collection="record.advancedDetail" item="advanced">
+                    <choose>
+                        <when test="advanced.key == 8">
+                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                                <property name="field" value="detail.region"/>
+                            </include>
+                        </when>
+                        <when test="advanced.key == 9">
+                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_radio_value">
+                                <property name="field" value="detail.country_id"/>
+                            </include>
+                        </when>
+                        <when test="advanced.key == 10">
+                            <if test="advanced.value != null and advanced.value.size() > 0">
+                                <choose>
+                                    <when test="advanced.condition == 0">
+                                        and (
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_iterator_value">
+                                            <property name="field" value="detail.city_name"/>
+                                        </include>
+                                        or
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_iterator_value">
+                                            <property name="field" value="detail.province_name"/>
+                                        </include>
+                                        or
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_iterator_value">
+                                            <property name="field" value="detail.business_address"/>
+                                        </include>
+                                        )
+                                    </when>
+                                    <otherwise>
+                                        and (
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_iterator_value">
+                                            <property name="field" value="detail.city_name"/>
+                                        </include>
+                                        and
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_iterator_value">
+                                            <property name="field" value="detail.province_name"/>
+                                        </include>
+                                        and
+                                        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_iterator_value">
+                                            <property name="field" value="detail.business_address"/>
+                                        </include>
+                                        )
+                                    </otherwise>
+                                </choose>
+                            </if>
+                        </when>
+                        <when test="advanced.key == 12">
+                            <if test="advanced.value != null and advanced.value.size() > 0">
+                                <choose>
+                                    <when test="advanced.condition == 0">
+                                        and (
+                                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_iterator_value">
+                                                <property name="field" value="detail.focus_product"/>
+                                            </include>
+                                            or
+                                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                                <property name="field" value="detail.company_profile"/>
+                                            </include>
+                                            or
+                                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                                                <property name="field" value="detail.business_scope"/>
+                                            </include>
+                                        )
+                                    </when>
+                                    <otherwise>
+                                        and (
+                                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_iterator_value">
+                                                <property name="field" value="detail.focus_product"/>
+                                            </include>
+                                            and
+                                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                                <property name="field" value="detail.company_profile"/>
+                                            </include>
+                                            and
+                                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                                                <property name="field" value="detail.business_scope"/>
+                                            </include>
+                                        )
+                                    </otherwise>
+                                </choose>
+                            </if>
+                        </when>
+                    </choose>
+                </foreach>
+            </where>
+            )
+        </if>
+        <!-- 详情高级查询条件 -->
+        <if test="record.advancedIndustry != null and record.advancedIndustry.value !=null and record.advancedIndustry.value.size() > 0">
+            <choose>
+                <when test="record.advancedIndustry.condition == 0">
+                    and exists(
+                        select 1
+                        from crm_customer_detail detail
+                        <where>
+                            base.customer_id = detail.customer_id
+                            and
+                            <foreach collection="record.advancedIndustry.value" item="keyword" open="(" separator=" or " close=")">
+                                detail.company_profile like concat('%', #{keyword}, '%')
+                                or detail.business_scope like concat('%', #{keyword}, '%')
+                            </foreach>
+                        </where>
+                        union all
+                        select 1 from crm_base_industry bi
+                        inner join pd_main_industry ind ON ind.industry_id = bi.industry_id
+                        <where>
+                            base.customer_id = bi.customer_id
+                            and ind.delete_flag = 0
+                            and
+                            <foreach collection="record.advancedIndustry.value" item="keyword" open="(" separator=" or " close=")">
+                                ind.name like concat('%', #{keyword}, '%')
+                            </foreach>
+                        </where>
+                    )
+                </when>
+                <otherwise>
+                    and not exists(
+                        select 1
+                        from crm_customer_detail detail
+                        <where>
+                            base.customer_id = detail.customer_id
+                            and
+                            <foreach collection="record.advancedIndustry.value" item="keyword" open="(" separator=" or " close=")">
+                                detail.company_profile like concat('%', #{keyword}, '%')
+                                or detail.business_scope like concat('%', #{keyword}, '%')
+                            </foreach>
+                        </where>
+                        union all
+                        select 1
+                        from crm_base_industry bi
+                        inner join pd_main_industry ind ON ind.industry_id = bi.industry_id
+                        <where>
+                            base.customer_id = bi.customer_id
+                            and ind.delete_flag = 0
+                            and
+                            <foreach collection="record.advancedIndustry.value" item="keyword" open="(" separator=" or " close=")">
+                                ind.name like concat('%', #{keyword}, '%')
+                            </foreach>
+                        </where>
+                    )
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+    <!-- 时间值 -->
+    <sql id="advanced_time_value">
+        <if test="advanced.value !=null and advanced.value.size() > 0">
+            <choose>
+                <when test="advanced.value.size() == 1">
+                    <choose>
+                        <!-- 条件：0-包含，1-不包含，2-介于，3-小于，4-大于，5-小于等于，6-大于等于-->
+                        <when test="advanced.condition == 3">
+                            and ${field} &lt; #{advanced.value[0]}
+                        </when>
+                        <when test="advanced.condition == 4">
+                            and ${field} &gt; #{advanced.value[0]}
+                        </when>
+                        <when test="advanced.condition == 5">
+                            and ${field} &lt;= DATE_ADD(#{advanced.value[0]}, INTERVAL 1 DAY)
+                        </when>
+                        <otherwise>
+                            and ${field} &gt;= #{advanced.value[0]}
+                        </otherwise>
+                    </choose>
+                </when>
+                <when test="advanced.value.size() == 2 and advanced.condition == 2">
+                    and ${field} &gt;= #{advanced.value[0]} and ${field} &lt;= DATE_ADD(#{advanced.value[1]}, INTERVAL 1 DAY)
+                </when>
+            </choose>
+        </if>
+    </sql>
+    <!-- 日期值（与 advanced_time_value 逻辑一致） -->
+    <sql id="advanced_date_value">
+        <if test="advanced.value !=null and advanced.value.size() > 0">
+            <choose>
+                <when test="advanced.value.size() == 1">
+                    <choose>
+                        <!-- 条件：0-包含，1-不包含，2-介于，3-小于，4-大于，5-小于等于，6-大于等于-->
+                        <when test="advanced.condition == 3">
+                            and ${field} &lt; #{advanced.value[0]}
+                        </when>
+                        <when test="advanced.condition == 4">
+                            and ${field} &gt; #{advanced.value[0]}
+                        </when>
+                        <when test="advanced.condition == 5">
+                            and ${field} &lt;= DATE_ADD(#{advanced.value[0]}, INTERVAL 1 DAY)
+                        </when>
+                        <otherwise>
+                            and ${field} &gt;= #{advanced.value[0]}
+                        </otherwise>
+                    </choose>
+                </when>
+                <when test="advanced.value.size() == 2 and advanced.condition == 2">
+                    and ${field} &gt;= #{advanced.value[0]} and ${field} &lt;= DATE_ADD(#{advanced.value[1]}, INTERVAL 1 DAY)
+                </when>
+            </choose>
+        </if>
+    </sql>
+    <!-- 选择值 -->
+    <sql id="advanced_radio_value">
+        <if test="advanced.value !=null and advanced.value.size() > 0">
+            <choose>
+                <when test="advanced.value.size() == 1">
+                    <choose>
+                        <when test="advanced.condition == 0">
+                            and ${field} = #{advanced.value[0]}
+                        </when>
+                        <otherwise>
+                            and ${field} != #{advanced.value[0]}
+                        </otherwise>
+                    </choose>
+                </when>
+                <otherwise>
+                    <choose>
+                        <when test="advanced.condition == 0">
+                            and
+                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.in_value">
+                                <property name="field" value="${field}"/>
+                            </include>
+                        </when>
+                        <when test="advanced.condition == 1">
+                            and
+                            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_in_value">
+                                <property name="field" value="${field}"/>
+                            </include>
+                        </when>
+                    </choose>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+    <sql id="in_value">
+        <if test="advanced.value != null and advanced.value.size() > 0">
+            ${field} in
+            <foreach collection="advanced.value" item="value" open="(" separator="," close=")">
+                #{value}
+            </foreach>
+        </if>
+    </sql>
+    <sql id="not_in_value">
+        <if test="advanced.value != null and advanced.value.size() > 0">
+            ${field} not in
+            <foreach collection="advanced.value" item="value" open="(" separator="," close=")">
+                #{value}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 高级筛选分管人多值查询 -->
+    <sql id="advanced_charge_user_sql">
+        <if test="record.advancedChargeUser != null and record.advancedChargeUser.value != null
+                and record.advancedChargeUser.value.size() > 0">
+            <choose>
+                <when test="record.advancedChargeUser.condition != null and record.advancedChargeUser.condition == 0">
+                    and exists(
+                        select 1
+                        from crm_charge_user advanced_us
+                        <where>
+                            advanced_us.customer_id = ${column}
+                            <if test="record.orgId != null">
+                                and advanced_us.org_id = #{record.orgId}
+                            </if>
+                            and advanced_us.user_id in
+                            <foreach collection="record.advancedChargeUser.value" item="userId" open="(" separator="," close=")">
+                                #{userId}
+                            </foreach>
+                            and advanced_us.delete_flag = 0
+                        </where>
+                    )
+                </when>
+                <when test="record.advancedChargeUser.condition != null and record.advancedChargeUser.condition == 1">
+                    and not exists(
+                        select 1
+                        from crm_charge_user advanced_us
+                        <where>
+                            advanced_us.customer_id = ${column}
+                            <if test="record.orgId != null">
+                                and advanced_us.org_id = #{record.orgId}
+                            </if>
+                            and advanced_us.user_id in
+                            <foreach collection="record.advancedChargeUser.value" item="userId" open="(" separator="," close=")">
+                                #{userId}
+                            </foreach>
+                            and advanced_us.delete_flag = 0
+                        </where>
+                    )
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 文本值 -->
+    <sql id="advanced_string_value">
+        <if test="advanced.value != null and advanced.value.size() > 0">
+            <choose>
+                <when test="advanced.condition == 0">
+                    <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.like_value">
+                        <property name="field" value="${field}"/>
+                    </include>
+                </when>
+                <when test="advanced.condition == 1">
+                    <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.not_like_value">
+                        <property name="field" value="${field}"/>
+                    </include>
+                </when>
+            </choose>
+        </if>
+    </sql>
+    <sql id="like_iterator_value">
+        <if test="advanced.value !=null and advanced.value.size() > 0">
+            <foreach collection="advanced.value" item="value" separator="or">
+                ${field} like concat('%', #{value}, '%')
+            </foreach>
+        </if>
+    </sql>
+    <sql id="like_value">
+        <if test="advanced.value !=null and advanced.value.size() > 0">
+            ${field} like concat('%',#{advanced.value[0]},'%')
+        </if>
+    </sql>
+    <sql id="not_like_iterator_value">
+        <if test="advanced.value !=null and advanced.value.size() > 0">
+            <foreach collection="advanced.value" item="value" separator="and">
+                ${field} not like concat('%', #{value}, '%')
+            </foreach>
+        </if>
+    </sql>
+    <sql id="not_like_value">
+        <if test="advanced.value !=null and advanced.value.size() > 0">
+            ${field} not like concat('%',#{advanced.value[0]},'%')
+        </if>
+    </sql>
+
+    <!-- 日期字段动态处理 -->
+    <sql id="date_between_sql">
+        <if test="dateField != ''">
+            <if test="record.startDate != null">
+                and ${date_field} >= #{record.startDate}
+            </if>
+            <if test="record.endDate != null">
+                and ${date_field} <![CDATA[ < ]]> #{record.endDate}
+            </if>
+        </if>
+    </sql>
+
+    <!--高级搜索联系时间双段筛选（时间范围+联系状态），私海/公海/静默/监管/收藏共用；
+        要求参数含 record.contactTimeFilter（CustomerPeriodFilterVo），客户主表别名 base，
+        起止已由后端换算为半开区间[start,end)，未换算（不限/自定义缺日期）时不生效-->
+    <sql id="customer_contact_period_filter_sql">
+        <if test="record.contactTimeFilter != null and record.contactTimeFilter.startDate != null and record.contactTimeFilter.endDate != null">
+            <choose>
+                <!--未联系：时间段内无联系记录（含从未联系，contact_time为null）-->
+                <when test="record.contactTimeFilter.contactStatus == 1">
+                    and (base.contact_time is null
+                    or base.contact_time &lt; #{record.contactTimeFilter.startDate}
+                    or base.contact_time &gt;= #{record.contactTimeFilter.endDate})
+                </when>
+                <!--已联系：时间段内有过联系-->
+                <when test="record.contactTimeFilter.contactStatus == 2">
+                    and base.contact_time &gt;= #{record.contactTimeFilter.startDate}
+                    and base.contact_time &lt; #{record.contactTimeFilter.endDate}
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+</mapper>

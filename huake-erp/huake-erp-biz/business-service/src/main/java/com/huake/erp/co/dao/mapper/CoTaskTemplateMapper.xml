@@ -1,0 +1,497 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoTaskTemplateMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoTaskTemplate">
+        <id column="template_id" property="templateId"/>
+        <result column="template_code" property="templateCode"/>
+        <result column="title" property="title"/>
+        <result column="content" property="content"/>
+        <result column="task_type" property="taskType"/>
+        <result column="task_level" property="taskLevel"/>
+        <result column="priority_level_id" property="priorityLevelId"/>
+        <result column="enable" property="enable"/>
+        <result column="is_auto" property="auto"/>
+        <result column="sub_task_count" property="subTaskCount"/>
+        <result column="plan_work_hour" property="planWorkHour"/>
+        <result column="last_generate_time" property="lastGenerateTime"/>
+        <result column="next_generate_time" property="nextGenerateTime"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        template_id
+        , template_code, title, content, task_type, task_level, priority_level_id, `enable`, is_auto,
+        sub_task_count, plan_work_hour, last_generate_time, next_generate_time, delete_flag, create_by, create_time,
+        update_by, update_time, tenant_id, org_id
+    </sql>
+
+    <sql id="screenSql">
+        <if test="reqVo.category != null and reqVo.category == 1 ">
+            and temp.template_id in (SELECT template_id FROM co_task_manage WHERE org_id = #{reqVo.orgId}
+            and create_time &gt;= #{reqVo.commonTemplateDate} group by template_id)
+        </if>
+        <if test="reqVo.orgId != null">
+            and temp.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.taskTypes != null and reqVo.taskTypes.size() > 0">
+            and temp.task_type in
+            <foreach collection="reqVo.taskTypes" item="taskType" open="(" separator="," close=")">
+                #{taskType}
+            </foreach>
+        </if>
+        <if test="reqVo.enables != null and reqVo.enables.size() > 0">
+            and temp.enable in
+            <foreach collection="reqVo.enables" item="enable" open="(" separator="," close=")">
+                #{enable}
+            </foreach>
+        </if>
+        <if test="reqVo.taskLevels != null and reqVo.taskLevels.size() > 0">
+            and temp.task_level in
+            <foreach collection="reqVo.taskLevels" item="taskLevel" open="(" separator="," close=")">
+                #{taskLevel}
+            </foreach>
+        </if>
+        <if test="reqVo.priorityLevelIds != null and reqVo.priorityLevelIds.size() > 0">
+            and temp.priority_level_id in
+            <foreach collection="reqVo.priorityLevelIds" item="levelId" open="(" separator="," close=")">
+                #{levelId}
+            </foreach>
+        </if>
+        <if test="reqVo.taskTags != null and reqVo.taskTags.size() > 0">
+            and (
+            <if test="reqVo.taskTags.contains('-1')">
+                temp.template_id not in (
+                    select r.task_id
+                    from co_task_tag_reference r
+                )
+                <if test="reqVo.taskTags.size() > 1">
+                    or (temp.template_id in (
+                    select r.task_id from co_task_tag_reference r left join co_task_tag tag on r.tag_id = tag.tag_id
+                    where tag.tag_name in
+                    <foreach collection="reqVo.taskTags" item="tag" open="(" separator="," close=")">
+                        <if test="tag != '-1'">#{tag}</if>
+                    </foreach>
+                    )
+                    )
+                </if>
+            </if>
+            <if test="!reqVo.taskTags.contains('-1')">
+                temp.template_id in (
+                select r.task_id from co_task_tag_reference r left join co_task_tag tag on r.tag_id = tag.tag_id
+                where tag.tag_name in
+                <foreach collection="reqVo.taskTags" item="tag" open="(" separator="," close=")">
+                    #{tag}
+                </foreach>
+                )
+            </if>
+            )
+        </if>
+        <if test="reqVo.dateType != null">
+            <choose>
+                <when test="reqVo.dateType == 0">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="create_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 1">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="last_generate_time"/>
+                    </include>
+                </when>
+                <otherwise>
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="next_generate_time"/>
+                    </include>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.mainType != null">
+            <choose>
+                <when test="reqVo.mainType.equals(-1)">
+                   and part.template_id is null
+                </when>
+                <otherwise>
+                    and part.main_type = #{reqVo.mainType}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.types != null and reqVo.types.size() > 0 and reqVo.personType == null">
+            and part.type in
+            <foreach collection="reqVo.types" item="type" open="(" separator="," close=")">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.mainIds != null and reqVo.mainIds.size() > 0">
+            and (
+            <if test="reqVo.mainIds.contains('-1')">
+                not exists (
+                select 1 from co_task_template_participant mp
+                where mp.template_id = temp.template_id and mp.type = 2 and mp.org_id = temp.org_id
+                <if test="reqVo.mainType != null and !reqVo.mainType.equals(-1)">
+                    and part.main_type = #{reqVo.mainType}
+                </if>
+                )
+                <if test="reqVo.mainIds.size() > 1">
+                    or temp.template_id in (
+                    select pa.template_id from co_task_template_participant pa
+                    left join sys_user su on pa.user_id = su.user_id where pa.type = 2
+                    and su.real_name in
+                    <foreach collection="reqVo.mainIds" item="mainId" open="(" separator="," close=")">
+                        <if test="mainId != '-1'">#{mainId}</if>
+                    </foreach>
+                    )
+                </if>
+            </if>
+            <if test="!reqVo.mainIds.contains('-1')">
+                temp.template_id in (
+                select pa.template_id from co_task_template_participant pa
+                left join sys_user su on pa.user_id = su.user_id where pa.type = 2
+                and su.real_name in
+                <foreach collection="reqVo.mainIds" item="mainId" open="(" separator="," close=")">
+                    <if test="mainId != '-1'">#{mainId}</if>
+                </foreach>
+                )
+            </if>
+            )
+        </if>
+        <if test="reqVo.joinIds != null and reqVo.joinIds.size() > 0">
+            and (
+            <if test="reqVo.joinIds.contains('-1')">
+                not exists (
+                select 1 from co_task_template_participant jp
+                where jp.template_id = temp.template_id and jp.type = 0 and jp.org_id = temp.org_id
+                )
+                <if test="reqVo.joinIds.size() > 1">
+                    or temp.template_id in (
+                    select pa.template_id from co_task_template_participant pa
+                    left join sys_user su on pa.user_id = su.user_id where pa.type = 0
+                    and su.real_name in
+                    <foreach collection="reqVo.joinIds" item="joinId" open="(" separator="," close=")">
+                        <if test="joinId != '-1'">#{joinId}</if>
+                    </foreach>
+                    )
+                </if>
+            </if>
+            <if test="!reqVo.joinIds.contains('-1')">
+                temp.template_id in (
+                select pa.template_id from co_task_template_participant pa
+                left join sys_user su on pa.user_id = su.user_id where pa.type = 0
+                and su.real_name in
+                <foreach collection="reqVo.joinIds" item="joinId" open="(" separator="," close=")">
+                    <if test="joinId != '-1'">#{joinId}</if>
+                </foreach>
+                )
+            </if>
+            )
+        </if>
+        <if test="reqVo.remindIds != null and reqVo.remindIds.size() > 0">
+            and (
+            <if test="reqVo.remindIds.contains('-1')">
+                not exists (
+                select 1 from co_task_template_participant rp
+                where rp.template_id = temp.template_id and rp.type = 1 and rp.org_id = temp.org_id
+                )
+                <if test="reqVo.remindIds.size() > 1">
+                    or temp.template_id in (
+                    select pa.template_id from co_task_template_participant pa
+                    left join sys_user su on pa.user_id = su.user_id where pa.type = 1
+                    and su.real_name in
+                    <foreach collection="reqVo.remindIds" item="remindId" open="(" separator="," close=")">
+                        <if test="remindId != '-1'">#{remindId}</if>
+                    </foreach>
+                    )
+                </if>
+            </if>
+            <if test="!reqVo.remindIds.contains('-1')">
+                temp.template_id in (
+                select pa.template_id from co_task_template_participant pa
+                left join sys_user su on pa.user_id = su.user_id where pa.type = 1
+                and su.real_name in
+                <foreach collection="reqVo.remindIds" item="remindId" open="(" separator="," close=")">
+                    <if test="remindId != '-1'">#{remindId}</if>
+                </foreach>
+                )
+            </if>
+            )
+        </if>
+        and temp.delete_flag = 0
+    </sql>
+
+    <sql id="keywordSql">
+        <if test="reqVo.keyword != null and reqVo.keyword != '' ">
+            and (temp.title like concat('%', #{reqVo.keyword},'%')
+            or u.real_name like concat('%',#{reqVo.keyword},'%')
+            or (user.real_name like concat('%',#{reqVo.keyword},'%') and part.type = 2)
+            or post.post_name like concat('%',#{reqVo.keyword},'%')
+            or temp.template_code like concat('%',#{reqVo.keyword},'%')
+            or dept.dept_name like concat('%',#{reqVo.keyword},'%'))
+        </if>
+    </sql>
+
+    <sql id="Start_End_Time_Rang">
+        <if test="reqVo.startTime != null">
+            and temp.${dateField} >= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            and temp.${dateField} <![CDATA[ <= ]]> #{reqVo.endTime}
+        </if>
+    </sql>
+
+    <sql id="permissionSql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            temp.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or exists (
+            select 1 from co_task_template_participant tp
+            <where>
+                tp.template_id = temp.template_id and tp.type = 2 and tp.main_type = 0
+                and tp.user_id in
+                <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                    #{objId}
+                </foreach>
+            </where>
+            )
+            or exists (
+            select 1 from co_task_template_visible ttv
+            <where>
+                ttv.template_id = temp.template_id and ttv.visible_type = 0
+                and ttv.user_id in
+                <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                    #{objId}
+                </foreach>
+            </where>
+            )
+            <if test="reqVo.postIdsPermission != null and reqVo.postIdsPermission.size() > 0">
+                or exists (
+                select 1 from co_task_template_participant tp
+                <where>
+                    tp.template_id = temp.template_id and tp.type = 2 and tp.main_type = 1
+                    and tp.user_id in
+                    <foreach collection="reqVo.postIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+                or exists (
+                select 1 from co_task_template_visible ttv
+                <where>
+                    ttv.template_id = temp.template_id and ttv.visible_type = 1
+                    and ttv.user_id in
+                    <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+            </if>
+            <if test="reqVo.deptIdsPermission != null and reqVo.deptIdsPermission.size() > 0">
+                or exists (
+                select 1 from co_task_template_participant tp
+                <where>
+                    tp.template_id = temp.template_id and tp.type = 2 and tp.main_type = 2
+                    and tp.user_id in
+                    <foreach collection="reqVo.deptIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+                or exists (
+                select 1 from co_task_template_visible ttv
+                <where>
+                    ttv.template_id = temp.template_id and ttv.visible_type = 2
+                    and ttv.user_id in
+                    <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                        #{objId}
+                    </foreach>
+                </where>
+                )
+            </if>
+            )
+        </if>
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.co.vo.resp.task.CoTaskTemplatePageRespVo">
+        select distinct temp.*
+        from co_task_template temp
+        left join co_task_template_participant part on temp.template_id = part.template_id
+        left join sys_user user on part.user_id = user.user_id
+        left join sys_user u on temp.create_by = u.user_id
+        left join sys_post post on part.user_id = post.post_id and part.type = 2
+        left join sys_dept dept on part.user_id = dept.dept_id and part.type = 2
+        left join co_task_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            <include refid="screenSql"/>
+            <include refid="keywordSql"/>
+            <include refid="permissionSql"/>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                order by
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        temp.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'lastGenerateTime'">
+                        temp.last_generate_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'nextGenerateTime'">
+                        temp.next_generate_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by temp.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <insert id="saveBatchSql">
+        insert into co_task_template
+        (<include refid="Base_Column_List"/>) values
+        <foreach collection="templates" item="item" separator=",">
+            (
+            #{item.templateId},
+            #{item.templateCode},
+            #{item.title},
+            #{item.content},
+            #{item.taskType},
+            #{item.taskLevel},
+            #{item.priorityLevelId},
+            #{item.enable},
+            #{item.isAuto},
+            #{item.subTaskCount},
+            #{item.planWorkHour},
+            #{item.lastGenerateTime},
+            #{item.nextGenerateTime},
+            #{item.deleteFlag},
+            #{item.createBy},
+            #{item.createTime},
+            #{item.updateBy},
+            #{item.updateTime},
+            #{item.tenantId},
+            #{item.orgId}
+            )
+        </foreach>
+    </insert>
+
+    <update id="removeTaskDatas">
+        UPDATE co_task_template set delete_flag = 1 where template_id in
+        <foreach collection="templateIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+    <update id="updateTimeById">
+        update co_task_template
+        <set>
+            <if test="template.lastGenerateTime != null">
+                last_generate_time = #{template.lastGenerateTime},
+            </if>
+            <if test="template.nextGenerateTime != null">
+                next_generate_time = #{template.nextGenerateTime},
+            </if>
+        </set>
+        where template_id = #{template.templateId}
+    </update>
+
+    <select id="templateTotalCount" resultType="java.lang.Long">
+        select count(distinct temp.template_id) from co_task_template temp
+        left join co_task_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            temp.delete_flag = 0 and temp.org_id = #{reqVo.orgId}
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+
+    <select id="templateLastCount" resultType="java.lang.Long">
+        select count(distinct temp.template_id)
+        from co_task_template temp
+        inner join co_task_manage task on temp.template_id = task.template_id
+        left join co_task_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            temp.delete_flag = 0 and task.delete_flag = 0
+            and task.org_id = #{reqVo.orgId} and temp.org_id = #{reqVo.orgId}
+            and task.create_time &gt;= #{reqVo.commonTemplateDate}
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+
+    <select id="templateParticipantFunnel" resultType="com.huake.erp.co.entity.CoTaskTemplateParticipant">
+        select part.type, part.main_type, part.user_id
+        from co_task_template_participant part left join co_task_template temp on temp.template_id = part.template_id
+        left join sys_user user on part.user_id = user.user_id
+        left join sys_user u on temp.create_by = u.user_id
+        left join sys_post post on part.user_id = post.post_id and part.type = 2
+        left join sys_dept dept on part.user_id = dept.dept_id and part.type = 2
+        left join co_task_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            <include refid="screenSql"/>
+            <!--            <include refid="keywordSql"/>-->
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+
+    <select id="noTemplatePerson" resultType="java.lang.Integer">
+        select count(1)
+        from co_task_template temp left join co_task_template_participant part on temp.template_id = part.template_id
+        and part.type = #{reqVo.personType}
+        left join sys_user user on part.user_id = user.user_id
+        left join sys_user u on temp.create_by = u.user_id
+        left join sys_post post on part.user_id = post.post_id and part.type = 2
+        left join sys_dept dept on part.user_id = dept.dept_id and part.type = 2
+        left join co_task_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            and part.template_id is null
+            <include refid="screenSql"/>
+            <!--            <include refid="keywordSql"/>-->
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+
+    <select id="tagFunnel" resultType="java.lang.String">
+        SELECT DISTINCT
+        IFNULL(tag.tag_name,'空') as tag_name FROM co_task_template temp
+        LEFT JOIN co_task_tag_reference tr ON temp.template_id = tr.task_id
+        LEFT JOIN co_task_tag tag ON tr.tag_id = tag.tag_id
+        left join co_task_template_participant part on temp.template_id = part.template_id
+        LEFT JOIN co_task_template_visible tv ON temp.template_id = tv.template_id
+        left join sys_user user on part.user_id = user.user_id
+        left join sys_user u on temp.create_by = u.user_id
+        left join sys_post post on part.user_id = post.post_id and part.type = 2
+        left join sys_dept dept on part.user_id = dept.dept_id and part.type = 2
+        <where>
+            <include refid="screenSql"/>
+            <include refid="permissionSql"/>
+            <include refid="keywordSql"/>
+        </where>
+    </select>
+    <select id="getTemplateById" resultType="com.huake.erp.co.entity.CoTaskTemplate">
+        select temp.*, u.real_name as createName
+        from co_task_template temp
+                 left join sys_user u on temp.create_by = u.user_id
+        where template_id = #{templateId}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from co_task_template temp
+        left join co_task_template_participant part on temp.template_id = part.template_id
+        left join sys_user user on part.user_id = user.user_id
+        left join sys_user u on temp.create_by = u.user_id
+        left join sys_post post on part.user_id = post.post_id and part.type = 2
+        left join sys_dept dept on part.user_id = dept.dept_id and part.type = 2
+        left join co_task_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            <include refid="screenSql"/>
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+</mapper>

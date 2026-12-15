@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.common.dao.ArchiveChatRelationContactMapper">
+
+
+    <select id="page" resultType="com.huake.erp.common.vo.resp.ArchiveActiveContactRespVo">
+        select
+            contact.*,
+            MAX(CASE WHEN type_value.contact_type_code = 'PHONE' THEN type_value.value END) as phone,
+            MAX(CASE WHEN type_value.contact_type_code = 'WHATSAPP' THEN type_value.value END) as whatsApp
+        from
+        sys_contact contact
+        left join contact_type_filed_value type_value on contact.contact_id = type_value.contact_id and type_value.contact_type_code in ('PHONE', 'WHATSAPP')
+        <where>
+            <if test="reqVo.orgId != null">
+                and contact.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.billId != null">
+                and contact.module_id = #{reqVo.billId}
+            </if>
+            <if test="reqVo.moduleName != null and reqVo.moduleName != ''">
+                and contact.module_name = #{reqVo.moduleName}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (
+                    contact.contact_name like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.duty like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    type_value.value like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.alternative_mail like concat('%', #{reqVo.keyword}, '%')
+                    or
+                    contact.common_mail like concat('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            and contact.delete_flag = 0
+        </where>
+        GROUP BY contact.contact_id
+        order by
+        <if test="reqVo.contactIdSort != null and reqVo.contactIdSort.size() > 0">
+            case
+            <foreach collection="reqVo.contactIdSort" item="id" index="index">
+                WHEN contact.contact_id = #{id} THEN ${index + 1}
+            </foreach>
+            else 10000 end,
+        </if>
+        contact.create_time desc
+    </select>
+</mapper>

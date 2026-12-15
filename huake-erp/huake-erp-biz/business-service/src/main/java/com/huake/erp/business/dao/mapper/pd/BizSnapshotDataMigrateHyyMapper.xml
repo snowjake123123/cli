@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.pd.BizSnapshotDataMigrateHyyMapper">
+    <update id="updateGiftOrderSnapshot">
+        update wms_invoice_product
+        <set>
+            spu_snapshot_id = invoice_product_id,
+            sku_snapshot_id = invoice_product_id
+        </set>
+        <where>
+            sale_type = 62
+        </where>
+    </update>
+
+    <select id="selectGiftOrderSnapshot" resultType="com.huake.erp.wms.entity.WmsInvoiceProduct">
+        select
+            invProduct.*, ifnull(smunit.unit_name_en, munit.unit_name_en) as meter_unit_en_name,
+            spu.brand_id, spu.remarks,
+            brand.brand_name_cn, brand.brand_name_en,
+            detail.country_id, detail.place_origin,
+            inventory.sell_date_unit, inventory.sell_by_date,
+            sku.supplier_id,sku.supplier_name, sku.supplier_type, sku.manufacturer_no, sku.production_cycle
+        from
+            wms_invoice_product invProduct
+        left join pd_info_spu spu on invProduct.pd_id = spu.pd_id
+        left join pd_info_sku sku on sku.pd_id = invProduct.pd_id and invProduct.sku_pd_id = sku.sku_pd_id
+        left join sys_brand brand on brand.brand_id = spu.brand_id
+        left join pd_info_detail detail on detail.pd_id = invProduct.pd_id
+        left join pd_info_inventory inventory on inventory.pd_id = invProduct.pd_id
+        left join sys_metering_unit smunit on invProduct.meter_unit_name = smunit.unit_name_cn
+             and (
+                find_in_set('长度单位', smunit.unit_type_name)
+                OR find_in_set('面积单位 ', smunit.unit_type_name)
+                OR find_in_set('体积单位', smunit.unit_type_name)
+                OR find_in_set('重量单位', smunit.unit_type_name)
+                OR find_in_set('包装单位', smunit.unit_type_name)
+                OR find_in_set(null, smunit.unit_type_name)
+            )
+        left join m_metering_unit munit on invProduct.meter_unit_name = munit.unit_name_cn
+            and (
+                find_in_set('长度单位', munit.unit_type_name)
+                OR find_in_set('面积单位 ', munit.unit_type_name)
+                OR find_in_set('体积单位', munit.unit_type_name)
+                OR find_in_set('重量单位', munit.unit_type_name)
+                OR find_in_set('包装单位', munit.unit_type_name)
+                OR find_in_set(null, munit.unit_type_name)
+            )
+        <where>
+            sale_type = 62
+        </where>
+    </select>
+
+    <select id="selectExportOrderSkuSnapshot" resultType="com.huake.erp.wms.entity.WmsInvoiceProduct">
+        select
+            spu.spu_snapshot_id, invProduct.*,
+            sku.supplier_id,sku.supplier_name, sku.supplier_type, sku.manufacturer_no, sku.production_cycle
+        from wms_invoice_product invProduct
+        inner join wms_invoice_base base on invProduct.invoice_id = base.invoice_id
+        inner join biz_export_order_product beoProduct ON beoProduct.export_od_id = invProduct.sale_id
+        inner join biz_product_spu_snapshot spu ON beoProduct.spu_snapshot_id = spu.spu_snapshot_id and invProduct.pd_id = spu.pd_id
+        left join pd_info_sku sku on sku.pd_id = invProduct.pd_id and invProduct.sku_pd_id = sku.sku_pd_id
+        <where>
+            invProduct.sale_type = 13
+            and base.is_merged = 0
+            and not exists (
+                select 1
+                from biz_product_sku_snapshot sku
+                <where>
+                    sku.spu_snapshot_id = spu.spu_snapshot_id
+                </where>
+            )
+        </where>
+    </select>
+    <select id="selectDomesticOrderSkuSnapshot" resultType="com.huake.erp.wms.entity.WmsInvoiceProduct">
+        select
+        spu.spu_snapshot_id, invProduct.*,
+        sku.supplier_id,sku.supplier_name, sku.supplier_type, sku.manufacturer_no, sku.production_cycle
+        from wms_invoice_product invProduct
+        inner join wms_invoice_base base on invProduct.invoice_id = base.invoice_id
+        inner join biz_domestic_order_product beoProduct ON beoProduct.order_id = invProduct.sale_id
+        inner join biz_product_spu_snapshot spu ON beoProduct.spu_snapshot_id = spu.spu_snapshot_id and invProduct.pd_id = spu.pd_id
+        left join pd_info_sku sku on sku.pd_id = invProduct.pd_id and invProduct.sku_pd_id = sku.sku_pd_id
+        <where>
+            invProduct.sale_type = 12
+            and base.is_merged = 0
+            and not exists (
+                select 1
+                from biz_product_sku_snapshot sku
+                <where>
+                    sku.spu_snapshot_id = spu.spu_snapshot_id
+                </where>
+            )
+        </where>
+    </select>
+
+    <update id="updateExportOrderSnapShopData">
+        update wms_invoice_product product,
+            biz_export_order_base ord,
+            biz_product_spu_snapshot spusnap,
+            biz_product_sku_snapshot skusnap
+        <set>
+            product.spu_snapshot_id = skusnap.spu_snapshot_id,
+            product.sku_snapshot_id = skusnap.sku_snapshot_id
+        </set>
+        <where>
+            product.sale_id = ord.id and product.sale_code = ord.`code`
+            and ord.id = spusnap.snapshot_order_id
+            and  spusnap.snapshot_order_type = 13
+            and spusnap.spu_snapshot_id = skusnap.spu_snapshot_id
+            and product.pd_id = spusnap.pd_id and product.sku_pd_id = skusnap.sku_pd_id
+        </where>
+    </update>
+    <update id="updateDomesticOrderSnapShopData">
+        update wms_invoice_product product,
+            biz_domestic_order_base ord,
+            biz_product_spu_snapshot spusnap,
+            biz_product_sku_snapshot skusnap
+        <set>
+            product.spu_snapshot_id = skusnap.spu_snapshot_id,
+            product.sku_snapshot_id = skusnap.sku_snapshot_id
+        </set>
+        <where>
+            product.sale_id = ord.order_id and product.sale_code = ord.`order_code`
+            and ord.order_id = spusnap.snapshot_order_id
+            and  spusnap.snapshot_order_type = 12
+            and spusnap.spu_snapshot_id = skusnap.spu_snapshot_id
+            and product.pd_id = spusnap.pd_id and product.sku_pd_id = skusnap.sku_pd_id
+        </where>
+    </update>
+
+    <update id="updateWmsOutQualityInspectionProduct">
+        update wms_out_quality_inspection_product product,
+            wms_packing_product packSpu
+        <set>
+            product.spu_snapshot_id = packSpu.spu_snapshot_id
+        </set>
+        <where>
+            product.packing_product_id = packSpu.packing_product_id
+        </where>
+    </update>
+
+    <update id="updateWmsOutQualityInspectionSku">
+        update wms_out_quality_inspection_product product,
+            wms_packing_product_sku packSku
+        <set>
+            product.sku_snapshot_id = packSku.sku_snapshot_id
+        </set>
+        <where>
+            product.packing_product_sku_id = packSku.packing_product_sku_id
+        </where>
+    </update>
+</mapper>
+

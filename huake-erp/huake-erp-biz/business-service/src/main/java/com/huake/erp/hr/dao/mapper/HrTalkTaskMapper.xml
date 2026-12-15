@@ -1,0 +1,477 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrTalkTaskMapper">
+
+    <!-- 可见性：被面谈人本人/参与人本人/数据权限范围内的创建人或主谈人，OR 联合；
+         userIdsPermission 仅由系统数据权限计算，不额外叠加创建人或主谈人的上下级关系；
+         数据权限范围含最大权限标识0(总经理/角色或菜单数据范围"全部")时 allDataPermission=true，由外层 if 跳过整段 -->
+    <sql id="visible_condition_sql">
+        <if test="reqVo.allDataPermission == null or !reqVo.allDataPermission">
+            AND (
+                t.interviewee_user_id = #{reqVo.userId}
+                OR EXISTS (SELECT 1 FROM hr_talk_attendee a
+                           WHERE a.talk_id = t.id AND a.user_id = #{reqVo.userId} AND a.delete_flag = 0)
+                <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                    OR t.create_by IN
+                    <foreach collection="reqVo.userIdsPermission" item="pid" open="(" separator="," close=")">#{pid}</foreach>
+                    OR t.interviewer_id IN
+                    <foreach collection="reqVo.userIdsPermission" item="pid" open="(" separator="," close=")">#{pid}</foreach>
+                </if>
+            )
+        </if>
+    </sql>
+
+    <!-- 分页列表：状态升序(值序即默认排序) + 计划时间倒序(空按创建时间兜底) -->
+    <select id="page" resultType="com.huake.erp.hr.vo.resp.HrTalkTaskPageRespVo">
+        SELECT
+            t.id,
+            t.code,
+            t.status,
+            t.scene,
+            t.interviewee_name AS intervieweeName,
+            t.interviewee_user_id,
+            t.dept_name AS deptName,
+            (CASE WHEN t.status IN (1, 2, 3) AND su_i.user_id IS NOT NULL AND su_i.delete_flag = 0 AND su_i.user_status = 0
+                  THEN su_i.real_name ELSE t.interviewer_name END) AS interviewerName,
+            t.interviewer_id AS interviewerId,
+            <!-- 被面谈人及部门固定使用创建快照，保留状态兼容字段，不查询当前档案或部门状态。 -->
+            0 AS intervieweeStatus,
+            0 AS deptStatus,
+            (CASE WHEN t.status IN (1, 2, 3) AND t.interviewer_id IS NOT NULL
+                  THEN (CASE WHEN su_i.user_id IS NULL OR su_i.delete_flag = 1 THEN 2 WHEN su_i.user_status = 1 THEN 1 ELSE 0 END)
+                  ELSE 0 END) AS interviewerStatus,
+            t.plan_start_time,
+            t.plan_end_time,
+            t.actual_start_time,
+            t.actual_end_time,
+            t.place,
+            t.high_risk,
+            t.need_sign AS needSign,
+            (CASE WHEN t.plan_end_time &lt; NOW() AND t.status IN (1, 2, 3) THEN 1 ELSE 0 END) AS overdue,
+            t.create_by,
+            t.create_name,
+            t.create_time
+        FROM hr_talk_task t
+        LEFT JOIN sys_user su_i ON su_i.user_id = t.interviewer_id
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="visible_condition_sql"/>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (t.code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR t.interviewee_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.category != null and reqVo.category > 0">
+                AND t.status = #{reqVo.category}
+            </if>
+            <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+                AND t.status IN
+                <foreach collection="reqVo.statuses" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.scenes != null and reqVo.scenes.size() > 0">
+                AND t.scene IN
+                <foreach collection="reqVo.scenes" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND t.dept_id IN
+                <foreach collection="reqVo.deptIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.interviewerIds != null and reqVo.interviewerIds.size() > 0">
+                AND t.interviewer_id IN
+                <foreach collection="reqVo.interviewerIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.intervieweeIds != null and reqVo.intervieweeIds.size() > 0">
+                AND t.interviewee_id IN
+                <foreach collection="reqVo.intervieweeIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.createBys != null and reqVo.createBys.size() > 0">
+                AND t.create_by IN
+                <foreach collection="reqVo.createBys" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <!-- 时间区间筛选：timeField 维度（0 计划开始 1 计划结束 2 实际开始 3 实际结束 4 创建时间，默认/空=计划开始）；兼容旧 planStartTimeBegin/End 传参 -->
+            <if test="reqVo.planStartTimeBegin != null or reqVo.timeBegin != null">
+                <choose>
+                    <when test="reqVo.timeField != null and reqVo.timeField == 1">
+                        <if test="reqVo.timeBegin != null">AND t.plan_end_time &gt;= #{reqVo.timeBegin}</if>
+                        <if test="reqVo.timeEnd != null">AND t.plan_end_time &lt;= #{reqVo.timeEnd}</if>
+                    </when>
+                    <when test="reqVo.timeField != null and reqVo.timeField == 2">
+                        <if test="reqVo.timeBegin != null">AND t.actual_start_time &gt;= #{reqVo.timeBegin}</if>
+                        <if test="reqVo.timeEnd != null">AND t.actual_start_time &lt;= #{reqVo.timeEnd}</if>
+                    </when>
+                    <when test="reqVo.timeField != null and reqVo.timeField == 3">
+                        <if test="reqVo.timeBegin != null">AND t.actual_end_time &gt;= #{reqVo.timeBegin}</if>
+                        <if test="reqVo.timeEnd != null">AND t.actual_end_time &lt;= #{reqVo.timeEnd}</if>
+                    </when>
+                    <when test="reqVo.timeField != null and reqVo.timeField == 4">
+                        <if test="reqVo.timeBegin != null">AND t.create_time &gt;= #{reqVo.timeBegin}</if>
+                        <if test="reqVo.timeEnd != null">AND t.create_time &lt;= #{reqVo.timeEnd}</if>
+                    </when>
+                    <otherwise>
+                        <if test="reqVo.planStartTimeBegin != null">AND t.plan_start_time &gt;= #{reqVo.planStartTimeBegin}</if>
+                        <if test="reqVo.planStartTimeEnd != null">AND t.plan_start_time &lt;= #{reqVo.planStartTimeEnd}</if>
+                        <if test="reqVo.timeBegin != null">AND t.plan_start_time &gt;= #{reqVo.timeBegin}</if>
+                        <if test="reqVo.timeEnd != null">AND t.plan_start_time &lt;= #{reqVo.timeEnd}</if>
+                    </otherwise>
+                </choose>
+            </if>
+        </where>
+        <!-- 用户排序优先，状态和 ID 用于同值排序；排序列前端传驼峰 prop，此处映射真实列名；预计/实际时长按展示口径计算小时数，缺失时间始终排末尾 -->
+        <choose>
+            <when test="reqVo.sorts != null and !reqVo.sorts.isEmpty()">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'planStartTime'">
+                            t.plan_start_time ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'planEndTime'">
+                            t.plan_end_time ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'planDuration'">
+                            (t.plan_start_time IS NULL OR t.plan_end_time IS NULL) ASC,
+                            ROUND(GREATEST(TIMESTAMPDIFF(SECOND, t.plan_start_time, t.plan_end_time), 0) / 3600, 2) ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'actualStartTime'">
+                            t.actual_start_time ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'actualEndTime'">
+                            t.actual_end_time ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'actualDuration'">
+                            (t.actual_start_time IS NULL OR t.actual_end_time IS NULL) ASC,
+                            ROUND(GREATEST(TIMESTAMPDIFF(SECOND, t.actual_start_time, t.actual_end_time), 0) / 3600, 2) ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'createTime'">
+                            t.create_time ${sort.sortValue}
+                        </when>
+                        <otherwise>
+                            t.`${sort.sortKey}` ${sort.sortValue}
+                        </otherwise>
+                    </choose>
+                </foreach>
+                , t.status ASC, t.id DESC
+            </when>
+            <otherwise>
+                ORDER BY t.status ASC, IFNULL(t.plan_start_time, t.create_time) DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 漏斗-状态：distinct 实际值；无任何可见数据时由服务层补"空"占位（原 UNION FROM DUAL 分支会被多租户拦截器在外层追加 tenant_id 而报错 90030） -->
+    <select id="funnelStatus" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT t.status AS id, t.status AS value
+        FROM hr_talk_task t
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="visible_condition_sql"/>
+        </where>
+        ORDER BY value
+    </select>
+
+    <!-- 漏斗-场景：distinct 实际值 -->
+    <select id="funnelScene" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT t.scene AS id, t.scene AS value
+        FROM hr_talk_task t
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="visible_condition_sql"/>
+        </where>
+        ORDER BY t.scene
+    </select>
+
+    <!-- 漏斗普通查询上下文：keyword/时间区间/左侧分类/可见性；不含任何漏斗筛选字段，避免候选被联动缩窄 -->
+    <sql id="funnel_base_condition_sql">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (t.code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR t.interviewee_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.category != null and reqVo.category > 0">
+            AND t.status = #{reqVo.category}
+        </if>
+        <if test="reqVo.planStartTimeBegin != null or reqVo.timeBegin != null">
+            <choose>
+                <when test="reqVo.timeField != null and reqVo.timeField == 1">
+                    <if test="reqVo.timeBegin != null">AND t.plan_end_time &gt;= #{reqVo.timeBegin}</if>
+                    <if test="reqVo.timeEnd != null">AND t.plan_end_time &lt;= #{reqVo.timeEnd}</if>
+                </when>
+                <when test="reqVo.timeField != null and reqVo.timeField == 2">
+                    <if test="reqVo.timeBegin != null">AND t.actual_start_time &gt;= #{reqVo.timeBegin}</if>
+                    <if test="reqVo.timeEnd != null">AND t.actual_start_time &lt;= #{reqVo.timeEnd}</if>
+                </when>
+                <when test="reqVo.timeField != null and reqVo.timeField == 3">
+                    <if test="reqVo.timeBegin != null">AND t.actual_end_time &gt;= #{reqVo.timeBegin}</if>
+                    <if test="reqVo.timeEnd != null">AND t.actual_end_time &lt;= #{reqVo.timeEnd}</if>
+                </when>
+                <when test="reqVo.timeField != null and reqVo.timeField == 4">
+                    <if test="reqVo.timeBegin != null">AND t.create_time &gt;= #{reqVo.timeBegin}</if>
+                    <if test="reqVo.timeEnd != null">AND t.create_time &lt;= #{reqVo.timeEnd}</if>
+                </when>
+                <otherwise>
+                    <if test="reqVo.planStartTimeBegin != null">AND t.plan_start_time &gt;= #{reqVo.planStartTimeBegin}</if>
+                    <if test="reqVo.planStartTimeEnd != null">AND t.plan_start_time &lt;= #{reqVo.planStartTimeEnd}</if>
+                    <if test="reqVo.timeBegin != null">AND t.plan_start_time &gt;= #{reqVo.timeBegin}</if>
+                    <if test="reqVo.timeEnd != null">AND t.plan_start_time &lt;= #{reqVo.timeEnd}</if>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 漏斗-部门：名称取任务快照；同ID的历史不同快照取MAX，保证每个候选ID仅一行；空值按-99对外 -->
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT IFNULL(t.dept_id, -99) AS id, MAX(t.dept_name) AS value
+        FROM hr_talk_task t
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="visible_condition_sql"/>
+            <include refid="funnel_base_condition_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND (t.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                <if test="reqVo.funnelKeywordHitsEmpty != null and reqVo.funnelKeywordHitsEmpty">
+                    OR t.dept_id IS NULL
+                </if>
+                )
+            </if>
+        </where>
+        GROUP BY t.dept_id
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN t.dept_id IS NULL THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN t.dept_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN MAX(t.dept_name) IS NULL THEN 9999 ELSE 10000 END,
+        MAX(t.dept_name) ASC, t.dept_id ASC
+    </select>
+
+    <!-- 漏斗-主谈人：动态分页，空值按-99对外；名称取当前维度表sys_user，主谈人改名实时生效 -->
+    <select id="funnelInterviewer" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT IFNULL(t.interviewer_id, -99) AS id, su.real_name AS value
+        FROM hr_talk_task t
+        LEFT JOIN sys_user su ON t.interviewer_id = su.user_id
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="visible_condition_sql"/>
+            <include refid="funnel_base_condition_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND (su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR su.user_no LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                <if test="reqVo.funnelKeywordHitsEmpty != null and reqVo.funnelKeywordHitsEmpty">
+                    OR t.interviewer_id IS NULL
+                </if>
+                )
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN t.interviewer_id IS NULL THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN t.interviewer_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN su.real_name IS NULL THEN 9999 ELSE 10000 END,
+        su.real_name ASC, t.interviewer_id ASC
+    </select>
+
+    <!-- 漏斗-被面谈人：名称取任务快照，同ID的历史不同快照取MAX；档案仅辅助工号/编号搜索，档案删除不丢候选 -->
+    <select id="funnelInterviewee" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT IFNULL(t.interviewee_id, -99) AS id, MAX(t.interviewee_name) AS value
+        FROM hr_talk_task t
+        LEFT JOIN hr_employee_file_base ef ON t.interviewee_id = ef.id
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="visible_condition_sql"/>
+            <include refid="funnel_base_condition_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND (t.interviewee_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR ef.employee_code LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR ef.employee_job_number LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                <if test="reqVo.funnelKeywordHitsEmpty != null and reqVo.funnelKeywordHitsEmpty">
+                    OR t.interviewee_id IS NULL
+                </if>
+                )
+            </if>
+        </where>
+        GROUP BY t.interviewee_id
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN t.interviewee_id IS NULL THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN t.interviewee_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN MAX(t.interviewee_name) IS NULL THEN 9999 ELSE 10000 END,
+        MAX(t.interviewee_name) ASC, t.interviewee_id ASC
+    </select>
+
+    <!-- 漏斗-创建人：动态分页；名称取当前维度表sys_user，改名实时生效；create_by=-1 为规则自动生成，展示名由
+         Service 按 i18n 系统创建文案转换，搜索由 fuzzyQuerySystemCreate 兜底命中（与面谈模板漏斗同口径） -->
+    <select id="funnelCreator" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT t.create_by AS id, su.real_name AS value
+        FROM hr_talk_task t
+        LEFT JOIN sys_user su ON t.create_by = su.user_id
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="visible_condition_sql"/>
+            <include refid="funnel_base_condition_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND (su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR su.user_no LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                <if test="reqVo.fuzzyQuerySystemCreate != null and reqVo.fuzzyQuerySystemCreate">
+                    OR t.create_by = -1
+                </if>
+                )
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN t.create_by = #{id} THEN 1
+            </foreach>
+        </if>
+        WHEN su.real_name IS NULL THEN 9999 ELSE 10000 END,
+        su.real_name ASC, t.create_by ASC
+    </select>
+
+    <!-- 左侧状态计数：可见性口径下全量/各状态数量（分组一次返回，前端映射到左侧菜单） -->
+    <select id="leftCount" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT v.id, v.value
+        FROM (
+            SELECT 0 AS id, COUNT(1) AS value
+            FROM hr_talk_task t
+            <where>
+                t.delete_flag = 0
+                AND t.org_id = #{reqVo.orgId}
+                <include refid="visible_condition_sql"/>
+            </where>
+            UNION ALL
+            SELECT t.status AS id, COUNT(1) AS value
+            FROM hr_talk_task t
+            <where>
+                t.delete_flag = 0
+                AND t.org_id = #{reqVo.orgId}
+                <include refid="visible_condition_sql"/>
+            </where>
+            GROUP BY t.status
+        ) v
+        ORDER BY v.id
+    </select>
+
+    <!-- 详情越权校验：SQL 等价于列表可见条件 -->
+    <select id="countVisible" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM hr_talk_task t
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            AND t.id = #{id}
+            <include refid="visible_condition_sql"/>
+        </where>
+    </select>
+
+    <!-- 跑批同员工同场景同实际主谈人互斥预载：仅未完成任务（待面谈/进行中/待确认）；
+         租户内同员工同场景同主谈人口径，不限定 org_id -->
+    <select id="loadDedupCandidates" resultType="com.huake.erp.hr.entity.HrTalkTask">
+        SELECT
+            t.id,
+            t.code,
+            t.status,
+            t.interviewee_id,
+            t.interviewer_id,
+            t.scene,
+            t.trigger_rule_id
+        FROM hr_talk_task t
+        WHERE t.delete_flag = 0
+          AND t.status IN (1, 2, 3)
+          AND t.tenant_id = #{tenantId}
+          AND t.interviewee_id IN
+          <foreach collection="employeeIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+          AND t.scene IN
+          <foreach collection="scenes" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </select>
+
+    <!-- CAS 状态流转：前置状态不匹配影响 0 行；实际起止时间按入参条件写入（4d） -->
+    <update id="casUpdateStatus">
+        UPDATE hr_talk_task
+        SET status = #{toStatus},
+            update_time = NOW()
+            <if test="actualStartTime != null">, actual_start_time = #{actualStartTime}</if>
+            <if test="actualEndTime != null">, actual_end_time = #{actualEndTime}</if>
+        WHERE id = #{id}
+          AND status = #{fromStatus}
+          AND delete_flag = 0
+    </update>
+
+    <!-- ===== 物理删除级联（B3：手写 DELETE 绕开 @TableLogic；手动删除保留操作记录，留存清理另行删除） ===== -->
+    <delete id="physicalDeleteTasks">
+        DELETE FROM hr_talk_task WHERE id IN
+        <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <delete id="physicalDeleteAttendees">
+        DELETE FROM hr_talk_attendee WHERE talk_id IN
+        <foreach collection="talkIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <delete id="physicalDeleteRelations">
+        DELETE FROM hr_talk_relation WHERE talk_id IN
+        <foreach collection="talkIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <delete id="physicalDeleteSignRecords">
+        DELETE FROM hr_talk_sign_record WHERE talk_id IN
+        <foreach collection="talkIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <delete id="physicalDeleteGenerateRecords">
+        DELETE FROM hr_talk_generate_record WHERE task_id IN
+        <foreach collection="taskIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <delete id="physicalDeleteComments">
+        DELETE FROM hr_talk_comment WHERE talk_id IN
+        <foreach collection="talkIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <!-- 留存清理：按创建时间到期取批（B11 起算点=任务创建时间） -->
+    <select id="listRetentionExpiredIds" resultType="java.lang.Long">
+        SELECT t.id
+        FROM hr_talk_task t
+        WHERE t.tenant_id = #{tenantId}
+          AND t.delete_flag = 0
+          AND t.create_time &lt; #{deadline}
+        ORDER BY t.create_time
+        LIMIT #{maxRowCount}
+    </select>
+
+    <!-- 留存清理：存在未删除任务的租户集合 -->
+    <select id="listTalkTenantIds" resultType="java.lang.Long">
+        SELECT DISTINCT t.tenant_id
+        FROM hr_talk_task t
+        WHERE t.delete_flag = 0
+        LIMIT #{maxRowCount}
+    </select>
+</mapper>

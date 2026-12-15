@@ -1,0 +1,382 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSaleChangeQuantityMapper">
+
+    <!-- 有效记录为0，与全局logic-not-delete-value一致；1表示已删除。 -->
+    <update id="updatePlanCurrencies">
+        UPDATE biz_supply_plan_base p
+        SET p.currency_id=CASE p.id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.currencyId}</foreach>
+        ELSE p.currency_id END,
+            p.currency_name=CASE p.id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.currencyName}</foreach>
+        ELSE p.currency_name END
+        WHERE p.org_id=#{orgId} AND p.delete_flag=0 AND p.id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.id}</foreach>
+    </update>
+
+    <update id="updateInvoiceAmounts">
+        UPDATE wms_invoice_base p
+        SET p.currency_id=CASE p.invoice_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceId} THEN #{row.currencyId}</foreach>
+        ELSE p.currency_id END,
+            p.currency_name=CASE p.invoice_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceId} THEN #{row.currencyName}</foreach>
+        ELSE p.currency_name END,
+            p.amount=CASE p.invoice_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceId} THEN #{row.amount}</foreach>
+        ELSE p.amount END,
+            p.bc_amount=CASE p.invoice_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceId} THEN #{row.bcAmount}</foreach>
+        ELSE p.bc_amount END
+        WHERE p.org_id=#{orgId} AND p.delete_flag=0 AND p.invoice_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.invoiceId}</foreach>
+    </update>
+
+    <update id="updatePurchaseShares">
+        UPDATE biz_purchase_order_product p JOIN biz_purchase_order_base b ON b.order_id = p.purchase_id
+        SET p.sale_num = CASE p.id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.firstQuantity}</foreach>
+        ELSE p.sale_num END
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId}
+          AND p.id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.id}</foreach>
+    </update>
+
+    <update id="updateProductionShares">
+        UPDATE biz_production_order_product p JOIN biz_production_order_base b ON b.id = p.order_id
+        SET p.sale_num = CASE p.id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.firstQuantity}</foreach>
+        ELSE p.sale_num END
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId}
+          AND p.id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.id}</foreach>
+    </update>
+
+    <update id="updateOutsourcingShares">
+        UPDATE pm_outsourcing_order_product p JOIN pm_outsourcing_order b ON b.order_id = p.order_id
+        SET p.sale_num = CASE p.product_id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.firstQuantity}</foreach>
+        ELSE p.sale_num END
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId}
+          AND p.product_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.id}</foreach>
+    </update>
+
+    <update id="updatePurchaseEntryBudgets">
+        UPDATE wms_entry_product p JOIN wms_entry_base b ON b.entry_id = p.order_id
+        SET p.need_freeze_num = CASE p.id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.firstQuantity}</foreach>
+        ELSE p.need_freeze_num END
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId} AND b.bill_status = 1
+          AND p.id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.id}</foreach>
+    </update>
+
+    <update id="updateProductionEntryBudgets">
+        UPDATE pm_production_entry_product p JOIN pm_production_entry b ON b.entry_id = p.order_id
+        SET p.need_freeze_num = CASE p.id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.firstQuantity}</foreach>
+        ELSE p.need_freeze_num END
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId} AND b.bill_status = 1
+          AND p.id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.id}</foreach>
+    </update>
+
+    <update id="updateOutsourcingEntryBudgets">
+        UPDATE pm_outsourcing_entry_product p JOIN pm_outsourcing_entry b ON b.entry_id = p.order_id
+        SET p.need_freeze_num = CASE p.id
+        <foreach collection="rows" item="row">WHEN #{row.id} THEN #{row.firstQuantity}</foreach>
+        ELSE p.need_freeze_num END
+        WHERE b.delete_flag = 0 AND b.org_id = #{orgId} AND b.bill_status = 1
+          AND p.id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.id}</foreach>
+    </update>
+
+    <update id="updatePlanSkus">
+        UPDATE biz_supply_plan_product_sku p
+        SET sku_normal_quantity = CASE p.product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.productSkuId} THEN #{row.skuNormalQuantity}</foreach>
+        ELSE p.sku_normal_quantity END,
+            sku_giveaway_quantity = CASE p.product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.productSkuId} THEN #{row.skuGiveawayQuantity}</foreach>
+        ELSE p.sku_giveaway_quantity END,
+            receipt_quantity = CASE p.product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.productSkuId} THEN #{row.receiptQuantity}</foreach>
+        ELSE p.receipt_quantity END
+        WHERE p.org_id = #{orgId} AND p.product_sku_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.productSkuId}</foreach>
+    </update>
+
+    <update id="updatePlanProducts">
+        UPDATE biz_supply_plan_product p
+        SET normal_quantity = CASE p.product_id
+        <foreach collection="rows" item="row">WHEN #{row.productId} THEN #{row.normalQuantity}</foreach>
+        ELSE p.normal_quantity END,
+            giveaway_quantity = CASE p.product_id
+        <foreach collection="rows" item="row">WHEN #{row.productId} THEN #{row.giveawayQuantity}</foreach>
+        ELSE p.giveaway_quantity END,
+            sent_normal_quantity = CASE p.product_id
+        <foreach collection="rows" item="row">WHEN #{row.productId} THEN #{row.sentNormalQuantity}</foreach>
+        ELSE p.sent_normal_quantity END,
+            sent_giveaway_quantity = CASE p.product_id
+        <foreach collection="rows" item="row">WHEN #{row.productId} THEN #{row.sentGiveawayQuantity}</foreach>
+        ELSE p.sent_giveaway_quantity END,
+            receipt_quantity = CASE p.product_id
+        <foreach collection="rows" item="row">WHEN #{row.productId} THEN #{row.receiptQuantity}</foreach>
+        ELSE p.receipt_quantity END,
+            unit_price = CASE p.product_id
+        <foreach collection="rows" item="row">WHEN #{row.productId} THEN #{row.unitPrice}</foreach>
+        ELSE p.unit_price END
+        WHERE p.org_id = #{orgId} AND p.product_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.productId}</foreach>
+    </update>
+
+    <update id="applyDomesticProductContracts">
+        UPDATE biz_domestic_order_product p
+        JOIN biz_domestic_order_product_version v ON v.domestic_pd_id = p.id AND v.version_id = #{versionId}
+        SET p.`unit_price` = v.`unit_price`,
+            p.`count` = v.`count`,
+            p.`giveaway_count` = v.`giveaway_count`,
+            p.`order_amount` = v.`order_amount`,
+            p.`value_added_tax` = v.`value_added_tax`,
+            p.`base_currency_tax_amount` = v.`base_currency_tax_amount`,
+            p.`base_currency_product_amount` = v.`base_currency_product_amount`,
+            p.`over_short_ratio` = v.`over_short_ratio`,
+            p.`remark` = v.`remark`,
+            p.`package_snapshot_id` = v.`package_snapshot_id`
+        WHERE p.order_id = #{saleId} AND p.spu_snapshot_id = v.spu_snapshot_id
+    </update>
+
+    <update id="applyDomesticBaseContract">
+        UPDATE biz_domestic_order_base p JOIN biz_domestic_order_base_version v ON v.version_id = #{versionId}
+        SET p.`version` = v.`version`,
+            p.`order_date` = v.`order_date`,
+            p.`customer_order_number` = v.`customer_order_number`,
+            p.`validity_period` = v.`validity_period`,
+            p.`currency_type_id` = v.`currency_type_id`,
+            p.`currency_type` = v.`currency_type`,
+            p.`remark` = v.`remark`,
+            p.`total_product_amount` = v.`total_product_amount`,
+            p.`base_currency_total_product_amount` = v.`base_currency_total_product_amount`,
+            p.`total_expenses_amount` = v.`total_expenses_amount`,
+            p.`base_currency_total_expenses_amount` = v.`base_currency_total_expenses_amount`,
+            p.`total_order_amount` = v.`total_order_amount`,
+            p.`base_currency_total_order_amount` = v.`base_currency_total_order_amount`,
+            p.`delivery_date` = v.`delivery_date`,
+            p.`chinese_interpretation` = v.`chinese_interpretation`,
+            p.`shipping_type_id` = v.`shipping_type_id`,
+            p.`shipping_type_name` = v.`shipping_type_name`,
+            p.`contract_place` = v.`contract_place`
+        WHERE p.order_id = #{saleId} AND p.org_id = #{orgId} AND p.delete_flag = 0
+    </update>
+
+    <update id="applyExportProductContracts">
+        UPDATE biz_export_order_product p
+        JOIN biz_export_order_product_version v ON v.export_pd_id = p.id AND v.version_id = #{versionId}
+        SET p.`unit_price` = v.`unit_price`,
+            p.`quantity` = v.`quantity`,
+            p.`giveaway_count` = v.`giveaway_count`,
+            p.`order_amount` = v.`order_amount`,
+            p.`value_added_tax` = v.`value_added_tax`,
+            p.`base_currency_tax_amount` = v.`base_currency_tax_amount`,
+            p.`base_currency_product_amount` = v.`base_currency_product_amount`,
+            p.`base_currency_order_amount` = v.`base_currency_order_amount`,
+            p.`overshort_ratio` = v.`overshort_ratio`,
+            p.`remark` = v.`remark`,
+            p.`package_snapshot_id` = v.`package_snapshot_id`
+        WHERE p.export_od_id = #{saleId} AND p.spu_snapshot_id = v.spu_snapshot_id
+    </update>
+
+    <update id="applyExportBaseContract">
+        UPDATE biz_export_order_base p JOIN biz_export_order_base_version v ON v.version_id = #{versionId}
+        SET p.`version` = v.`version`,
+            p.`document_date` = v.`document_date`,
+            p.`customer_order_number` = v.`customer_order_number`,
+            p.`order_validity_period` = v.`order_validity_period`,
+            p.`currency_id` = v.`currency_id`,
+            p.`currency_name` = v.`currency_name`,
+            p.`remark` = v.`remark`,
+            p.`delivery_date` = v.`delivery_date`,
+            p.`total_product_amount` = v.`total_product_amount`,
+            p.`base_currency_total_product_amount` = v.`base_currency_total_product_amount`,
+            p.`total_expenses_amount` = v.`total_expenses_amount`,
+            p.`base_currency_total_expenses_amount` = v.`base_currency_total_expenses_amount`,
+            p.`total_order_amount` = v.`total_order_amount`,
+            p.`base_currency_order_amount` = v.`base_currency_order_amount`,
+            p.`shipping_type_id` = v.`shipping_type_id`,
+            p.`shipping_type_name` = v.`shipping_type_name`,
+            p.`shipping_type_en_name` = v.`shipping_type_en_name`,
+            p.`contract_place` = v.`contract_place`
+        WHERE p.id = #{saleId} AND p.org_id = #{orgId} AND p.delete_flag = 0
+    </update>
+
+    <select id="selectPlanSales" resultType="java.lang.Long">
+        SELECT DISTINCT b.source_order_id FROM biz_supply_plan_base b
+        WHERE b.org_id = #{orgId} AND b.delete_flag = 0 AND b.source_order_type IN (12,13) AND b.id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+    <select id="selectPurchaseSales" resultType="java.lang.Long">
+        SELECT DISTINCT b.sale_order_id FROM biz_purchase_order_base b
+        WHERE b.org_id = #{orgId} AND b.delete_flag = 0 AND b.sale_order_type IN (12,13) AND b.order_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+    <select id="selectInvoiceSales" resultType="java.lang.Long">
+        SELECT DISTINCT p.sale_id FROM wms_invoice_base b
+        JOIN wms_invoice_product p ON p.source_invoice_id = b.invoice_id
+        WHERE b.org_id = #{orgId} AND b.delete_flag = 0 AND p.sale_type IN (12,13) AND b.invoice_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+    <select id="selectPackingSales" resultType="java.lang.Long">
+        SELECT DISTINCT p.sale_order_id FROM wms_packing_base b
+        JOIN wms_packing_product p ON p.packing_id = b.packing_id
+        WHERE b.org_id = #{orgId} AND p.sale_order_type IN (12,13) AND b.packing_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+    <select id="selectEntrySales" resultType="java.lang.Long">
+        <choose>
+            <when test="kind == 1">
+                SELECT DISTINCT s.sale_order_id FROM wms_entry_base b
+                JOIN biz_purchase_order_base s ON s.order_id = b.source_bill_id AND b.source_bill_type = 3
+                WHERE s.sale_order_type IN (12,13)
+            </when>
+            <when test="kind == 2">
+                SELECT DISTINCT s.sale_id FROM pm_production_entry b
+                JOIN biz_production_order_base s ON s.id = b.source_bill_id AND b.source_bill_type = 7
+                WHERE s.sale_type IN (12,13)
+            </when>
+            <otherwise>
+                SELECT DISTINCT s.sale_id FROM pm_outsourcing_entry b
+                JOIN pm_outsourcing_order s ON s.order_id = b.source_bill_id AND b.source_bill_type = 112
+                WHERE s.sale_type IN (12,13)
+            </otherwise>
+        </choose>
+        AND b.org_id = #{orgId} AND b.delete_flag = 0 AND s.delete_flag = 0 AND b.entry_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+
+    <!-- 已发快照不属于本批减量写集，应发在销售变更最后同步订单数量时统一计算。 -->
+    <update id="updateInvoiceQuantity">
+        UPDATE wms_invoice_product_sku p JOIN wms_invoice_product a ON a.invoice_product_id=p.invoice_product_id JOIN wms_invoice_base b ON b.invoice_id=a.source_invoice_id
+        SET p.sku_normal_quantity = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.skuNormalQuantity},p.sku_normal_quantity)</foreach>
+        ELSE p.sku_normal_quantity END,
+            p.sku_giveaway_quantity = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.skuGiveawayQuantity},p.sku_giveaway_quantity)</foreach>
+        ELSE p.sku_giveaway_quantity END,
+            p.normal_quantity = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.normalQuantity},p.normal_quantity)</foreach>
+        ELSE p.normal_quantity END,
+            p.giveaway_quantity = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.giveawayQuantity},p.giveaway_quantity)</foreach>
+        ELSE p.giveaway_quantity END,
+            p.sku_planned_shipment_count = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.skuPlannedShipmentCount},p.sku_planned_shipment_count)</foreach>
+        ELSE p.sku_planned_shipment_count END,
+            p.non_direct_delivery_num = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.nonDirectDeliveryNum},p.non_direct_delivery_num)</foreach>
+        ELSE p.non_direct_delivery_num END,
+            p.sku_freeze_non_direct_delivery_num = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.skuFreezeNonDirectDeliveryNum},p.sku_freeze_non_direct_delivery_num)</foreach>
+        ELSE p.sku_freeze_non_direct_delivery_num END,
+            p.sku_freeze_count = CASE p.invoice_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.invoiceProductSkuId} THEN COALESCE(#{row.skuFreezeCount},p.sku_freeze_count)</foreach>
+        ELSE p.sku_freeze_count END
+        WHERE b.delete_flag=0 AND b.org_id=#{orgId} AND b.bill_status IN (1,2) AND p.invoice_product_sku_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.invoiceProductSkuId}</foreach>
+    </update>
+
+    <update id="updatePackingQuantity">
+        UPDATE wms_packing_product_sku p JOIN wms_packing_product a ON a.packing_product_id=p.packing_product_id JOIN wms_packing_base b ON b.packing_id=a.packing_id
+        SET p.normal_quantity = CASE p.packing_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductSkuId} THEN COALESCE(#{row.normalQuantity},p.normal_quantity)</foreach>
+        ELSE p.normal_quantity END,
+            p.giveaway_quantity = CASE p.packing_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductSkuId} THEN COALESCE(#{row.giveawayQuantity},p.giveaway_quantity)</foreach>
+        ELSE p.giveaway_quantity END,
+            p.send_num = CASE p.packing_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductSkuId} THEN COALESCE(#{row.sendNum},p.send_num)</foreach>
+        ELSE p.send_num END,
+            p.non_direct_delivery_num = CASE p.packing_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductSkuId} THEN COALESCE(#{row.nonDirectDeliveryNum},p.non_direct_delivery_num)</foreach>
+        ELSE p.non_direct_delivery_num END
+        WHERE b.org_id=#{orgId} AND b.bill_status IN (1,2,3) AND IFNULL(b.is_factory_direct,0)=0 AND p.packing_product_sku_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.packingProductSkuId}</foreach>
+    </update>
+
+    <update id="updatePackingProductQuantity">
+        UPDATE wms_packing_product p JOIN wms_packing_base b ON b.packing_id=p.packing_id
+        SET p.send_num = CASE p.packing_product_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductId} THEN COALESCE(#{row.sendNum},p.send_num)</foreach>
+        ELSE p.send_num END,
+            p.non_direct_delivery_num = CASE p.packing_product_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductId} THEN COALESCE(#{row.nonDirectDeliveryNum},p.non_direct_delivery_num)</foreach>
+        ELSE p.non_direct_delivery_num END,
+            p.qualified_num = CASE p.packing_product_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductId} THEN COALESCE(#{row.qualifiedNum},p.qualified_num)</foreach>
+        ELSE p.qualified_num END,
+            p.packing_num = CASE p.packing_product_id
+        <foreach collection="rows" item="row">WHEN #{row.packingProductId} THEN COALESCE(#{row.packingNum},p.packing_num)</foreach>
+        ELSE p.packing_num END
+        WHERE b.org_id=#{orgId} AND b.bill_status IN (1,2,3) AND IFNULL(b.is_factory_direct,0)=0 AND p.packing_product_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.packingProductId}</foreach>
+    </update>
+
+    <update id="updateOutboundQuantity">
+        UPDATE wms_outbound_delivery_product_sku p JOIN wms_outbound_delivery_product a ON a.outbound_delivery_product_id=p.outbound_delivery_product_id JOIN wms_outbound_delivery_base b ON b.bill_id=a.bill_id
+        SET p.normal_quantity = CASE p.outbound_delivery_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.outboundDeliveryProductSkuId} THEN COALESCE(#{row.normalQuantity},p.normal_quantity)</foreach>
+        ELSE p.normal_quantity END,
+            p.giveaway_quantity = CASE p.outbound_delivery_product_sku_id
+        <foreach collection="rows" item="row">WHEN #{row.outboundDeliveryProductSkuId} THEN COALESCE(#{row.giveawayQuantity},p.giveaway_quantity)</foreach>
+        ELSE p.giveaway_quantity END
+        WHERE b.delete_flag=0 AND b.org_id=#{orgId} AND b.bill_status IN (1,2) AND IFNULL(b.is_factory_direct,0)=0 AND p.outbound_delivery_product_sku_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.outboundDeliveryProductSkuId}</foreach>
+    </update>
+
+    <update id="updateOutboundProductQuantity">
+        UPDATE wms_outbound_delivery_product p JOIN wms_outbound_delivery_base b ON b.bill_id=p.bill_id
+        SET p.send_num = CASE p.outbound_delivery_product_id
+        <foreach collection="rows" item="row">WHEN #{row.outboundDeliveryProductId} THEN COALESCE(#{row.sendNum},p.send_num)</foreach>
+        ELSE p.send_num END,
+            p.packing_num = CASE p.outbound_delivery_product_id
+        <foreach collection="rows" item="row">WHEN #{row.outboundDeliveryProductId} THEN COALESCE(#{row.packingNum},p.packing_num)</foreach>
+        ELSE p.packing_num END
+        WHERE b.delete_flag=0 AND b.org_id=#{orgId} AND b.bill_status IN (1,2) AND IFNULL(b.is_factory_direct,0)=0 AND p.outbound_delivery_product_id IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.outboundDeliveryProductId}</foreach>
+    </update>
+    <update id="resetPreparedBills">
+        UPDATE
+        <choose>
+            <when test="type == 11">wms_entry_base SET flow_state=4, bill_status=1 WHERE entry_id</when>
+            <when test="type == 108">pm_production_entry SET flow_state=4, bill_status=1 WHERE entry_id</when>
+            <when test="type == 111">pm_outsourcing_entry SET flow_state=4, bill_status=1 WHERE entry_id</when>
+            <when test="type == 18">wms_invoice_base SET flow_state=4, bill_status=1 WHERE invoice_id</when>
+            <when test="type == 9">wms_outbound_delivery_base SET approval_status=4, bill_status=1 WHERE bill_id</when>
+            <otherwise>wms_outbound_delivery_base SET approval_status=approval_status WHERE 1=0 AND bill_id</otherwise>
+        </choose>
+        IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        AND org_id=#{orgId} AND delete_flag=0 AND bill_status IN (1,2)
+    </update>
+    <delete id="clearLegacyEntryPositions">
+        DELETE x FROM wms_entry_position_sel x
+        JOIN wms_entry_product p ON p.id=x.order_related_id
+        JOIN wms_entry_base b ON b.entry_id=p.order_id JOIN biz_factory_invoice_order f ON f.notice_id=b.notice_id
+        WHERE b.org_id=#{orgId} AND b.delete_flag=0 AND b.bill_status=1
+        AND f.order_status=3 AND f.delete_flag=0 AND f.source_order_id=b.source_bill_id AND b.entry_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </delete>
+    <update id="clearLegacyEntryProducts">
+        UPDATE wms_entry_product p JOIN wms_entry_base b ON b.entry_id=p.order_id JOIN biz_factory_invoice_order f ON f.notice_id=b.notice_id
+        SET p.arrival_count=0,p.qualified_num=0,p.warehouse_entry_count=0 WHERE b.org_id=#{orgId} AND b.delete_flag=0 AND b.bill_status=1
+        AND f.order_status=3 AND f.delete_flag=0 AND f.source_order_id=b.source_bill_id AND b.entry_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </update>
+    <update id="clearLegacyEntryHeads">
+        UPDATE wms_entry_base b JOIN biz_factory_invoice_order f ON f.notice_id=b.notice_id
+        SET b.is_factory_direct=0,b.notice_id=NULL,b.warehouse_id=NULL,b.warehouse_name=NULL,
+            b.logistics_num=NULL,b.carrier_name=NULL WHERE b.org_id=#{orgId} AND b.delete_flag=0 AND b.bill_status=1
+        AND f.order_status=3 AND f.delete_flag=0 AND f.source_order_id=b.source_bill_id AND b.entry_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </update>
+</mapper>

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.business.dao.BizSupplyPlanGenerateMapper">
+
+    <resultMap id="BizSupplyPlanProductResultMap" type="com.huake.erp.business.entity.supply.BizSupplyPlanProduct" autoMapping="true">
+        <id column="product_id" property="productId"/>
+        <collection property="skuList" ofType="com.huake.erp.business.entity.supply.BizSupplyPlanProductSku" autoMapping="true">
+            <id column="ps_product_sku_id" property="productSkuId"/>
+            <result column="ps_sku_snapshot_id" property="skuSnapshotId"/>
+            <result column="ps_product_id" property="productId"/>
+            <result column="ps_stock_up" property="stockUp"/>
+            <result column="sku_normal_quantity" property="skuNormalQuantity"/>
+            <result column="sku_giveaway_quantity" property="skuGiveawayQuantity"/>
+            <result column="ps_receipt_quantity" property="receiptQuantity"/>
+            <result column="ps_normal_outbound_quantity" property="normalOutboundQuantity"/>
+            <result column="ps_giveaway_outbound_quantity" property="giveawayOutboundQuantity"/>
+        </collection>
+    </resultMap>
+
+    <resultMap id="BizSupplyPlanProductHistoryResultMap"
+               type="com.huake.erp.business.vo.resp.supply.BizSupplyPlanProductHistoryVo">
+        <!-- 主键映射 -->
+        <id column="product_id" property="productId"/>
+        <!-- 普通字段映射 -->
+        <result column="spu_snapshot_id" property="spuSnapshotId"/>
+        <result column="supply_plan_id" property="supplyPlanId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="specs_en_name" property="specsEnName"/>
+        <result column="create_time" property="createTime"/>
+
+        <!-- 集合映射：产品SKU列表 (核心collection配置) -->
+        <collection property="skuList"
+                    column="product_id"
+                    ofType="com.huake.erp.business.vo.resp.supply.BizSupplyPlanProductSkuHistoryVo">
+            <!-- SKU 主键/字段映射 -->
+            <result column="sku_snapshot_id" property="skuSnapshotId"/>
+            <result column="sku_pd_id" property="skuPdId"/>
+            <result column="sku_pd_code" property="skuPdCode"/>
+            <!-- 供货商信息映射 -->
+            <result column="supplier_id" property="supplierId"/>
+            <result column="supplier_code" property="supplierCode"/>
+            <result column="supplier_name" property="supplierName"/>
+            <result column="supplier_type" property="supplierType"/>
+            <result column="supply_grade" property="supplyGrade"/>
+            <result column="replenish_specs" property="replenishSpecs"/>
+        </collection>
+    </resultMap>
+
+    <select id="getHistoryProduct" resultMap="BizSupplyPlanProductHistoryResultMap">
+        SELECT
+        bspp.product_id,
+        bspp.spu_snapshot_id,
+        spu.pd_id,
+        spu.specs_cn_name,
+        spu.specs_en_name,
+        sku.sku_snapshot_id,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        sku.supplier_id,
+        sku.supplier_code,
+        sku.supplier_name,
+        sku.supplier_type,
+        sku.supply_grade,
+        sku.replenish_specs
+        from biz_supply_plan_product bspp
+        INNER JOIN biz_supply_plan_product_sku bspps ON bspp.product_id = bspps.product_id
+        INNER JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = bspps.sku_snapshot_id
+        INNER JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = bspp.spu_snapshot_id
+        INNER JOIN pd_info_sku pd_sku ON pd_sku.sku_pd_id = sku.sku_pd_id and pd_sku.is_enabled = 0
+        <where>
+            bspp.product_id in
+            <foreach collection="productIdList" item="productId" open="(" close=")" separator=",">
+                #{productId}
+            </foreach>
+        </where>
+    </select>
+    <select id="getLatestSupplyByCustomerAndProduct" resultType="com.huake.erp.business.vo.resp.supply.BizSupplyProductLatestVo">
+        WITH customer_product_orders AS (
+        SELECT
+        spu.pd_id,
+        product.product_id,
+        base.tenant_id,
+        ROW_NUMBER() OVER (PARTITION BY base.customer_id, spu.pd_id ORDER BY base.create_time DESC) AS rn
+        FROM biz_supply_plan_base base
+        JOIN biz_supply_plan_product product ON product.supply_plan_id= base.id
+        JOIN biz_product_spu_snapshot spu on spu.spu_snapshot_id =  product.spu_snapshot_id
+        <where>
+            <if test="orgId != null">
+                and base.org_id = #{orgId}
+            </if>
+            <if test="pdIds != null and pdIds.size() > 0 and customerId != null">
+                and (base.customer_id, spu.pd_id) in
+                <foreach collection="pdIds" item="pdId" index="index" separator="," open="(" close=")">
+                    (#{customerId}, #{pdId})
+                </foreach>
+            </if>
+            and base.status in (2,3)
+        </where>
+        )
+        SELECT pd_id, product_id
+        FROM customer_product_orders
+        WHERE rn = 1
+    </select>
+
+     <select id="selectQuoteByOrderAndProduct" resultType="com.huake.erp.business.vo.resp.supply.BizSupplyPlanProductSkuHistoryVo">
+        select
+            sku.pd_id,
+            sku.sku_pd_id,
+            sku.sku_pd_code,
+            sku.supplier_id,
+            sku.supplier_type,
+            ifnull(bsab.supplier_name, sku.supplier_name) as supplier_name,
+            sku.manufacturer_no,
+            sku.production_cycle,
+            sku.is_enabled,
+            sku.replenish_specs,
+            sku.supply_grade,
+            sku.remarks as skuPdRemark
+        from biz_inq_sale_inquiry_relation relation
+        JOIN biz_inq_pur_inquiry_product_quotation quotation ON quotation.id = relation.inquiry_product_quotation_id
+        LEFT JOIN biz_inq_pur_inquiry_product_spu_recommend recommend ON recommend.id = quotation.pd_info_id
+        LEFT JOIN biz_inq_sale_inquiry_product_spu spu ON spu.inquiry_product_id = quotation.pd_info_id
+        INNER JOIN pd_info_sku sku on sku.sku_pd_id = quotation.sku_pd_id and sku.is_enabled = 0
+        left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+        <where>
+            relation.org_id = #{orgId}
+            and relation.bill_type = #{billType}
+            and relation.bill_id = #{billId}
+            and (
+                recommend.pd_id in
+                <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                    #{pdId}
+                </foreach>
+                or
+                spu.pd_id in
+                <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                    #{pdId}
+                </foreach>
+            )
+        </where>
+    </select>
+    <select id="selectSkuByPdId" resultType="com.huake.erp.business.vo.resp.supply.BizSupplyPlanProductSkuHistoryVo">
+        select
+            sku.pd_id,
+            sku.sku_pd_id,
+            sku.sku_pd_code,
+            sku.supplier_id,
+            sku.supplier_type,
+            ifnull(bsab.supplier_name, sku.supplier_name) as supplier_name,
+            sku.manufacturer_no,
+            sku.production_cycle,
+            sku.is_enabled,
+            sku.replenish_specs,
+            sku.supply_grade,
+            sku.remarks as skuPdRemark
+        from pd_info_sku sku
+        left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+        <where>
+            sku.org_id = #{orgId}
+            and sku.pd_id in
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+            and sku.is_enabled = 0
+        </where>
+    </select>
+</mapper>

@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.HrGradeEvaluationMapper">
+
+    <sql id="page_base_where">
+        t.org_id = #{reqVo.orgId}
+        <if test="reqVo.startDate != null">
+            AND t.create_time &gt;= #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            AND t.create_time &lt;= #{reqVo.endDate}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (app.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR t.evaluation_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <include refid="allPermissionSql"/>
+    </sql>
+
+    <sql id="myType">
+        <!-- 我的筛选：待我处理 -->
+        <if test="reqVo.myType != null and reqVo.myType == 1">
+            AND EXISTS (
+            SELECT 1 FROM hr_grade_evaluation ge LEFT JOIN
+            hr_grade_evaluation_member hgem2 on ge.id = hgem2.evaluation_id
+            WHERE hgem2.evaluation_id = t.id
+            AND hgem2.user_id = #{reqVo.userId}
+            AND ge.`STATUS` IN ( 0, 1, 2 )
+            )
+        </if>
+        <!-- 我的筛选：我参与的 -->
+        <if test="reqVo.myType != null and reqVo.myType == 2">
+            AND (EXISTS (
+            SELECT 1 FROM hr_grade_evaluation_member hgem3
+            WHERE hgem3.evaluation_id = t.id
+            AND hgem3.user_id = #{reqVo.userId}
+            )
+            or EXISTS (
+            SELECT 1 FROM hr_grade_application hga
+            WHERE t.application_id = hga.id
+            AND hga.user_id = #{reqVo.userId}
+            )
+            )
+        </if>
+    </sql>
+
+    <sql id="allPermissionSql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            app.user_id in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or exists (
+            select 1 from hr_grade_evaluation_member tp
+            <where>
+                t.id = tp.evaluation_id and tp.type = 1
+                and tp.user_id in
+                <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                    #{objId}
+                </foreach>
+            </where>
+            )
+            or exists (
+            select 1 from hr_grade_evaluation_member tp
+            <where>
+                t.id = tp.evaluation_id and tp.type = 2
+                and tp.user_id = #{reqVo.userId}
+            </where>
+            )
+            )
+        </if>
+    </sql>
+
+    <select id="getPage" resultType="com.huake.erp.hr.vo.resp.HrGradeEvaluationRespVo">
+        SELECT distinct
+            t.id,
+            t.evaluation_code,
+            t.application_id,
+            app.application_code,
+            app.employee_id,
+            app.employee_name,
+            app.user_id as employeeUserId,
+            t.total_score,
+            t.status,
+            t.flow_status,
+            t.create_time,
+            t.enabled_params,
+            CONCAT(app.current_level_full_mark,'-',app.current_level_name) AS currentLevel,
+            CONCAT(app.target_level_full_mark,'-',app.target_level_name) AS targetLevel,
+            app.application_type,
+            app.evaluation_cycle,
+            app.dept_id,
+            dept.dept_name,
+            app.post_id,
+            post.post_name,
+            u1.real_name AS create_name,
+            pra.todo_user AS todo_user
+        FROM hr_grade_evaluation t
+        LEFT JOIN hr_grade_application app ON t.application_id = app.id
+        LEFT JOIN sys_dept dept ON app.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN sys_post post ON app.post_id = post.post_id AND post.delete_flag = 0
+        LEFT JOIN hr_grade_evaluation_member hgem ON t.id = hgem.evaluation_id and hgem.type = 1
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN (
+        SELECT form_id, GROUP_CONCAT(user_name SEPARATOR ',') AS todo_user
+        FROM pcs_ru_assignee
+        WHERE approve_result = 0
+        GROUP BY form_id
+        ) pra ON pra.form_id = t.id
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+                AND t.status IN
+                <foreach collection="reqVo.statuses" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="t.flow_status"/>
+                <property name="collection" value="reqVo.flowStatuses"/>
+            </include>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="app.dept_id"/>
+                <property name="collection" value="reqVo.deptIds"/>
+            </include>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="app.post_id"/>
+                <property name="collection" value="reqVo.postIds"/>
+            </include>
+            <if test="reqVo.applicationTypes != null and reqVo.applicationTypes.size() > 0">
+                AND app.application_type IN
+                <foreach collection="reqVo.applicationTypes" item="applicationType" open="(" separator="," close=")">
+                    #{applicationType}
+                </foreach>
+            </if>
+            <if test="reqVo.evaluationCycles != null and reqVo.evaluationCycles.size() > 0">
+                AND app.evaluation_cycle IN
+                <foreach collection="reqVo.evaluationCycles" item="evaluationCycle" open="(" separator="," close=")">
+                    #{evaluationCycle}
+                </foreach>
+            </if>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="hgem.user_id"/>
+                <property name="collection" value="reqVo.responsibleIds"/>
+            </include>
+            <include refid="myType"/>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        t.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                        t.update_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY t.status, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT IFNULL(app.dept_id, -99) AS id,
+            dept.dept_name AS `value`
+        FROM hr_grade_evaluation t
+        LEFT JOIN hr_grade_application app ON t.application_id = app.id
+        LEFT JOIN sys_dept dept ON app.dept_id = dept.dept_id AND dept.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND dept.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <include refid="myType"/>
+        </where>
+        order by
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN dept.dept_name is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN app.dept_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when dept.dept_name is null then 9999 else 10000 end,
+        t.status, t.create_time DESC
+    </select>
+
+    <select id="funnelPost" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT IFNULL(app.post_id, -99) AS id,
+            post.post_name AS `value`
+        FROM hr_grade_evaluation t
+        LEFT JOIN hr_grade_application app ON t.application_id = app.id
+        LEFT JOIN sys_post post ON app.post_id = post.post_id AND post.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND post.post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <include refid="myType"/>
+        </where>
+        order by
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN post.post_name is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN app.post_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when post.post_name is null then 9999 else 10000 end,
+        t.status, t.create_time DESC
+    </select>
+
+    <select id="funnelResponsible" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            hgem.user_id AS id,
+            su.real_name AS `value`
+        FROM hr_grade_evaluation t
+        LEFT JOIN hr_grade_application app ON t.application_id = app.id
+        LEFT JOIN hr_grade_evaluation_member hgem ON t.id = hgem.evaluation_id AND hgem.type = 1
+        LEFT JOIN sys_user su ON hgem.user_id = su.user_id
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <include refid="myType"/>
+        </where>
+        order by
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN su.real_name is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN su.user_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when su.real_name is null then 9999 else 10000 end,
+        t.status, t.create_time DESC
+    </select>
+
+    <!-- 统计接口：我的+状态计数 -->
+    <sql id="statistics_time_filter">
+        t.org_id = #{reqVo.orgId}
+        <include refid="allPermissionSql"/>
+    </sql>
+
+    <sql id="statistics_status_sql">
+        FROM hr_grade_evaluation t
+        LEFT JOIN hr_grade_application app ON t.application_id = app.id
+        <where><include refid="statistics_time_filter"/></where>
+    </sql>
+
+    <select id="statistics" resultType="com.huake.erp.hr.vo.resp.HrGradeEvaluationStatisticsRespVo">
+        SELECT
+            -- 全部
+            (SELECT COUNT(distinct t.id) FROM hr_grade_evaluation t
+            LEFT JOIN hr_grade_application app ON t.application_id = app.id
+            <where>
+                <include refid="statistics_time_filter"/>
+            </where>
+            ) AS totalAll,
+            -- 待我处理（我是负责人或委员+状态未完成）
+            (SELECT COUNT(distinct t.id) FROM hr_grade_evaluation t
+            LEFT JOIN hr_grade_evaluation_member m ON t.id = m.evaluation_id
+            LEFT JOIN hr_grade_application app ON t.application_id = app.id
+            <where>
+                m.user_id = #{reqVo.userId}
+                AND t.status IN (0, 1, 2)
+                AND <include refid="statistics_time_filter"/>
+            </where>
+            ) AS pendingMe,
+            -- 我参与的（我是负责人或委员、申请人）
+            (SELECT COUNT(distinct t.id) FROM hr_grade_evaluation t
+            LEFT JOIN hr_grade_evaluation_member m ON t.id = m.evaluation_id
+            LEFT JOIN hr_grade_application app ON t.application_id = app.id
+            <where>
+                (m.user_id = #{reqVo.userId} or app.user_id = #{reqVo.userId})
+                AND <include refid="statistics_time_filter"/>
+            </where>
+            ) AS myParticipated,
+            -- 状态统计（单次扫描条件聚合）
+            (SELECT SUM(CASE WHEN t.status = 0 THEN 1 ELSE 0 END) <include refid="statistics_status_sql"/>) AS notEvaluated,
+            (SELECT SUM(CASE WHEN t.status = 1 THEN 1 ELSE 0 END) <include refid="statistics_status_sql"/>) AS evaluating,
+            (SELECT SUM(CASE WHEN t.status = 2 THEN 1 ELSE 0 END) <include refid="statistics_status_sql"/>) AS pendingApproval,
+            (SELECT SUM(CASE WHEN t.status = 3 THEN 1 ELSE 0 END) <include refid="statistics_status_sql"/>) AS passed,
+            (SELECT SUM(CASE WHEN t.status = 4 THEN 1 ELSE 0 END) <include refid="statistics_status_sql"/>) AS failed,
+            (SELECT SUM(CASE WHEN t.status = 5 THEN 1 ELSE 0 END) <include refid="statistics_status_sql"/>) AS closed
+    </select>
+
+    <!-- 查询评估详情（关联申请+员工+职级信息） -->
+    <select id="getDetail" resultType="com.huake.erp.hr.vo.resp.HrGradeEvaluationDetailRespVo">
+        SELECT
+            t.id,
+            t.evaluation_code AS evaluationCode,
+            t.application_id AS applicationId,
+            app.application_code AS applicationCode,
+            t.total_score AS totalScore,
+            t.pass_line AS passLine,
+            t.status,
+            t.flow_status AS flowStatus,
+            t.instance_id AS instanceId,
+            t.score_type,
+            t.custom_total_score,
+            t.enabled_params AS enabledParams,
+            app.employee_id AS employeeId,
+            app.employee_name AS employeeName,
+            app.user_id as employeeUserId,
+            app.application_type AS applicationType,
+            app.evaluation_cycle AS evaluationCycle,
+            app.application_reason AS applicationReason,
+            app.entry_date AS entryDate,
+            app.service_years AS serviceYears,
+            app.dept_id AS deptId,
+            dept.dept_name AS deptName,
+            app.post_id AS postId,
+            post.post_name AS postName,
+            app.current_level_id AS currentLevelId,
+            app.current_level_full_mark AS currentLevelFullMark,
+            app.current_level_name AS currentLevelName,
+            app.target_level_id AS targetLevelId,
+            app.target_level_full_mark AS targetLevelFullMark,
+            app.target_level_name AS targetLevelName,
+            t.create_by,
+            u1.real_name AS createName,
+            t.create_time AS createTime
+        FROM hr_grade_evaluation t
+        LEFT JOIN hr_grade_application app ON t.application_id = app.id
+        LEFT JOIN sys_dept dept ON app.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN sys_post post ON app.post_id = post.post_id AND post.delete_flag = 0
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        WHERE t.id = #{id} AND t.org_id = #{orgId}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_grade_evaluation t
+        LEFT JOIN hr_grade_application app ON t.application_id = app.id
+        <where>
+            t.id = #{reqVo.orderId}
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="allPermissionSql"/>
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdImgAlbumMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.vo.resp.PdImgAlbumVo">
+        <!--@Table pd_img_album-->
+        <id property="albumId" column="album_id" jdbcType="BIGINT"/>
+        <result property="categoryId" column="category_id" jdbcType="BIGINT"/>
+        <result property="categoryCnName" column="category_cn_name" jdbcType="VARCHAR"/>
+        <result property="categoryEnName" column="category_en_name" jdbcType="VARCHAR"/>
+        <result property="albumCode" column="album_code" jdbcType="VARCHAR"/>
+        <result property="albumName" column="album_name" jdbcType="VARCHAR"/>
+        <result property="thumbnailFileId" column="thumbnail_file_id" jdbcType="BIGINT"/>
+        <result property="thumbnailFilePath" column="thumbnail_file_path" jdbcType="VARCHAR"/>
+        <result property="pdModel" column="pd_model" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="BIGINT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <collection property="pdList" ofType="com.huake.erp.product.entity.PdInfoSpu">
+            <id column="pib_pd_id" property="pdId"/>
+            <result column="pd_cn_name" property="pdCnName"/>
+            <result column="pd_en_name" property="pdEnName"/>
+            <result column="specs_cn_name" property="specsCnName"/>
+            <result column="specs_en_name" property="specsEnName"/>
+            <result column="pd_code" property="pdCode"/>
+            <result column="pd_cn_model" property="pdCnModel"/>
+            <result column="pd_en_model" property="pdEnModel"/>
+        </collection>
+    </resultMap>
+
+    <sql id="allColumn">
+        select pia.album_id,
+               pia.category_id,
+               pc.category_cn_name,
+               pc.category_en_name,
+               pia.album_code,
+               pia.album_name,
+               pia.pd_model,
+               pia.remarks,
+               pia.delete_flag,
+               pia.create_by,
+               u.real_name as create_name,
+               pia.create_time,
+               pia.update_by,
+               pia.update_time,
+               pia.org_id,
+               pia.tenant_id,
+               pib.pd_id   as pib_pd_id,
+               pib.pd_cn_name,
+               pib.pd_en_name,
+               pib.specs_cn_name,
+               pib.specs_en_name,
+               pib.pd_code,
+               pib.pd_cn_model,
+               pib.pd_en_model
+        from pd_img_album pia
+                 left join pd_category pc on pc.category_id = pia.category_id
+                 left join sys_user u on u.user_id = pia.create_by
+                 left join pd_img_album_relation piar on piar.album_id = pia.album_id
+                 left join pd_info_spu pib on pib.pd_id = piar.pd_id
+    </sql>
+
+    <sql id="pageColumn">
+        select pia.album_id,
+               pia.category_id,
+               pc.category_cn_name,
+               pc.category_en_name,
+               pia.album_code,
+               pia.album_name,
+               pia.pd_model,
+               pia.remarks,
+               pia.delete_flag,
+               pia.create_by,
+               u.real_name as create_name,
+               pia.create_time,
+               pia.update_by,
+               pia.update_time,
+               pia.org_id,
+               pia.tenant_id,
+               EXISTS (SELECT 1 FROM pd_img_album_relation piar WHERE piar.album_id = pia.album_id) as hasRelationPd
+        from pd_img_album pia
+                 left join pd_category pc on pc.category_id = pia.category_id
+                 left join sys_user u on u.user_id = pia.create_by
+    </sql>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        where pia.album_id = #{albumId}
+    </select>
+
+    <select id="relationPdsByAlbumId" resultType="com.huake.erp.product.vo.resp.PdImgAlbumRelationPdRespVo">
+        select pia.album_id,
+        pib.pd_id ,
+        piar.sku_pd_id,
+        psku.sku_pd_code,
+        pib.pd_cn_name,
+        pib.pd_en_name,
+        CASE
+        WHEN piar.sku_pd_id IS NOT NULL THEN CONCAT(pib.specs_cn_name, '； ', psku.replenish_specs)
+        ELSE pib.specs_cn_name
+        END AS specs_cn_name,
+        pib.specs_en_name,
+        pib.pd_code,
+        pib.pd_cn_model,
+        pib.pd_en_model
+        from pd_img_album_relation piar
+        left join pd_img_album pia on piar.album_id = pia.album_id
+        inner join pd_info_spu pib on pib.pd_id = piar.pd_id and pib.delete_flag = 0
+        left join pd_info_sku psku on psku.sku_pd_id = piar.sku_pd_id and pib.pd_id = psku.pd_id
+        where pia.album_id = #{condition.albumId}
+        <if test="condition.orgId != null">
+            and pia.org_id = #{condition.orgId}
+        </if>
+        order by pib.pd_id
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getList" resultType="com.huake.erp.product.vo.resp.PdImgAlbumVo">
+        <include refid="pageColumn"/>
+        <where>
+            pia.delete_flag = 0
+            <if test="condition.orgId != null">
+                and pia.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.categoryId != null">
+                and pia.category_id = #{condition.categoryId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword !=''">
+                and (
+                pia.album_name like concat('%',#{condition.keyword},'%') or
+                pia.pd_model like concat('%',#{condition.keyword},'%') or
+                pia.album_code like concat('%',#{condition.keyword},'%') or
+                pc.category_cn_name like concat('%',#{condition.keyword},'%') or
+                pc.category_en_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+        </where>
+        order by pia.create_time desc, pia.update_time desc
+    </select>
+    <select id="listArchives" resultMap="BaseResultMap">
+        select album.*
+        from pd_img_album album
+        <where>
+            and exists(
+            select 1
+            from pd_img_album_relation relation
+            where album.album_id = relation.album_id
+            and relation.pd_id in (
+            select pd_id
+            from pd_info_spu
+            where delete_flag = 0
+            )
+            )
+            AND album.delete_flag = 0
+        </where>
+    </select>
+</mapper>
+

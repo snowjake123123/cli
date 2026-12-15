@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.ad.dao.BizAdConsumptionMapper">
+
+    <!--
+        按渠道+店铺+年份+月份汇总广告台账的均摊消耗。
+        数据来源：marketing_ad_material（广告资源明细，广告台账数据源）
+        关联 marketing_ad_apply 获取渠道/店铺/审核状态
+        口径（与 sumAmortizedForMonth 一致，按月分组）：
+          - 仅取 resource_status IN (1 执行中, 2 已完成) 且 cost_type = 'once'(一次性充值) 的资源；
+          - 关联广告申请须已审核通过（status IN 2 审核通过, 4 执行中, 5 已完成）；
+          - 资源周期(实际日期优先，缺失则用计划日期)需覆盖所在月；
+          - 实际月度均摊 = 执行中: 费用金额/计划执行月数(≥1)；已完成: 费用金额/实际执行月数(≥1)；免费(free)为 0。
+    -->
+    <select id="listAmortizedByMonth" resultType="com.huake.erp.ad.vo.resp.AdAmortizedMonthVo">
+        SELECT
+            m.stat_month AS statMonth,
+            COALESCE(SUM(
+                CASE
+                    WHEN am.resource_status = 1 THEN
+                        CASE WHEN am.cost_type = 'free' THEN 0
+                             ELSE ROUND(COALESCE(NULLIF(am.base_currency_amount, 0), am.cost_amount) / GREATEST(CASE WHEN am.plan_start_date IS NULL OR am.plan_end_date IS NULL THEN 0
+                                  ELSE (YEAR(am.plan_end_date) - YEAR(am.plan_start_date)) * 12
+                                       + (MONTH(am.plan_end_date) - MONTH(am.plan_start_date)) + 1
+                                  END, 1), 2)
+                        END
+                    WHEN am.resource_status = 2 AND am.actual_end_date IS NOT NULL AND am.actual_start_date IS NOT NULL THEN
+                        CASE WHEN am.cost_type = 'free' THEN 0
+                             ELSE ROUND(COALESCE(NULLIF(am.base_currency_amount, 0), am.cost_amount) / GREATEST((YEAR(am.actual_end_date) - YEAR(am.actual_start_date)) * 12
+                                  + (MONTH(am.actual_end_date) - MONTH(am.actual_start_date)) + 1, 1), 2)
+                        END
+                    ELSE 0
+                END
+            ), 0) AS amortizedAmount
+        FROM (
+            SELECT 1 AS stat_month UNION SELECT 2 UNION SELECT 3 UNION SELECT 4
+            UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8
+            UNION SELECT 9 UNION SELECT 10 UNION SELECT 11 UNION SELECT 12
+        ) m
+        LEFT JOIN marketing_ad_material am
+            ON am.delete_flag = 0
+           AND am.resource_status IN (1, 2)
+           AND am.cost_type = 'once'
+           AND COALESCE(am.actual_start_date, am.plan_start_date) &lt;= LAST_DAY(STR_TO_DATE(CONCAT(#{statYear}, '-', LPAD(m.stat_month, 2, '0'), '-01'), '%Y-%m-%d'))
+           AND COALESCE(am.actual_end_date, am.plan_end_date) &gt;= STR_TO_DATE(CONCAT(#{statYear}, '-', LPAD(m.stat_month, 2, '0'), '-01'), '%Y-%m-%d')
+           AND EXISTS (
+               SELECT 1 FROM marketing_ad_apply ba
+               WHERE ba.apply_id = am.apply_id
+                 AND ba.delete_flag = 0
+                 AND ba.status IN (2, 4, 5)
+                 <!-- 组织隔离：仅统计当前登录组织的申请 -->
+                 AND ba.org_id = #{orgId}
+                 <if test="channelName != null and channelName != ''">
+                 AND ba.channel_name = #{channelName}
+                 </if>
+                 <if test="shopAccountId != null and shopAccountId != ''">
+                 AND ba.shop_account_id = #{shopAccountId}
+                 </if>
+           )
+        WHERE m.stat_month BETWEEN 1 AND 12
+        GROUP BY m.stat_month
+        ORDER BY m.stat_month
+    </select>
+
+    <!--
+        按唯一键（渠道+店铺+年份+月份）查询消费台账记录，含已逻辑删除记录。
+        手动控制 delete_flag IN (0,1)，绕过 MP 逻辑删除自动过滤，
+        供新增/导入删后重增时复用已删除记录并复位，避免唯一索引冲突。
+    -->
+    <select id="selectByUniqueKey" resultType="com.huake.erp.ad.entity.BizAdConsumption">
+        SELECT consumption_id, apply_id, channel_id, channel_name, shop_account_id,
+               stat_year, stat_month, impressions, clicks, inquiry_count, ctr, search_ctr,
+               new_customer_ctr, new_customer_count, new_lead_count, new_contact_count,
+               avg_new_customer_cost, cpc, consultation_cost, cac, budget_executed,
+               actual_consumption, monthly_budget, remark, org_id, delete_flag
+        FROM marketing_ad_consumption
+        WHERE channel_name = #{channelName}
+          AND stat_year = #{statYear}
+          AND stat_month = #{statMonth}
+          AND org_id = #{orgId}
+          AND delete_flag IN (0, 1)
+          <choose>
+              <when test="shopAccountId != null and shopAccountId != ''">
+                  AND shop_account_id = #{shopAccountId}
+              </when>
+              <otherwise>
+                  AND (shop_account_id IS NULL OR shop_account_id = '')
+              </otherwise>
+          </choose>
+        LIMIT 1
+    </select>
+
+    <!-- 删除（逻辑删除） -->
+    <update id="deleteByIds">
+        UPDATE marketing_ad_consumption
+        SET delete_flag = 1
+        WHERE org_id = #{orgId}
+        AND consumption_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+    <!--
+        查询某渠道某年某月的均摊消耗合计（新增月度台账弹窗「均摊消耗」字段）。
+        数据来源：marketing_ad_material（广告资源）+ marketing_ad_apply（取 channel_id / shop_account_id）。
+        口径（与广告台账「实际月均摊」一致）：
+          - 仅取 resource_status IN (1 执行中, 2 已完成) 且 cost_type = 'once'(一次性充值) 的资源；
+          - 资源周期(实际日期优先，缺失则用计划日期)需覆盖指定年-月；
+          - 实际月度均摊 = 执行中: 费用金额/计划执行月数(≥1)；已完成: 费用金额/实际执行月数(≥1)；免费(free)为 0。
+    -->
+    <select id="sumAmortizedForMonth" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(
+            CASE
+                WHEN am.resource_status = 1 THEN
+                    CASE WHEN am.cost_type = 'free' THEN 0
+                         ELSE ROUND(COALESCE(NULLIF(am.base_currency_amount, 0), am.cost_amount) / GREATEST(CASE WHEN am.plan_start_date IS NULL OR am.plan_end_date IS NULL THEN 0
+                              ELSE (YEAR(am.plan_end_date) - YEAR(am.plan_start_date)) * 12
+                                   + (MONTH(am.plan_end_date) - MONTH(am.plan_start_date)) + 1
+                              END, 1), 2)
+                    END
+                WHEN am.resource_status = 2 AND am.actual_end_date IS NOT NULL AND am.actual_start_date IS NOT NULL THEN
+                    CASE WHEN am.cost_type = 'free' THEN 0
+                         ELSE ROUND(COALESCE(NULLIF(am.base_currency_amount, 0), am.cost_amount) / GREATEST((YEAR(am.actual_end_date) - YEAR(am.actual_start_date)) * 12
+                              + (MONTH(am.actual_end_date) - MONTH(am.actual_start_date)) + 1, 1), 2)
+                    END
+                ELSE 0
+            END
+        ), 0)
+        FROM marketing_ad_material am
+        INNER JOIN marketing_ad_apply aa ON am.apply_id = aa.apply_id
+        WHERE am.delete_flag = 0
+          AND aa.delete_flag = 0
+          AND aa.status IN (2, 4, 5)
+          <!-- 组织隔离：仅统计当前登录组织的申请 -->
+          AND aa.org_id = #{orgId}
+          AND aa.channel_name = #{channelName}
+          AND am.resource_status IN (1, 2)
+          AND am.cost_type = 'once'
+          <if test="shopAccountId != null and shopAccountId != ''">
+          AND aa.shop_account_id = #{shopAccountId}
+          </if>
+          AND COALESCE(am.actual_start_date, am.plan_start_date) &lt;= LAST_DAY(STR_TO_DATE(CONCAT(#{statYear}, '-', LPAD(#{statMonth}, 2, '0'), '-01'), '%Y-%m-%d'))
+          AND COALESCE(am.actual_end_date, am.plan_end_date) &gt;= STR_TO_DATE(CONCAT(#{statYear}, '-', LPAD(#{statMonth}, 2, '0'), '-01'), '%Y-%m-%d')
+    </select>
+
+    <!--
+        年度累计均摊消耗（精确口径，供卡片「累计消耗总额」使用）。
+        对每个 once 资源按「月摊未取整 × 本年覆盖的自然月数」求和后再 ROUND(2)，
+        避免 listAmortizedByMonth 逐月先 ROUND 再累加放大舍入误差（如 46.67×6=280.02 vs 单笔成本 280.00）。
+        数据来源：marketing_ad_material + marketing_ad_apply（已审批 2/4/5 的 once 资源）。
+    -->
+    <select id="sumAmortizedForYear" resultType="java.math.BigDecimal">
+        SELECT COALESCE(ROUND(SUM(t.yr_amt), 2), 0)
+        FROM (
+            SELECT
+                CASE WHEN x.ye &gt;= x.ys
+                     THEN x.cost_amount / GREATEST(x.tot_m, 1)
+                          * GREATEST((YEAR(x.ye) - YEAR(x.ys)) * 12 + (MONTH(x.ye) - MONTH(x.ys)) + 1, 0)
+                     ELSE 0
+                END AS yr_amt
+            FROM (
+                SELECT COALESCE(NULLIF(am.base_currency_amount, 0), am.cost_amount) AS cost_amount,
+                       CASE WHEN am.resource_status = 1
+                            THEN GREATEST((YEAR(am.plan_end_date) - YEAR(am.plan_start_date)) * 12 + (MONTH(am.plan_end_date) - MONTH(am.plan_start_date)) + 1, 1)
+                            ELSE GREATEST((YEAR(am.actual_end_date) - YEAR(am.actual_start_date)) * 12 + (MONTH(am.actual_end_date) - MONTH(am.actual_start_date)) + 1, 1)
+                       END AS tot_m,
+                       GREATEST(COALESCE(am.actual_start_date, am.plan_start_date), MAKEDATE(#{statYear}, 1)) AS ys,
+                       LEAST(COALESCE(am.actual_end_date, am.plan_end_date), STR_TO_DATE(CONCAT(#{statYear}, '-12-31'), '%Y-%m-%d')) AS ye
+                FROM marketing_ad_material am
+                INNER JOIN marketing_ad_apply aa ON am.apply_id = aa.apply_id
+                WHERE am.delete_flag = 0
+                  AND aa.delete_flag = 0
+                  AND aa.status IN (2, 4, 5)
+                  <!-- 组织隔离：仅统计当前登录组织的申请 -->
+                  AND aa.org_id = #{orgId}
+                  AND am.resource_status IN (1, 2)
+                  AND am.cost_type = 'once'
+                  <if test="channelName != null and channelName != ''">
+                  AND aa.channel_name = #{channelName}
+                  </if>
+                  <if test="shopAccountId != null and shopAccountId != ''">
+                  AND aa.shop_account_id = #{shopAccountId}
+                  </if>
+                  AND COALESCE(am.actual_start_date, am.plan_start_date) &lt;= STR_TO_DATE(CONCAT(#{statYear}, '-12-31'), '%Y-%m-%d')
+                  AND COALESCE(am.actual_end_date, am.plan_end_date) &gt;= MAKEDATE(#{statYear}, 1)
+            ) x
+        ) t
+    </select>
+
+    <!-- 根据渠道名称+店铺ID反查来源方式（marketing_ad_channel_shop.source_way） -->
+    <select id="getSourceWay" resultType="java.lang.String">
+        SELECT source_way FROM marketing_ad_channel_shop
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND channel_name = #{channelName}
+          <if test="shopAccountId != null and shopAccountId != ''">
+              AND shop_id = #{shopAccountId}
+          </if>
+        LIMIT 1
+    </select>
+
+    <!--
+        按月统计新增线索数
+        口径：公海私海线索(clue_type IN (1,2))，来源为当前渠道（渠道名称 + 来源方式），
+              创建时间在指定年份内，按月分组计数
+        说明：系统中线索的 source_name 实际存储为「渠道名称-来源方式」复合串（如 alibaba-Ali-TM），
+              source_type 是来源大类（如 B2B网站）而非来源方式，故按复合串匹配（兼容单/双分隔符）。
+    -->
+    <select id="countLeadsByMonth" resultType="com.huake.erp.ad.vo.resp.AdCountMonthVo">
+        SELECT MONTH(create_time) AS statMonth, COUNT(1) AS cnt
+        FROM bo_clue_base
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND clue_type IN (1, 2)
+          <choose>
+              <when test="sourceWay != null and sourceWay != ''">
+                  AND (source_name = #{channelName}
+                       OR source_name = CONCAT(#{channelName}, '-', #{sourceWay})
+                       OR source_name = CONCAT(#{channelName}, '--', #{sourceWay}))
+              </when>
+              <otherwise>
+                  AND source_name = #{channelName}
+              </otherwise>
+          </choose>
+          AND YEAR(create_time) = #{statYear}
+        GROUP BY MONTH(create_time)
+    </select>
+
+    <!--
+        按月统计新增客户数
+        口径：公海私海客户(customer_status IN (0,1))，排除回收站(recycle_type=0)和黑名单(customer_status=3)，
+              客户来源为当前渠道（渠道名称 + 来源方式），创建时间在指定年份内，按月分组计数
+        说明：客户 customer_source_name 实际存储为「渠道名称-来源方式」复合串，customer_source_type 是来源大类而非来源方式，
+              故按复合串匹配（兼容单/双分隔符）。
+    -->
+    <select id="countCustomersByMonth" resultType="com.huake.erp.ad.vo.resp.AdCountMonthVo">
+        SELECT MONTH(create_time) AS statMonth, COUNT(1) AS cnt
+        FROM crm_customer_base
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND recycle_type = 0
+          AND customer_status IN (0, 1, 2)
+          <choose>
+              <when test="sourceWay != null and sourceWay != ''">
+                  AND (customer_source_name = #{channelName}
+                       OR customer_source_name = CONCAT(#{channelName}, '-', #{sourceWay})
+                       OR customer_source_name = CONCAT(#{channelName}, '--', #{sourceWay}))
+              </when>
+              <otherwise>
+                  AND customer_source_name = #{channelName}
+              </otherwise>
+          </choose>
+          AND YEAR(create_time) = #{statYear}
+        GROUP BY MONTH(create_time)
+    </select>
+
+    <!--
+        按月统计新增联系人数
+        口径：归属于公海私海客户(非回收站/非黑名单)的联系人，按「联系人自身来源」匹配当前渠道（渠道名称 + 来源方式），
+              来源为空或非当前渠道的联系人剔除；联系人创建时间在指定年份内，按月分组计数
+        实现：sys_contact JOIN crm_customer_base，客户用于过滤有效状态，联系人用于来源归属
+        说明：联系人 customer_source_name 实际存储为「渠道名称-来源方式」复合串，故按复合串匹配（兼容单/双分隔符）。
+    -->
+    <select id="countContactsByMonth" resultType="com.huake.erp.ad.vo.resp.AdCountMonthVo">
+        SELECT MONTH(sc.create_time) AS statMonth, COUNT(1) AS cnt
+        FROM sys_contact sc
+        INNER JOIN crm_customer_base cb ON sc.module_id = cb.customer_id
+        WHERE sc.delete_flag = 0
+          AND sc.org_id = #{orgId}
+          AND sc.module_name = 'customer'
+          AND cb.delete_flag = 0
+          AND cb.recycle_type = 0
+          AND cb.customer_status IN (0, 1, 2)
+          <choose>
+              <when test="sourceWay != null and sourceWay != ''">
+                  AND (sc.customer_source_name = #{channelName}
+                       OR sc.customer_source_name = CONCAT(#{channelName}, '-', #{sourceWay})
+                       OR sc.customer_source_name = CONCAT(#{channelName}, '--', #{sourceWay}))
+              </when>
+              <otherwise>
+                  AND sc.customer_source_name = #{channelName}
+              </otherwise>
+          </choose>
+          AND YEAR(sc.create_time) = #{statYear}
+        GROUP BY MONTH(sc.create_time)
+    </select>
+
+</mapper>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsExpenseApplyTravelItemMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.fms.entity.FmsExpenseApplyTravelItem">
+        <!--@Table fms_expense_apply_travel_item-->
+        <id property="itemId" column="item_id" jdbcType="BIGINT"/>
+        <result property="applyId" column="apply_id" jdbcType="BIGINT"/>
+        <result property="travelId" column="travel_id" jdbcType="BIGINT"/>
+        <result property="itemTime" column="item_time" jdbcType="TIMESTAMP"/>
+        <result property="itemSort" column="item_sort" jdbcType="INTEGER"/>
+        <result property="itemType" column="item_type" jdbcType="BIGINT"/>
+        <result property="itemTypeName" column="item_name" jdbcType="VARCHAR"/>
+        <result property="itemAmount" column="item_amount" jdbcType="DECIMAL"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        select item_id,
+               apply_id,
+               travel_id,
+               item_time,
+               item_sort,
+               item_type,
+               item_amount,
+               remarks,
+               create_by,
+               create_time,
+               org_id,
+               tenant_id
+        from fms_expense_apply_travel_item
+        where item_id = #{itemId}
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getList" resultMap="BaseResultMap">
+        select item_id,
+               apply_id,
+               travel_id,
+               item_time,
+               item_sort,
+               item_type,
+               item_amount,
+               remarks,
+               create_by,
+               create_time,
+               org_id,
+               tenant_id
+        from fms_expense_apply_travel_item
+    </select>
+
+    <!--根据行程ID批量查询费用明细-->
+    <select id="queryItemsByTravelId" resultMap="BaseResultMap">
+        select item.item_id,
+               item.apply_id,
+               item.travel_id,
+               item.item_time,
+               item.item_sort,
+               item.item_type,
+               coalesce(m_aux.cn_name, sys_aux.cn_name) as item_name,
+               item.item_amount,
+               item.remarks,
+               item.create_by,
+               item.create_time,
+               item.org_id,
+               item.tenant_id
+        from fms_expense_apply_travel_item item
+        left join m_auxiliary m_aux on item.item_type = m_aux.id
+        left join sys_auxiliary sys_aux on item.item_type = sys_aux.id
+        where item.travel_id in
+        <foreach collection="list" item="travelId" open="(" close=")" separator=",">
+            #{travelId}
+        </foreach>
+        order by item.travel_id, item.item_sort asc
+    </select>
+    <select id="queryItemsByApplyId" resultMap="BaseResultMap">
+        select item.item_id,
+        item.apply_id,
+        item.travel_id,
+        item.item_time,
+        item.item_sort,
+        item.item_type,
+        coalesce(m_aux.cn_name, sys_aux.cn_name) as item_name,
+        item.item_amount,
+        item.remarks,
+        item.create_by,
+        item.create_time,
+        item.org_id,
+        item.tenant_id
+        from fms_expense_apply_travel_item item
+        left join m_auxiliary m_aux on item.item_type = m_aux.id
+        left join sys_auxiliary sys_aux on item.item_type = sys_aux.id
+        where item.apply_id  = #{applyId}
+        order by item.travel_id, item.item_sort asc
+    </select>
+
+    <select id="queryItemsByApplyIds" resultMap="BaseResultMap">
+        select item.item_id,
+               item.apply_id,
+               item.travel_id,
+               item.item_time,
+               item.item_sort,
+               item.item_type,
+               coalesce(m_aux.cn_name, sys_aux.cn_name) as item_name,
+               item.item_amount,
+               item.remarks,
+               item.create_by,
+               item.create_time,
+               item.org_id,
+               item.tenant_id
+        from fms_expense_apply_travel_item item
+                 left join m_auxiliary m_aux on item.item_type = m_aux.id
+                 left join sys_auxiliary sys_aux on item.item_type = sys_aux.id
+        <where>
+            <choose>
+                <when test="applyIds != null and applyIds.size() > 0">
+                    item.apply_id IN
+                    <foreach collection="applyIds" item="applyId" open="(" close=")" separator=",">
+                        #{applyId}
+                    </foreach>
+                </when>
+                <otherwise>1 = 0</otherwise>
+            </choose>
+        </where>
+        order by item.travel_id, item.item_sort asc
+    </select>
+
+
+    <select id="selectAllExpenseItemNoTenant" resultType="com.huake.erp.fms.entity.FmsExpenseApplyTravelItem">
+        select *
+        from fms_expense_apply_travel_item
+        where apply_id in
+        <foreach collection="applyIds" item="applyId" open="(" close=")" separator=",">
+            #{applyId}
+        </foreach>
+    </select>
+
+</mapper>

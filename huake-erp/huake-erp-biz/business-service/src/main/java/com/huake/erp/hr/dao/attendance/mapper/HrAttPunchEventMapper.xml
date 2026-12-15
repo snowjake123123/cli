@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttPunchEventMapper">
+    <resultMap id="event_record" type="com.huake.erp.hr.vo.resp.attendance.HrAttPunchEventRespVo" autoMapping="true">
+        <id property="id" column="id"/>
+        <result property="eventTime" column="event_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <resultMap id="app_record" type="com.huake.erp.hr.vo.resp.attendance.HrAttPunchRecordPageRespVo" autoMapping="true">
+        <id property="eventId" column="eventId"/>
+        <result property="attendanceDate" column="attendance_date" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result property="eventTime" column="event_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectByEmployeeDate" resultMap="event_record">
+        SELECT id, event_type, event_time, valid_status, invalid_reason_type,
+               method, location_name, source
+        FROM hr_att_punch_event
+        WHERE employee_id = #{employeeId}
+          AND attendance_date = #{attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+          AND org_id = #{orgId}
+        ORDER BY event_time, id
+    </select>
+
+    <select id="selectAppPage" resultMap="app_record">
+        SELECT id AS eventId, attendance_date, event_type, event_time,
+               valid_status, method, location_name
+        FROM hr_att_punch_event
+        WHERE user_id = #{userId}
+          AND org_id = #{orgId}
+        <if test="reqVo.startDate != null">
+            AND attendance_date <![CDATA[ >= ]]> #{reqVo.startDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+        </if>
+        <if test="reqVo.endDate != null">
+            AND attendance_date <![CDATA[ <= ]]> #{reqVo.endDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+        </if>
+        <if test="reqVo.eventType != null">
+            AND event_type = #{reqVo.eventType}
+        </if>
+        ORDER BY event_time DESC, id DESC
+    </select>
+</mapper>

@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.form.dao.SysCustomFormApplyMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.form.entity.SysCustomFormApply">
+        <id column="id" property="id"/>
+        <result column="form_id" property="formId"/>
+        <result column="code" property="code"/>
+        <result column="form_name" property="formName"/>
+        <result column="history_id" property="historyId"/>
+        <result column="bill_date" property="billDate"/>
+        <result column="bill_status" property="billStatus"/>
+        <result column="flowState" property="flowState"/>
+        <result column="prepared_by" property="preparedBy"/>
+        <result column="prepared_name" property="preparedName"/>
+        <result column="dept_id" property="deptId"/>
+        <result column="dept_name" property="deptName"/>
+        <result column="form_data" property="formData"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormApplyPageRespVo">
+        <id column="id" property="id"/>
+        <result column="form_id" property="formId"/>
+        <result column="code" property="code"/>
+        <result column="form_name" property="formName"/>
+        <result column="bill_date" property="billDate"/>
+        <result column="bill_status" property="billStatus"/>
+        <result column="flowState" property="flowState"/>
+        <result column="prepared_by" property="preparedBy"/>
+        <result column="prepared_name" property="preparedName"/>
+        <result column="dept_id" property="deptId"/>
+        <result column="dept_name" property="deptName"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <resultMap id="PreparedByFunnelResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormApplyPreparedByFunnelRespVo">
+        <result column="prepared_by" property="preparedBy"/>
+        <result column="prepared_name" property="preparedName"/>
+        <result column="count_num" property="count"/>
+    </resultMap>
+
+    <resultMap id="RecentFormNodeResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormApplyFormNodeRespVo">
+        <result column="form_id" property="formId"/>
+        <result column="form_name" property="formName"/>
+        <result column="form_status" property="formStatus"/>
+    </resultMap>
+
+    <resultMap id="FormUsageStatResultMap" type="com.huake.erp.form.vo.resp.SysCustomFormUsageStatRespVo">
+        <result column="form_id" property="formId"/>
+        <result column="use_count" property="useCount"/>
+        <result column="last_use_time" property="lastUseTime"/>
+    </resultMap>
+
+    <sql id="ApplyWhere">
+        where a.org_id = #{orgId}
+          and a.delete_flag = 0
+        <if test="record.actualFormId != null">
+            and a.form_id = #{record.actualFormId}
+        </if>
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+                cast(a.id as char) like concat('%', #{record.keyword}, '%')
+                or a.code like concat('%', #{record.keyword}, '%')
+                or a.form_name like concat('%', #{record.keyword}, '%')
+                or ifnull(u.real_name, a.prepared_name) like concat('%', #{record.keyword}, '%')
+                or a.dept_name like concat('%', #{record.keyword}, '%')
+            )
+        </if>
+        <if test="record.billDateStart != null">
+            and a.bill_date <![CDATA[>=]]> #{record.billDateStart}
+        </if>
+        <if test="record.billDateEnd != null">
+            and a.bill_date <![CDATA[<=]]> #{record.billDateEnd}
+        </if>
+        <if test="record.billStatusList != null and record.billStatusList.size() > 0">
+            and a.bill_status in
+            <foreach collection="record.billStatusList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="record.flowStateList != null and record.flowStateList.size() > 0">
+            and a.flowState in
+            <foreach collection="record.flowStateList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="record.preparedBy != null">
+            and a.prepared_by = #{record.preparedBy}
+        </if>
+        <if test="record.preparedByList != null and record.preparedByList.size() > 0">
+            and a.prepared_by in
+            <foreach collection="record.preparedByList" item="preparedBy" open="(" separator="," close=")">
+                #{preparedBy}
+            </foreach>
+        </if>
+        <if test="record.deptId != null">
+            and a.dept_id = #{record.deptId}
+        </if>
+        <choose>
+            <when test="record.applyType == 2">
+                ${record.params.dataScope}
+            </when>
+            <otherwise>
+                and a.prepared_by = #{record.userId}
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="PreparedByFunnelWhere">
+        where a.org_id = #{orgId}
+          and a.delete_flag = 0
+          and u.delete_flag = 0
+        <if test="record.actualFormId != null">
+            and a.form_id = #{record.actualFormId}
+        </if>
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+                cast(a.id as char) like concat('%', #{record.keyword}, '%')
+                or a.code like concat('%', #{record.keyword}, '%')
+                or a.form_name like concat('%', #{record.keyword}, '%')
+                or u.real_name like concat('%', #{record.keyword}, '%')
+                or a.dept_name like concat('%', #{record.keyword}, '%')
+            )
+        </if>
+        <if test="record.billDateStart != null">
+            and a.bill_date <![CDATA[>=]]> #{record.billDateStart}
+        </if>
+        <if test="record.billDateEnd != null">
+            and a.bill_date <![CDATA[<=]]> #{record.billDateEnd}
+        </if>
+        <if test="record.billStatusList != null and record.billStatusList.size() > 0">
+            and a.bill_status in
+            <foreach collection="record.billStatusList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="record.flowStateList != null and record.flowStateList.size() > 0">
+            and a.flowState in
+            <foreach collection="record.flowStateList" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="record.preparedBy != null">
+            and a.prepared_by = #{record.preparedBy}
+        </if>
+        <if test="record.preparedByList != null and record.preparedByList.size() > 0">
+            and a.prepared_by in
+            <foreach collection="record.preparedByList" item="preparedBy" open="(" separator="," close=")">
+                #{preparedBy}
+            </foreach>
+        </if>
+        <if test="record.deptId != null">
+            and a.dept_id = #{record.deptId}
+        </if>
+        <choose>
+            <when test="record.applyType == 2">
+                ${record.params.dataScope}
+            </when>
+            <otherwise>
+                and a.prepared_by = #{record.userId}
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="page" resultMap="PageResultMap">
+        select a.id,
+               a.history_id as form_id,
+               a.code,
+               a.form_name,
+               a.bill_date,
+               a.bill_status,
+               a.flowState,
+               a.prepared_by,
+               ifnull(u.real_name, a.prepared_name) as prepared_name,
+               a.dept_id,
+               a.dept_name,
+               a.create_time
+        from sys_custom_form_apply a
+                 left join sys_user u on u.user_id = a.prepared_by
+                    and u.org_id = a.org_id
+                    and u.delete_flag = 0
+                    and u.user_status = 0
+        <include refid="ApplyWhere"/>
+        order by
+        <choose>
+            <when test="record.createTimeSort == 1">a.create_time asc, a.bill_status asc, a.id desc</when>
+            <when test="record.createTimeSort == 2">a.create_time desc, a.bill_status asc, a.id desc</when>
+            <when test="record.billDateSort == 1">a.bill_date asc, a.bill_status asc, a.id desc</when>
+            <when test="record.billDateSort == 2">a.bill_date desc, a.bill_status asc, a.id desc</when>
+            <otherwise>a.bill_status asc, a.bill_date desc, a.id desc</otherwise>
+        </choose>
+    </select>
+
+    <select id="preparedByFunnel" resultMap="PreparedByFunnelResultMap">
+        select a.prepared_by,
+               max(u.real_name) as prepared_name,
+               count(1) as count_num
+        from sys_custom_form_apply a
+                 left join sys_user u on u.user_id = a.prepared_by
+        <include refid="PreparedByFunnelWhere"/>
+        <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+            and u.real_name like concat('%', #{record.funnelKeyword}, '%')
+        </if>
+        group by a.prepared_by
+        order by count_num desc, prepared_name asc
+    </select>
+
+    <select id="recentFormNodes" resultMap="RecentFormNodeResultMap">
+        select latest_history.id as form_id,
+               max(f.form_name) as form_name,
+               max(f.form_status) as form_status
+        from sys_custom_form_apply a
+                 inner join sys_custom_form f on f.id = a.form_id and f.delete_flag = 0
+                 inner join (
+                    select history.form_id,
+                           max(history.id) as id
+                    from sys_custom_form_history history
+                             inner join (
+                                select form_id,
+                                       org_id,
+                                       max(version_no) as max_version_no
+                                from sys_custom_form_history
+                                where org_id = #{orgId}
+                                  and delete_flag = 0
+                                  and version_no > 0
+                                group by form_id, org_id
+                            ) latest on latest.form_id = history.form_id
+                                and latest.org_id = history.org_id
+                                and latest.max_version_no = history.version_no
+                    where history.org_id = #{orgId}
+                      and history.delete_flag = 0
+                    group by history.form_id
+                ) latest_history on latest_history.form_id = f.id
+        where a.org_id = #{orgId}
+          and a.delete_flag = 0
+          and a.prepared_by = #{userId}
+          and a.create_time <![CDATA[>=]]> #{startTime}
+          and a.form_id in
+          <foreach collection="formIds" item="item" open="(" separator="," close=")">
+              #{item}
+          </foreach>
+        group by a.form_id, latest_history.id
+        order by count(1) desc, max(a.create_time) desc, a.form_id asc
+        limit 5
+    </select>
+
+    <select id="listFormUsageStats" resultMap="FormUsageStatResultMap">
+        select a.form_id,
+               count(1) as use_count,
+               max(a.create_time) as last_use_time
+        from sys_custom_form_apply a
+        where a.org_id = #{orgId}
+          and a.prepared_by = #{userId}
+          and a.delete_flag = 0
+          and a.form_id in
+          <foreach collection="formIds" item="item" open="(" separator="," close=")">
+              #{item}
+          </foreach>
+        group by a.form_id
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from sys_custom_form_apply a
+        <where>
+            a.id = #{record.orderId}
+            and a.org_id = #{record.orgId}
+            ${record.params.dataScope}
+            and a.delete_flag = 0
+        </where>
+    </select>
+</mapper>

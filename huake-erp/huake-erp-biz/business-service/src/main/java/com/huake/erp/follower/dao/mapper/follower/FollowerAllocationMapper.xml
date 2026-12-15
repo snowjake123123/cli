@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.follower.dao.FollowerAllocationMapper">
+
+    <!--
+        查询客户主体最后一次有效订单的跟单员ID
+        根据订单类型区分查询：1-内销仅查内销表，2-出口仅查出口表
+        排除已作废(5)的订单
+    -->
+    <select id="selectLastFollowerByCustomerId" resultType="java.lang.Long">
+        SELECT follower_id FROM (
+            <choose>
+                <when test="orderType == 1">
+                    SELECT follower_id, create_time
+                    FROM biz_domestic_order_base
+                    WHERE customer_id = #{customerId}
+                      AND org_id = #{orgId}
+                      AND tenant_id = #{tenantId}
+                      AND delete_flag = 0
+                      AND order_status != 5
+                      AND follower_id IS NOT NULL
+                </when>
+                <when test="orderType == 2">
+                    SELECT follower_id, create_time
+                    FROM biz_export_order_base
+                    WHERE customer_id = #{customerId}
+                      AND org_id = #{orgId}
+                      AND tenant_id = #{tenantId}
+                      AND delete_flag = 0
+                      AND document_status != 5
+                      AND follower_id IS NOT NULL
+                </when>
+            </choose>
+        ) combined
+        ORDER BY create_time DESC
+        LIMIT 1
+    </select>
+
+    <!--
+        统计各跟单员在最近N天内未完成(1)和执行中(2)的订单数量
+        根据订单类型区分查询：1-内销仅查内销表，2-出口仅查出口表
+        不包含"已完成"(3)、"已关闭"(4)、"已作废"(5)
+    -->
+    <select id="selectFollowerOrderCount" resultType="java.util.Map">
+        SELECT follower_id AS followerId, COUNT(*) AS orderCount
+        FROM (
+            <choose>
+                <when test="orderType == 1">
+                    SELECT follower_id
+                    FROM biz_domestic_order_base
+                    WHERE follower_id IN
+                    <foreach collection="followerUserIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                      AND org_id = #{orgId}
+                      AND tenant_id = #{tenantId}
+                      AND delete_flag = 0
+                      AND order_status IN (1, 2)
+                      AND create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+                </when>
+                <when test="orderType == 2">
+                    SELECT follower_id
+                    FROM biz_export_order_base
+                    WHERE follower_id IN
+                    <foreach collection="followerUserIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                      AND org_id = #{orgId}
+                      AND tenant_id = #{tenantId}
+                      AND delete_flag = 0
+                      AND document_status IN (1, 2)
+                      AND create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+                </when>
+            </choose>
+        ) combined
+        WHERE follower_id IS NOT NULL
+        GROUP BY follower_id
+    </select>
+    <select id="selectSupplyOrderCount" resultType="java.util.Map">
+        SELECT prepared_by followerId , COUNT(*) AS orderCount
+        FROM biz_supply_plan_base
+        WHERE prepared_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        AND status = 1
+        AND create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+        GROUP BY prepared_by
+    </select>
+    <select id="selectPurchaseOrderCount" resultType="java.util.Map">
+        SELECT prepared_by followerId , COUNT(*) AS orderCount
+        FROM biz_purchase_order_base
+        WHERE prepared_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        AND order_status in (1, 2)
+        AND create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+        group by prepared_by
+    </select>
+    <select id="selectSaleOrderCommonInfo" resultType="com.huake.erp.follower.vo.resp.SaleOrderCommonInfoRespVo">
+        SELECT order_id, customer_id, dept_id, prepared_by
+        FROM (SELECT order_id, customer_id, sale_department_id AS dept_id, prepared_by
+              FROM biz_domestic_order_base
+              WHERE order_id = #{orderId}
+              UNION ALL
+              SELECT id AS order_id, customer_id, dept_id AS dept_id, prepared_by
+              FROM biz_export_order_base
+              WHERE id = #{orderId}) combined
+    </select>
+    <select id="selectSaleIdBySupplyOrderId" resultType="java.lang.Long">
+        select source_order_id
+        from biz_supply_plan_base
+        where id = #{supplyOrderId}
+    </select>
+
+    <!--
+        查询出运计划单最后一次制单人
+        按更新时间倒序，获取最近一个非空的制单人
+    -->
+    <select id="selectLastShipmentPlanCreatorBySaleId" resultType="java.lang.Long">
+        SELECT create_by
+        FROM wms_invoice_base
+        WHERE sale_id = #{saleId}
+          AND org_id = #{orgId}
+          AND delete_flag = 0
+          AND create_by IS NOT NULL
+        ORDER BY update_time DESC
+        LIMIT 1
+    </select>
+
+    <!--
+        查询报关单证最后一次制单人
+        按更新时间倒序，获取最近一个非空的制单人
+        使用 FIND_IN_SET 匹配 sale_ids 字段中的销售订单ID
+    -->
+    <select id="selectLastCustomsDocCreatorBySaleId" resultType="java.lang.Long">
+        SELECT create_by
+        FROM wms_declaration_documents_base
+        WHERE FIND_IN_SET(#{saleId}, sale_ids)
+          AND org_id = #{orgId}
+          AND create_by IS NOT NULL
+        ORDER BY update_time DESC
+        LIMIT 1
+    </select>
+
+    <!--
+        统计各物流制单员在最近N天内负责的出运计划单数量
+        未完成状态：bill_status = 1
+        注意：wms_invoice_base.create_time 为 BIGINT 时间戳（毫秒）
+    -->
+    <select id="selectShipmentOrderCount" resultType="java.util.Map">
+        SELECT create_by AS followerId, COUNT(*) AS orderCount
+        FROM wms_invoice_base
+        WHERE create_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        AND bill_status = 1
+        and create_time >= UNIX_TIMESTAMP(DATE_SUB(NOW(), interval 30 day)) * 1000
+        GROUP BY create_by
+    </select>
+
+    <!--
+        统计各物流制单员在最近N天内负责的未完成报关单证数量
+        未完成状态：document_status = 1
+        注意：wms_declaration_documents_base.create_time 为 Date 类型
+    -->
+    <select id="selectUnfinishedCustomsDocCount" resultType="java.util.Map">
+        SELECT create_by AS followerId, COUNT(*) AS orderCount
+        FROM wms_declaration_documents_base
+        WHERE create_by IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND org_id = #{orgId}
+        AND document_status = 1
+        AND create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+        GROUP BY create_by
+    </select>
+
+    <!--
+        查询采购询价单未禁用的报价人ID列表
+        联查采购询价单询价产品信息和报价产品信息，获取已报价状态的报价人列表
+    -->
+    <select id="queryPurInquiryUserIds" resultType="java.lang.Long">
+        SELECT DISTINCT q.purchase_quoter_id
+        FROM biz_inq_pur_inquiry_product_quotation q
+        left join sys_user u on q.purchase_quoter_id = u.user_id
+        WHERE q.inquiry_id = #{purInquiryId}
+        AND u.delete_flag = 0
+        AND u.user_status = 0
+        AND q.is_quoted = 1
+        AND (
+        (q.spu_pd_type = 0 AND EXISTS (
+        SELECT 1
+        FROM biz_inq_sale_inquiry_product_spu r
+        WHERE r.inquiry_product_id = q.pd_info_id
+        AND r.pd_id IN
+        <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+        ))
+        OR
+        (q.spu_pd_type = 1 AND EXISTS (
+        SELECT 1
+        FROM biz_inq_pur_inquiry_product_spu_recommend r
+        WHERE r.id = q.pd_info_id
+        AND r.pd_id IN
+        <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+        ))
+        )
+    </select>
+
+
+    <select id="queryPurInquiryIdBySaleId" resultType="java.lang.Long">
+        SELECT COALESCE(
+        (SELECT si.pur_inquiry_id
+        FROM biz_inq_sale_inquiry_relation sir
+        INNER JOIN biz_inq_sale_inquiry si ON sir.inquiry_id = si.inquiry_id AND si.delete_flag = 0
+        WHERE sir.bill_id = #{saleId}
+        AND sir.bill_type = #{saleType}
+        LIMIT 1),
+        (SELECT si.pur_inquiry_id
+        FROM biz_inq_sale_inquiry_relation sir
+        <if test="saleType == 12">
+            INNER join biz_domestic_order_base bdom ON bdom.source_order_id = sir.bill_id and bdom.order_id = #{saleId}
+        </if>
+        <if test="saleType == 13">
+            INNER join biz_export_order_base bexp ON bexp.source_order_id = sir.bill_id and bexp.id = #{saleId}
+        </if>
+        INNER JOIN biz_inq_sale_inquiry si ON sir.inquiry_id = si.inquiry_id AND si.delete_flag = 0
+        WHERE sir.bill_type = 2
+        LIMIT 1)
+        ) AS pur_inquiry_id
+
+    </select>
+
+</mapper>

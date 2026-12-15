@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomInternalUserMapper">
+
+    <sql id="internalUserColumns">
+        iu
+        .
+        internal_user_id
+        , iu.corp_app_id, iu.wecom_user_id, iu.user_name, iu.alias,
+        iu.mobile, iu.email, iu.sensitive_auth_status, iu.sensitive_auth_time, iu.position,
+        iu.main_wecom_dept_id, iu.avatar_url, iu.gender, iu.member_status, iu.is_active,
+        iu.quit_time, iu.raw_data, iu.last_sync_time, iu.last_seen_task_id, iu.delete_flag,
+        iu.tenant_id, iu.create_by, iu.create_time, iu.update_by, iu.update_time
+    </sql>
+
+    <select id="selectPageByOrgBind" resultType="com.huake.erp.wecom.dto.InternalUserPageDto">
+        SELECT
+        iu.internal_user_id,
+        iub.internal_user_bind_id,
+        iu.wecom_user_id,
+        iu.user_name,
+        iu.mobile,
+        iu.email,
+        iu.sensitive_auth_status,
+        iub.match_status,
+        iub.match_time,
+        iu.position,
+        iu.avatar_url,
+        iu.is_active,
+        iub.bind_status,
+        iub.sys_user_id,
+        iub.account_id,
+        iu.quit_time,
+        scope_user.real_name AS sys_user_real_name,
+        scope_user.phone_number AS sys_user_phone_number,
+        (
+            SELECT GROUP_CONCAT(DISTINCT dept.dept_name
+                                ORDER BY dept.dept_order, dept.dept_id SEPARATOR ',')
+            FROM wecom_internal_user_dept user_dept
+            INNER JOIN wecom_dept dept
+                    ON dept.dept_id = user_dept.wecom_dept_id
+                   AND dept.delete_flag = 0
+            WHERE user_dept.internal_user_id = iu.internal_user_id
+              AND dept.corp_app_id = iu.corp_app_id
+              AND user_dept.delete_flag = 0
+        ) AS department_names,
+        iu.last_sync_time
+        FROM wecom_internal_user iu
+        LEFT JOIN wecom_internal_user_bind iub
+                ON iub.internal_user_id = iu.internal_user_id
+               AND iub.org_bind_id = #{req.orgBindId}
+               AND iub.delete_flag = 0
+        LEFT JOIN sys_user scope_user
+               ON scope_user.user_id = iub.sys_user_id
+              AND scope_user.delete_flag = 0
+        WHERE iu.corp_app_id = #{corpAppId}
+          AND iu.delete_flag = 0
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (iu.user_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR iu.mobile LIKE CONCAT('%', #{req.keyword}, '%')
+                OR scope_user.phone_number LIKE CONCAT('%', #{req.keyword}, '%')
+                OR scope_user.real_name LIKE CONCAT('%', #{req.keyword}, '%')
+                )
+        </if>
+        <if test="req.matchStatus != null and req.matchStatus.size() > 0">
+            AND iub.match_status IN
+            <foreach collection="req.matchStatus" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="req.activeList != null and req.activeList.size() > 0">
+            AND iu.is_active IN
+            <foreach collection="req.activeList" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="req.bindStatus != null and req.bindStatus.size() > 0">
+            AND iub.bind_status IN
+            <foreach collection="req.bindStatus" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        ${req.params.dataScope}
+        ORDER BY iu.user_name, iu.internal_user_id
+    </select>
+
+    <select id="selectActiveSuccessors" resultType="com.huake.erp.wecom.dto.InternalUserPageDto">
+        SELECT iu.internal_user_id,
+               iu.wecom_user_id,
+               iu.user_name,
+               scope_user.user_id AS sys_user_id,
+               scope_user.account_id,
+               scope_user.real_name AS sys_user_real_name
+        FROM wecom_internal_user iu
+        LEFT JOIN wecom_internal_user_bind iub
+               ON iub.internal_user_id = iu.internal_user_id
+              AND iub.org_bind_id = #{orgBindId}
+              AND iub.tenant_id = #{tenantId}
+              AND iub.match_status = 1
+              AND iub.delete_flag = 0
+        LEFT JOIN sys_user scope_user
+               ON scope_user.user_id = iub.sys_user_id
+              AND scope_user.org_id = #{orgId}
+              AND scope_user.tenant_id = #{tenantId}
+              AND scope_user.delete_flag = 0
+              AND (scope_user.user_status IS NULL OR scope_user.user_status = 0)
+              AND (scope_user.job_status IS NULL OR scope_user.job_status = 1)
+        WHERE iu.corp_app_id = #{corpAppId}
+          AND iu.tenant_id = #{tenantId}
+          AND iu.is_active = 1
+          AND iu.delete_flag = 0
+        <if test="keyword != null and keyword != ''">
+            AND (iu.user_name LIKE CONCAT('%', #{keyword}, '%')
+                OR iu.wecom_user_id LIKE CONCAT('%', #{keyword}, '%')
+                OR scope_user.real_name LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        ORDER BY iu.user_name, iu.internal_user_id
+    </select>
+
+    <select id="selectByWecomUserId" resultType="com.huake.erp.wecom.entity.WecomInternalUser">
+        SELECT
+        <include refid="internalUserColumns"/>
+        FROM wecom_internal_user iu
+        WHERE iu.corp_app_id = #{corpAppId}
+          AND iu.wecom_user_id = #{wecomUserId}
+          AND iu.tenant_id = #{tenantId}
+          AND iu.delete_flag = 0 LIMIT 1
+    </select>
+
+    <select id="selectByWecomUserIds" resultType="com.huake.erp.wecom.entity.WecomInternalUser">
+        SELECT
+        <include refid="internalUserColumns"/>
+        FROM wecom_internal_user iu
+        WHERE iu.corp_app_id = #{corpAppId}
+          AND iu.wecom_user_id IN
+        <foreach collection="wecomUserIds" item="wecomUserId" open="(" separator="," close=")">
+            #{wecomUserId}
+        </foreach>
+          AND iu.tenant_id = #{tenantId}
+          AND iu.delete_flag = 0
+    </select>
+
+    <select id="selectByIdAndTenant" resultType="com.huake.erp.wecom.entity.WecomInternalUser">
+        SELECT
+        <include refid="internalUserColumns"/>
+        FROM wecom_internal_user iu
+        WHERE iu.internal_user_id = #{internalUserId}
+          AND iu.corp_app_id = #{corpAppId}
+          AND iu.tenant_id = #{tenantId}
+          AND iu.delete_flag = 0 LIMIT 1
+    </select>
+
+    <insert id="insertInternalUser">
+        INSERT INTO wecom_internal_user
+        (internal_user_id, corp_app_id, wecom_user_id, user_name, alias,
+         mobile, email, sensitive_auth_status, sensitive_auth_time, position, main_wecom_dept_id,
+         avatar_url, gender, member_status, is_active, quit_time, raw_data,
+         last_sync_time, last_seen_task_id, delete_flag, tenant_id, create_by, create_time, update_by, update_time)
+        VALUES (#{user.internalUserId}, #{user.corpAppId}, #{user.wecomUserId}, #{user.userName},
+                #{user.alias}, #{user.mobile}, #{user.email}, #{user.sensitiveAuthStatus},
+                #{user.sensitiveAuthTime}, #{user.position},
+                #{user.mainWecomDeptId}, #{user.avatarUrl}, #{user.gender},
+                #{user.memberStatus}, #{user.isActive}, #{user.quitTime}, #{user.rawData},
+                #{user.lastSyncTime}, #{user.lastSeenTaskId}, #{user.deleteFlag}, #{user.tenantId}, #{user.createBy},
+                #{user.createTime}, #{user.updateBy}, #{user.updateTime})
+    </insert>
+
+    <update id="updateInternalUser">
+        UPDATE wecom_internal_user
+        SET user_name             = #{user.userName},
+            alias                 = #{user.alias},
+            mobile                = #{user.mobile},
+            email                 = #{user.email},
+            sensitive_auth_status = #{user.sensitiveAuthStatus},
+            sensitive_auth_time   = #{user.sensitiveAuthTime},
+            position              = #{user.position},
+            main_wecom_dept_id    = #{user.mainWecomDeptId},
+            avatar_url            = #{user.avatarUrl},
+            gender                = #{user.gender},
+            member_status         = #{user.memberStatus},
+            is_active             = #{user.isActive},
+            quit_time             = #{user.quitTime},
+            raw_data              = #{user.rawData},
+            last_sync_time        = #{user.lastSyncTime},
+            last_seen_task_id     = COALESCE(#{user.lastSeenTaskId}, last_seen_task_id),
+            update_by             = #{user.updateBy},
+            update_time           = #{user.updateTime}
+        WHERE internal_user_id = #{user.internalUserId}
+          AND corp_app_id = #{user.corpAppId}
+          AND tenant_id = #{user.tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markDepartedByWecomUserId">
+        UPDATE wecom_internal_user
+        SET member_status         = 5,
+            is_active             = 0,
+            quit_time             = COALESCE(quit_time, #{quitTime}),
+            sensitive_auth_status = CASE
+                                        WHEN sensitive_auth_status = 1 THEN 2
+                                        ELSE sensitive_auth_status
+                END,
+            last_sync_time        = #{quitTime},
+            update_by             = #{updateBy},
+            update_time           = #{quitTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND wecom_user_id = #{wecomUserId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND is_active = 1
+    </update>
+
+    <update id="updateMainDept">
+        UPDATE wecom_internal_user
+        SET main_wecom_dept_id = #{mainWecomDeptId},
+            update_by          = #{updateBy},
+            update_time        = #{updateTime}
+        WHERE internal_user_id = #{internalUserId}
+          AND corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markMissingDeparted">
+        UPDATE wecom_internal_user
+        SET is_active             = 0,
+            quit_time             = COALESCE(quit_time, #{quitTime}),
+            sensitive_auth_status = CASE
+                                        WHEN sensitive_auth_status = 1 THEN 2
+                                        ELSE sensitive_auth_status
+                END,
+            update_by             = #{updateBy},
+            update_time           = #{quitTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND is_active = 1
+          AND (last_seen_task_id IS NULL OR last_seen_task_id != #{syncTaskId})
+    </update>
+
+</mapper>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workflow.dao.PcsHiAssigneeMapper">
+
+    <select id="selectEnabledListByFormIdList" resultType="com.huake.erp.model.workflow.entity.PcsHiAssignee">
+        select
+            assignee.*
+        from pcs_hi_assignee assignee, pcs_hi_execution execution
+        <where>
+            assignee.execution_id = execution.id
+            and assignee.form_id in
+            <foreach collection="formIdList" item="formId" open="(" separator="," close=")">
+                #{formId}
+            </foreach>
+            and assignee.is_enabled = 1
+            and exists (
+                SELECT 1
+                FROM sys_user us1
+                INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+                <where>
+                    us1.user_id = #{userId} AND assignee.user_id = us2.user_id
+                    and us2.delete_flag = 0  and us2.user_status = 0
+                </where>
+            )
+        </where>
+        order by assignee.id asc
+    </select>
+</mapper>

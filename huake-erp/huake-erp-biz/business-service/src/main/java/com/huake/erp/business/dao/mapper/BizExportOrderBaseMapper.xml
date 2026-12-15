@@ -1,0 +1,1065 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizExportOrderBaseMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.BizExportOrderBase">
+        <id column="id" property="id"/>
+        <result column="code" property="code"/>
+        <result column="document_date" property="documentDate"/>
+        <result column="document_status" property="documentStatus"/>
+        <result column="flow_state" property="flowState"/>
+        <result column="sale_type" property="saleType"/>
+        <result column="instance_id" property="instanceId"/>
+        <result column="customer_id" property="customerId"/>
+        <result column="original_customer_id" property="originalCustomerId"/>
+        <result column="customer_code" property="customerCode"/>
+        <result column="customer_name" property="customerName"/>
+        <result column="customer_country_name" property="customerCountryName"/>
+        <result column="contact_id" property="contactId"/>
+        <result column="contact_name" property="contactName"/>
+        <result column="contact_phone" property="contactPhone"/>
+        <result column="customer_order_number" property="customerOrderNumber"/>
+        <result column="order_validity_period" property="orderValidityPeriod"/>
+        <result column="middleman_id" property="middlemanId"/>
+        <result column="middleman_name" property="middlemanName"/>
+        <result column="currency_id" property="currencyId"/>
+        <result column="currency_name" property="currencyName"/>
+        <result column="org_name" property="orgName"/>
+        <result column="dept_id" property="deptId"/>
+        <result column="dept_name" property="deptName"/>
+        <result column="remark" property="remark"/>
+        <result column="delivery_date" property="deliveryDate"/>
+        <result column="is_mark_modify" property="markModify"/>
+        <result column="is_factory_direct" property="isFactoryDirect"/>
+        <result column="receipt_status" property="receiptStatus"/>
+        <result column="warehousing_status" property="warehousingStatus"/>
+        <result column="shipment_status" property="shipmentStatus"/>
+        <result column="total_product_amount" property="totalProductAmount"/>
+        <result column="base_currency_total_product_amount" property="baseCurrencyTotalProductAmount"/>
+        <result column="total_expenses_amount" property="totalExpensesAmount"/>
+        <result column="base_currency_total_expenses_amount" property="baseCurrencyTotalExpensesAmount"/>
+        <result column="total_order_amount" property="totalOrderAmount"/>
+        <result column="base_currency_order_amount" property="baseCurrencyOrderAmount"/>
+        <result column="receipt_amount" property="receiptAmount"/>
+        <result column="source" property="source"/>
+        <result column="source_order_id" property="sourceOrderId"/>
+        <result column="source_order_code" property="sourceOrderCode"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="prepared_by" property="preparedBy"/>
+        <result column="prepared_name" property="preparedName"/>
+        <result column="cooperation_by" property="cooperationBy"/>
+        <result column="follower_id" property="followerId"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_name" property="updateName"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.business.vo.resp.BizExportOrderVo" extends="BaseResultMap"/>
+
+    <resultMap id="HistoryPriceResultMap" type="com.huake.erp.business.vo.resp.BizExportOrderHistoryPriceRespVo">
+        <id column="id" property="id"/>
+        <result column="code" property="code"/>
+        <result column="document_date" property="documentDate"/>
+        <result column="customer_name" property="customerName"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="unit_price" property="unitPrice"/>
+        <result column="quantity" property="quantity"/>
+        <result column="total_order_amount" property="totalOrderAmount"/>
+        <result column="currency_name" property="currencyName"/>
+    </resultMap>
+
+    <!-- 出口订单分页-漏斗【部门】 -->
+    <select id="listDept" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        <include refid="base_funnel_dept" />
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission" />
+            <include refid="base_sql_sel"/>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+                AND sd.dept_name like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+            AND beob.`delete_flag` = 0
+        </where>
+        order by beob.`dept_id`
+    </select>
+
+    <select id="saleFunnelDept" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        <include refid="base_funnel_dept" />
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission_prepared" />
+            <include refid="base_sql_sel"/>
+            AND beob.`delete_flag` = 0
+        </where>
+        order by beob.`dept_id`
+    </select>
+
+    <!-- 根据客户ID、起始时间、单据类型获取本位币总额累加值 -->
+    <select id="sumBaseCurrencyOrderAmount" resultType="java.math.BigDecimal">
+        SELECT SUM(`base_currency_order_amount`) FROM `biz_export_order_base`
+        <where>
+            `delete_flag` = 0 AND `document_date` BETWEEN #{beginDate} AND #{endDate} AND `document_status` IN
+            <foreach collection="documentStatus" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+            AND `customer_id` IN
+            <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        beob.id, beob.code, beob.document_date, beob.flow_state, beob.document_status, beob.sale_type, beob.instance_id, beob.customer_id, beob.original_customer_id, beob.customer_code, beob.customer_name,
+        beob.prepared_by, beob.prepared_name, beob.cooperation_by,
+        beob.customer_country_name, beob.contact_id, beob.contact_name, beob.contact_phone, beob.customer_order_number, beob.order_validity_period,
+        beob.middleman_id, beob.middleman_name, beob.currency_id, beob.currency_name, beob.org_name, beob.dept_id, beob.dept_name,
+        beob.remark, beob.delivery_date, beob.receipt_status, beob.warehousing_status, beob.shipment_status,
+        beob.base_currency_total_product_amount, beob.base_currency_total_expenses_amount, beob.base_currency_order_amount,
+        beob.total_product_amount, beob.total_expenses_amount, beob.total_order_amount, beob.receipt_amount, beob.delete_flag,
+        beob.create_by, beob.create_name, beob.create_time, beob.update_by,
+        beob.update_name, beob.update_time, beob.tenant_id, beob.org_id, beob.`source`, beob.is_mark_modify, beob.is_factory_direct,
+        pra.todo_user AS todo_user,beob.follower_id, beob.version
+    </sql>
+
+    <select id="pageExportOrder" resultMap="PageResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from biz_export_order_base beob
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su on beob.cooperation_by = su.user_id
+        LEFT JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        LEFT JOIN (
+        SELECT form_id, GROUP_CONCAT(user_name SEPARATOR ',') AS todo_user
+        FROM pcs_ru_assignee
+        WHERE approve_result = 0
+        GROUP BY form_id
+        ) pra ON pra.form_id = beob.id
+        <include refid="whereSqlWithChargeUser"/>
+        GROUP BY beob.id
+        <if test="record.giftTypes != null and record.giftTypes.size() > 0">
+            HAVING
+            CASE
+                WHEN
+                    -- 存在至少一个“纯赠品”商品（quantity=0 且 giveaway_count > 0）
+                    MAX((beop.quantity = 0 OR beop.quantity IS NULL) AND beop.giveaway_count IS NOT NULL AND beop.giveaway_count  > 0) = 1 AND
+                    -- 不存在任何 quantity > 0 的商品（即：没有销售商品）
+                    MAX(IFNULL(beop.quantity > 0, 0)) = 0 THEN 0
+                WHEN (
+                    -- 存在正常销售商品（quantity > 0 且 giveaway_count 为 NULL 或 0）
+                    MAX(beop.quantity > 0 AND (beop.giveaway_count IS NULL OR beop.giveaway_count = 0)) = 1 AND
+                    -- 且存在纯赠品商品（quantity=0 且 giveaway_count > 0）
+                    MAX((beop.quantity = 0 OR beop.quantity IS NULL) AND beop.giveaway_count IS NOT NULL AND beop.giveaway_count > 0) = 1) OR
+                    -- 存在“买X送Y”混合商品（quantity > 0 且 giveaway_count > 0）
+                    MAX(beop.quantity > 0 AND beop.giveaway_count IS NOT NULL AND beop.giveaway_count > 0) = 1 THEN 1
+                WHEN -- 存在正常销售商品（非赠品）
+                    MAX(beop.quantity > 0 AND (beop.giveaway_count IS NULL OR beop.giveaway_count = 0)) = 1
+                    AND
+                    -- 没有“销售+赠送”混合商品（关键！）
+                    MAX(beop.quantity > 0 AND beop.giveaway_count IS NOT NULL AND beop.giveaway_count > 0) = 0
+                    AND
+                    -- 没有“纯赠品”商品（quantity=0 且 giveaway>0）
+                    MAX((beop.quantity = 0 OR beop.quantity IS NULL) AND beop.giveaway_count IS NOT NULL AND beop.giveaway_count > 0) = 0 THEN 2
+                ELSE -1
+            END IN
+            <foreach collection="record.giftTypes" item="type" open="(" separator="," close=")">
+                #{type}
+            </foreach>
+        </if>
+        <include refid="orderSql"/>
+    </select>
+
+    <select id="findAllListNum" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        select
+        beob.id order_id, beob.base_currency_order_amount as order_currency_amount
+        from biz_export_order_base beob
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join sys_user su on beob.cooperation_by = su.user_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <include refid="whereSqlWithChargeUser"/>
+        GROUP BY order_id;
+    </select>
+
+    <select id="findProductNumsByOrderIds" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        select
+        beob.id order_id,
+        COALESCE(SUM(quantity), CAST(0 AS DECIMAL(30, 6))) + COALESCE(SUM(giveaway_count), CAST(0 AS DECIMAL(30, 6))) as
+        product_count
+        from biz_export_order_base beob
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        where beop.export_od_id in
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        GROUP BY order_id;
+    </select>
+
+    <sql id="base_sql_sel">
+        <if test="record.createTimeStart != null">
+            and beob.document_date >= #{record.createTimeStart}
+        </if>
+        <if test="record.createTimeEnd != null">
+            and beob.document_date <![CDATA[ < ]]> #{record.createTimeEnd}
+        </if>
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+            beob.code like concat('%', #{record.keyword}, '%')
+            or beob.customer_name like concat('%', #{record.keyword}, '%')
+            or ccb.customer_short_name like concat('%', #{record.keyword}, '%')
+            or beob.customer_order_number like concat('%', #{record.keyword}, '%')
+            or beob.customer_country_name like concat('%', #{record.keyword}, '%')
+            or beob.prepared_name like concat('%', #{record.keyword}, '%')
+            or su.real_name like concat('%', #{record.keyword}, '%')
+            OR bpss.pd_code LIKE concat('%', #{record.keyword}, '%')
+            OR bpss.pd_cn_name LIKE concat('%', #{record.keyword}, '%')
+            OR bpss.pd_en_model LIKE concat('%', #{record.keyword}, '%')
+            OR beob.prepared_name like concat('%', #{record.keyword}, '%')
+            OR exists(
+            select 1
+            from sys_user us
+            <where>
+                us.user_id in (beob.create_by, ccu.user_id, beob.cooperation_by)
+                and us.real_name like concat('%', #{record.keyword}, '%')
+            </where>
+            )
+            )
+        </if>
+        <if test="record.appKeyword != null and record.appKeyword != ''">
+            and (
+                beob.code like concat('%', #{record.appKeyword}, '%')
+                or beob.customer_name like concat('%', #{record.appKeyword}, '%')
+                OR bpss.pd_cn_name LIKE concat('%', #{record.appKeyword}, '%')
+                OR beob.prepared_name like concat('%', #{record.appKeyword}, '%')
+            )
+        </if>
+        <if test="record.advanced != null">
+            <include refid="advancedSql"/>
+        </if>
+    </sql>
+    <sql id="whereSqlWithChargeUser">
+        <where>
+            <if test="record.ids != null and record.ids.size() > 0">
+                and beob.id in
+                <foreach collection="record.ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="record.flowStateList != null and record.flowStateList.size() > 0">
+                and beob.flow_state in
+                <foreach collection="record.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="record.preparedByList != null and record.preparedByList.size() != 0">
+                AND beob.prepared_by in
+                <foreach collection="record.preparedByList" item="preparedBy" index="index" open="(" close=")"
+                         separator=",">
+                    #{preparedBy}
+                </foreach>
+            </if>
+            <if test="record.followerIds != null and record.followerIds.size() != 0">
+                AND (beob.follower_id in
+                <foreach collection="record.followerIds" item="followerId" index="index" open="(" close=")"
+                         separator=",">
+                    #{followerId}
+                </foreach>
+                <if test="record.followerIds.contains(-99L)">
+                    OR beob.follower_id is null
+                </if>
+                )
+            </if>
+            <if test="record.createByList != null and record.createByList.size() != 0">
+                AND beob.create_by in
+                <foreach collection="record.createByList" item="createBy" index="index" open="(" close=")"
+                         separator=",">
+                    #{createBy}
+                </foreach>
+            </if>
+            <if test="record.chargeUserIdList != null and record.chargeUserIdList.size() != 0">
+                AND (ccu.user_id in
+                <foreach collection="record.chargeUserIdList" item="chargeUserId" index="index" open="(" close=")"
+                         separator=",">
+                    #{chargeUserId}
+                </foreach>
+                <if test="record.nullChargeUser != null and record.nullChargeUser == true">
+                    or ccu.user_id is null or beob.customer_id is null
+                </if>
+                )
+            </if>
+            <if test="record.cooperationByList != null and record.cooperationByList.size() != 0">
+                AND beob.cooperation_by in
+                <foreach collection="record.cooperationByList" item="cooperationBy" index="index" open="(" close=")"
+                         separator=",">
+                    #{cooperationBy}
+                </foreach>
+            </if>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            <if test="record.orgId != null">
+                and beob.org_id = #{record.orgId}
+            </if>
+            <if test="record.documentStatuses != null and record.documentStatuses.size() > 0">
+                and beob.document_status in
+                <foreach collection="record.documentStatuses" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="record.receiptStatuses != null and record.receiptStatuses.size() > 0">
+                and beob.receipt_status in
+                <foreach collection="record.receiptStatuses" item="receiptStatuse" open="(" separator="," close=")">
+                    #{receiptStatuse}
+                </foreach>
+            </if>
+            <if test="record.warehousingStatuses != null and record.warehousingStatuses.size() > 0">
+                and beob.warehousing_status in
+                <foreach collection="record.warehousingStatuses" item="warehousingStatus" open="(" separator=","
+                         close=")">
+                    #{warehousingStatus}
+                </foreach>
+            </if>
+            <if test="record.shipmentStatuses != null and record.shipmentStatuses.size() > 0">
+                and beob.shipment_status in
+                <foreach collection="record.shipmentStatuses" item="shipmentStatus" open="(" separator="," close=")">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <include refid="base_sql_sel"/>
+            <if test="record.deptIds != null and record.deptIds.size() != 0">
+                AND (
+                    beob.`dept_id` IN
+                    <foreach collection="record.deptIds" item="deptId" index="index" open="(" close=")" separator=",">
+                        #{deptId}
+                    </foreach>
+                    <if test="record.deptIds.contains(0L)">
+                        OR beob.`dept_id` IS NULL
+                    </if>
+                )
+            </if>
+            AND beob.delete_flag = 0
+        </where>
+    </sql>
+    <sql id="whereSql">
+        <where>
+            <if test="record.ids != null and record.ids.size() > 0">
+                and beob.id in
+                <foreach collection="record.ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="record.flowStateList != null and record.flowStateList.size() > 0">
+                and beob.flow_state in
+                <foreach collection="record.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="record.preparedByList != null and record.preparedByList.size() != 0">
+                AND beob.prepared_by in
+                <foreach collection="record.preparedByList" item="preparedBy" index="index" open="(" close=")"
+                         separator=",">
+                    #{preparedBy}
+                </foreach>
+            </if>
+            <!-- 数据范围过滤 -->
+            <include refid="permission" />
+            <if test="record.orgId != null">
+                and beob.org_id = #{record.orgId}
+            </if>
+            <if test="record.documentStatuses != null and record.documentStatuses.size() > 0">
+                and beob.document_status in
+                <foreach collection="record.documentStatuses" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="record.receiptStatuses != null and record.receiptStatuses.size() > 0">
+                and beob.receipt_status in
+                <foreach collection="record.receiptStatuses" item="receiptStatuse" open="(" separator="," close=")">
+                    #{receiptStatuse}
+                </foreach>
+            </if>
+            <if test="record.warehousingStatuses != null and record.warehousingStatuses.size() > 0">
+                and beob.warehousing_status in
+                <foreach collection="record.warehousingStatuses" item="warehousingStatus" open="(" separator=","
+                         close=")">
+                    #{warehousingStatus}
+                </foreach>
+            </if>
+            <if test="record.shipmentStatuses != null and record.shipmentStatuses.size() > 0">
+                and beob.shipment_status in
+                <foreach collection="record.shipmentStatuses" item="shipmentStatus" open="(" separator="," close=")">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <if test="record.createTimeStart != null">
+                and beob.document_date >= #{record.createTimeStart}
+            </if>
+            <if test="record.createTimeEnd != null">
+                and beob.document_date <![CDATA[ < ]]> #{record.createTimeEnd}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                beob.code like concat('%', #{record.keyword}, '%')
+                or beob.customer_name like concat('%', #{record.keyword}, '%')
+                or beob.customer_country_name like concat('%', #{record.keyword}, '%')
+                or beob.create_name like concat('%', #{record.keyword}, '%')
+                OR bpss.pd_code LIKE concat('%', #{record.keyword}, '%')
+                OR bpss.pd_cn_name LIKE concat('%', #{record.keyword}, '%')
+                OR bpss.pd_en_model LIKE concat('%', #{record.keyword}, '%')
+                )
+            </if>
+            <if test="record.advanced != null">
+                <include refid="advancedSql"/>
+            </if>
+            <if test="record.deptIds != null and record.deptIds.size() != 0">
+                AND beob.`dept_id` IN
+                <foreach collection="record.deptIds" item="deptId" index="index" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+            </if>
+            and beob.delete_flag = 0
+        </where>
+    </sql>
+    <sql id="advancedSql">
+        <if test="record.advanced.documentDate != null">
+            and beob.document_date = #{record.advanced.documentDate}
+        </if>
+        <if test="record.advanced.code != null and record.advanced.code != ''">
+            and beob.`code` like concat('%', #{record.advanced.code}, '%')
+        </if>
+        <if test="record.advanced.customerName != null and record.advanced.customerName != ''">
+            and beob.customer_name like concat('%', #{record.advanced.customerName}, '%')
+        </if>
+        <if test="record.advanced.customerCountryName != null and record.advanced.customerCountryName != ''">
+            and beob.customer_country_name like concat('%', #{record.advanced.customerCountryName}, '%')
+        </if>
+        <if test="record.advanced.deptName != null and record.advanced.deptName != ''">
+            and beob.dept_name like concat('%', #{record.advanced.deptName}, '%')
+        </if>
+        <if test="record.advanced.deptId != null and record.advanced.deptId != ''">
+            and beob.dept_id like concat('%', #{record.advanced.deptId}, '%')
+        </if>
+        <if test="record.advanced.preparedId != null and record.advanced.preparedId != ''">
+            and beob.prepared_by like concat('%', #{record.advanced.preparedId}, '%')
+        </if>
+        <if test="record.advanced.createName != null and record.advanced.createName != ''">
+            and beob.create_name like concat('%', #{record.advanced.createName}, '%')
+        </if>
+        <if test="record.advanced.currencyName != null and record.advanced.currencyName != ''">
+            and beob.currency_name like concat('%', #{record.advanced.currencyName}, '%')
+        </if>
+        <if test="record.advanced.deliveryDate != null">
+            and beob.delivery_date = #{record.advanced.deliveryDate}
+        </if>
+        <if test="record.advanced.productCode != null and record.advanced.productCode != ''">
+            AND bpss.pd_code like concat('%', #{record.advanced.productCode}, '%')
+        </if>
+        <if test="record.advanced.productCnName != null and record.advanced.productCnName != ''">
+            AND bpss.pd_cn_name like concat('%', #{record.advanced.productCnName}, '%')
+        </if>
+        <if test="record.advanced.productCnMode != null and record.advanced.productCnMode != ''">
+            AND bpss.pd_cn_model = #{record.advanced.productCnMode}
+        </if>
+    </sql>
+
+    <select id="getHistoryProductPrice" resultMap="HistoryPriceResultMap">
+        select
+        base.id, base.code, base.document_date,
+        bpss.pd_cn_name,pro.unit_price,pro.quantity,pro.order_amount,pro.currency_name
+        from biz_export_order_base base
+        left join biz_export_order_product pro on base.id = pro.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            and base.id = pro.export_od_id
+            <if test="record.orgId != null">
+                and base.org_id = #{record.orgId}
+            </if>
+            <if test="record.exportOdIds != null and record.exportOdIds.size() > 0">
+                and base.id in
+                <foreach collection="record.exportOdIds" item="exportOdId" open="(" separator="," close=")">
+                    #{exportOdId}
+                </foreach>
+            </if>
+            <if test="record.pdId != null">
+                and bpss.pd_id = #{record.pdId}
+            </if>
+            and base.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getHistoryExportIds" resultType="java.lang.Long">
+        select
+        distinct base.id
+        from biz_export_order_base base
+        left join biz_export_order_product pro on base.id = pro.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            and base.id = pro.export_od_id and base.flow_state in(1,6)
+            <if test="record.orgId != null">
+                and base.org_id = #{record.orgId}
+            </if>
+            <if test="record.pdId != null">
+                and bpss.pd_id = #{record.pdId}
+            </if>
+            and base.delete_flag = 0
+        </where>
+    </select>
+
+    <!-- 退款申请单选单 -->
+    <select id="choiceBill" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT id AS billId,
+        code AS billCode,
+        13 AS billType,
+        customer_id AS commonId,
+        customer_name AS commonName,
+        currency_name AS currencyName,
+        receipt_amount AS receiptAmount,
+        total_order_amount AS amount,
+        prepared_name AS preparedName,
+        prepared_by AS preparedBy
+        FROM biz_export_order_base
+        WHERE delete_flag = 0
+        AND receipt_amount &gt; 0
+        AND org_id = #{orgId}
+        <if test="keyword != null and keyword != ''">
+            AND code LIKE concat('%', #{keyword}, '%')
+        </if>
+    </select>
+
+    <select id="listExportIdByBizExportOrderSelVo" resultType="java.lang.Long">
+        select
+        beob.id
+        from biz_export_order_base beob
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <include refid="whereSql"/>
+        GROUP BY beob.id;
+    </select>
+    <!-- 临期订单查询 -->
+    <select id="expirationReminder" resultType="com.huake.erp.business.entity.BizExportOrderBase">
+        SELECT id,
+               code,
+               order_validity_period,
+               create_by,
+               prepared_by,
+               org_id,
+               tenant_id
+        FROM biz_export_order_base beob
+        WHERE beob.document_status = 1
+          AND beob.delete_flag = 0
+          AND order_validity_period BETWEEN now() AND date_format(date_add(now(), INTERVAL 3 DAY), '%Y-%m-%d 00:00:00')
+    </select>
+
+    <select id="creators" resultType="com.huake.erp.user.entity.SysUser">
+        <include refid="base_funnel_prepared" />
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission"/>
+            <include refid="base_sql_sel"/>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+                AND su2.real_name like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+            and beob.delete_flag = 0
+        </where>
+        group by beob.prepared_by
+        order by beob.prepared_by
+    </select>
+
+    <select id="saleFunnelCreator" resultType="com.huake.erp.user.entity.SysUser">
+        <include refid="base_funnel_prepared" />
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission_prepared"/>
+            <include refid="base_sql_sel"/>
+            and beob.delete_flag = 0
+        </where>
+        group by beob.prepared_by
+        order by beob.prepared_by
+
+
+    </select>
+
+    <select id="findFounder" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct beob.create_by as user_id, ifnull(su2.real_name, beob.create_name)
+        as real_name
+        FROM biz_export_order_base beob
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join sys_user su2 on beob.create_by = su2.user_id
+        left join sys_user su on beob.cooperation_by = su.user_id
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission" />
+            <include refid="base_sql_sel"/>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+                AND su2.real_name like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+            and beob.delete_flag = 0
+        </where>
+        group by beob.create_by
+        order by beob.create_by
+    </select>
+
+    <select id="customerChargeUser" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct ifnull(ccu.user_id,-99) as user_id, ifnull(su1.real_name,'空') real_name
+        FROM biz_export_order_base beob
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join sys_user su on beob.cooperation_by = su.user_id
+        left join sys_user su1 on ccu.user_id = su1.user_id
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission" />
+            <include refid="base_sql_sel"/>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+                AND su1.real_name like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+            and beob.delete_flag = 0
+        </where>
+        group by ccu.user_id
+        order by ccu.user_id
+    </select>
+
+    <select id="cooperation" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct beob.cooperation_by user_id, ifnull(su.real_name,'空') as real_name
+        FROM biz_export_order_base beob
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join sys_user su on beob.cooperation_by = su.user_id
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission"/>
+            <include refid="base_sql_sel"/>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+                AND su.real_name like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+            and beob.delete_flag = 0
+        </where>
+        group by beob.cooperation_by
+        order by beob.cooperation_by
+    </select>
+
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        distinct IFNULL(beob.follower_id, -99) user_id, suf.real_name as real_name
+        FROM biz_export_order_base beob
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join sys_user suf on beob.follower_id = suf.user_id
+        LEFT JOIN sys_user su on beob.cooperation_by = su.user_id
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        <where>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission"/>
+            <include refid="base_sql_sel"/>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != ''">
+                AND suf.real_name like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+            and beob.delete_flag = 0
+        </where>
+        group by beob.follower_id
+        order by beob.follower_id
+    </select>
+
+    <update id="updateReceiptInfos" parameterType="com.huake.erp.business.entity.BizExportOrderBase">
+        <foreach collection="list" item="item" index="index" separator=";">
+            update biz_export_order_base
+            set
+            <if test="item.deliveryDate != null">
+                delivery_date = #{item.deliveryDate},
+            </if>
+            receipt_status = #{item.receiptStatus},
+            receipt_amount = #{item.receiptAmount}
+            where id = #{item.id}
+        </foreach>
+    </update>
+    <select id="queryProductByCustomer" resultType="java.lang.Long">
+        SELECT distinct bpss.pd_id FROM biz_export_order_product pro
+        INNER JOIN biz_export_order_base base ON base.id = pro.export_od_id
+        INNER JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = pro.spu_snapshot_id
+        <where>
+            base.delete_flag = 0
+            and base.customer_id = #{customerId}
+            <if test="id != null">
+                AND base.id != #{id}
+            </if>
+        </where>
+    </select>
+    <select id="expirationOrders" resultType="com.huake.erp.business.entity.BizExportOrderBase">
+        SELECT id,
+               code,
+               order_validity_period,
+               create_by,
+               org_id,
+               tenant_id
+        FROM biz_export_order_base beob
+        WHERE beob.document_status = 1
+          and flow_state = 4
+          and beob.delete_flag = 0
+          AND beob.order_validity_period &lt; date_format(now(), '%Y-%m-%d 00:00:00')
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from biz_export_order_base beob
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        <where>
+            <if test="record.orderId != null">
+                AND beob.id = #{record.orderId}
+            </if>
+            <if test="record.orgId != null">
+                AND beob.org_id = #{record.orgId}
+            </if>
+            <include refid="permission"/>
+            and beob.delete_flag = 0
+        </where>
+    </select>
+
+    <update id="expirationCancel">
+        update biz_export_order_base
+        set document_status = 5
+        <where>
+            <choose>
+                <when test="ids != null and ids.size() > 0">
+                    id in
+                    <foreach collection="ids" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </when>
+                <otherwise>
+                    false
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+    <update id="clearSubmitDate">
+        update biz_export_order_base
+        set submit_date = null, submit_date_rate = null
+        where id = #{orderId}
+    </update>
+
+    <!--数据范围权限-->
+    <sql id="permission">
+        <if test="record.userIdsPermission != null and record.userIdsPermission.size() > 0">
+            and (
+                ccu.user_id in
+                <foreach collection="record.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+                or
+                beob.prepared_by in
+                <foreach collection="record.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                or
+                (
+                beob.create_by in
+                <foreach collection="record.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                and beob.create_by != -1
+                )
+                <if test="record.userId != null">
+                    or beob.cooperation_by = #{record.userId}
+                </if>
+                or
+                beob.follower_id in
+                <foreach collection="record.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            )
+        </if>
+    </sql>
+
+    <!--数据范围权限-->
+    <sql id="permission_prepared">
+        ${record.params.dataScope}
+    </sql>
+
+    <sql id="orderSql">
+        order by
+        CASE WHEN beob.document_status = 8 THEN 0 ELSE 1 END,
+        <if test="record.documentDateSort == 'asc'">
+            beob.`document_date` asc,
+        </if>
+        <if test="record.documentDateSort == 'desc'">
+            beob.`document_date` desc,
+        </if>
+        <if test="record.createTimeSort == 'asc'">
+            beob.`create_time` asc,
+        </if>
+        <if test="record.createTimeSort == 'desc'">
+            beob.`create_time` desc,
+        </if>
+        <if test="record.deliveryDateSort == 'asc'">
+            beob.`delivery_date` asc,
+        </if>
+        <if test="record.deliveryDateSort == 'desc'">
+            beob.`delivery_date` desc,
+        </if>
+        <if test="record.baseCurrencyOrderAmountMark == 'asc'">
+            beob.`base_currency_order_amount` asc,
+        </if>
+        <if test="record.baseCurrencyOrderAmountMark == 'desc'">
+            beob.`base_currency_order_amount` desc,
+        </if>
+        beob.document_status asc,
+        beob.update_time desc
+    </sql>
+
+    <!-- 付款申请选单：出口订单直接数据权限条件（WHERE 过滤与脱敏标记列共用） -->
+    <sql id="payment_apply_direct_permission">
+        (
+        beob.create_by in
+        <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+        and beob.create_by != -1
+        )
+        or
+        beob.prepared_by in
+        <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+        or
+        EXISTS (
+        SELECT 1 FROM crm_charge_user pccu
+        WHERE pccu.customer_id = beob.customer_id
+        AND pccu.delete_flag = 0
+        AND pccu.user_id in
+        <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+        )
+        <if test="reqVO.currentUserId != null">
+            or beob.cooperation_by = #{reqVO.currentUserId}
+        </if>
+        or
+        beob.follower_id in
+        <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+    </sql>
+
+    <select id="choiceBillForPaymentApply" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT
+        beob.id AS billId,
+        beob.code AS billCode,
+        13 AS billType,
+        beob.document_status AS billStatus,
+        beob.customer_id AS commonId,
+        beob.customer_name AS commonName,
+        <!-- 不在直接权限范围（经采购订单链路可见）时为1，Java侧据此脱敏客户名称 -->
+        <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+            CASE WHEN (
+            <include refid="payment_apply_direct_permission"/>
+            ) THEN 0 ELSE 1 END AS customerNameMasked,
+        </if>
+        beob.currency_id AS currencyId,
+        beob.currency_name AS currencyName,
+        beob.total_order_amount AS amount,
+        beob.prepared_by AS preparedBy,
+        beob.prepared_name AS preparedName,
+        beob.cooperation_by AS cooperationBy,
+        su.real_name AS cooperationName,
+        beob.id as saleOrderId,
+        beob.code AS saleOrderCode,
+        13 AS saleOrderType
+        FROM biz_export_order_base beob
+        LEFT JOIN sys_user su ON su.user_id = beob.cooperation_by
+        <where>
+            beob.document_status IN (2, 3, 4, -2)
+            AND beob.delete_flag = 0
+            AND beob.org_id = #{reqVO.orgId}
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (
+                beob.code LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR beob.customer_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR beob.prepared_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR su.real_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                )
+            </if>
+            <!-- 数据范围过滤 -->
+            <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+                and (
+                <include refid="payment_apply_direct_permission"/>
+                <!-- 权限范围内采购订单关联的出口订单也可见 -->
+                <if test="reqVO.purchaseSourceSaleOrderIds != null and reqVO.purchaseSourceSaleOrderIds.size() > 0">
+                    or
+                    beob.id in
+                    <foreach collection="reqVO.purchaseSourceSaleOrderIds" open="(" close=")" separator="," item="saleOrderId">
+                        #{saleOrderId}
+                    </foreach>
+                </if>
+                )
+            </if>
+        </where>
+        order by beob.create_time DESC, beob.id DESC
+    </select>
+
+    <select id="choiceBillOtherReceipt" resultType="com.huake.erp.fms.vo.resp.FmsOtherReceiptChoiceBillRespVo">
+        SELECT DISTINCT
+        beob.id AS orderId,
+        beob.code AS orderCode,
+        13 AS orderType,
+        beob.customer_id AS commonId,
+        beob.customer_name AS commonName,
+        beob.currency_id AS currencyId,
+        beob.currency_name AS currencyName,
+        beob.total_order_amount AS amount,
+        beob.prepared_by AS preparedBy,
+        beob.prepared_name AS preparedName,
+        beob.cooperation_by AS cooperationBy,
+        su.real_name AS cooperationName
+        FROM biz_export_order_base beob
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON su.user_id = beob.cooperation_by
+        <where>
+            beob.document_status IN
+            <foreach collection="reqVO.billStatusList" item="billStatus" index="index" open="(" close=")" separator=",">
+                #{billStatus}
+            </foreach>
+            AND beob.delete_flag = 0
+            AND beob.org_id = #{reqVO.orgId}
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (
+                beob.code LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR beob.customer_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR beob.prepared_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR su.real_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                )
+            </if>
+            <!-- 数据范围过滤 -->
+            <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+                and (
+                ccu.user_id in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+                or
+                beob.prepared_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                or
+                (
+                beob.create_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                and beob.create_by != -1
+                )
+                <if test="reqVO.currentUserId != null">
+                    or beob.cooperation_by = #{reqVO.userId}
+                </if>
+                or
+                beob.follower_id in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                )
+            </if>
+        </where>
+        order by beob.create_time DESC,beob.id DESC
+    </select>
+    <select id="querySaleFollower" resultType="com.huake.erp.business.vo.resp.BizSaleFollowerRespVo">
+        SELECT
+        beob.id sale_id,
+        beob.follower_id,
+        su.real_name follower_name
+        FROM biz_export_order_base beob
+        LEFT JOIN sys_user su ON su.user_id = beob.follower_id
+        <where>
+            beob.delete_flag = 0
+            <if test="saleIds != null and saleIds.size() > 0">
+                AND beob.id IN
+                <foreach collection="saleIds" open="(" close=")" separator="," item="saleId">
+                    #{saleId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <sql id="base_funnel_dept">
+        SELECT
+            DISTINCT sd.`dept_id`, sd.`dept_name`
+        FROM biz_export_order_base beob
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join sys_user su on beob.cooperation_by = su.user_id
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        left join sys_dept sd on sd.dept_id = beob.`dept_id`
+    </sql>
+
+    <sql id="base_funnel_prepared">
+        SELECT
+            distinct beob.prepared_by user_id,
+            IF(beob.prepared_by = -1, '空', ifnull(su2.real_name, beob.prepared_name)) as real_name
+        FROM biz_export_order_base beob
+        LEFT JOIN crm_customer_base ccb ON beob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON beob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        left join sys_user su on beob.cooperation_by = su.user_id
+        left join sys_user su2 on beob.prepared_by = su2.user_id
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+    </sql>
+
+    <select id="selectExecuteOrdersByOrgForRecalc" resultType="com.huake.erp.business.entity.BizExportOrderBase">
+        SELECT id, org_id, tenant_id, document_status, warehousing_status, shipment_status, receipt_status, invoiced_status
+        FROM biz_export_order_base
+        WHERE org_id = #{orgId}
+          AND delete_flag = 0
+          AND document_status = 2
+          AND id &gt; #{lastId}
+        ORDER BY id
+        LIMIT #{limit}
+    </select>
+    <update id="batchUpdateInvoiceStatus">
+        <if test="idList != null and idList.size() > 0">
+            UPDATE biz_export_order_base
+            SET invoiced_status = #{invoicedStatus}
+            WHERE id IN
+            <foreach collection="idList" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+    </update>
+</mapper>

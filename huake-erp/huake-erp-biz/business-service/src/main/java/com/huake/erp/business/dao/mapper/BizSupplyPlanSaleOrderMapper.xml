@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSupplyPlanSaleOrderMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.vo.resp.BizSaleOrderPageRespVo">
+        <id property="id" column="id"/>
+        <result property="code" column="code"/>
+        <result property="documentDate" column="document_date"/>
+        <result property="documentType" column="document_type"/>
+        <result property="documentStatus" column="document_status"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="customerCode" column="customer_code"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="contactId" column="contact_id"/>
+        <result property="contactName" column="contact_name"/>
+        <result property="customerCountryName" column="customer_country_name"/>
+        <result property="deptName" column="dept_name"/>
+        <result property="preparedBy" column="prepared_by"/>
+        <result property="preparedName" column="prepared_name"/>
+        <result property="totalOrderAmount" column="total_order_amount"/>
+        <result property="currencyName" column="currency_name"/>
+        <result property="saleCurrencyName" column="sale_currency_name"/>
+        <result property="baseCurrencyTotalOrderAmount" column="base_currency_total_order_amount"/>
+        <result property="receiptStatus" column="receipt_status"/>
+        <result property="warehousingStatus" column="warehousing_status"/>
+        <result property="shipmentStatus" column="shipment_status"/>
+        <result property="invoicingAmount" column="invoicing_amount"/>
+        <result property="receiptAmount" column="receipt_amount"/>
+        <result property="invoicingFrozenAmount" column="invoicing_frozen_amount"/>
+        <result property="invoice" column="is_invoice"/>
+    </resultMap>
+
+    <resultMap id="salesReconciliationResultMap" type="com.huake.erp.business.vo.resp.BizSalesReconciliationStatisticsRespVo">
+        <id property="orderId" column="order_id" javaType="java.lang.Long" jdbcType="BIGINT"/>
+        <result property="orderDate" column="order_date" javaType="java.util.Date" jdbcType="DATE"/>
+        <result property="orderCode" column="order_code" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="orderType" column="order_type" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="customerName" column="customer_name" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="orderStatus" column="order_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="currencyType" column="currency_type" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="totalOrderAmount" column="total_order_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="baseCurrencyTotalOrderAmount" column="base_currency_total_order_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="preparedName" column="prepared_name" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="saleDepartment" column="sale_department" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="receiptStatus" column="receipt_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="shipmentStatus" column="shipment_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="invoicedStatus" column="invoiced_status" javaType="java.lang.Integer" jdbcType="INTEGER"/>
+        <result property="receivedAmount" column="received_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="receivedAmountCurrencyType" column="received_amount_currency_type" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="unReceivedAmount" column="un_received_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="unReceivedAmountCurrencyType" column="un_received_amount_currency_type" javaType="java.lang.String" jdbcType="VARCHAR"/>
+        <result property="writtenOffAmount" column="written_off_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="unWrittenOffAmount" column="un_written_off_amount" javaType="java.math.BigDecimal" jdbcType="DECIMAL"/>
+        <result property="submitDate" column="submit_date" javaType="java.util.Date" jdbcType="DATE"/>
+    </resultMap>
+
+    <select id="orderPage" resultMap="BaseResultMap">
+        select *
+        from (
+        <trim suffixOverrides="union all">
+            <if test="sel.isGiveaway != true">
+                <if test="sel.saleType == null or sel.saleType == 13">
+                    (<include refid="exportOrderProductionSql"/>)
+                    union all
+                </if>
+                <if test="sel.saleType == null or sel.saleType == 12">
+                    (<include refid="domesticOrderProductionSql"/>)
+                    union all
+                </if>
+            </if>
+        </trim>
+        ) region_temp
+        order by update_time desc
+    </select>
+
+    <select id="productList" resultType="com.huake.erp.business.vo.resp.BizSupplyPlanQuantityProductRespVo">
+        SELECT bspp.id,
+        bspps.product_id,
+        bspps.sku_snapshot_id,
+        bspp.spu_snapshot_id,
+        bspp.supply_plan_id,
+        IFNULL(bspp.normal_quantity, 0) + IFNULL(bspp.giveaway_quantity, 0) AS sale_pd_count,
+        bspps.stock_up,
+        bspps.sku_normal_quantity,
+        bspps.sku_giveaway_quantity,
+        bspp.unit_price,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        sku.supplier_id,
+        sku.supplier_code,
+        sku.supplier_name,
+        sku.supplier_type,
+        sku.supply_grade,
+        sku.manufacturer_no,
+        sku.production_cycle,
+        sku.sku_pd_remark,
+        spu.snapshot_order_id,
+        spu.snapshot_order_type,
+        spu.pd_id,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_en_name,
+        spu.specs_cn_name,
+        spu.specs_en_name,
+        spu.pd_cn_model,
+        spu.pd_en_model,
+        spu.meter_unit_name,
+        spu.meter_unit_en_name,
+        spu.brand_id,
+        spu.brand_name_cn,
+        spu.brand_name_en,
+        spu.country_id,
+        spu.place_origin,
+        spu.sell_by_date,
+        spu.pd_remark,
+        base.source_order_id as sale_id
+        FROM biz_supply_plan_product bspp
+        inner JOIN biz_supply_plan_product_sku bspps on bspp.product_id = bspps.product_id
+        INNER JOIN biz_supply_plan_base base ON base.id = bspp.supply_plan_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = bspps.sku_snapshot_id
+        LEFT JOIN biz_product_spu_snapshot spu ON sku.spu_snapshot_id = spu.spu_snapshot_id and bspp.spu_snapshot_id = spu.spu_snapshot_id
+        <where>
+            <if test="selVo.orgId != null">
+                and base.org_id = #{selVo.orgId}
+            </if>
+            <if test="selVo.supplyPlanId != null">
+                and base.id = #{selVo.supplyPlanId}
+            </if>
+            <if test="selVo.saleType != null">
+                and base.source_order_type = #{selVo.saleType}
+            </if>
+            <if test="selVo.orderIdList != null and selVo.orderIdList.size() > 0">
+                and base.source_order_id IN
+                <foreach item="orderId" collection="selVo.orderIdList" separator="," close=")" open="(" index="">
+                    #{orderId}
+                </foreach>
+            </if>
+            <if test="selVo.stockUpList != null and selVo.stockUpList.size() > 0">
+                and bspps.stock_up IN
+                <foreach collection="selVo.stockUpList" item="stockUp" open="(" close=")" separator=",">
+                    #{stockUp}
+                </foreach>
+            </if>
+            <if test="selVo.supplierType != null">
+                and sku.supplier_type = #{selVo.supplierType}
+            </if>
+            and base.`status` in  (2, 3, 4)
+            and base.delete_flag = 0
+        </where>
+    </select>
+
+    <!--生产任务单出口订单-->
+    <sql id="exportOrderProductionSql" >
+        select
+            base.id, base.`code`, base.document_date, 13 as document_type, base.document_status,
+            base.customer_id, base.customer_code, base.customer_name, base.contact_id, base.contact_name,
+            base.customer_country_name, base.dept_name,
+            base.total_order_amount, base.currency_name, base.currency_name as sale_currency_name,
+            base.base_currency_order_amount as base_currency_total_order_amount, base.prepared_name,
+            base.prepared_by ,
+            base.receipt_status, base.warehousing_status, base.shipment_status, base.update_time,
+            base.receipt_amount, 0 as invoicing_amount, 0 as invoicing_frozen_amount, financial.is_invoice,
+            pbase.id as supply_plan_id, pbase.code as supply_plan_code, pbase.prepared_by as supply_plan_prepared_by,
+            pbase.prepared_name as supply_plan_prepared_name
+        from biz_supply_plan_base pbase
+        inner join biz_supply_plan_product product on pbase.id = product.supply_plan_id
+        inner JOIN biz_supply_plan_product_sku bspps on product.product_id = bspps.product_id
+        inner join biz_product_sku_snapshot sku on bspps.sku_snapshot_id = sku.sku_snapshot_id
+        inner join biz_export_order_base base on pbase.source_order_id = base.id
+        left join biz_export_order_finance financial on base.id = financial.export_od_id
+        <where>
+            base.org_id = #{sel.orgId}
+            and pbase.source_order_type = #{sel.saleType}
+            and sku.supplier_type = #{sel.supplierType}
+            and bspps.stock_up in (2, 4)
+            and pbase.flow_status in (1, 6) and pbase.status in (2, 3, 4)
+        </where>
+    </sql>
+
+    <!--生产任务单内销订单-->
+   <sql id="domesticOrderProductionSql">
+       select
+           base.order_id as id, base.order_code as `code`, base.order_date as document_date,
+           12 as document_type, base.order_status as document_status, base.customer_id,
+           base.customer_code, base.customer_name, null as contact_id, base.customer_user as contact_name,
+           '中国' as customer_country_name, base.sale_department as dept_name,
+           base.total_order_amount as total_order_amount, 'CNY' as currency_name, base.currency_type as sale_currency_name,
+           base.base_currency_total_order_amount, base.prepared_name ,
+           base.prepared_by , base.receipt_status, base.warehousing_status, base.shipment_status,
+           base.update_time,
+           base.receipt_amount, base.invoicing_amount, base.invoicing_frozen_amount, financial.is_invoice,
+           pbase.id as supply_plan_id, pbase.code as supply_plan_code, pbase.prepared_by as supply_plan_prepared_by,
+           pbase.prepared_name as supply_plan_prepared_name
+       from biz_supply_plan_base pbase
+       inner join biz_supply_plan_product product on pbase.id = product.supply_plan_id
+       inner JOIN biz_supply_plan_product_sku bspps on product.product_id = bspps.product_id
+       inner join biz_product_sku_snapshot sku on bspps.sku_snapshot_id = sku.sku_snapshot_id
+       inner join biz_domestic_order_base base on pbase.source_order_id = base.order_id
+       left join biz_domestic_order_financial_info financial on base.order_id = financial.order_id
+       <where>
+           base.org_id = #{sel.orgId}
+           and pbase.source_order_type = #{sel.saleType}
+           and sku.supplier_type = #{sel.supplierType}
+           and bspps.stock_up in (2, 4)
+           and pbase.flow_status in (1, 6) and pbase.status in (2, 3, 4)
+       </where>
+   </sql>
+
+</mapper>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysRoleDataPermissionMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysRoleDataPermission">
+        <id property="permissionId" column="permission_id" jdbcType="BIGINT"/>
+        <result property="roleId" column="role_id" jdbcType="BIGINT"/>
+        <result property="dataScopeType" column="data_scope_type" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+    <insert id="batchInsert">
+        insert into sys_role_data_permission (permission_id, role_id, data_scope_type, tenant_id)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.permissionId}, #{item.roleId}, #{item.dataScopeType}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <select id="listAllByRole" resultType="com.huake.erp.user.entity.SysRoleDataPermission">
+        select permission_id, role_id, data_scope_type, tenant_id
+        from sys_role_data_permission
+        where role_id = #{roleId}
+    </select>
+
+    <!--查询角色菜单权限-->
+    <select id="getRolePermissionByRoleIdsAndMenuId" resultType="com.huake.erp.user.entity.SysRoleDataPermission">
+        select
+        srdpm.permission_id, srdpm.role_id, srdpm.menu_id, srdpm.data_scope_type, srdpm.tenant_id
+        from sys_role_data_permission_menu srdpm
+        INNER JOIN
+        (select menu_id from sys_menu
+        where menu_id =
+        (SELECT CASE menu_type WHEN 3 THEN parent_id WHEN 1 THEN
+        menu_id END AS menu_id FROM sys_menu
+        WHERE menu_id = #{menuId})
+        AND is_dynamic_data_scope = 1 ) sm ON sm.menu_id = srdpm.menu_id
+        and srdpm.role_id in
+        <foreach collection="roleIds" separator="," item="roleId" open="(" close=")">
+            #{roleId}
+        </foreach>
+    </select>
+
+
+    <delete id="deleteByRole">
+        DELETE
+        FROM sys_role_data_permission
+        WHERE role_id = #{roleId}
+    </delete>
+
+    <delete id="deleteByRoles">
+        DELETE FROM sys_role_data_permission
+        WHERE
+        role_id IN
+        <foreach collection="roleIdList" separator="," item="roleId" open="(" close=")">
+            #{roleId}
+        </foreach>
+    </delete>
+</mapper>
+

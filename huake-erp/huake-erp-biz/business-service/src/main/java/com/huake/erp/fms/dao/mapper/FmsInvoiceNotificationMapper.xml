@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInvoiceNotificationMapper">
+
+
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.fms.vo.resp.FmsInvoiceNotificationPageVo">
+        <!--@Table fms_invoice_notification-->
+        <id property="invoiceId" column="invoice_id" jdbcType="BIGINT"/>
+        <result property="invoiceCode" column="invoice_code" jdbcType="VARCHAR"/>
+        <result property="orderDate" column="order_date" jdbcType="DATE"/>
+        <result property="totalInvoiceAmount" column="total_invoice_amount" jdbcType="DECIMAL"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="businessPartnerId" column="business_partner_id" jdbcType="BIGINT"/>
+        <result property="businessPartnerName" column="business_partner_name" jdbcType="VARCHAR"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="INTEGER"/>
+        <result property="consignee" column="consignee" jdbcType="VARCHAR"/>
+        <result property="email" column="consignee_email" jdbcType="VARCHAR"/>
+        <result property="sendStatus" column="send_status" jdbcType="INTEGER"/>
+        <result property="sendDate" column="send_date" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+
+    <sql id="selectDetailVo">
+        select invoice_id,
+               invoice_code,
+               order_date,
+               order_status,
+               version,
+               business_partner_id,
+               business_partner_code,
+               business_partner_name,
+               applicant_id,
+               applicant_name,
+               dept_id,
+               dept_name,
+               bill_type,
+               billing_name,
+               taxpayer_no,
+               deposit_bank_name,
+               deposit_bank_account,
+               billing_address,
+               contact_phone,
+               receive_email,
+               receive_phone,
+               remark,
+               create_by,
+               create_name,
+               order_freeze_status,
+               total_invoice_amount
+        from fms_invoice_notification fin
+    </sql>
+
+
+    <!--查询单个-->
+    <select id="getDetail" resultType="com.huake.erp.fms.vo.req.FmsInvoiceNotificationVo">
+        <include refid="selectDetailVo"/>
+        where fin.invoice_id = #{id} and fin.delete_flag=0 and fin.org_id = #{orgId}
+    </select>
+
+    <!--查询列表数据-->
+    <select id="findPage" resultMap="BaseResultMapVo">
+        select fin.invoice_id,
+            fin.invoice_code,
+            fin.order_date,
+            fin.total_invoice_amount,
+            fin.create_by,
+            fin.create_name,
+            fin.org_id,
+            fin.order_freeze_status,
+            fin.send_status,
+            fin.send_date,
+            fin.consignee,
+            fin.consignee_email,
+            fin.business_partner_id,
+            fin.business_partner_name
+        from fms_invoice_notification fin
+        left join fms_invoice_notification_rel_card finr on fin.invoice_id = finr.invoice_id
+        LEFT JOIN bp_charge_user bcu ON fin.business_partner_id = bcu.obj_id AND bcu.obj_type = 0
+        <where>
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            and fin.delete_flag=0
+            <!-- 组织隔离 -->
+            <if test="req.orgId != null">
+                and fin.org_id = #{req.orgId}
+            </if>
+            <!-- 时间匹配 -->
+            <if test="req.orderDateStart != null">
+                and fin.order_date >= #{req.orderDateStart}
+            </if>
+            <if test="req.orderDateEnd != null">
+                and fin.order_date <![CDATA[ < ]]> #{req.orderDateEnd}
+            </if>
+            <!-- 制单人漏斗 -->
+            <if test="req.createIdList != null and req.createIdList.size() > 0">
+                and fin.create_by in
+                <foreach collection="req.createIdList" item="prepared" open="(" separator="," close=")">
+                    #{prepared}
+                </foreach>
+            </if>
+            <!-- 发送状态漏斗 -->
+            <if test="req.sendStateList != null and req.sendStateList.size() > 0">
+                and fin.send_status in
+                <foreach collection="req.sendStateList" item="sendState" open="(" separator="," close=")">
+                    #{sendState}
+                </foreach>
+            </if>
+            <!-- 单据编号、制单人、业务伙伴、源单单号、源制单人-->
+            <if test="req.keyword != null and req.keyword != ''">
+                and (fin.invoice_code like concat('%', #{req.keyword}, '%')
+                or fin.create_name like concat('%', #{req.keyword}, '%')
+                or fin.business_partner_name like concat('%', #{req.keyword}, '%')
+                or finr.supplier_name like concat('%', #{req.keyword}, '%')
+                or finr.source_create_name like concat('%', #{req.keyword}, '%')
+                or finr.source_order_code like concat('%', #{req.keyword}, '%')
+                )
+            </if>
+        </where>
+        group by fin.invoice_id
+        order by
+        <choose>
+            <when test="req.sorts != null and req.sorts.size > 0">
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        ${sort.sortKey} ${sort.sortValue}
+                    </if>
+                </foreach>
+                , fin.update_time DESC
+            </when>
+            <otherwise>
+            fin.send_status ASC, fin.update_time DESC, fin.invoice_id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="creatorFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        select  DISTINCT IFNULL(fin.create_by, -99)            AS userId,
+                         IFNULL(su.real_name, fin.create_name) AS realName
+        from fms_invoice_notification fin
+        LEFT JOIN sys_user su on su.user_id = fin.create_by
+        left join fms_invoice_notification_rel_card finr on fin.invoice_id = finr.invoice_id
+        LEFT JOIN bp_charge_user bcu ON fin.business_partner_id = bcu.obj_id AND bcu.obj_type = 0
+        <where>
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            and fin.delete_flag=0
+            <!-- 组织隔离 -->
+            <if test="req.orgId != null">
+                and fin.org_id = #{req.orgId}
+            </if>
+            <!-- 时间匹配 -->
+            <if test="req.orderDateStart != null">
+                and fin.order_date >= #{req.orderDateStart}
+            </if>
+            <if test="req.orderDateEnd != null">
+                and fin.order_date <![CDATA[ < ]]> #{req.orderDateEnd}
+            </if>
+            <!-- 单据编号、制单人、业务伙伴、源单单号、源制单人-->
+            <if test="req.keyword != null and req.keyword != ''">
+                and (fin.invoice_code like concat('%', #{req.keyword}, '%')
+                or fin.create_name like concat('%', #{req.keyword}, '%')
+                or fin.business_partner_name like concat('%', #{req.keyword}, '%')
+                or finr.supplier_name like concat('%', #{req.keyword}, '%')
+                or finr.source_create_name like concat('%', #{req.keyword}, '%')
+                or finr.source_order_code like concat('%', #{req.keyword}, '%')
+                )
+            </if>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            <foreach collection="req.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN fin.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end,
+        fin.create_by ASC
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from fms_invoice_notification fin
+        LEFT JOIN bp_charge_user bcu ON fin.business_partner_id = bcu.obj_id AND bcu.obj_type = 0
+        <where>
+            fin.invoice_id = #{req.orderId}
+            and fin.org_id = #{req.orgId}
+            ${req.params.dataScope}
+            and fin.delete_flag=0
+        </where>
+    </select>
+
+
+</mapper>

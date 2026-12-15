@@ -1,0 +1,447 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.report.CoWrProjectMapper">
+
+    <!--
+      项目方案分页查询。
+      scope/authUserIds 由 Service 依据当前登录人与角色数据权限装配；
+      派生展示字段（状态名称/分类名称/提交方式名称）由 Service 补齐。
+      数据范围：我的项目=汇报人/负责人/参与人；团队项目=数据权限范围内汇报人/负责人/参与人。
+    -->
+    <select id="page" resultType="com.huake.erp.co.vo.resp.report.CoWrProjectPageRespVo">
+        select p.project_id,
+        p.code,
+        p.title,
+        p.reporter_id,
+        p.reporter_name,
+        p.dept_id,
+        p.dept_name,
+        p.approval_status,
+        p.impl_status,
+        p.category,
+        p.submit_mode,
+        p.owner_id,
+        p.owner_name,
+        p.plan_start_date,
+        p.plan_end_date,
+        p.actual_start_date,
+        p.actual_end_date,
+        p.update_time,
+        (select group_concat(m.user_name order by m.sort_no separator '、') from co_wr_project_member m
+        where m.project_id = p.project_id and m.delete_flag = 0) as participantNames
+        from co_wr_project p
+        <where>
+            p.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and p.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.projectIds != null and reqVo.projectIds.size() > 0">
+                and p.project_id in
+                <foreach collection="reqVo.projectIds" item="pid" open="(" close=")" separator=",">
+                    #{pid}
+                </foreach>
+            </if>
+            <!-- 数据范围 -->
+            <if test="reqVo.scope != null and reqVo.scope == 'MY' and reqVo.currentUserId != null">
+                and (p.reporter_id = #{reqVo.currentUserId}
+                or p.owner_id = #{reqVo.currentUserId}
+                or exists (select 1 from co_wr_project_member pm
+                where pm.project_id = p.project_id and pm.delete_flag = 0
+                and pm.user_id = #{reqVo.currentUserId}))
+            </if>
+            <if test="reqVo.scope != null and reqVo.scope == 'TEAM'">
+                <choose>
+                    <when test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                        and (p.reporter_id in
+                        <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                            #{uid}
+                        </foreach>
+                        or p.owner_id in
+                        <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                            #{uid}
+                        </foreach>
+                        or exists (select 1 from co_wr_project_member pm
+                        where pm.project_id = p.project_id and pm.delete_flag = 0 and pm.user_id in
+                        <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                            #{uid}
+                        </foreach>
+                        ))
+                    </when>
+                    <otherwise>
+                        and 1 = 0
+                    </otherwise>
+                </choose>
+            </if>
+            <!-- 审批状态 -->
+            <if test="reqVo.approvalStatuses != null and reqVo.approvalStatuses.size() > 0">
+                and p.approval_status in
+                <foreach collection="reqVo.approvalStatuses" item="s" open="(" close=")" separator=",">
+                    #{s}
+                </foreach>
+            </if>
+            <!-- 实施状态 -->
+            <if test="reqVo.implStatuses != null and reqVo.implStatuses.size() > 0">
+                and p.impl_status in
+                <foreach collection="reqVo.implStatuses" item="s" open="(" close=")" separator=",">
+                    #{s}
+                </foreach>
+            </if>
+            <if test="reqVo.category != null">
+                and p.category = #{reqVo.category}
+            </if>
+            <if test="reqVo.submitMode != null">
+                and p.submit_mode = #{reqVo.submitMode}
+            </if>
+            <!-- 人员/部门筛选（动态漏斗选中值） -->
+            <if test="reqVo.reporterIds != null and reqVo.reporterIds.size() > 0">
+                and (p.reporter_id in
+                <foreach collection="reqVo.reporterIds" item="rid" open="(" close=")" separator=",">
+                    #{rid}
+                </foreach>
+                <if test="reqVo.reporterIds.contains(-99L)">
+                    or p.reporter_id is null or p.reporter_name is null or p.reporter_name = ''
+                </if>
+                )
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                and (p.dept_id in
+                <foreach collection="reqVo.deptIds" item="did" open="(" close=")" separator=",">
+                    #{did}
+                </foreach>
+                <if test="reqVo.deptIds.contains(-99L)">
+                    or p.dept_id is null or p.dept_name is null or p.dept_name = ''
+                </if>
+                )
+            </if>
+            <if test="reqVo.ownerIds != null and reqVo.ownerIds.size() > 0">
+                and (p.owner_id in
+                <foreach collection="reqVo.ownerIds" item="oid" open="(" close=")" separator=",">
+                    #{oid}
+                </foreach>
+                <if test="reqVo.ownerIds.contains(-99L)">
+                    or p.owner_id is null or p.owner_name is null or p.owner_name = ''
+                </if>
+                )
+            </if>
+            <if test="reqVo.participantIds != null and reqVo.participantIds.size() > 0">
+                and (exists (select 1 from co_wr_project_member pm
+                where pm.project_id = p.project_id and pm.delete_flag = 0
+                and (pm.user_id in
+                <foreach collection="reqVo.participantIds" item="pid" open="(" close=")" separator=",">
+                    #{pid}
+                </foreach>
+                <if test="reqVo.participantIds.contains(-99L)">
+                    or pm.user_id is null or pm.user_name is null or pm.user_name = ''
+                </if>
+                ))
+                <if test="reqVo.participantIds.contains(-99L)">
+                    or not exists (select 1 from co_wr_project_member pm2
+                    where pm2.project_id = p.project_id and pm2.delete_flag = 0)
+                </if>
+                )
+            </if>
+            <!-- 关键词：方案名称/汇报人/负责人/参与人 -->
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (p.title like concat('%', #{reqVo.keyword}, '%')
+                or p.reporter_name like concat('%', #{reqVo.keyword}, '%')
+                or p.owner_name like concat('%', #{reqVo.keyword}, '%')
+                or exists (select 1 from co_wr_project_member pm
+                where pm.project_id = p.project_id and pm.delete_flag = 0
+                and pm.user_name like concat('%', #{reqVo.keyword}, '%')))
+            </if>
+            <!-- 日期维度筛选（所选维度为空值的记录不命中） -->
+            <if test="reqVo.startDate != null and reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.dateMode == 'PLAN_START'">
+                        and p.plan_start_date between #{reqVo.startDate} and #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.dateMode == 'PLAN_END'">
+                        and p.plan_end_date between #{reqVo.startDate} and #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.dateMode == 'ACTUAL_START'">
+                        and p.actual_start_date between #{reqVo.startDate} and #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.dateMode == 'ACTUAL_END'">
+                        and p.actual_end_date between #{reqVo.startDate} and #{reqVo.endDate}
+                    </when>
+                    <otherwise>
+                    </otherwise>
+                </choose>
+            </if>
+        </where>
+        <!-- 默认先按审批状态（草稿→审批中→审批通过→审批驳回），再按更新时间倒序；表头排序优先 -->
+        <choose>
+            <when test="reqVo.sortBy == null">
+                order by p.approval_status asc, p.update_time desc
+            </when>
+            <otherwise>
+                order by
+                <choose>
+                    <when test="reqVo.sortBy == 'planStartDate'">p.plan_start_date</when>
+                    <when test="reqVo.sortBy == 'planEndDate'">p.plan_end_date</when>
+                    <when test="reqVo.sortBy == 'actualStartDate'">p.actual_start_date</when>
+                    <when test="reqVo.sortBy == 'actualEndDate'">p.actual_end_date</when>
+                    <otherwise>p.update_time</otherwise>
+                </choose>
+                <choose>
+                    <when test="reqVo.sortType == 'asc'">asc</when>
+                    <otherwise>desc</otherwise>
+                </choose>
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 列表动态漏斗：按当前筛选条件聚合人员/部门选项 -->
+    <select id="funnel" resultType="com.huake.erp.co.vo.resp.report.CoWrFunnelItemVo">
+        <choose>
+            <when test="reqVo.funnelFieldType == 'reporter'">
+                select
+                case when p.reporter_name is null or p.reporter_name = '' then '空' else p.reporter_name end as `name`,
+                case when p.reporter_name is null or p.reporter_name = '' then -99 else ifnull(p.reporter_id, -99) end as `value`
+                from co_wr_project p
+                <where>
+                    p.delete_flag = 0
+                    <if test="reqVo.orgId != null">
+                        and p.org_id = #{reqVo.orgId}
+                    </if>
+                    <include refid="scopeCondition"/>
+                    <include refid="filterCondition"/>
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when p.reporter_name is null or p.reporter_name = '' then '空' else p.reporter_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </when>
+            <when test="reqVo.funnelFieldType == 'dept'">
+                select
+                case when p.dept_name is null or p.dept_name = '' then '空' else p.dept_name end as `name`,
+                case when p.dept_name is null or p.dept_name = '' then -99 else ifnull(p.dept_id, -99) end as `value`
+                from co_wr_project p
+                <where>
+                    p.delete_flag = 0
+                    <if test="reqVo.orgId != null">
+                        and p.org_id = #{reqVo.orgId}
+                    </if>
+                    <include refid="scopeCondition"/>
+                    <include refid="filterCondition"/>
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when p.dept_name is null or p.dept_name = '' then '空' else p.dept_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </when>
+            <when test="reqVo.funnelFieldType == 'owner'">
+                select
+                case when p.owner_name is null or p.owner_name = '' then '空' else p.owner_name end as `name`,
+                case when p.owner_name is null or p.owner_name = '' then -99 else ifnull(p.owner_id, -99) end as `value`
+                from co_wr_project p
+                <where>
+                    p.delete_flag = 0
+                    <if test="reqVo.orgId != null">
+                        and p.org_id = #{reqVo.orgId}
+                    </if>
+                    <include refid="scopeCondition"/>
+                    <include refid="filterCondition"/>
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when p.owner_name is null or p.owner_name = '' then '空' else p.owner_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </when>
+            <otherwise>
+                select
+                case when m.user_name is null or m.user_name = '' then '空' else m.user_name end as `name`,
+                case when m.user_name is null or m.user_name = '' then -99 else ifnull(m.user_id, -99) end as `value`
+                from co_wr_project p
+                left join co_wr_project_member m
+                on m.project_id = p.project_id and m.delete_flag = 0
+                <where>
+                    p.delete_flag = 0
+                    <if test="reqVo.orgId != null">
+                        and p.org_id = #{reqVo.orgId}
+                    </if>
+                    <include refid="scopeCondition"/>
+                    <include refid="filterCondition"/>
+                    <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                        and (case when m.user_name is null or m.user_name = '' then '空' else m.user_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+                    </if>
+                </where>
+                group by `value`, `name`
+            </otherwise>
+        </choose>
+        order by
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                case when `value` in
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" close=")" separator=",">
+                    #{sortId}
+                </foreach>
+                then 1 else 10000 end,
+            </when>
+            <otherwise>
+            </otherwise>
+        </choose>
+        `name` asc
+    </select>
+
+    <select id="countByApprovalStatus" resultType="com.huake.erp.co.vo.resp.report.CoWrStatusCountVo">
+        select p.approval_status as status, count(1) as num
+        from co_wr_project p
+        <where>
+            p.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and p.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="scopeCondition"/>
+            <include refid="filterCondition"/>
+        </where>
+        group by p.approval_status
+    </select>
+
+    <select id="countByImplStatus" resultType="com.huake.erp.co.vo.resp.report.CoWrStatusCountVo">
+        select p.impl_status as status, count(1) as num
+        from co_wr_project p
+        <where>
+            p.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and p.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="scopeCondition"/>
+            <include refid="filterCondition"/>
+        </where>
+        group by p.impl_status
+    </select>
+
+    <select id="selectMaxCode" resultType="java.lang.String">
+        select max(p.code)
+        from co_wr_project p
+        where p.delete_flag = 0
+        <if test="orgId != null">
+            and p.org_id = #{orgId}
+        </if>
+        and p.code like concat(#{prefix}, '%')
+    </select>
+
+    <!-- 当前用户是否为该单据的审批人（待办或已处理；不限于审批中的流程，仅用于审批场景查看详情） -->
+    <select id="countApprover" resultType="int">
+        select count(1)
+        from pcs_ru_assignee a
+        inner join sys_user us2 on us2.user_id = a.user_id and us2.delete_flag = 0 and us2.user_status = 0
+        inner join sys_user us1 on us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+        where a.form_id = #{projectId}
+        and a.is_enabled = 1
+        and us1.user_id = #{userId}
+    </select>
+
+    <sql id="scopeCondition">
+        <if test="reqVo.scope != null and reqVo.scope == 'MY' and reqVo.currentUserId != null">
+            and (p.reporter_id = #{reqVo.currentUserId}
+            or p.owner_id = #{reqVo.currentUserId}
+            or exists (select 1 from co_wr_project_member pm
+            where pm.project_id = p.project_id and pm.delete_flag = 0
+            and pm.user_id = #{reqVo.currentUserId}))
+        </if>
+        <if test="reqVo.scope != null and reqVo.scope == 'TEAM'">
+            <choose>
+                <when test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+                    and (p.reporter_id in
+                    <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                        #{uid}
+                    </foreach>
+                    or p.owner_id in
+                    <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                        #{uid}
+                    </foreach>
+                    or exists (select 1 from co_wr_project_member pm
+                    where pm.project_id = p.project_id and pm.delete_flag = 0 and pm.user_id in
+                    <foreach collection="reqVo.authUserIds" item="uid" open="(" close=")" separator=",">
+                        #{uid}
+                    </foreach>
+                    ))
+                </when>
+                <otherwise>
+                    and 1 = 0
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <sql id="filterCondition">
+        <if test="reqVo.category != null">
+            and p.category = #{reqVo.category}
+        </if>
+        <if test="reqVo.submitMode != null">
+            and p.submit_mode = #{reqVo.submitMode}
+        </if>
+        <if test="reqVo.reporterIds != null and reqVo.reporterIds.size() > 0">
+            and (p.reporter_id in
+            <foreach collection="reqVo.reporterIds" item="rid" open="(" close=")" separator=",">
+                #{rid}
+            </foreach>
+            <if test="reqVo.reporterIds.contains(-99L)">
+                or p.reporter_id is null or p.reporter_name is null or p.reporter_name = ''
+            </if>
+            )
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            and (p.dept_id in
+            <foreach collection="reqVo.deptIds" item="did" open="(" close=")" separator=",">
+                #{did}
+            </foreach>
+            <if test="reqVo.deptIds.contains(-99L)">
+                or p.dept_id is null or p.dept_name is null or p.dept_name = ''
+            </if>
+            )
+        </if>
+        <if test="reqVo.ownerIds != null and reqVo.ownerIds.size() > 0">
+            and (p.owner_id in
+            <foreach collection="reqVo.ownerIds" item="oid" open="(" close=")" separator=",">
+                #{oid}
+            </foreach>
+            <if test="reqVo.ownerIds.contains(-99L)">
+                or p.owner_id is null or p.owner_name is null or p.owner_name = ''
+            </if>
+            )
+        </if>
+        <if test="reqVo.participantIds != null and reqVo.participantIds.size() > 0">
+            and exists (select 1 from co_wr_project_member pm
+            where pm.project_id = p.project_id and pm.delete_flag = 0
+            and (pm.user_id in
+            <foreach collection="reqVo.participantIds" item="pid" open="(" close=")" separator=",">
+                #{pid}
+            </foreach>
+            <if test="reqVo.participantIds.contains(-99L)">
+                or pm.user_id is null or pm.user_name is null or pm.user_name = ''
+            </if>
+            )
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (p.title like concat('%', #{reqVo.keyword}, '%')
+            or p.reporter_name like concat('%', #{reqVo.keyword}, '%')
+            or p.owner_name like concat('%', #{reqVo.keyword}, '%')
+            or exists (select 1 from co_wr_project_member pm
+            where pm.project_id = p.project_id and pm.delete_flag = 0
+            and pm.user_name like concat('%', #{reqVo.keyword}, '%')))
+        </if>
+        <if test="reqVo.startDate != null and reqVo.endDate != null">
+            <choose>
+                <when test="reqVo.dateMode == 'PLAN_START'">
+                    and p.plan_start_date between #{reqVo.startDate} and #{reqVo.endDate}
+                </when>
+                <when test="reqVo.dateMode == 'PLAN_END'">
+                    and p.plan_end_date between #{reqVo.startDate} and #{reqVo.endDate}
+                </when>
+                <when test="reqVo.dateMode == 'ACTUAL_START'">
+                    and p.actual_start_date between #{reqVo.startDate} and #{reqVo.endDate}
+                </when>
+                <when test="reqVo.dateMode == 'ACTUAL_END'">
+                    and p.actual_end_date between #{reqVo.startDate} and #{reqVo.endDate}
+                </when>
+                <otherwise>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+</mapper>

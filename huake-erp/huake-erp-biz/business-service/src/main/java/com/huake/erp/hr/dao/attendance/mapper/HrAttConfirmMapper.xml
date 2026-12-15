@@ -1,0 +1,1787 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper">
+    <resultMap id="confirmDaySourceMap" type="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmDaySourceDto" autoMapping="true">
+        <result property="bizDate" column="biz_date" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result property="on1ActualTime" column="on1_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="off1ActualTime" column="off1_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="on2ActualTime" column="on2_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="off2ActualTime" column="off2_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="on3ActualTime" column="on3_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="off3ActualTime" column="off3_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+
+    <resultMap id="confirmSnapshotDayMap" type="com.huake.erp.hr.entity.attendance.HrAttConfirmSnapshotDay" autoMapping="true">
+        <result property="bizDate" column="biz_date" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result property="on1ActualTime" column="on1_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="off1ActualTime" column="off1_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="on2ActualTime" column="on2_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="off2ActualTime" column="off2_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="on3ActualTime" column="on3_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="off3ActualTime" column="off3_actual_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+
+    <sql id="visible_employee">
+        e.org_id = #{reqVo.orgId}
+        <if test="reqVo.hasAllPermission == null or reqVo.hasAllPermission == false">
+            <choose>
+                <when test="reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0 and reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0">
+                    AND (e.id IN <foreach collection="reqVo.permissionEmployeeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                    OR EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep WHERE ep.employee_id = e.id AND ep.org_id = e.org_id
+                        AND ep.dept_id IN <foreach collection="reqVo.permissionDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>))
+                </when>
+                <when test="reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0">
+                    AND EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep WHERE ep.employee_id = e.id AND ep.org_id = e.org_id
+                        AND ep.dept_id IN <foreach collection="reqVo.permissionDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+                </when>
+                <when test="reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0">
+                    AND e.id IN <foreach collection="reqVo.permissionEmployeeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                </when>
+                <otherwise>AND 1 = 0</otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <sql id="visible_confirm_employee">
+        EXISTS (SELECT 1 FROM hr_employee_file_base e WHERE e.user_id = ce.user_id
+            AND (ce.employee_id IS NULL OR e.id = ce.employee_id)
+            AND <include refid="visible_employee"/>)
+    </sql>
+
+    <sql id="confirm_base_filter">
+        c.org_id = #{reqVo.orgId}
+        <if test="reqVo.confirmId != null">AND c.id = #{reqVo.confirmId}</if>
+        <if test="reqVo.statMonth != null and reqVo.statMonth != ''">AND c.stat_month = #{reqVo.statMonth}</if>
+    </sql>
+
+    <sql id="confirm_filter">
+        <include refid="confirm_base_filter"/>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (c.confirm_name LIKE CONCAT('%', #{reqVo.keyword}, '%') OR c.stat_month LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <sql id="confirm_employee_columns">
+        ce
+        .
+        id
+        , ce.confirm_id, ce.stat_month, ce.user_id, ce.employee_id, ce.employee_no, ce.employee_name, ce.dept_id, ce.dept_name,
+        ce.send_status, ce.confirm_status, ce.send_times, ce.current_snapshot_id,
+        ce.signature_flag, ce.auto_confirm_flag, ce.auto_confirm_days, ce.auto_confirm_time,
+        ce.schedule_days, ce.schedule_time_of_day, ce.schedule_remind_hours,
+        ce.plan_auto_confirm_time, ce.schedule_flag, ce.schedule_time, ce.schedule_id,
+        ce.schedule_sync_status, ce.schedule_fail_reason, ce.message_sync_status, ce.message_fail_reason,
+        ce.message_batch_id, ce.schedule_retry_count, ce.schedule_next_retry_time,
+        ce.send_by, ce.send_time, ce.send_fail_reason, ce.send_retry_count, ce.confirm_type, ce.confirm_time, ce.withdraw_type,
+        ce.withdraw_reason, ce.withdraw_by, ce.withdraw_time, ce.auto_withdraw_status,
+        ce.org_id, ce.tenant_id
+    </sql>
+
+    <select id="selectDetailHeader" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmDetailRespVo">
+        SELECT c.id, c.confirm_name, c.stat_month, c.include_resign_flag, c.data_deadline,
+               c.create_time, su.real_name AS create_name
+        FROM hr_att_confirm c
+        LEFT JOIN sys_user su ON su.user_id = c.create_by AND su.org_id = c.org_id
+        WHERE c.id = #{reqVo.confirmId} AND c.org_id = #{reqVo.orgId}
+          AND EXISTS (SELECT 1 FROM hr_att_confirm_employee ce
+                      WHERE ce.confirm_id = c.id AND ce.org_id = c.org_id
+                        AND <include refid="visible_confirm_employee"/>)
+    </select>
+
+    <select id="selectVersions" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmVersionRespVo">
+        SELECT s.id AS snapshot_id, s.confirm_employee_id, s.employee_name, s.dept_name, s.send_times,
+               CASE WHEN s.id = ce.current_snapshot_id THEN 1 ELSE 0 END AS current_version,
+               CASE WHEN s.id = ce.current_snapshot_id THEN ce.send_status ELSE 3 END AS send_status,
+               CASE WHEN s.id = ce.current_snapshot_id THEN ce.confirm_status
+                    WHEN cert.id IS NOT NULL THEN 2 ELSE 1 END AS confirm_status,
+               cert.confirm_type, s.create_time AS send_time, cert.confirm_time,
+               cert.id AS cert_id, cert.cert_status,
+               CASE WHEN s.id = ce.current_snapshot_id AND ce.auto_withdraw_status IN (2, 4)
+                    THEN 1 ELSE 0 END AS auto_withdraw_locked,
+               CASE WHEN s.id = ce.current_snapshot_id AND ce.send_status = 3 THEN ce.withdraw_type
+                    WHEN ch.id IS NOT NULL THEN 2
+                    WHEN cert.invalid_by IS NOT NULL THEN 1 ELSE NULL END AS withdraw_type,
+               CASE WHEN s.id = ce.current_snapshot_id AND ce.send_status = 3 THEN ce.withdraw_reason
+                    WHEN ch.id IS NOT NULL THEN 'hr.att.confirm.withdraw.formal_change'
+                    ELSE cert.invalid_reason END AS withdraw_reason,
+               CASE WHEN s.id = ce.current_snapshot_id AND ce.send_status = 3 THEN ce.withdraw_time
+                    ELSE COALESCE(cert.invalid_time, ch.process_time) END AS withdraw_time
+        FROM hr_att_confirm_snapshot s
+        INNER JOIN hr_att_confirm_employee ce ON ce.id = s.confirm_employee_id AND ce.org_id = s.org_id
+        LEFT JOIN hr_att_confirm_cert cert ON cert.snapshot_id = s.id AND cert.org_id = s.org_id
+            AND cert.confirm_employee_id = ce.id AND cert.send_times = s.send_times
+        LEFT JOIN hr_att_confirm_change ch ON ch.id = (
+            SELECT MAX(ac.id) FROM hr_att_confirm_change ac
+            WHERE ac.confirm_employee_id = ce.id AND ac.org_id = ce.org_id
+              AND ac.old_snapshot_id = s.id AND ac.process_status = 3)
+        WHERE ce.confirm_id = #{reqVo.confirmId} AND ce.org_id = #{reqVo.orgId}
+          AND s.confirm_id = ce.confirm_id AND s.send_times &gt; 0
+          AND <include refid="visible_confirm_employee"/>
+        ORDER BY s.create_time DESC, s.id DESC
+    </select>
+
+    <select id="selectRevisions" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmRevisionRespVo">
+        SELECT ri.id, ri.revision_id, ri.confirm_employee_id, ce.employee_name, ri.biz_date,
+               ri.item_code, ri.item_name, ri.old_value, ri.new_value, ri.revision_reason,
+               r.batch_status, r.current_flag, ri.create_time
+        FROM hr_att_confirm_revision_item ri
+        INNER JOIN hr_att_confirm_revision r ON r.id = ri.revision_id AND r.org_id = ri.org_id
+        INNER JOIN hr_att_confirm_employee ce ON ce.id = ri.confirm_employee_id AND ce.org_id = ri.org_id
+            AND ce.confirm_id = r.confirm_id
+        WHERE ce.confirm_id = #{reqVo.confirmId} AND ce.org_id = #{reqVo.orgId}
+          AND <include refid="visible_confirm_employee"/>
+        ORDER BY ri.create_time DESC, ri.id DESC
+    </select>
+
+    <!-- 已完成凭证鉴权，仅取该快照实际使用的修订批次及本人员，不依赖当前批次标记。 -->
+    <select id="selectSnapshotRevisions" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmRevisionRespVo">
+        SELECT ri.id,
+               ri.revision_id,
+               ri.confirm_employee_id,
+               s.employee_name,
+               ri.biz_date,
+               ri.item_code,
+               ri.item_name,
+               ri.old_value,
+               ri.new_value,
+               ri.revision_reason,
+               r.batch_status,
+               r.current_flag,
+               ri.create_time,
+               ri.operator_name
+        FROM hr_att_confirm_snapshot s
+                 INNER JOIN hr_att_confirm_revision r ON r.id = s.revision_id AND r.confirm_id = s.confirm_id AND r.org_id = s.org_id
+                 INNER JOIN hr_att_confirm_revision_item ri ON ri.revision_id = r.id
+            AND ri.confirm_employee_id = s.confirm_employee_id AND ri.org_id = s.org_id
+        WHERE s.id = #{snapshotId}
+          AND s.org_id = #{orgId}
+        ORDER BY ri.biz_date, ri.item_code, ri.id
+    </select>
+
+    <select id="selectPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmPageRespVo">
+        SELECT c.id, c.confirm_name, c.stat_month, c.data_deadline, c.create_time, su.real_name AS create_name,
+               COUNT(ce.id) AS confirm_count,
+               SUM(CASE WHEN ce.send_status = 2 THEN 1 ELSE 0 END) AS sent_count,
+               SUM(CASE WHEN ce.send_status = 3 THEN 1 ELSE 0 END) AS withdrawn_count,
+               SUM(CASE WHEN ce.send_status = 2 AND ce.confirm_status = 1 THEN 1 ELSE 0 END) AS unconfirmed_count,
+               SUM(CASE WHEN ce.confirm_status = 2 THEN 1 ELSE 0 END) AS confirmed_count
+        FROM hr_att_confirm c
+        INNER JOIN hr_att_confirm_employee ce ON ce.confirm_id = c.id AND ce.org_id = c.org_id
+            AND <include refid="visible_confirm_employee"/>
+        LEFT JOIN sys_user su ON su.user_id = c.create_by AND su.org_id = c.org_id
+        WHERE <include refid="confirm_filter"/>
+        GROUP BY c.id, c.confirm_name, c.stat_month, c.data_deadline, c.create_time, su.real_name
+        ORDER BY c.create_time DESC, c.id DESC
+    </select>
+
+    <select id="selectOverview" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmOverviewRespVo">
+        SELECT COUNT(DISTINCT c.id) AS confirm_count,
+               COALESCE(SUM(CASE WHEN ce.send_status = 2 AND ce.confirm_status = 1 THEN 1 ELSE 0 END), 0) AS unconfirmed_count,
+               COALESCE(SUM(CASE WHEN ce.confirm_status = 2 THEN 1 ELSE 0 END), 0) AS confirmed_count,
+               COALESCE(SUM(CASE WHEN ce.send_status = 3 THEN 1 ELSE 0 END), 0) AS withdrawn_count
+        FROM hr_att_confirm c
+        INNER JOIN hr_att_confirm_employee ce ON ce.confirm_id = c.id AND ce.org_id = c.org_id
+            AND <include refid="visible_confirm_employee"/>
+        WHERE <include refid="confirm_filter"/>
+    </select>
+
+    <select id="selectExportPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmPageRespVo">
+        SELECT c.id, c.confirm_name, c.stat_month, c.create_time, su.real_name AS create_name,
+               COUNT(ce.id) AS confirm_count,
+               SUM(CASE WHEN ce.send_status = 2 THEN 1 ELSE 0 END) AS sent_count,
+               SUM(CASE WHEN ce.send_status = 3 THEN 1 ELSE 0 END) AS withdrawn_count,
+               SUM(CASE WHEN ce.send_status = 2 AND ce.confirm_status = 1 THEN 1 ELSE 0 END) AS unconfirmed_count,
+               SUM(CASE WHEN ce.confirm_status = 2 THEN 1 ELSE 0 END) AS confirmed_count
+        FROM hr_att_confirm c
+        INNER JOIN hr_att_confirm_employee ce ON ce.confirm_id = c.id AND ce.org_id = c.org_id
+            AND <include refid="visible_confirm_employee"/>
+        LEFT JOIN sys_user su ON su.user_id = c.create_by AND su.org_id = c.org_id
+        WHERE <include refid="confirm_filter"/>
+          <if test="beforeTime != null">
+              AND (c.create_time &lt; #{beforeTime} OR (c.create_time = #{beforeTime} AND c.id &lt; #{beforeId}))
+          </if>
+        GROUP BY c.id, c.confirm_name, c.stat_month, c.create_time, su.real_name
+        ORDER BY c.create_time DESC, c.id DESC LIMIT #{limit}
+    </select>
+
+    <select id="selectEmployees" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/>
+        FROM hr_att_confirm_employee ce
+        WHERE ce.confirm_id = #{confirmId} AND ce.org_id = #{orgId}
+        AND <include refid="visible_confirm_employee"/>
+        ORDER BY ce.employee_name, ce.user_id
+    </select>
+
+    <select id="selectConfirm" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirm">
+        SELECT id,
+               confirm_name,
+               stat_month,
+               data_deadline,
+               include_resign_flag,
+               remark,
+               create_request_id,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               org_id,
+               tenant_id
+        FROM hr_att_confirm
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+    </select>
+
+    <select id="selectConfirmByRequest" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirm">
+        SELECT id, confirm_name, stat_month, create_request_id, create_by, org_id
+        FROM hr_att_confirm
+        WHERE create_request_id = #{requestId}
+          AND org_id = #{orgId}
+    </select>
+
+    <sql id="candidate_employee_from_where">
+        FROM hr_employee_file_base e
+        LEFT JOIN hr_employee_file_dept_post dp ON dp.employee_id = e.id AND dp.org_id = e.org_id AND dp.is_main = 1
+        LEFT JOIN sys_dept sd ON sd.dept_id = dp.dept_id AND sd.org_id = e.org_id
+        WHERE <include refid="visible_employee"/>
+          AND e.user_id IS NOT NULL
+          AND (#{reqVo.includeResignFlag} = 1 OR EXISTS (SELECT 1 FROM hr_employee_file_job j
+               WHERE j.employee_id = e.id AND j.org_id = e.org_id AND j.employee_status != 3))
+          AND (
+            <if test="reqVo.selectedDeptIds != null and reqVo.selectedDeptIds.size() &gt; 0">
+                EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep WHERE ep.employee_id = e.id AND ep.org_id = e.org_id
+                    AND ep.dept_id IN <foreach collection="reqVo.selectedDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+            </if>
+            <if test="reqVo.selectedDeptIds != null and reqVo.selectedDeptIds.size() &gt; 0 and reqVo.selectedEmployeeIds != null and reqVo.selectedEmployeeIds.size() &gt; 0">OR</if>
+            <if test="reqVo.selectedEmployeeIds != null and reqVo.selectedEmployeeIds.size() &gt; 0">
+                e.id IN <foreach collection="reqVo.selectedEmployeeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </if>
+          )
+    </sql>
+
+    <!-- 先按档案权限校验选人，不能把无考勤数据误判为无权限。 -->
+    <select id="selectScopeEmployeeIds" resultType="java.lang.Long">
+        SELECT DISTINCT e.id
+        <include refid="candidate_employee_from_where"/>
+    </select>
+
+    <!-- 整月存在正式日结果或已通过申请即保留；未来未计算的原生占位行不算有效事实。 -->
+    <sql id="candidate_has_attendance">
+        (
+            EXISTS (SELECT 1 FROM hr_att_day_result r
+                    WHERE r.org_id = e.org_id AND r.user_id = e.user_id
+                      AND r.attendance_date &gt;= STR_TO_DATE(CONCAT(#{reqVo.statMonth}, '-01'), '%Y-%m-%d')
+                      AND r.attendance_date &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{reqVo.statMonth}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+                      AND (r.attendance_date &lt;= DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)
+                           OR r.source != 1 OR r.actual_attendance_flag IS NOT NULL))
+            OR EXISTS (SELECT 1 FROM hr_att_apply a
+                       WHERE a.org_id = e.org_id AND a.user_id = e.user_id
+                         AND a.business_status = 3
+                         AND (
+                             (a.apply_type IN (1, 2, 3, 4)
+                              AND a.start_time &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{reqVo.statMonth}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+                              AND a.end_time &gt; STR_TO_DATE(CONCAT(#{reqVo.statMonth}, '-01'), '%Y-%m-%d')
+                              AND a.end_time &gt; a.start_time)
+                             OR (a.apply_type = 5
+                                 AND a.start_time &gt;= STR_TO_DATE(CONCAT(#{reqVo.statMonth}, '-01'), '%Y-%m-%d')
+                                 AND a.start_time &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{reqVo.statMonth}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH))
+                         ))
+        )
+    </sql>
+
+    <select id="selectCandidateEmployees" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT e.user_id, e.id AS employee_id, e.employee_job_number AS employee_no,
+               e.employee_name, dp.dept_id, sd.dept_name,
+               #{reqVo.statMonth} AS stat_month, #{reqVo.orgId} AS org_id, 1 AS send_status,
+               1 AS confirm_status, 0 AS send_times, 1 AS auto_withdraw_status
+        <include refid="candidate_employee_from_where"/>
+          AND NOT <include refid="com.huake.erp.hr.dao.attendance.HrAttGroupVersionMapper.no_punch_member"/>
+          AND <include refid="candidate_has_attendance"/>
+        GROUP BY e.id, e.user_id, e.employee_job_number, e.employee_name, dp.dept_id, sd.dept_name
+        ORDER BY e.id
+    </select>
+
+    <!-- 调用方必须先按组织和权限确定用户列表；空批次不得放宽到全组织。 -->
+    <sql id="source_user_ids">
+        <choose>
+            <when test="_parameter.containsKey('userIds')">
+                <choose>
+                    <when test="userIds != null and userIds.size() > 0">
+                        <foreach collection="userIds" item="sourceUserId" open="(" separator="," close=")">#{sourceUserId}</foreach>
+                    </when>
+                    <otherwise>(NULL)</otherwise>
+                </choose>
+            </when>
+            <otherwise>(#{userId})</otherwise>
+        </choose>
+    </sql>
+
+    <sql id="selectDaySourcesQuery">
+        SELECT r.id AS day_result_id, r.user_id,
+               r.employee_id,
+               r.employee_no,
+               r.employee_name,
+               r.dept_id,
+               r.dept_name,
+               r.attendance_date        AS biz_date,
+               r.group_version_id AS target_group_version_id, r.shift_version_id, r.calendar_holiday_name AS holiday_name,
+               nodes.punch_nodes_json,
+               r.on1_actual_time,
+               r.off1_actual_time,
+               r.on2_actual_time,
+               r.off2_actual_time,
+               r.on3_actual_time,
+               r.off3_actual_time,
+               r.date_type,
+               r.node_count,
+               r.day_status,
+               r.day_exception_type,
+               r.due_attendance_flag AS due_flag,
+               r.late_count,
+               r.severe_late_count,
+               r.absent_late_count,
+               r.early_leave_count,
+               r.missing_count,
+               r.punch_flag,
+               r.actual_attendance_flag,
+               r.attendance_minutes,
+               r.late_minutes,
+               r.early_minutes,
+               r.leave_minutes,
+               r.out_minutes,
+               r.travel_minutes,
+               r.overtime_minutes,
+               r.source,
+               r.update_time
+        FROM hr_att_day_result r
+        LEFT JOIN (
+            SELECT n.user_id, n.attendance_date,
+                   JSON_ARRAYAGG(JSON_OBJECT('scheduled', DATE_FORMAT(n.scheduled_time, '%Y-%m-%d %H:%i:%s'),
+                                                 'shiftScheduled', DATE_FORMAT(n.shift_scheduled_time, '%Y-%m-%d %H:%i:%s'),
+                                                 'actual', DATE_FORMAT(n.actual_time, '%Y-%m-%d %H:%i:%s'),
+                                                 'direction', n.node_direction, 'scene', n.node_scene, 'result', n.node_result,
+                                                 'exempt', n.exempt_flag)) AS punch_nodes_json
+            FROM hr_att_day_node n
+            WHERE n.org_id = #{orgId}
+              AND n.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+              AND n.attendance_date &gt;= STR_TO_DATE(CONCAT(#{statMonth}, '-01'), '%Y-%m-%d')
+              AND n.attendance_date &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{statMonth}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+              AND n.valid_flag = 1
+            GROUP BY n.user_id, n.attendance_date
+        ) nodes ON nodes.user_id = r.user_id AND nodes.attendance_date = r.attendance_date
+        WHERE r.org_id = #{orgId}
+          AND r.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+          AND r.attendance_date &gt;= STR_TO_DATE(CONCAT(#{statMonth}, '-01'), '%Y-%m-%d')
+          AND r.attendance_date &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{statMonth}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+        ORDER BY r.user_id, r.attendance_date
+    </sql>
+    <select id="selectDaySources" resultMap="confirmDaySourceMap">
+        <include refid="selectDaySourcesQuery"/>
+    </select>
+    <select id="selectBatchDaySources" resultMap="confirmDaySourceMap">
+        <include refid="selectDaySourcesQuery"/>
+    </select>
+
+    <!-- 仅已通过申请；跨日按冻结覆盖分月，无覆盖的单日使用已固化总分钟。 -->
+    <sql id="approved_leave_day_facts">
+        SELECT a.id AS apply_id, c.biz_date, c.minutes, a.tenant_id, a.user_id
+        FROM hr_att_apply a
+        INNER JOIN hr_att_leave_cover c ON c.apply_id = a.id AND c.org_id = a.org_id
+        WHERE a.org_id = #{orgId} AND a.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+          AND a.apply_type = 1 AND a.business_status = 3
+          AND c.biz_date &gt;= #{monthStart} AND c.biz_date &lt; #{monthEnd}
+        UNION ALL
+        SELECT a.id AS apply_id, DATE(a.start_time) AS biz_date, a.duration_minutes AS minutes, a.tenant_id, a.user_id
+        FROM hr_att_apply a
+        WHERE a.org_id = #{orgId} AND a.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+          AND a.apply_type = 1 AND a.business_status = 3
+          AND a.duration_minutes IS NOT NULL
+          AND a.start_time &gt;= #{monthStart} AND a.start_time &lt; #{monthEnd}
+          AND a.end_time &gt; a.start_time
+          AND a.end_time &lt;= DATE_ADD(DATE(a.start_time), INTERVAL 1 DAY)
+          AND NOT EXISTS (SELECT 1 FROM hr_att_leave_cover c
+                          WHERE c.apply_id = a.id AND c.org_id = a.org_id)
+    </sql>
+
+    <!-- 当前成功每日来源的单日请假；新解析优先冻结换算，旧来源只读按同名规则补充，正式申请优先，显式0不补。
+         shortcut: 跨日审批摘要缺少分日数量，待来源提供分日依据后再纳入，不能逐日重复累计整单时长。 -->
+    <sql id="imported_leave_entries">
+        WITH RECURSIVE leave_entries AS (
+            SELECT d.id AS day_result_id, d.user_id, d.org_id, d.tenant_id, d.attendance_date,
+                   CASE WHEN JSON_VALID(JSON_UNQUOTE(JSON_EXTRACT(r.normalized_data_json, '$.sourceStatisticsJson')))
+                        THEN JSON_EXTRACT(JSON_UNQUOTE(JSON_EXTRACT(r.normalized_data_json, '$.sourceStatisticsJson')), '$.leave.entries')
+                        ELSE JSON_ARRAY() END AS entries,
+                   0 AS entry_no,
+                   CASE WHEN JSON_VALID(JSON_UNQUOTE(JSON_EXTRACT(r.normalized_data_json, '$.sourceStatisticsJson')))
+                        THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(
+                            JSON_UNQUOTE(JSON_EXTRACT(r.normalized_data_json, '$.sourceStatisticsJson')), '$.leave._v')) AS SIGNED)
+                        END AS snapshot_version
+            FROM hr_att_day_result d
+            INNER JOIN hr_att_import_row r ON r.org_id = d.org_id AND r.target_id = d.id
+                AND r.batch_id = d.source_batch_id AND r.user_id = d.user_id
+                AND r.business_date = d.attendance_date AND r.result_type = 1
+            INNER JOIN hr_att_import_batch b ON b.id = r.batch_id AND b.org_id = r.org_id
+                AND b.source_type = 1 AND b.attendance_type = 1
+            WHERE d.org_id = #{orgId} AND d.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/> AND d.source = 2
+              AND d.attendance_date &gt;= #{monthStart} AND d.attendance_date &lt; #{monthEnd}
+              AND (d.leave_minutes IS NULL OR d.leave_minutes &gt; 0)
+              AND NOT EXISTS (SELECT 1 FROM hr_att_import_row newer
+                              WHERE newer.org_id = r.org_id AND newer.target_id = r.target_id
+                                AND newer.batch_id = r.batch_id AND newer.result_type = 1 AND newer.id &gt; r.id)
+            UNION ALL
+            SELECT e.day_result_id, e.user_id, e.org_id, e.tenant_id, e.attendance_date,
+                   e.entries, e.entry_no + 1, e.snapshot_version
+            FROM leave_entries e
+            WHERE e.entry_no + 1 &lt; JSON_LENGTH(e.entries)
+        )
+    </sql>
+
+    <sql id="imported_leave_day_facts">
+        SELECT CONCAT('import:', q.day_result_id, ':', q.entry_no + 1) AS fact_key, q.tenant_id, q.user_id,
+               q.attendance_date AS biz_date,
+               CASE WHEN q.snapshot_version = 1 THEN q.leave_type_id ELSE t.id END AS leave_type_id,
+               q.leave_name AS leave_type_name,
+               CASE WHEN q.snapshot_version = 1 THEN q.unit_minutes
+                    ELSE CAST(t.unit_hours * 60 AS SIGNED) END AS unit_minutes,
+               CASE WHEN q.snapshot_version = 1 THEN q.minutes
+                    ELSE CAST(ROUND(q.amount * CASE q.unit WHEN 3 THEN t.unit_hours * 60
+                                                         WHEN 2 THEN 60 ELSE 1 END) AS SIGNED) END AS minutes
+        FROM (
+            SELECT e.day_result_id, e.user_id, e.org_id, e.tenant_id, e.attendance_date, e.entry_no,
+                   JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].name'))) AS leave_name,
+                   JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].start'))) AS start_text,
+                   JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].end'))) AS end_text,
+                   CAST(JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].duration.value'))) AS DECIMAL(12, 4)) AS amount,
+                   CAST(JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].duration.unit'))) AS SIGNED) AS unit,
+                   CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].leaveTypeId'))), 'null') AS SIGNED) AS leave_type_id,
+                   CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].unitMinutes'))), 'null') AS SIGNED) AS unit_minutes,
+                   CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.entries, CONCAT('$[', e.entry_no, '].duration.minutes'))), 'null') AS SIGNED) AS minutes,
+                   e.snapshot_version
+            FROM leave_entries e
+            WHERE e.entry_no &lt; JSON_LENGTH(e.entries)
+        ) q
+        LEFT JOIN hr_att_leave_type t ON t.org_id = q.org_id AND q.snapshot_version IS NULL
+            AND t.leave_name = (CONVERT(q.leave_name USING utf8mb4) COLLATE utf8mb4_0900_ai_ci)
+        WHERE q.amount &gt; 0 AND q.unit IN (1, 2, 3)
+          AND ((q.snapshot_version = 1 AND q.minutes IS NOT NULL AND q.leave_type_id IS NOT NULL AND q.unit_minutes &gt; 0)
+               OR (q.snapshot_version IS NULL AND t.unit_hours &gt; 0))
+          AND SUBSTRING_INDEX(q.start_text, ' ', 1) IN
+              (DATE_FORMAT(q.attendance_date, '%m-%d'), DATE_FORMAT(q.attendance_date, '%Y-%m-%d'))
+          AND SUBSTRING_INDEX(q.end_text, ' ', 1) IN
+              (DATE_FORMAT(q.attendance_date, '%m-%d'), DATE_FORMAT(q.attendance_date, '%Y-%m-%d'))
+          AND TIMESTAMP(q.attendance_date, SUBSTRING_INDEX(q.end_text, ' ', -1))
+              &gt; TIMESTAMP(q.attendance_date, SUBSTRING_INDEX(q.start_text, ' ', -1))
+          AND NOT EXISTS (SELECT 1 FROM hr_att_apply a
+                          INNER JOIN hr_att_leave l ON l.apply_id = a.id AND l.org_id = a.org_id
+                          WHERE a.org_id = q.org_id AND a.user_id = q.user_id
+                            AND a.apply_type = 1 AND a.business_status = 3
+                            AND (l.leave_type_id = CASE WHEN q.snapshot_version = 1 THEN q.leave_type_id ELSE t.id END
+                                 OR (l.leave_type_id IS NULL AND l.leave_type_name = q.leave_name))
+                            AND (a.duration_minutes IS NOT NULL OR EXISTS (
+                                SELECT 1 FROM hr_att_leave_cover c WHERE c.org_id = a.org_id AND c.apply_id = a.id))
+                            AND a.start_time &lt; TIMESTAMP(q.attendance_date, SUBSTRING_INDEX(q.end_text, ' ', -1))
+                            AND a.end_time &gt; TIMESTAMP(q.attendance_date, SUBSTRING_INDEX(q.start_text, ' ', -1)))
+    </sql>
+
+    <!-- 逐日分钟、类型明细及哈希共用同一事实，避免导入摘要与申请重复累计。
+         跨 Mapper 复用时，嵌套 include 使用完整命名空间，避免按调用方解析。 -->
+    <sql id="confirm_leave_day_facts">
+        SELECT CONCAT('apply:', f.apply_id) AS fact_key, f.tenant_id, f.user_id, f.biz_date, f.minutes,
+               COALESCE(l.leave_type_id, t.id) AS leave_type_id, l.leave_type_name, l.unit_minutes
+        FROM (<include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.approved_leave_day_facts"/>) f
+        INNER JOIN hr_att_leave l ON l.apply_id = f.apply_id AND l.org_id = #{orgId}
+        LEFT JOIN hr_att_leave_type t ON t.org_id = l.org_id AND l.leave_type_id IS NULL
+            AND t.leave_name = l.leave_type_name
+        UNION ALL
+        SELECT i.fact_key, i.tenant_id, i.user_id, i.biz_date, i.minutes, i.leave_type_id, i.leave_type_name, i.unit_minutes
+        FROM (<include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.imported_leave_day_facts"/>) i
+    </sql>
+
+    <sql id="selectLeaveDayMinutesQuery">
+        <include refid="imported_leave_entries"/>
+        SELECT f.user_id, f.biz_date, SUM(f.minutes) AS leave_minutes
+        FROM (SELECT a.user_id, a.biz_date, a.minutes FROM (<include refid="approved_leave_day_facts"/>) a
+              UNION ALL
+              SELECT i.user_id, i.biz_date, i.minutes FROM (<include refid="imported_leave_day_facts"/>) i) f
+        GROUP BY f.user_id, f.biz_date
+        ORDER BY f.user_id, f.biz_date
+    </sql>
+    <select id="selectLeaveDayMinutes" resultMap="confirmDaySourceMap">
+        <include refid="selectLeaveDayMinutesQuery"/>
+    </select>
+    <select id="selectBatchLeaveDayMinutes" resultMap="confirmDaySourceMap">
+        <include refid="selectLeaveDayMinutesQuery"/>
+    </select>
+
+    <sql id="selectApplicationSourcesQuery">
+        SELECT a.user_id, a.bill_code, a.apply_type, a.start_time, a.end_time, a.duration_minutes,
+               o.valid_minutes, o.settlement_snapshot
+        FROM hr_att_apply a
+        LEFT JOIN hr_att_overtime o ON o.apply_id = a.id AND o.org_id = a.org_id AND a.apply_type = 4
+        WHERE a.org_id = #{orgId} AND a.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+          AND a.business_status = 3
+          AND (a.apply_type IN (2, 4)
+            OR (a.apply_type = 1
+              AND a.end_time &gt; DATE_ADD(DATE(a.start_time), INTERVAL 1 DAY)
+              AND NOT EXISTS (SELECT 1 FROM hr_att_leave_cover c
+                              WHERE c.apply_id = a.id AND c.org_id = a.org_id)))
+          AND a.start_time &lt; #{monthEnd} AND a.end_time &gt; #{monthStart}
+        ORDER BY a.user_id, a.start_time, a.id
+    </sql>
+    <select id="selectApplicationSources" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmApplicationSourceDto">
+        <include refid="selectApplicationSourcesQuery"/>
+    </select>
+    <select id="selectBatchApplicationSources" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmApplicationSourceDto">
+        <include refid="selectApplicationSourcesQuery"/>
+    </select>
+
+    <select id="selectApplyFacts" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmFactsDto">
+        <include refid="imported_leave_entries"/>
+        SELECT COALESCE(SUM(CASE WHEN apply_type = 1 THEN 1 ELSE 0 END), 0)
+                   + (SELECT COUNT(DISTINCT i.fact_key) FROM (<include refid="imported_leave_day_facts"/>) i) AS leave_apply_count,
+               COALESCE(SUM(CASE WHEN apply_type = 2 THEN 1 ELSE 0 END), 0) AS out_apply_count,
+               COALESCE(SUM(CASE WHEN apply_type = 3 THEN 1 ELSE 0 END), 0) AS travel_apply_count,
+               COALESCE(SUM(CASE WHEN apply_type = 4 THEN 1 ELSE 0 END), 0) AS overtime_apply_count,
+               COALESCE(SUM(CASE WHEN apply_type = 5 THEN 1 ELSE 0 END), 0) AS patch_count
+        FROM hr_att_apply a
+        WHERE a.org_id = #{orgId}
+          AND a.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+          AND a.business_status = 3
+          AND a.start_time &lt; #{monthEnd}
+          AND ((a.apply_type = 5 AND a.start_time &gt;= #{monthStart})
+            OR (a.apply_type != 5 AND a.end_time &gt; #{monthStart}))
+    </select>
+
+    <select id="selectFieldPunchCount" resultType="int">
+        SELECT COUNT(1)
+        FROM hr_att_punch_event p
+        WHERE p.org_id = #{orgId}
+          AND p.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+          AND DATE_FORMAT(p.attendance_date, '%Y-%m') = #{statMonth}
+          AND p.method = 5
+          AND p.valid_status = 1
+          AND p.count_result_flag = 1
+    </select>
+
+    <sql id="selectTravelSegmentsQuery">
+        SELECT a.user_id, s.start_date, s.start_half, s.end_date, s.end_half
+        FROM hr_att_apply a
+                 INNER JOIN hr_att_travel_segment s ON s.apply_id = a.id AND s.org_id = a.org_id
+        WHERE a.org_id = #{orgId}
+          AND a.user_id IN <include refid="com.huake.erp.hr.dao.attendance.HrAttConfirmMapper.source_user_ids"/>
+          AND a.apply_type = 3
+          AND a.business_status = 3
+          AND s.start_date &lt; #{monthEnd}
+          AND s.end_date &gt;= #{monthStart}
+        ORDER BY a.user_id, s.start_date, s.start_half, s.id
+    </sql>
+    <select id="selectTravelSegments" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmTravelSegmentDto">
+        <include refid="selectTravelSegmentsQuery"/>
+    </select>
+    <select id="selectBatchTravelSegments" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmTravelSegmentDto">
+        <include refid="selectTravelSegmentsQuery"/>
+    </select>
+
+    <sql id="selectLeaveFactsQuery">
+        <include refid="imported_leave_entries"/>
+        SELECT f.user_id, f.leave_type_id,
+               MAX(f.leave_type_name) AS leave_type_name,
+               MAX(f.unit_minutes) AS unit_minutes,
+               COUNT(DISTINCT f.fact_key) AS apply_count,
+               COALESCE(SUM(f.minutes), 0) AS leave_minutes
+        FROM (<include refid="confirm_leave_day_facts"/>) f
+        WHERE f.leave_type_id IS NOT NULL AND f.unit_minutes &gt; 0
+        GROUP BY f.user_id, f.leave_type_id, CASE WHEN f.leave_type_id IS NULL THEN f.leave_type_name END
+        ORDER BY f.user_id, f.leave_type_id
+    </sql>
+    <select id="selectLeaveFacts" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmLeaveFactDto">
+        <include refid="selectLeaveFactsQuery"/>
+    </select>
+    <select id="selectBatchLeaveFacts" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmLeaveFactDto">
+        <include refid="selectLeaveFactsQuery"/>
+    </select>
+
+    <!-- 每批一次读取申请次数、导入请假次数和外勤次数，先按用户聚合避免连接放大。 -->
+    <select id="selectBatchApplyFacts" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmFactsDto">
+        <include refid="imported_leave_entries"/>,
+        <!-- CTE透出租户列供既有租户拦截器改写，不手写租户筛选。 -->
+        app_counts AS (
+            SELECT a.tenant_id, a.user_id,
+                   SUM(CASE WHEN a.apply_type = 1 THEN 1 ELSE 0 END) AS leave_count,
+                   SUM(CASE WHEN a.apply_type = 2 THEN 1 ELSE 0 END) AS out_count,
+                   SUM(CASE WHEN a.apply_type = 3 THEN 1 ELSE 0 END) AS travel_count,
+                   SUM(CASE WHEN a.apply_type = 4 THEN 1 ELSE 0 END) AS overtime_count,
+                   SUM(CASE WHEN a.apply_type = 5 THEN 1 ELSE 0 END) AS patch_count
+            FROM hr_att_apply a
+            WHERE a.org_id = #{orgId} AND a.user_id IN <include refid="source_user_ids"/>
+              AND a.business_status = 3 AND a.start_time &lt; #{monthEnd}
+              AND ((a.apply_type = 5 AND a.start_time &gt;= #{monthStart})
+                   OR (a.apply_type != 5 AND a.end_time &gt; #{monthStart}))
+            GROUP BY a.tenant_id, a.user_id
+        ), imported_counts AS (
+            SELECT i.tenant_id, i.user_id, COUNT(DISTINCT i.fact_key) AS amount
+            FROM (<include refid="imported_leave_day_facts"/>) i GROUP BY i.tenant_id, i.user_id
+        ), punch_counts AS (
+            SELECT p.tenant_id, p.user_id, COUNT(*) AS amount FROM hr_att_punch_event p
+            WHERE p.org_id = #{orgId} AND p.user_id IN <include refid="source_user_ids"/>
+              AND p.attendance_date &gt;= #{monthStart} AND p.attendance_date &lt; #{monthEnd}
+              AND p.method = 5 AND p.valid_status = 1 AND p.count_result_flag = 1
+            GROUP BY p.tenant_id, p.user_id
+        )
+        SELECT u.user_id, COALESCE(a.leave_count, 0) + COALESCE(i.amount, 0) AS leave_apply_count,
+               COALESCE(a.out_count, 0) AS out_apply_count, COALESCE(a.travel_count, 0) AS travel_apply_count,
+               COALESCE(a.overtime_count, 0) AS overtime_apply_count, COALESCE(a.patch_count, 0) AS patch_count,
+               COALESCE(p.amount, 0) AS field_punch_count
+        FROM (SELECT DISTINCT e.tenant_id, e.user_id FROM hr_employee_file_base e
+              WHERE e.org_id = #{orgId} AND e.user_id IN <include refid="source_user_ids"/>) u
+        LEFT JOIN app_counts a ON a.user_id = u.user_id
+        LEFT JOIN imported_counts i ON i.user_id = u.user_id
+        LEFT JOIN punch_counts p ON p.user_id = u.user_id
+        ORDER BY u.user_id
+    </select>
+
+    <insert id="insertSnapshotLeave">
+        INSERT INTO hr_att_confirm_snapshot_leave
+        (id, snapshot_id, leave_type_id, leave_type_key, leave_type_name, unit_minutes,
+         apply_count, leave_minutes, create_time, org_id, tenant_id)
+        VALUES (#{id}, #{snapshotId}, #{fact.leaveTypeId}, #{fact.leaveTypeId}, #{fact.leaveTypeName},
+                #{fact.unitMinutes}, #{fact.applyCount}, #{fact.leaveMinutes}, NOW(), #{orgId}, #{tenantId})
+    </insert>
+
+    <select id="selectSnapshotLeaves" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmLeaveFactDto">
+        SELECT leave_type_id, leave_type_name, unit_minutes, apply_count, leave_minutes
+        FROM hr_att_confirm_snapshot_leave
+        WHERE snapshot_id = #{snapshotId}
+          AND org_id = #{orgId}
+        ORDER BY leave_type_id
+    </select>
+
+    <insert id="insertRevision">
+        INSERT INTO hr_att_confirm_revision (id, confirm_id, batch_no, file_name, file_size,
+                                             total_count, success_count, fail_count, batch_status, current_flag, create_by, create_time,
+                                             update_by, update_time, org_id, tenant_id)
+        VALUES (#{id}, #{confirmId}, #{batchNo}, #{fileName}, #{fileSize},
+                #{count}, #{count}, 0, 3, 1, #{operatorId}, NOW(), #{operatorId}, NOW(), #{orgId}, #{tenantId})
+    </insert>
+
+    <insert id="insertRevisionItem">
+        INSERT INTO hr_att_confirm_revision_item (id, revision_id, confirm_employee_id, user_id, employee_id,
+                                                  biz_date, item_code, item_name, old_value, new_value, revision_reason, operator_name, create_time, org_id, tenant_id)
+        VALUES (#{id}, #{revisionId}, #{confirmEmployeeId}, #{userId}, #{employeeId},
+                #{item.bizDate}, #{item.itemCode}, #{item.itemCode}, #{item.oldValue}, #{item.newValue},
+                #{item.reason}, (SELECT u.real_name
+                                 FROM sys_user u
+                                          INNER JOIN hr_att_confirm_revision r ON r.create_by = u.user_id AND r.org_id = u.org_id
+                                 WHERE r.id = #{revisionId}
+                                   AND r.org_id = #{orgId} LIMIT 1), NOW(), #{orgId}, #{tenantId})
+    </insert>
+
+    <update id="updateDraftDayField">
+        UPDATE hr_att_confirm_snapshot_day SET
+        <choose>
+            <when test="item.itemCode == 'attendance_minutes'">attendance_minutes = #{item.newValue}</when>
+            <when test="item.itemCode == 'late_minutes'">
+                late_count = CASE WHEN #{item.newValue} &gt; 0
+                    AND COALESCE(late_count, 0) + COALESCE(severe_late_count, 0) + COALESCE(absent_late_count, 0) = 0
+                    THEN 1 ELSE late_count END,
+                late_minutes = #{item.newValue}
+            </when>
+            <when test="item.itemCode == 'early_minutes'">
+                early_leave_count = CASE WHEN #{item.newValue} &gt; 0 AND COALESCE(early_leave_count, 0) = 0
+                    THEN 1 ELSE early_leave_count END,
+                early_minutes = #{item.newValue}
+            </when>
+            <when test="item.itemCode == 'leave_minutes'">leave_minutes = #{item.newValue}</when>
+            <when test="item.itemCode == 'out_minutes'">out_minutes = #{item.newValue}</when>
+            <when test="item.itemCode == 'overtime_minutes'">overtime_minutes = #{item.newValue}</when>
+        </choose>
+        WHERE snapshot_id = #{snapshotId} AND org_id = #{orgId} AND biz_date = #{item.bizDate}
+        AND COALESCE(<choose>
+            <when test="item.itemCode == 'attendance_minutes'">attendance_minutes</when>
+            <when test="item.itemCode == 'late_minutes'">late_minutes</when>
+            <when test="item.itemCode == 'early_minutes'">early_minutes</when>
+            <when test="item.itemCode == 'leave_minutes'">leave_minutes</when>
+            <when test="item.itemCode == 'out_minutes'">out_minutes</when>
+            <when test="item.itemCode == 'overtime_minutes'">overtime_minutes</when>
+        </choose>, 0) = #{item.oldValue}
+    </update>
+
+    <!-- 每个新建底稿在创建事务中汇总一次，重试创建由create_request_id直接复用原单。 -->
+    <update id="updateRevisedDraftSummary">
+        UPDATE hr_att_confirm_snapshot s
+        INNER JOIN (
+            SELECT snapshot_id,
+                   <choose>
+                       <when test="attendedDates != null and attendedDates.size() &gt; 0">
+                           SUM(CASE WHEN biz_date IN
+                               <foreach collection="attendedDates" item="day" open="(" separator="," close=")">
+                                   #{day,jdbcType=DATE}
+                               </foreach>
+                               THEN attendance_minutes ELSE 0 END)
+                       </when>
+                       <otherwise>0</otherwise>
+                   </choose> AS attend_minutes,
+                   SUM(out_minutes) AS out_minutes, SUM(overtime_minutes) AS overtime_minutes,
+                   SUM(late_count) AS late_count, SUM(early_leave_count) AS early_leave_count
+            FROM hr_att_confirm_snapshot_day
+            WHERE snapshot_id = #{snapshotId} AND org_id = #{orgId}
+            GROUP BY snapshot_id
+        ) d ON d.snapshot_id = s.id
+        SET s.attend_minutes = d.attend_minutes,
+            s.avg_work_minutes = CASE WHEN s.actual_attend_days = 0 THEN 0
+                                     ELSE ROUND(d.attend_minutes / s.actual_attend_days) END,
+            s.out_minutes = d.out_minutes, s.overtime_minutes = d.overtime_minutes,
+            s.late_count = d.late_count, s.early_leave_count = d.early_leave_count,
+            s.leave_apply_count = s.leave_apply_count + #{addedLeaveCount},
+            s.out_apply_count = s.out_apply_count + #{addedOutCount},
+            s.snapshot_type = 2, s.revision_id = #{revisionId}
+        WHERE s.id = #{snapshotId} AND s.org_id = #{orgId} AND s.send_times = 0
+    </update>
+
+    <update id="updateDraftContentHash">
+        UPDATE hr_att_confirm_snapshot
+        SET content_hash = #{hash},
+            update_time  = NOW()
+        WHERE id = #{snapshotId}
+          AND org_id = #{orgId}
+          AND send_times = 0
+    </update>
+
+    <select id="selectEmployee" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.id = #{id} AND ce.org_id = #{orgId} AND <include refid="visible_confirm_employee"/>
+    </select>
+
+    <select id="selectAppEmployee" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.id = #{id} AND ce.org_id = #{orgId} AND ce.user_id = #{userId}
+    </select>
+
+    <select id="selectAppEmployeeForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.id = #{id} AND ce.org_id = #{orgId} AND ce.user_id = #{userId} FOR UPDATE
+    </select>
+
+    <select id="selectPendingOrgs" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmOrgDto">
+        SELECT tenant_id, org_id
+        FROM hr_att_confirm_employee
+        WHERE send_status = 2
+          AND confirm_status = 1
+          AND auto_withdraw_status = 1
+          AND auto_confirm_flag = 1
+          AND plan_auto_confirm_time &lt;= NOW()
+        UNION
+        SELECT tenant_id, org_id
+        FROM hr_att_confirm_employee
+        WHERE (send_status = 2 AND auto_withdraw_status = 1
+            AND ((schedule_flag = 1 AND schedule_sync_status IN (2, 4) AND schedule_retry_count &lt; 20
+                AND (schedule_next_retry_time IS NULL OR schedule_next_retry_time &lt;= NOW()))
+                OR (message_sync_status IN (2, 4) AND message_batch_id IS NULL)
+                OR (confirm_status = 2 AND schedule_id IS NOT NULL AND schedule_sync_status = 3
+                    AND schedule_retry_count &lt; 20 AND (schedule_next_retry_time IS NULL OR schedule_next_retry_time &lt;= NOW()))))
+           OR (send_status = 3 AND schedule_id IS NOT NULL AND schedule_retry_count &lt; 20
+                AND (schedule_next_retry_time IS NULL OR schedule_next_retry_time &lt;= NOW()))
+        UNION
+        SELECT tenant_id, org_id
+        FROM hr_att_confirm_change
+        WHERE process_status = 1 OR (process_status = 4 AND retry_count &lt; 20
+              AND (next_retry_time IS NULL OR next_retry_time &lt;= NOW()))
+        UNION
+        SELECT tenant_id, org_id FROM hr_att_confirm_message_task
+        WHERE status = 1 OR (retry_count &lt; 20 AND
+            ((status = 4 AND (next_retry_time IS NULL OR next_retry_time &lt;= NOW()))
+              OR (status = 2 AND lease_expire_time &lt;= NOW())))
+    </select>
+
+    <select id="selectAutoDueEmployees" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.org_id = #{orgId} AND ce.send_status = 2 AND ce.confirm_status = 1 AND ce.auto_withdraw_status = 1
+          AND ce.auto_confirm_flag = 1 AND ce.plan_auto_confirm_time &lt;= NOW()
+        ORDER BY ce.plan_auto_confirm_time, ce.id LIMIT #{limit}
+    </select>
+
+    <select id="selectPendingLinks" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.org_id = #{orgId} AND ce.send_status = 2 AND ce.auto_withdraw_status = 1
+        <choose>
+            <when test="retry">
+                AND ce.schedule_flag = 1 AND ce.schedule_sync_status = 4 AND ce.schedule_id IS NULL
+                AND ce.schedule_retry_count &lt; 20
+                AND (ce.schedule_next_retry_time IS NULL OR ce.schedule_next_retry_time &lt;= NOW())
+            </when>
+            <otherwise>
+                AND ((ce.schedule_flag = 1 AND ce.schedule_sync_status = 2 AND ce.schedule_id IS NULL)
+                     OR (ce.message_sync_status IN (2, 4) AND ce.message_batch_id IS NULL))
+            </otherwise>
+        </choose>
+        ORDER BY ce.send_time, ce.id LIMIT #{limit}
+    </select>
+
+    <select id="selectLinkEmployee" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.id = #{id} AND ce.org_id = #{orgId}
+    </select>
+
+    <update id="updateScheduleLink">
+        UPDATE hr_att_confirm_employee
+        SET schedule_retry_count = 0, schedule_next_retry_time = NULL,
+            schedule_id          = #{scheduleId},
+            schedule_sync_status = 3,
+            schedule_fail_reason = NULL,
+            update_time          = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND current_snapshot_id = #{snapshotId}
+          AND schedule_id IS NULL
+          AND schedule_sync_status IN (2, 4)
+    </update>
+
+    <update id="failScheduleLink">
+        UPDATE hr_att_confirm_employee
+        SET schedule_sync_status = 4, schedule_fail_reason = #{reason},
+            schedule_next_retry_time = DATE_ADD(NOW(), INTERVAL LEAST(360, POW(2, LEAST(schedule_retry_count + 1, 9))) MINUTE),
+            schedule_retry_count = schedule_retry_count + 1, update_time = NOW()
+        WHERE id = #{id} AND org_id = #{orgId} AND send_status = 2
+          AND current_snapshot_id = #{snapshotId} AND schedule_sync_status IN (2, 4)
+      AND schedule_retry_count &lt; 20
+    </update>
+
+
+
+    <select id="selectAutoEmployeeForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.id = #{id} AND ce.org_id = #{orgId} FOR UPDATE
+    </select>
+
+    <update id="updateAutoConfirm">
+        UPDATE hr_att_confirm_employee
+        SET confirm_status = 2,
+            confirm_type   = 2,
+            confirm_time   = NOW(),
+            update_time    = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND confirm_status = 1
+          AND auto_withdraw_status = 1
+          AND auto_confirm_flag = 1
+          AND send_times = #{sendTimes}
+          AND current_snapshot_id = #{snapshotId}
+          AND plan_auto_confirm_time &lt;= NOW()
+    </update>
+
+    <select id="selectEmployeeForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.id = #{id} AND ce.org_id = #{orgId} AND <include refid="visible_confirm_employee"/> FOR UPDATE
+    </select>
+
+    <select id="selectSnapshot" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmSnapshot">
+        SELECT hash_version, export_evidence_hash,
+               export_evidence_version,
+               org_name,
+               confirm_name,
+               data_deadline,
+               plan_auto_confirm_time,
+               id,
+               confirm_id,
+               confirm_employee_id,
+               user_id,
+               employee_id,
+               employee_no,
+               employee_name,
+               dept_id,
+               dept_name,
+               stat_month,
+               send_times,
+               snapshot_type,
+               revision_id,
+               evidence_hash,
+               need_attend_days,
+               actual_attend_days,
+               avg_work_minutes,
+               attend_minutes,
+               rest_days,
+               punch_days,
+               normal_days,
+               abnormal_days,
+               full_leave_days,
+               no_need_days,
+               late_count,
+               severe_late_count,
+               absent_late_count,
+               early_leave_count,
+               missing_count,
+               field_punch_count,
+               patch_count,
+               out_minutes,
+               travel_half_days,
+               overtime_minutes,
+               leave_apply_count,
+               out_apply_count,
+               travel_apply_count,
+               overtime_apply_count,
+               content_hash,
+               source_content_hash,
+               data_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               org_id,
+               tenant_id
+        FROM hr_att_confirm_snapshot
+        WHERE confirm_employee_id = #{confirmEmployeeId}
+          AND send_times = #{sendTimes}
+          AND org_id = #{orgId}
+    </select>
+
+    <select id="selectSnapshotById" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmSnapshot">
+        SELECT hash_version, export_evidence_hash,
+               export_evidence_version,
+               org_name,
+               confirm_name,
+               data_deadline,
+               plan_auto_confirm_time,
+               id,
+               confirm_id,
+               confirm_employee_id,
+               user_id,
+               employee_id,
+               employee_no,
+               employee_name,
+               dept_id,
+               dept_name,
+               stat_month,
+               send_times,
+               snapshot_type,
+               revision_id,
+               evidence_hash,
+               need_attend_days,
+               actual_attend_days,
+               avg_work_minutes,
+               attend_minutes,
+               rest_days,
+               punch_days,
+               normal_days,
+               abnormal_days,
+               full_leave_days,
+               no_need_days,
+               late_count,
+               severe_late_count,
+               absent_late_count,
+               early_leave_count,
+               missing_count,
+               field_punch_count,
+               patch_count,
+               out_minutes,
+               travel_half_days,
+               overtime_minutes,
+               leave_apply_count,
+               out_apply_count,
+               travel_apply_count,
+               overtime_apply_count,
+               content_hash,
+               source_content_hash,
+               data_time,
+               create_time,
+               org_id,
+               tenant_id
+        FROM hr_att_confirm_snapshot
+        WHERE id = #{snapshotId}
+          AND org_id = #{orgId}
+    </select>
+
+    <select id="selectSnapshotDays" resultMap="confirmSnapshotDayMap">
+        SELECT id,
+               snapshot_id,
+               biz_date,
+               date_type,
+               day_status,
+               day_exception_type,
+               node_count,
+               late_count,
+               severe_late_count,
+               absent_late_count,
+               early_leave_count,
+               missing_count,
+               attendance_minutes,
+               late_minutes,
+               early_minutes,
+               leave_minutes,
+               out_minutes,
+               travel_minutes,
+               overtime_minutes,
+               source,
+               shift_name,
+               punch_nodes_json,
+               shift_scheduled_text,
+               holiday_name,
+               travel_half_days,
+               on1_actual_time,
+               off1_actual_time,
+               on2_actual_time,
+               off2_actual_time,
+               on3_actual_time,
+               off3_actual_time,
+               create_time,
+               org_id,
+               tenant_id
+        FROM hr_att_confirm_snapshot_day
+        WHERE snapshot_id = #{snapshotId}
+          AND org_id = #{orgId}
+        ORDER BY biz_date
+    </select>
+
+    <!-- 仅为既有空班次凭证补展示：来源仍为原批次、未晚于快照数据时间且打卡投影一致，不读后续覆盖来源。 -->
+    <select id="selectImportedSnapshotShifts" resultMap="confirmSnapshotDayMap">
+        SELECT d.biz_date,
+               NULLIF(NULLIF(TRIM(JSON_UNQUOTE(JSON_EXTRACT(ir.original_data_json, '$.shiftText'))), ''), 'null') AS shift_name
+        FROM hr_att_confirm_snapshot s
+        INNER JOIN hr_att_confirm_snapshot_day d ON d.snapshot_id = s.id AND d.org_id = s.org_id
+        INNER JOIN hr_att_day_result r ON r.org_id = s.org_id AND r.user_id = s.user_id AND r.attendance_date = d.biz_date
+            AND r.source = d.source AND r.update_time &lt;= s.data_time
+            AND r.node_count &lt;=&gt; d.node_count
+            AND r.on1_actual_time &lt;=&gt; d.on1_actual_time AND r.off1_actual_time &lt;=&gt; d.off1_actual_time
+            AND r.on2_actual_time &lt;=&gt; d.on2_actual_time AND r.off2_actual_time &lt;=&gt; d.off2_actual_time
+            AND r.on3_actual_time &lt;=&gt; d.on3_actual_time AND r.off3_actual_time &lt;=&gt; d.off3_actual_time
+        INNER JOIN hr_att_import_row ir ON ir.org_id = r.org_id AND ir.batch_id = r.source_batch_id
+            AND ir.target_id = r.id AND ir.user_id = r.user_id AND ir.business_date = r.attendance_date
+            AND ir.result_type = 1 AND ir.processed_time &lt;= s.data_time
+        WHERE s.id = #{snapshotId} AND s.org_id = #{orgId} AND d.source = 2
+          AND (d.shift_name IS NULL OR TRIM(d.shift_name) = '')
+        ORDER BY d.biz_date, ir.processed_time DESC, ir.id DESC
+    </select>
+
+    <delete id="deleteDraftDays">
+        DELETE
+        FROM hr_att_confirm_snapshot_day
+        WHERE snapshot_id = #{snapshotId}
+          AND org_id = #{orgId}
+    </delete>
+
+    <delete id="deleteDraftLeaves">
+        DELETE
+        FROM hr_att_confirm_snapshot_leave
+        WHERE snapshot_id = #{snapshotId}
+          AND org_id = #{orgId}
+    </delete>
+
+    <delete id="deleteDraft">
+        DELETE
+        FROM hr_att_confirm_snapshot
+        WHERE confirm_employee_id = #{confirmEmployeeId}
+          AND send_times = 0
+          AND org_id = #{orgId}
+    </delete>
+
+    <select id="selectAppPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmAppPageRespVo">
+        SELECT ce.id AS confirm_employee_id,
+               c.id  AS confirm_id,
+               c.confirm_name,
+               ce.stat_month,
+               ce.send_status,
+               ce.confirm_status,
+               ce.send_times,
+               ce.send_time,
+               ce.confirm_time,
+               ce.auto_withdraw_status,
+               ce.current_snapshot_id
+        FROM hr_att_confirm_employee ce
+                 INNER JOIN hr_att_confirm c ON c.id = ce.confirm_id AND c.org_id = ce.org_id
+        WHERE ce.org_id = #{orgId}
+          AND ce.user_id = #{userId}
+          AND ce.send_status IN (2, 3)
+        ORDER BY ce.send_time DESC, ce.id DESC
+    </select>
+
+    <select id="selectCert" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmCertRespVo">
+        SELECT id,
+               confirm_employee_id,
+               snapshot_id,
+               stat_month,
+               send_times,
+               confirm_type,
+               signature_flag,
+               signature_version,
+               signature_path,
+               plan_auto_confirm_time,
+               confirm_time,
+               cert_status,
+               invalid_reason
+        FROM hr_att_confirm_cert
+        WHERE confirm_employee_id = #{confirmEmployeeId}
+          AND send_times = #{sendTimes}
+          AND org_id = #{orgId}
+    </select>
+
+    <sql id="my_confirm_keyword_filter">
+        <if test="keyword != null and keyword != ''">
+            AND (c.confirm_name LIKE CONCAT('%', #{keyword}, '%')
+                OR c.stat_month LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 本人列表仅展示有效凭证和当前已发送无凭证记录；撤回版本在两个分支均排除。 -->
+    <select id="selectMyCerts" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmCertRespVo">
+        SELECT <include refid="admin_cert_columns"/>,
+               2 AS send_status,
+               2 AS confirm_status, NULL AS plan_send_time, s.create_time AS send_time
+        FROM hr_att_confirm_cert cert
+        INNER JOIN hr_att_confirm c ON c.id = cert.confirm_id AND c.org_id = cert.org_id
+        LEFT JOIN hr_att_confirm_snapshot s ON s.id = cert.snapshot_id AND s.org_id = cert.org_id
+            AND s.confirm_id = cert.confirm_id AND s.confirm_employee_id = cert.confirm_employee_id
+            AND s.user_id = cert.user_id AND s.send_times = cert.send_times
+        WHERE cert.user_id = #{userId}
+          AND cert.org_id = #{orgId}
+          AND cert.cert_status = 1
+        <include refid="my_confirm_keyword_filter"/>
+        UNION ALL
+        SELECT NULL AS id, ce.id AS confirm_employee_id, ce.current_snapshot_id AS snapshot_id,
+               ce.stat_month, ce.send_times AS send_times,
+               NULL AS cert_no, NULL AS signature_path, NULL AS signature_md5, NULL AS signature_saved_time,
+               NULL AS withdraw_type, NULL AS invalid_source, ce.confirm_type, ce.signature_flag,
+               NULL AS signature_version, ce.plan_auto_confirm_time, ce.confirm_time,
+               NULL AS cert_status, NULL AS invalid_reason, NULL AS invalid_time,
+               COALESCE(s.employee_no, ce.employee_no) AS employee_no,
+               COALESCE(s.employee_name, ce.employee_name) AS employee_name,
+               COALESCE(s.dept_name, ce.dept_name) AS dept_name, c.confirm_name,
+               ce.send_status, ce.confirm_status, NULL AS plan_send_time, ce.send_time
+        FROM hr_att_confirm_employee ce
+        INNER JOIN hr_att_confirm c ON c.id = ce.confirm_id AND c.org_id = ce.org_id
+        LEFT JOIN hr_att_confirm_snapshot s ON s.id = ce.current_snapshot_id AND s.org_id = ce.org_id
+            AND s.confirm_id = ce.confirm_id AND s.confirm_employee_id = ce.id
+            AND s.user_id = ce.user_id AND s.send_times = ce.send_times
+        WHERE ce.org_id = #{orgId}
+          AND ce.user_id = #{userId}
+          AND ce.send_status = 2
+          AND ce.send_times &gt; 0
+        <include refid="my_confirm_keyword_filter"/>
+          AND NOT EXISTS (
+            SELECT 1 FROM hr_att_confirm_cert current_cert
+            WHERE current_cert.org_id = ce.org_id AND current_cert.confirm_id = ce.confirm_id
+              AND current_cert.confirm_employee_id = ce.id AND current_cert.user_id = ce.user_id
+              AND current_cert.send_times = ce.send_times
+          )
+        ORDER BY send_time DESC, confirm_employee_id DESC, send_times DESC
+    </select>
+
+    <sql id="admin_cert_columns">
+        cert.id, cert.confirm_employee_id, cert.snapshot_id, cert.stat_month, cert.send_times,
+        cert.cert_no, cert.signature_path, cert.signature_md5, cert.signature_saved_time, cert.withdraw_type, cert.invalid_source,
+        cert.confirm_type, cert.signature_flag, cert.signature_version, cert.plan_auto_confirm_time, cert.confirm_time,
+        cert.cert_status, cert.invalid_reason, cert.invalid_time, cert.employee_no, cert.employee_name, cert.dept_name,
+        c.confirm_name
+    </sql>
+
+    <sql id="admin_cert_from_where">
+        FROM hr_att_confirm_cert cert
+        INNER JOIN hr_att_confirm_employee ce ON ce.id = cert.confirm_employee_id AND ce.org_id = cert.org_id
+        INNER JOIN hr_att_confirm c ON c.id = cert.confirm_id AND c.org_id = cert.org_id
+        WHERE <include refid="confirm_base_filter"/>
+          AND <include refid="visible_confirm_employee"/>
+          <!-- 姓名、部门按凭证快照匹配，兼容确认单名称和月份搜索。 -->
+          <if test="reqVo.keyword != null and reqVo.keyword != ''">
+              AND (cert.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                  OR cert.dept_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                  OR c.confirm_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                  OR c.stat_month LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+          </if>
+          <if test="reqVo.certStatus != null">AND cert.cert_status = #{reqVo.certStatus}</if>
+    </sql>
+
+    <select id="selectAdminCerts" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmCertRespVo">
+        SELECT <include refid="admin_cert_columns"/>
+        <include refid="admin_cert_from_where"/>
+        ORDER BY cert.confirm_time DESC, cert.id DESC
+    </select>
+
+    <select id="selectAdminCertExport" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmCertRespVo">
+        SELECT <include refid="admin_cert_columns"/>
+        <include refid="admin_cert_from_where"/>
+        <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+            AND cert.id IN
+            <foreach collection="reqVo.ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="beforeTime != null">
+            AND (cert.confirm_time &lt; #{beforeTime} OR (cert.confirm_time = #{beforeTime} AND cert.id &lt; #{beforeId}))
+        </if>
+        ORDER BY cert.confirm_time DESC, cert.id DESC LIMIT #{limit}
+    </select>
+
+    <select id="selectAdminCert" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmCertRespVo">
+        SELECT <include refid="admin_cert_columns"/>
+        <include refid="admin_cert_from_where"/>
+          AND cert.id = #{certId}
+    </select>
+
+    <insert id="insertConfirm" parameterType="com.huake.erp.hr.entity.attendance.HrAttConfirm">
+        INSERT INTO hr_att_confirm (id, confirm_name, stat_month, data_deadline, include_resign_flag, create_request_id,
+                                    remark, create_by, create_time, update_by, update_time, org_id, tenant_id)
+        VALUES (#{id}, #{confirmName}, #{statMonth}, #{dataDeadline}, #{includeResignFlag}, #{createRequestId}, #{remark},
+                #{createBy}, NOW(), #{updateBy}, NOW(), #{orgId}, #{tenantId})
+    </insert>
+
+    <insert id="insertEmployee" parameterType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        INSERT INTO hr_att_confirm_employee (id, confirm_id, stat_month, user_id, employee_id,
+                                             employee_no, employee_name, dept_id, dept_name, send_status, confirm_status, send_times,
+                                             signature_flag, auto_confirm_flag, auto_confirm_days, auto_confirm_time,
+                                             schedule_flag, schedule_time, schedule_days, schedule_time_of_day, schedule_remind_hours, auto_withdraw_status,
+                                             create_by, create_time, update_by, update_time, org_id, tenant_id)
+        VALUES (#{id}, #{confirmId}, #{statMonth}, #{userId}, #{employeeId}, #{employeeNo}, #{employeeName},
+                #{deptId}, #{deptName}, 1, 1, 0, #{signatureFlag}, #{autoConfirmFlag}, #{autoConfirmDays}, #{autoConfirmTime},
+                #{scheduleFlag}, #{scheduleTime}, #{scheduleDays}, #{scheduleTimeOfDay}, #{scheduleRemindHours}, 1, #{createBy}, NOW(), #{updateBy}, NOW(), #{orgId}, #{tenantId})
+    </insert>
+
+    <insert id="insertSnapshot" parameterType="com.huake.erp.hr.entity.attendance.HrAttConfirmSnapshot">
+        INSERT INTO hr_att_confirm_snapshot (id, confirm_id, confirm_employee_id, user_id, employee_id,
+                                             employee_no, employee_name, dept_id, dept_name, stat_month, send_times, snapshot_type, revision_id, evidence_hash,
+                                             need_attend_days, actual_attend_days, avg_work_minutes, attend_minutes, rest_days, punch_days,
+                                             normal_days, abnormal_days, full_leave_days, no_need_days, late_count, severe_late_count,
+                                             absent_late_count, early_leave_count, missing_count, field_punch_count, patch_count, out_minutes,
+                                             travel_half_days, overtime_minutes, leave_apply_count, out_apply_count, travel_apply_count,
+                                             overtime_apply_count, content_hash, hash_version, source_content_hash, data_time, create_by, create_time, update_by, update_time,
+                                             org_id, tenant_id, export_evidence_hash, export_evidence_version, org_name, confirm_name, data_deadline, plan_auto_confirm_time)
+        VALUES (#{id}, #{confirmId}, #{confirmEmployeeId}, #{userId}, #{employeeId}, #{employeeNo},
+                #{employeeName}, #{deptId}, #{deptName}, #{statMonth}, #{sendTimes}, #{snapshotType}, #{revisionId}, #{evidenceHash},
+                #{needAttendDays}, #{actualAttendDays}, #{avgWorkMinutes}, #{attendMinutes}, #{restDays},
+                #{punchDays}, #{normalDays}, #{abnormalDays}, #{fullLeaveDays}, #{noNeedDays}, #{lateCount},
+                #{severeLateCount}, #{absentLateCount}, #{earlyLeaveCount}, #{missingCount}, #{fieldPunchCount},
+                #{patchCount}, #{outMinutes}, #{travelHalfDays}, #{overtimeMinutes}, #{leaveApplyCount},
+                #{outApplyCount}, #{travelApplyCount}, #{overtimeApplyCount}, #{contentHash}, #{hashVersion}, #{sourceContentHash}, #{dataTime},
+                #{createBy}, COALESCE(#{createTime}, NOW()), #{updateBy}, NOW(), #{orgId}, #{tenantId}, #{exportEvidenceHash}, #{exportEvidenceVersion}, #{orgName}, #{confirmName}, #{dataDeadline},
+                #{planAutoConfirmTime})
+    </insert>
+
+    <insert id="insertSnapshotDay" parameterType="com.huake.erp.hr.entity.attendance.HrAttConfirmSnapshotDay">
+        INSERT INTO hr_att_confirm_snapshot_day (id, snapshot_id, biz_date, date_type, day_status, day_exception_type, node_count,
+                                                 late_count, severe_late_count, absent_late_count, early_leave_count, missing_count,
+                                                 attendance_minutes, late_minutes, early_minutes, leave_minutes, out_minutes, travel_minutes,
+                                                 overtime_minutes, source, shift_name, on1_actual_time, off1_actual_time, on2_actual_time, off2_actual_time, on3_actual_time, off3_actual_time,
+                                                 create_time, org_id, tenant_id, punch_nodes_json, shift_scheduled_text, holiday_name, travel_half_days)
+        VALUES (#{id}, #{snapshotId}, #{bizDate}, #{dateType}, #{dayStatus}, #{dayExceptionType}, #{nodeCount}, #{lateCount},
+                #{severeLateCount}, #{absentLateCount}, #{earlyLeaveCount}, #{missingCount}, #{attendanceMinutes},
+                #{lateMinutes}, #{earlyMinutes}, #{leaveMinutes}, #{outMinutes}, #{travelMinutes}, #{overtimeMinutes},
+                #{source}, #{shiftName}, #{on1ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+                #{off1ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}, #{on2ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+                #{off2ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}, #{on3ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+                #{off3ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}, NOW(), #{orgId}, #{tenantId}, #{punchNodesJson}, #{shiftScheduledText}, #{holidayName},
+                #{travelHalfDays})
+    </insert>
+
+    <update id="updateEmployeeSend">
+        UPDATE hr_att_confirm_employee
+        SET schedule_retry_count = 0, schedule_next_retry_time = NULL,
+            send_status            = 2,
+            confirm_status         = 1,
+            confirm_type           = NULL,
+            confirm_time           = NULL,
+            withdraw_type          = NULL,
+            withdraw_reason        = NULL,
+            withdraw_by            = NULL,
+            withdraw_time          = NULL,
+            auto_withdraw_status   = 1,
+            send_times             = #{sendTimes},
+            current_snapshot_id    = #{snapshotId},
+            send_by                = #{operatorId},
+            send_time              = #{sendTime},
+            send_fail_reason       = NULL,
+            schedule_id            = NULL,
+            plan_auto_confirm_time = #{planAutoConfirmTime},
+            schedule_time          = #{scheduleTime},
+            schedule_sync_status   = CASE WHEN schedule_flag = 1 THEN 2 ELSE 1 END,
+            schedule_fail_reason   = NULL,
+            message_sync_status    = 2,
+            message_fail_reason    = NULL,
+            update_by              = #{operatorId},
+            update_time            = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status IN (1, 3)
+    </update>
+
+    <update id="updateSendFailure">
+        UPDATE hr_att_confirm_employee
+        SET send_fail_reason = #{reason},
+            send_retry_count = send_retry_count + 1,
+            update_time      = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 1
+    </update>
+
+    <update id="updateEmployeeWithdraw">
+        UPDATE hr_att_confirm_employee
+        SET schedule_retry_count = 0, schedule_next_retry_time = NULL,
+            send_status          = 3,
+            withdraw_type        = 1,
+            withdraw_reason      = #{reason},
+            withdraw_by          = #{operatorId},
+            withdraw_time        = NOW(),
+            schedule_sync_status = 1,
+            message_sync_status  = 1,
+            update_by            = #{operatorId},
+            update_time          = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND current_snapshot_id = #{snapshotId}
+          AND send_times = #{sendTimes}
+    </update>
+
+    <select id="selectCancelledSchedules" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.org_id = #{orgId} AND ce.send_status = 3 AND ce.schedule_id IS NOT NULL
+          AND ce.schedule_retry_count &lt; 20
+          AND (ce.schedule_next_retry_time IS NULL OR ce.schedule_next_retry_time &lt;= NOW())
+          <choose><when test="retry">AND ce.schedule_retry_count &gt; 0</when>
+              <otherwise>AND ce.schedule_retry_count = 0</otherwise></choose>
+        ORDER BY ce.withdraw_time, ce.id LIMIT #{limit}
+    </select>
+
+    <select id="selectConfirmedSchedules" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.org_id = #{orgId} AND ce.send_status = 2 AND ce.confirm_status = 2
+          AND ce.schedule_id IS NOT NULL AND ce.schedule_sync_status = 3
+          AND ce.schedule_retry_count &lt; 20
+          AND (ce.schedule_next_retry_time IS NULL OR ce.schedule_next_retry_time &lt;= NOW())
+          <choose><when test="retry">AND ce.schedule_retry_count &gt; 0</when>
+              <otherwise>AND ce.schedule_retry_count = 0</otherwise></choose>
+        ORDER BY ce.confirm_time, ce.id LIMIT #{limit}
+    </select>
+
+    <update id="completeScheduleLink">
+        UPDATE hr_att_confirm_employee
+        SET schedule_retry_count = 0, schedule_next_retry_time = NULL,
+            schedule_sync_status = 5,
+            update_time          = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND confirm_status = 2
+          AND schedule_id = #{scheduleId}
+          AND schedule_sync_status = 3
+    </update>
+
+    <update id="clearCancelledSchedule">
+        UPDATE hr_att_confirm_employee
+        SET schedule_retry_count = 0, schedule_next_retry_time = NULL,
+            schedule_id = NULL,
+            update_time = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 3
+          AND schedule_id = #{scheduleId}
+    </update>
+
+    <update id="updateEmployeeConfirm">
+        UPDATE hr_att_confirm_employee
+        SET confirm_status = 2,
+            confirm_type   = #{confirmType},
+            confirm_time   = NOW(),
+            update_time    = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND user_id = #{userId}
+          AND send_status = 2
+          AND confirm_status = 1
+          AND auto_withdraw_status = 1
+          AND current_snapshot_id = #{snapshotId}
+          AND send_times = #{sendTimes}
+    </update>
+
+    <update id="updateRemindPending">
+        UPDATE hr_att_confirm_employee
+        SET message_sync_status = 2,
+            message_fail_reason = NULL,
+            update_time         = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND confirm_status = 1
+          AND auto_withdraw_status = 1
+          AND current_snapshot_id = #{snapshotId}
+    </update>
+
+    <insert id="insertCert" parameterType="com.huake.erp.hr.entity.attendance.HrAttConfirmCert">
+        INSERT INTO hr_att_confirm_cert (cert_no, signature_path, signature_md5, signature_saved_time, id, confirm_id, confirm_employee_id, snapshot_id, user_id,
+                                         employee_id, employee_no, employee_name, dept_id, dept_name, stat_month, send_times,
+                                         confirm_type, signature_flag, signature_version, plan_auto_confirm_time, confirm_time, cert_status,
+                                         create_by, create_time, update_by, update_time, org_id, tenant_id)
+        SELECT #{certNo}, #{signaturePath}, #{signatureMd5}, #{signatureSavedTime}, #{id}, #{confirmId}, #{confirmEmployeeId}, #{snapshotId}, #{userId}, #{employeeId},
+               #{employeeNo}, #{employeeName}, #{deptId}, #{deptName}, #{statMonth}, #{sendTimes},
+               #{confirmType}, #{signatureFlag}, #{signatureVersion}, #{planAutoConfirmTime}, ce.confirm_time,
+               1, #{createBy}, NOW(), #{updateBy}, NOW(), #{orgId}, #{tenantId}
+        FROM hr_att_confirm_employee ce
+        WHERE ce.id = #{confirmEmployeeId} AND ce.org_id = #{orgId} AND ce.user_id = #{userId}
+          AND ce.confirm_id = #{confirmId} AND ce.current_snapshot_id = #{snapshotId}
+          AND ce.send_times = #{sendTimes} AND ce.send_status = 2 AND ce.confirm_status = 2
+          AND ce.confirm_type = #{confirmType}
+    </insert>
+
+    <update id="invalidateCert">
+        UPDATE hr_att_confirm_cert
+        SET cert_status    = 2,
+            invalid_reason = #{reason},
+            invalid_by     = #{operatorId},
+            invalid_time   = NOW(),
+            update_time    = NOW()
+        WHERE confirm_employee_id = #{confirmEmployeeId}
+          AND snapshot_id = #{snapshotId}
+          AND org_id = #{orgId}
+          AND cert_status = 1
+    </update>
+
+    <select id="selectActiveByUserMonth" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/> FROM hr_att_confirm_employee ce
+        WHERE ce.org_id = #{orgId} AND ce.user_id = #{userId} AND ce.stat_month = #{statMonth}
+          AND ce.send_status = 2 AND ce.current_snapshot_id IS NOT NULL
+        ORDER BY ce.id
+    </select>
+
+    <insert id="insertChange">
+        INSERT INTO hr_att_confirm_change (id, confirm_employee_id, user_id, employee_id, stat_month,
+                                           trigger_type, trigger_source, change_time, affected_dates, old_snapshot_id, old_content_hash,
+                                           process_status, create_time, org_id, tenant_id)
+        VALUES (#{id}, #{employee.id}, #{employee.userId}, #{employee.employeeId}, #{employee.statMonth},
+                #{triggerType}, #{source}, NOW(), #{affectedDates}, #{employee.currentSnapshotId},
+                #{oldHash}, 1, NOW(), #{employee.orgId}, #{employee.tenantId})
+    </insert>
+
+    <select id="selectPendingChanges" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmChangeDto">
+        SELECT id,
+               confirm_employee_id,
+               old_snapshot_id,
+               old_content_hash,
+               trigger_source,
+               org_id,
+               tenant_id,
+               process_status,
+               fail_reason,
+               retry_count, next_retry_time
+        FROM hr_att_confirm_change
+        WHERE org_id = #{orgId}
+          <choose>
+              <when test="retry">
+                  AND process_status = 4 AND retry_count &lt; 20
+                  AND (next_retry_time IS NULL OR next_retry_time &lt;= NOW())
+              </when>
+              <otherwise>AND process_status = 1</otherwise>
+          </choose>
+        ORDER BY change_time, id LIMIT #{limit}
+    </select>
+
+    <select id="selectChangeForUpdate" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmChangeDto">
+        SELECT id,
+               confirm_employee_id,
+               old_snapshot_id,
+               old_content_hash,
+               trigger_source,
+               org_id,
+               tenant_id,
+               process_status,
+               fail_reason,
+               retry_count, next_retry_time
+        FROM hr_att_confirm_change
+        WHERE id = #{id}
+          AND org_id = #{orgId} FOR UPDATE
+    </select>
+
+    <select id="selectChange" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmChangeDto">
+        SELECT id,
+               confirm_employee_id,
+               old_snapshot_id,
+               old_content_hash,
+               trigger_source,
+               org_id,
+               tenant_id,
+               process_status,
+               fail_reason,
+               retry_count, next_retry_time
+        FROM hr_att_confirm_change
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+    </select>
+
+    <update id="updateAutoWithdrawPending">
+        UPDATE hr_att_confirm_employee
+        SET auto_withdraw_status = 2,
+            update_time          = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND current_snapshot_id = #{snapshotId}
+    </update>
+
+    <update id="updateAutoWithdrawNoDiff">
+        UPDATE hr_att_confirm_employee
+        SET auto_withdraw_status = 1,
+            update_time          = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND current_snapshot_id = #{snapshotId}
+    </update>
+
+    <update id="updateAutoWithdrawDone">
+        UPDATE hr_att_confirm_employee
+        SET schedule_retry_count = 0, schedule_next_retry_time = NULL,
+            send_status          = 3,
+            withdraw_type        = 2,
+            withdraw_reason      = '确认范围或正式考勤已变化，请重新预览',
+            withdraw_time        = NOW(),
+            auto_withdraw_status = 3,
+            schedule_sync_status = 1,
+            message_sync_status  = 1,
+            update_time          = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND current_snapshot_id = #{snapshotId}
+    </update>
+
+    <update id="updateAutoWithdrawFailed">
+        UPDATE hr_att_confirm_employee
+        SET auto_withdraw_status = 4,
+            update_time          = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND send_status = 2
+          AND current_snapshot_id = #{snapshotId}
+    </update>
+
+    <update id="finishChange">
+        UPDATE hr_att_confirm_change
+        SET process_status   = #{status},
+            new_content_hash = #{newHash},
+            process_time     = NOW(),
+            next_retry_time  = NULL,
+            fail_reason      = NULL,
+            update_time      = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND process_status IN (1, 4)
+    </update>
+
+    <update id="failChange">
+        UPDATE hr_att_confirm_change
+        SET process_status = 4,
+            fail_reason    = #{reason},
+            next_retry_time = DATE_ADD(NOW(), INTERVAL LEAST(360, POW(2, LEAST(retry_count + 1, 9))) MINUTE),
+            retry_count    = retry_count + 1,
+            update_time    = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND process_status IN (1, 4)
+      AND retry_count &lt; 20
+    </update>
+
+    <select id="countPendingChangesForEmployee" resultType="int">
+        SELECT COUNT(1)
+        FROM hr_att_confirm_change
+        WHERE confirm_employee_id = #{confirmEmployeeId}
+          AND old_snapshot_id = #{snapshotId}
+          AND org_id = #{orgId}
+          AND process_status IN (1, 4)
+    </select>
+
+    <update id="closeSnapshotChanges">
+        UPDATE hr_att_confirm_change
+        SET process_status = 2, process_time = NOW(), next_retry_time = NULL, update_time = NOW()
+        WHERE confirm_employee_id = #{confirmEmployeeId} AND old_snapshot_id = #{snapshotId}
+          AND org_id = #{orgId} AND process_status IN (1, 4)
+    </update>
+
+    <sql id="admin_failed_change_from">
+        FROM hr_att_confirm_change ch
+        INNER JOIN hr_att_confirm_employee ce ON ce.id = ch.confirm_employee_id AND ce.org_id = ch.org_id
+        INNER JOIN hr_att_confirm c ON c.id = ce.confirm_id AND c.org_id = ce.org_id
+        WHERE ch.process_status = 4 AND <include refid="confirm_filter"/>
+          AND <include refid="visible_confirm_employee"/>
+    </sql>
+
+    <select id="selectFailedChanges" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmChangeRespVo">
+        SELECT ch.id, ch.confirm_employee_id, ce.employee_name, ch.stat_month, ch.fail_reason, ch.retry_count
+        <include refid="admin_failed_change_from"/>
+        ORDER BY ch.change_time DESC, ch.id DESC
+    </select>
+
+    <select id="selectAdminFailedChange" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmChangeRespVo">
+        SELECT ch.id, ch.confirm_employee_id, ce.employee_name, ch.stat_month, ch.fail_reason, ch.retry_count
+        <include refid="admin_failed_change_from"/>
+          AND ch.id = #{id}
+    </select>
+
+    <update id="retryChange">
+        UPDATE hr_att_confirm_change
+        SET process_status = 1,
+            fail_reason    = NULL,
+            retry_count    = 0,
+            next_retry_time = NULL,
+            update_time    = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND process_status = 4
+    </update>
+    <select id="selectExportEmployees" resultType="com.huake.erp.hr.entity.attendance.HrAttConfirmEmployee">
+        SELECT <include refid="confirm_employee_columns"/>
+        FROM hr_att_confirm_employee ce
+        INNER JOIN hr_att_confirm c ON c.id = ce.confirm_id AND c.org_id = ce.org_id
+        WHERE <include refid="confirm_filter"/> AND ce.confirm_id = #{confirmId}
+          AND <include refid="visible_confirm_employee"/>
+          <if test="afterId != null">AND ce.id &gt; #{afterId}</if>
+        ORDER BY ce.id LIMIT #{limit}
+    </select>
+
+    <select id="selectExportLeaveTypes" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmLeaveFactDto">
+        SELECT types.leave_type_id,
+               COALESCE(MAX(CASE WHEN types.historical = 0 THEN types.leave_type_name END),
+                        MAX(types.leave_type_name)) AS leave_type_name
+        FROM (
+            SELECT t.id AS leave_type_id, t.leave_name AS leave_type_name, 0 AS historical,
+                   t.update_time AS sort_time
+            FROM hr_att_leave_type t WHERE t.org_id = #{reqVo.orgId} AND t.status = 1
+            UNION ALL
+            SELECT l.leave_type_id, l.leave_type_name, 1 AS historical, NULL AS sort_time
+            FROM hr_att_confirm_snapshot_leave l
+            INNER JOIN hr_att_confirm_snapshot s ON s.id = l.snapshot_id AND s.org_id = l.org_id
+            INNER JOIN hr_att_confirm_employee ce ON ce.current_snapshot_id = s.id AND ce.org_id = s.org_id
+            INNER JOIN hr_att_confirm c ON c.id = ce.confirm_id AND c.org_id = ce.org_id
+            WHERE <include refid="confirm_filter"/> AND s.send_times &gt; 0
+              AND <include refid="visible_confirm_employee"/>
+        ) types GROUP BY types.leave_type_id
+        ORDER BY MIN(types.historical), MAX(types.sort_time) DESC, types.leave_type_id DESC
+    </select>
+
+    <update id="freezeInvalidSource">
+        UPDATE hr_att_confirm_cert
+        SET withdraw_type  = #{withdrawType},
+            invalid_source = #{source}
+        WHERE snapshot_id = #{snapshotId}
+          AND org_id = #{orgId}
+          AND cert_status = 2
+          AND invalid_source IS NULL
+    </update>
+    <select id="selectExportCurrentCert" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttConfirmCertRespVo">
+        SELECT <include refid="admin_cert_columns"/> <include refid="admin_cert_from_where"/>
+          AND cert.snapshot_id = #{snapshotId}
+    </select>
+    <select id="selectEnabledExportLeaveTypes" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmLeaveFactDto">
+        SELECT id AS leave_type_id, leave_name AS leave_type_name
+        FROM hr_att_leave_type
+        WHERE org_id = #{orgId}
+          AND status = 1
+        ORDER BY update_time DESC, id DESC
+    </select>
+    <select id="selectApplyChangeSource" resultType="java.lang.String">
+        SELECT CONCAT(CASE apply_type
+                          WHEN 1 THEN '请假'
+                          WHEN 2 THEN '外出'
+                          WHEN 3 THEN '出差'
+                          WHEN 4 THEN '加班'
+                          WHEN 5 THEN '补卡'
+                          ELSE '考勤申请' END, '，单号：', bill_code)
+        FROM hr_att_apply
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+    </select>
+
+    <insert id="insertMessageTasks">
+        INSERT INTO hr_att_confirm_message_task
+            (id, batch_id, confirm_employee_id, snapshot_id, channel, status, retry_count, create_time, org_id, tenant_id)
+        VALUES (#{popupId}, #{batchId}, #{employee.id}, #{employee.currentSnapshotId}, 1, 1, 0, NOW(), #{employee.orgId}, #{employee.tenantId}),
+               (#{appId}, #{batchId}, #{employee.id}, #{employee.currentSnapshotId}, 2, 1, 0, NOW(), #{employee.orgId}, #{employee.tenantId})
+    </insert>
+
+    <update id="updateMessageBatch">
+        UPDATE hr_att_confirm_employee SET message_batch_id = #{batchId}, message_sync_status = 2,
+            message_fail_reason = NULL, update_time = NOW()
+        WHERE id = #{id} AND org_id = #{orgId} AND current_snapshot_id = #{snapshotId} AND send_status = 2
+    </update>
+
+    <sql id="message_task_columns">
+        mt.id, mt.batch_id, mt.confirm_employee_id, mt.snapshot_id, mt.channel, mt.status,
+        mt.retry_count, mt.claim_token, mt.payload, mt.org_id, mt.tenant_id
+    </sql>
+
+    <select id="selectMessageTasks" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmMessageTaskDto">
+        SELECT <include refid="message_task_columns"/>
+        FROM hr_att_confirm_message_task mt
+        INNER JOIN hr_att_confirm_employee ce ON ce.id = mt.confirm_employee_id AND ce.org_id = mt.org_id
+        WHERE mt.org_id = #{orgId} AND ce.send_status = 2 AND ce.auto_withdraw_status = 1
+          AND ce.current_snapshot_id = mt.snapshot_id AND ce.message_batch_id = mt.batch_id
+        <if test="batchId != null">AND mt.batch_id = #{batchId}</if>
+        <choose>
+            <when test="retry">
+                AND mt.retry_count &lt; 20
+                AND ((mt.status = 4 AND (mt.next_retry_time IS NULL OR mt.next_retry_time &lt;= NOW()))
+                     OR (mt.status = 2 AND mt.lease_expire_time &lt;= NOW()))
+            </when>
+            <otherwise>AND mt.status = 1</otherwise>
+        </choose>
+        ORDER BY mt.create_time, mt.id LIMIT #{limit}
+    </select>
+
+
+    <select id="selectMessageTaskForUpdate" resultType="com.huake.erp.hr.vo.dto.attendance.HrAttConfirmMessageTaskDto">
+        SELECT <include refid="message_task_columns"/> FROM hr_att_confirm_message_task mt
+        WHERE mt.id = #{id} AND mt.org_id = #{orgId} FOR UPDATE
+    </select>
+
+    <update id="prepareMessageTasks">
+        UPDATE hr_att_confirm_message_task SET payload = #{payload}
+        WHERE batch_id = #{batchId} AND org_id = #{orgId} AND payload IS NULL
+    </update>
+
+    <update id="claimMessageTask">
+        UPDATE hr_att_confirm_message_task
+        SET status = 2, claim_token = #{token}, lease_expire_time = DATE_ADD(NOW(), INTERVAL 5 MINUTE)
+        WHERE id = #{id} AND org_id = #{orgId} AND retry_count &lt; 20
+          AND (status = 1 OR (status = 4 AND (next_retry_time IS NULL OR next_retry_time &lt;= NOW()))
+               OR (status = 2 AND lease_expire_time &lt;= NOW()))
+    </update>
+
+    <update id="finishMessageTask">
+        UPDATE hr_att_confirm_message_task
+        SET status = <choose><when test="success">3</when><otherwise>4</otherwise></choose>,
+            fail_reason = <choose><when test="success">NULL</when><otherwise>#{reason}</otherwise></choose>,
+            next_retry_time = <choose><when test="success">NULL</when>
+                <otherwise>DATE_ADD(NOW(), INTERVAL LEAST(360, POW(2, LEAST(retry_count + 1, 9))) MINUTE)</otherwise></choose>,
+            retry_count = retry_count + <choose><when test="success">0</when><otherwise>1</otherwise></choose>,
+            claim_token = NULL, lease_expire_time = NULL, update_time = NOW()
+        WHERE id = #{task.id} AND org_id = #{task.orgId} AND claim_token = #{task.claimToken} AND status = 2
+    </update>
+
+    <update id="cancelEmployeeMessages">
+        UPDATE hr_att_confirm_message_task SET status = 5, claim_token = NULL, lease_expire_time = NULL, update_time = NOW()
+        WHERE confirm_employee_id = #{employeeId} AND org_id = #{orgId} AND status IN (1, 2, 4)
+    </update>
+
+    <update id="cancelMessageTask">
+        UPDATE hr_att_confirm_message_task SET status = 5, claim_token = NULL, lease_expire_time = NULL, update_time = NOW()
+        WHERE id = #{task.id} AND org_id = #{task.orgId} AND claim_token = #{task.claimToken} AND status = 2
+    </update>
+
+    <update id="refreshMessageBatchStatus">
+        UPDATE hr_att_confirm_employee ce
+        SET message_sync_status = CASE
+                WHEN EXISTS (SELECT 1 FROM hr_att_confirm_message_task mt WHERE mt.batch_id = #{batchId} AND mt.org_id = ce.org_id AND mt.status = 4) THEN 4
+                WHEN EXISTS (SELECT 1 FROM hr_att_confirm_message_task mt WHERE mt.batch_id = #{batchId} AND mt.org_id = ce.org_id AND mt.status IN (1, 2)) THEN 2
+                ELSE 3 END,
+            message_fail_reason = (SELECT MAX(mt.fail_reason) FROM hr_att_confirm_message_task mt
+                WHERE mt.batch_id = #{batchId} AND mt.org_id = ce.org_id AND mt.status = 4),
+            update_time = NOW()
+        WHERE ce.id = #{employeeId} AND ce.org_id = #{orgId} AND ce.message_batch_id = #{batchId} AND ce.send_status = 2
+    </update>
+
+    <update id="failScheduleAction">
+        UPDATE hr_att_confirm_employee
+        SET schedule_fail_reason = #{reason},
+            schedule_next_retry_time = DATE_ADD(NOW(), INTERVAL LEAST(360, POW(2, LEAST(schedule_retry_count + 1, 9))) MINUTE),
+            schedule_retry_count = schedule_retry_count + 1, update_time = NOW()
+        WHERE id = #{employee.id} AND org_id = #{employee.orgId}
+          AND current_snapshot_id = #{employee.currentSnapshotId} AND schedule_id = #{employee.scheduleId}
+          AND send_status = #{employee.sendStatus} AND confirm_status = #{employee.confirmStatus}
+      AND schedule_retry_count &lt; 20
+    </update>
+
+</mapper>

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workflow.dao.app.PcsHiExecutionAppMapper">
+
+    <resultMap id="pcsOperationVoMap" type="com.huake.erp.model.workflow.vo.resp.PcsOperationVo">
+        <result property="approval" column="approval" jdbcType="INTEGER"/>
+        <result property="revocable" column="revocable" jdbcType="INTEGER"/>
+        <result property="taskId" column="task_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <select id="getOperation" resultMap="pcsOperationVoMap">
+        SELECT t1.approvable as approval,
+               t1.task_id,
+               t2.revocable  as revocable
+        FROM
+            -- 查询审核操作
+            (SELECT IF
+                        (count(ra.id) > 0, 1, 0) approvable,
+                    ra.task_id
+             FROM pcs_ru_assignee ra
+             WHERE ra.form_id = #{formId}
+                AND EXISTS (
+                    SELECT 1
+                    FROM sys_user us1
+                    INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+                    <where>
+                        us1.user_id = #{userId} and ra.user_id = us2.user_id
+                        and us2.delete_flag = 0 and us2.user_status = 0
+                    </where>
+                )
+               AND ra.is_enabled = 1
+               AND ra.approve_result = 0) t1,
+            -- 查询反审核操作
+            (SELECT IF
+                        (count(rv.id) > 0, 1, 0) revocable
+             FROM pcs_ru_revoke rv
+                      INNER JOIN pcs_hi_execution he ON rv.execution_id = he.id
+             WHERE he.form_id = #{formId}
+                AND EXISTS (
+                    SELECT 1
+                    FROM sys_user us1
+                    INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+                    <where>
+                        us1.user_id = #{userId} and rv.user_id = us2.user_id
+                        and us2.delete_flag = 0 and us2.user_status = 0
+                    </where>
+                )
+                AND he.is_enabled = 1
+                AND he.flow_state = 0
+            ) t2
+    </select>
+
+    <select id="getByFormId" resultType="com.huake.erp.model.workflow.vo.resp.PcsMyApplyListResp">
+        select e.*, org.org_name from
+        pcs_hi_execution e
+        left join sys_organization org on e.org_id = org.org_id
+        <where>
+            e.form_id = #{formId}
+            and e.is_enabled = 1
+        </where>
+    </select>
+</mapper>

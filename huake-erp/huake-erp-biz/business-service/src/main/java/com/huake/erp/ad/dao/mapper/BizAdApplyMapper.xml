@@ -1,0 +1,450 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.ad.dao.BizAdApplyMapper">
+
+    <!-- 付款申请单号（实时查询）：从付款申请单关联表动态拼接 "billCode|billId"（逗号分隔）。
+         原存储列 payment_no 已废弃，此处实时计算；付款申请单删除时其关联行被物理删除，自然不再展示，
+         避免沿用旧存储值导致"单据删除/撤回复核后仍显示、点击跳转报单据不存在"。 -->
+    <sql id="paymentNoSubquery">
+        (SELECT GROUP_CONCAT(CONCAT(pab.bill_code, '|', pab.bill_id) ORDER BY pab.bill_id SEPARATOR ',')
+         FROM fms_apply_bill_relation_order ro
+         INNER JOIN fms_payment_apply_bill_base pab ON ro.bill_id = pab.bill_id
+         WHERE ro.relation_id = baa.apply_id
+           AND ro.relation_bill_type = 192
+           AND ro.delete_flag = 0
+           AND pab.delete_flag = 0) AS payment_no
+    </sql>
+
+    <!-- 申请付款总额（实时查询）：统计关联的"已完成"付款申请单申请总额之和。
+         完成状态与 PcsFlowStateEnum.AGREE_STATE_LIST 及其它 FMS 模块口径一致：
+         flow_state IN (1 审核通过, 6 免审批完成)，避免免审批完成的付款申请单金额漏算为 0。
+         未提交/审批中/已驳回的单据不计入；单据删除时自然剔除。 -->
+    <sql id="paidAmountSubquery">
+        COALESCE((SELECT SUM(pab.total_amount)
+                  FROM fms_apply_bill_relation_order ro
+                  INNER JOIN fms_payment_apply_bill_base pab ON ro.bill_id = pab.bill_id
+                  WHERE ro.relation_id = baa.apply_id
+                    AND ro.relation_bill_type = 192
+                    AND ro.delete_flag = 0
+                    AND pab.delete_flag = 0
+                    AND pab.flow_state IN (1, 6)), 0) AS paid_amount
+    </sql>
+
+    <!-- 统计广告申请已关联的（未删除）付款申请单数量，用于生成付款申请单时的重复校验 -->
+    <select id="countPaymentApplyRelation" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM fms_apply_bill_relation_order ro
+        WHERE ro.relation_id = #{applyId}
+          AND ro.relation_bill_type = 192
+          AND ro.delete_flag = 0
+    </select>
+
+    <!-- 广告申请列表查询条件 -->
+    <sql id="listApplyCondition">
+        <if test="reqVo.channelId != null">
+            AND baa.channel_id = #{reqVo.channelId}
+        </if>
+        <if test="reqVo.applicantName != null and reqVo.applicantName != ''">
+            AND baa.applicant_name LIKE CONCAT('%', #{reqVo.applicantName}, '%')
+        </if>
+        <if test="reqVo.startTime != null">
+            AND baa.apply_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND baa.apply_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.statusList != null and reqVo.statusList.size() > 0">
+            AND baa.status IN
+            <foreach collection="reqVo.statusList" item="st" open="(" close=")" separator=",">
+                #{st}
+            </foreach>
+        </if>
+        <if test="reqVo.planName != null and reqVo.planName != ''">
+            AND baa.plan_name LIKE CONCAT('%', #{reqVo.planName}, '%')
+        </if>
+        <if test="reqVo.brandProduct != null and reqVo.brandProduct != ''">
+            AND baa.brand_product LIKE CONCAT('%', #{reqVo.brandProduct}, '%')
+        </if>
+        <if test="reqVo.shopAccountId != null and reqVo.shopAccountId != ''">
+            AND baa.shop_account_id LIKE CONCAT('%', #{reqVo.shopAccountId}, '%')
+        </if>
+        <if test="reqVo.deptId != null">
+            AND baa.dept_id = #{reqVo.deptId}
+        </if>
+        <if test="reqVo.deptName != null and reqVo.deptName != ''">
+            AND baa.dept_name LIKE CONCAT('%', #{reqVo.deptName}, '%')
+        </if>
+        <if test="reqVo.serviceProvider != null and reqVo.serviceProvider != ''">
+            AND baa.service_provider LIKE CONCAT('%', #{reqVo.serviceProvider}, '%')
+        </if>
+        <!-- 静态/动态漏斗多选条件（优先于单值模糊） -->
+        <if test="reqVo.brandList != null and reqVo.brandList.size() > 0">
+            AND baa.brand_product IN
+            <foreach collection="reqVo.brandList" item="bd" open="(" close=")" separator=",">
+                #{bd}
+            </foreach>
+        </if>
+        <if test="reqVo.channelIdList != null and reqVo.channelIdList.size() > 0">
+            AND baa.channel_id IN
+            <foreach collection="reqVo.channelIdList" item="cid" open="(" close=")" separator=",">
+                #{cid}
+            </foreach>
+        </if>
+        <!-- 渠道漏斗按名称筛选：投放渠道取自客户来源辅助资料，channel_id 常为空，以名称为准 -->
+        <if test="reqVo.channelNameList != null and reqVo.channelNameList.size() > 0">
+            AND baa.channel_name IN
+            <foreach collection="reqVo.channelNameList" item="cn" open="(" close=")" separator=",">
+                #{cn}
+            </foreach>
+        </if>
+        <if test="reqVo.shopList != null and reqVo.shopList.size() > 0">
+            AND baa.shop_account_id IN
+            <foreach collection="reqVo.shopList" item="sp" open="(" close=")" separator=",">
+                #{sp}
+            </foreach>
+        </if>
+        <if test="reqVo.applicantNameList != null and reqVo.applicantNameList.size() > 0">
+            AND baa.applicant_name IN
+            <foreach collection="reqVo.applicantNameList" item="an" open="(" close=")" separator=",">
+                #{an}
+            </foreach>
+        </if>
+        <if test="reqVo.deptNameList != null and reqVo.deptNameList.size() > 0">
+            AND baa.dept_name IN
+            <foreach collection="reqVo.deptNameList" item="dn" open="(" close=")" separator=",">
+                #{dn}
+            </foreach>
+        </if>
+        <if test="reqVo.serviceProviderList != null and reqVo.serviceProviderList.size() > 0">
+            <!-- 服务商漏斗支持「空」选项：值为哨兵 '__EMPTY__' 时匹配 service_provider 为空（NULL 或 ''）的记录 -->
+            AND (
+            <foreach collection="reqVo.serviceProviderList" item="pv" separator=" OR ">
+                <choose>
+                    <when test="pv == '__EMPTY__'">
+                        (baa.service_provider IS NULL OR baa.service_provider = '')
+                    </when>
+                    <otherwise>
+                        baa.service_provider = #{pv}
+                    </otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <!-- 币别漏斗（CNY/USD/EUR/HKD），跟随申请级 currency -->
+        <if test="reqVo.currencyList != null and reqVo.currencyList.size() > 0">
+            AND baa.currency IN
+            <foreach collection="reqVo.currencyList" item="cur" open="(" close=")" separator=",">
+                #{cur}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (baa.apply_no LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR baa.plan_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR baa.applicant_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 <!-- 付款申请单号模糊搜索：通过 fms_apply_bill_relation_order(relation_id=广告申请id,bill_type=192) 关联付款单 bill_code -->
+                 OR EXISTS (
+                     SELECT 1
+                     FROM fms_apply_bill_relation_order ro
+                     INNER JOIN fms_payment_apply_bill_base pab ON ro.bill_id = pab.bill_id
+                     WHERE ro.relation_id = baa.apply_id
+                       AND ro.relation_bill_type = 192
+                       AND ro.delete_flag = 0
+                       AND pab.delete_flag = 0
+                       AND pab.bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 ))
+        </if>
+    </sql>
+
+    <!-- 分页查询广告申请列表 -->
+    <select id="listAdApply" resultType="com.huake.erp.ad.vo.resp.AdApplyPageVo">
+        SELECT
+            baa.apply_id,
+            baa.apply_no,
+            baa.plan_name,
+            baa.channel_id,
+            baa.channel_name,
+            bac.icon AS channel_icon,
+            baa.brand_product,
+            baa.shop_account_id,
+            cs.shop_name AS shop_name,
+            baa.applicant_id,
+            baa.applicant_name,
+            baa.dept_id,
+            baa.dept_name,
+            baa.apply_date,
+            COALESCE(baa.base_currency_amount, 0) AS base_currency_amount,
+            baa.total_budget,
+            baa.currency,
+            baa.service_provider,
+            <include refid="paidAmountSubquery"/>,
+            <include refid="paymentNoSubquery"/>,
+            baa.status,
+            baa.instance_id,
+            baa.flow_status
+        FROM marketing_ad_apply baa
+        LEFT JOIN marketing_ad_channel bac ON baa.channel_id = bac.channel_id
+        <!-- 店铺：marketing_ad_apply.shop_account_id 存的是 marketing_ad_channel_shop.shop_id（店铺编号，页面录入的Long） -->
+        LEFT JOIN marketing_ad_channel_shop cs ON baa.shop_account_id = cs.shop_id
+                                         AND cs.delete_flag = 0
+                                         AND cs.org_id = #{orgId}
+        WHERE baa.delete_flag = 0
+          <!-- 组织隔离：仅查询当前登录组织的申请 -->
+          AND baa.org_id = #{orgId}
+        <include refid="listApplyCondition"/>
+        <!-- 数据权限：listAdApply 已加 @DataScope 注解，由切面按角色配置注入 dataScope（申请人维度）；
+             当前用户作为审批人参与过的单据仍通过 OR EXISTS 子查询保留。
+             管理员/超管注入的 dataScope 为空串，此处用 if 守卫跳过，避免渲染成非法 SQL。 -->
+        AND (
+            1=1
+            <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">${reqVo.params.dataScope}</if>
+            OR EXISTS (
+                SELECT 1
+                FROM pcs_hi_execution e
+                WHERE e.form_id = baa.apply_id
+                  AND e.bill_type = 192
+                  AND e.is_enabled = 1
+                  AND (
+                      <!-- 运行时表：待处理 + 流程未结束的中间节点已处理 -->
+                      EXISTS (
+                          SELECT 1 FROM pcs_ru_assignee a
+                          WHERE a.execution_id = e.id
+                            AND a.is_enabled = 1
+                            AND a.user_id = #{currentUserId}
+                      )
+                      OR
+                      <!-- 历史表：流程已结束的审批记录 -->
+                      EXISTS (
+                          SELECT 1 FROM pcs_hi_assignee a
+                          WHERE a.execution_id = e.id
+                            AND a.is_enabled = 1
+                            AND a.user_id = #{currentUserId}
+                      )
+                  )
+            )
+        )
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'totalBudget'">
+                            baa.total_budget ${sort.sortValue}
+                        </when>
+                        <when test="sort.sortKey == 'paidAmount'">
+                            paid_amount ${sort.sortValue}
+                        </when>
+                        <otherwise>
+                            baa.create_time DESC
+                        </otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY baa.status ASC, baa.apply_date DESC, baa.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 查询广告申请详情（明确列出列，避免 select * 返回多余字段） -->
+    <select id="getAdApplyDetail" resultType="com.huake.erp.ad.vo.resp.AdApplyDetailVo">
+        SELECT
+            baa.apply_id,
+            baa.apply_no,
+            baa.plan_name,
+            baa.channel_id,
+            baa.channel_name,
+            baa.brand_product,
+            baa.shop_account_id,
+            cs.shop_name AS shop_name,
+            baa.service_provider,
+            baa.applicant_id,
+            baa.applicant_name,
+            baa.dept_id,
+            baa.dept_name,
+            baa.apply_date,
+            baa.deadline_date,
+            baa.plan_start_date,
+            baa.plan_end_date,
+            baa.description,
+            baa.total_budget,
+            baa.base_currency_amount,
+            baa.currency,
+            baa.exchange_rate,
+            baa.status,
+            baa.instance_id,
+            baa.flow_status,
+            baa.reject_reason,
+            baa.remark,
+            <include refid="paidAmountSubquery"/>,
+            <include refid="paymentNoSubquery"/>
+        FROM marketing_ad_apply baa
+        LEFT JOIN marketing_ad_channel_shop cs ON baa.shop_account_id = cs.shop_id
+                                         AND cs.delete_flag = 0
+                                         AND cs.org_id = #{orgId}
+        WHERE baa.delete_flag = 0
+          AND baa.apply_id = #{applyId}
+          AND baa.org_id = #{orgId}
+    </select>
+
+    <!--
+        动态漏斗：查询去重的字段值
+        fieldType: applicant - 申请人，dept - 部门，provider - 服务商，
+                   brand - 品牌，channel - 渠道，shop - 店铺
+    -->
+    <select id="listFunnelOptions" resultType="com.huake.erp.ad.vo.resp.AdFunnelOptionVo">
+        SELECT DISTINCT
+            <choose>
+                <when test="reqVo.params.fieldType == 'applicant'">
+                    baa.applicant_name AS name, baa.applicant_name AS value
+                </when>
+                <when test="reqVo.params.fieldType == 'dept'">
+                    baa.dept_name AS name, baa.dept_name AS value
+                </when>
+                <when test="reqVo.params.fieldType == 'provider'">
+                    <!-- 服务商允许为空：空值用哨兵 '__EMPTY__' 作为 value（name 保持空，前端 DynamicFilter 显示为「空」），
+                         列表查询识别该哨兵值过滤 service_provider IS NULL OR ='' 的记录 -->
+                    baa.service_provider AS name,
+                    CASE WHEN baa.service_provider IS NULL OR baa.service_provider = '' THEN '__EMPTY__' ELSE baa.service_provider END AS value
+                </when>
+                <when test="reqVo.params.fieldType == 'brand'">
+                    baa.brand_product AS name, baa.brand_product AS value
+                </when>
+                <when test="reqVo.params.fieldType == 'channel'">
+                    <!-- 渠道取自客户来源辅助资料，channel_id 常为空，漏斗值以名称为准 -->
+                    baa.channel_name AS name, baa.channel_name AS value
+                </when>
+                <when test="reqVo.params.fieldType == 'shop'">
+                    COALESCE(cs.shop_name, baa.shop_account_id) AS name, baa.shop_account_id AS value
+                </when>
+            </choose>
+        FROM marketing_ad_apply baa
+        <if test="reqVo.params.fieldType == 'shop'">
+            LEFT JOIN marketing_ad_channel_shop cs ON baa.shop_account_id = cs.shop_id
+                                             AND cs.delete_flag = 0
+                                             AND cs.org_id = #{orgId}
+        </if>
+        WHERE baa.delete_flag = 0
+          <!-- 组织隔离：漏斗选项与列表同口径，仅统计当前登录组织的数据 -->
+          AND baa.org_id = #{orgId}
+        <!-- 数据权限：listFunnelOptions 已加 @DataScope 注解，由切面按角色配置注入 dataScope（申请人维度）；
+             当前用户作为审批人参与过的单据仍通过 OR EXISTS 子查询保留。 -->
+        AND (
+            1=1
+            <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">${reqVo.params.dataScope}</if>
+            OR EXISTS (
+                SELECT 1
+                FROM pcs_hi_execution e
+                WHERE e.form_id = baa.apply_id
+                  AND e.bill_type = 192
+                  AND e.is_enabled = 1
+                  AND (
+                      EXISTS (
+                          SELECT 1 FROM pcs_ru_assignee a
+                          WHERE a.execution_id = e.id
+                            AND a.is_enabled = 1
+                            AND a.user_id = #{currentUserId}
+                      )
+                      OR
+                      EXISTS (
+                          SELECT 1 FROM pcs_hi_assignee a
+                          WHERE a.execution_id = e.id
+                            AND a.is_enabled = 1
+                            AND a.user_id = #{currentUserId}
+                      )
+                  )
+            )
+        )
+        <choose>
+            <when test="reqVo.params.fieldType == 'applicant'">
+                AND baa.applicant_name IS NOT NULL AND baa.applicant_name != ''
+                <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                    AND baa.applicant_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                </if>
+            </when>
+            <when test="reqVo.params.fieldType == 'dept'">
+                AND baa.dept_name IS NOT NULL AND baa.dept_name != ''
+                <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                    AND baa.dept_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                </if>
+            </when>
+            <when test="reqVo.params.fieldType == 'provider'">
+                <!-- 服务商允许为空：不加 IS NOT NULL 过滤，使「空」选项出现在漏斗中；
+                     有搜索词时 NULL/空串不匹配 LIKE，自然被排除 -->
+                <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                    AND baa.service_provider LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                </if>
+            </when>
+            <when test="reqVo.params.fieldType == 'brand'">
+                AND baa.brand_product IS NOT NULL AND baa.brand_product != ''
+                <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                    AND baa.brand_product LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                </if>
+            </when>
+            <when test="reqVo.params.fieldType == 'channel'">
+                AND baa.channel_name IS NOT NULL AND baa.channel_name != ''
+                <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                    AND baa.channel_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                </if>
+            </when>
+            <when test="reqVo.params.fieldType == 'shop'">
+                AND baa.shop_account_id IS NOT NULL AND baa.shop_account_id != ''
+                <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                    AND COALESCE(cs.shop_name, baa.shop_account_id) LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                </if>
+            </when>
+        </choose>
+        ORDER BY name ASC
+        LIMIT 100
+    </select>
+
+    <!--
+        渠道卡片数据源：查询所有已审批通过(2)/执行中(4)的广告申请（含数据权限过滤）
+        用于 BizAdApplyService.listChannelCards() 渠道卡片聚合，按 (channelName, shopAccountId, serviceProvider) 内存分组
+    -->
+    <select id="listAppliesForCards" resultType="com.huake.erp.ad.entity.BizAdApply">
+        SELECT
+            baa.apply_id,
+            baa.channel_id,
+            baa.channel_name,
+            baa.shop_account_id,
+            baa.service_provider,
+            baa.brand_product,
+            baa.total_budget,
+            baa.status
+        FROM marketing_ad_apply baa
+        WHERE baa.delete_flag = 0
+          AND baa.status IN (2, 4, 5)
+          <!-- 组织隔离：渠道卡片仅统计当前登录组织的申请 -->
+          AND baa.org_id = #{orgId}
+          <!-- 数据权限：listAppliesForCards 已加 @DataScope 注解，由切面按角色配置注入 dataScope（申请人维度）；
+               当前用户作为审批人参与过的单据仍通过 OR EXISTS 子查询保留。 -->
+          AND (
+              1=1
+              <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">${reqVo.params.dataScope}</if>
+              OR EXISTS (
+                  SELECT 1
+                  FROM pcs_hi_execution e
+                  WHERE e.form_id = baa.apply_id
+                    AND e.bill_type = 192
+                    AND e.is_enabled = 1
+                    AND (
+                        EXISTS (
+                            SELECT 1 FROM pcs_ru_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                        OR
+                        EXISTS (
+                            SELECT 1 FROM pcs_hi_assignee a
+                            WHERE a.execution_id = e.id
+                              AND a.is_enabled = 1
+                              AND a.user_id = #{currentUserId}
+                        )
+                    )
+              )
+          )
+        ORDER BY baa.channel_name ASC
+    </select>
+
+</mapper>

@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoPublicDocumentMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoPublicDocument">
+        <!--@Table co_public_document-->
+        <id property="documentId" column="document_id" jdbcType="BIGINT"/>
+        <result property="code" column="code" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="documentType" column="document_type" jdbcType="INTEGER"/>
+        <result property="relatedId" column="related_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+    <sql id="selectVo">
+        select doc.*,
+               re.obj_file_name as                     obj_file_name,
+               group_concat(category.category_cn_name) categoryCnName,
+               us.real_name     as                     create_name,
+               re.file_name
+        from co_public_document doc
+                 left join co_public_doc_category_related cpdcr on doc.document_id = cpdcr.document_id
+                 left join co_public_doc_category category on cpdcr.category_id = category.category_id
+                 left join sys_user us on doc.create_by = us.user_id
+                 left join sys_file_related re on doc.document_id = re.obj_id and doc.related_id = re.related_id
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.co.vo.resp.CoPublicDocumentPageVo">
+        <include refid="selectVo"/>
+        <where>
+            <include refid="base_where" />
+        </where>
+        group by doc.document_id
+        order by
+        <if test="selVo.createDateSort != null and selVo.createDateSort == 'asc'">
+            doc.create_time asc,
+        </if>
+        <if test="selVo.createDateSort != null and selVo.createDateSort == 'desc'">
+            doc.create_time desc,
+        </if>
+        doc.update_time desc
+    </select>
+    <select id="detailInfo" resultType="com.huake.erp.co.vo.resp.CoPublicDocumentPageVo">
+        <include refid="selectVo"/>
+        where doc.document_id = #{id} and doc.delete_flag=0
+    </select>
+    <select id="creates" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct su.user_id,
+        su.real_name,
+        su.user_no,
+        su.user_code,
+        su.user_en_name
+        from co_public_document cpd
+        left join co_public_doc_category_related cpdcr on cpd.document_id = cpdcr.document_id
+        left join sys_user su on su.user_id=cpd.create_by and su.org_id = cpd.org_id
+        where cpd.org_id=#{orgId} And cpd.delete_flag=0
+        <if test="categoryIds !=null and categoryIds.size()>0">
+            and cpdcr.category_id in
+            <foreach collection="categoryIds" item="categoryId" close=")" open="(" separator=",">
+                #{categoryId}
+            </foreach>
+        </if>
+        <if test="docIds !=null and docIds.size()>0">
+            and cpd.document_id in
+            <foreach collection="docIds" item="docId" close=")" open="(" separator=",">
+                #{docId}
+            </foreach>
+        </if>
+    </select>
+    <select id="selectAuthDocIds" resultType="java.lang.Long">
+        select distinct doc.document_id
+        from co_public_document doc
+        left join doc_category_authorize dca on doc.document_id = dca.obj_id and dca.obj_type = 2
+        left join co_public_doc_category_related cpdcr on doc.document_id = cpdcr.document_id
+        where doc.org_id = #{orgId}
+        <if test="categoryIds !=null and categoryIds.size()>0">
+            and cpdcr.category_id in
+            <foreach collection="categoryIds" item="categoryId" close=")" open="(" separator=",">
+                #{categoryId}
+            </foreach>
+        </if>
+        and (dca.id IS NULL
+        <!-- 查询当前登录人为被授权人的分类 -->
+        <if test="userId !=null">
+            or ( (dept_or_user =0 and dept_or_user_id = #{userId})
+            <!-- 查询当前登录人的部门为被授权部门的分类 -->
+            or (dept_or_user =1 and dept_or_user_id in (select dept_id from sys_user_dept where
+            user_id=#{userId})))
+        </if>)
+    </select>
+    <select id="checkFileName" resultType="java.lang.Long">
+        <!-- 校验文件重名 -->
+        SELECT count(1)
+        FROM co_public_document cpd
+        LEFT JOIN co_public_doc_category_related cpdcr ON cpdcr.document_id = cpd.document_id
+        WHERE cpd.org_id = #{orgId}
+        <if test="name != null and name != ''">
+            AND cpd.name = #{name}
+        </if>
+        <if test="categoryIds != null and categoryIds.size() > 0">
+            AND cpdcr.category_id IN
+            <foreach collection="categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="id != null">
+            AND cpd.document_id != #{id}
+        </if>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from co_public_document doc
+        <where>
+            <include refid="base_where" />
+        </where>
+    </select>
+
+    <sql id="base_where">
+        <if test="selVo.docIds != null and selVo.docIds.size() > 0">
+            and doc.document_id in
+            <foreach collection="selVo.docIds" item="docId" open="(" separator="," close=")">
+                #{docId}
+            </foreach>
+        </if>
+        <if test="selVo.createIds != null and selVo.createIds.size() > 0">
+            and doc.create_by in
+            <foreach collection="selVo.createIds" item="createId" open="(" separator="," close=")">
+                #{createId}
+            </foreach>
+        </if>
+        <if test="selVo.orgId != null">
+            and doc.org_id = #{selVo.orgId}
+        </if>
+        <if test="selVo.documentType != null">
+            and doc.document_type = #{selVo.documentType}
+        </if>
+        <if test="selVo.createDateBegin != null">
+            and doc.create_time >= #{selVo.createDateBegin}
+        </if>
+        <if test="selVo.createDateEnd != null">
+            and doc.create_time <![CDATA[ < ]]> #{selVo.createDateEnd}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            and (
+            doc.name like concat('%', #{selVo.keyword},'%')
+            or
+            re.file_name like concat('%', #{selVo.keyword},'%')
+            or
+            us.real_name like concat('%', #{selVo.keyword},'%')
+            )
+        </if>
+        and doc.delete_flag = 0
+    </sql>
+</mapper>

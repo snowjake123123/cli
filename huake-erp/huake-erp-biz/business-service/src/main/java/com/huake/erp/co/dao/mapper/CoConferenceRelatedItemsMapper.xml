@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoConferenceRelatedItemsMapper">
+
+
+
+    <!-- 会议关联项查询列表 -->
+    <select id="listMeetingRelatedItems" resultType="com.huake.erp.co.entity.CoConferenceRelatedItems">
+        SELECT ccri.id,
+               ccri.doc_type,
+               ccri.content
+        FROM co_conference_related_items ccri
+        WHERE ccri.conference_id = #{id}
+        <if test="type != null ">
+            AND ccri.doc_type = #{type}
+        </if>
+    </select>
+
+    <select id="countMeetingRelatedItems" resultType="java.lang.Long">
+        SELECT count(1) AS relatedItemCount
+        FROM co_conference_related_items ccri
+                 INNER JOIN co_conference_base_info ccbi ON ccri.conference_id = ccbi.id
+        WHERE ccri.delete_flag = 0
+          AND ccri.conference_id = #{id}
+    </select>
+
+    <!-- 纪要、决议、复盘数量 -->
+    <select id="countEachItem" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT 1 AS id,
+               count(1) AS value
+        FROM co_conference_base_info ccbi
+        WHERE ccbi.delete_flag = 0
+          AND ccbi.id = #{id}
+          AND ccbi.summary_id IS NOT NULL
+        UNION ALL
+        SELECT 2 AS id,
+               count(1) AS value
+        FROM co_conference_base_info ccbi
+        WHERE ccbi.delete_flag = 0
+          AND ccbi.id = #{id}
+          AND ccbi.resolution_id IS NOT NULL
+        UNION ALL
+        SELECT 3 AS id,
+               count(1) AS value
+        FROM co_conference_related_items ccri
+            INNER JOIN co_conference_base_info ccbi
+        ON ccri.conference_id = ccbi.id
+        WHERE ccri.delete_flag = 0
+          AND ccri.conference_id = #{id}
+          AND ccri.doc_type = 3
+    </select>
+
+    <!-- 纪要、决议、复盘关联项列表 -->
+    <select id="listRelatedItems" resultType="com.huake.erp.co.vo.resp.CoConferenceRelationListVo">
+        SELECT ccri.id AS relationId,
+        ccri.code AS relationCode,
+        ccbi.conference_theme AS relationContent,
+        ccri.doc_type AS relationType,
+        TRUE AS relationStatus,
+        ccri.create_name AS createName,
+        ccri.create_time AS createTime
+        FROM co_conference_related_items ccri
+        INNER JOIN co_conference_base_info ccbi ON ccri.conference_id = ccbi.id
+        WHERE ccri.delete_flag = 0
+        AND ccri.conference_id = #{id}
+        <if test="type != null and type != 0">
+            AND ccri.doc_type = #{type}
+        </if>
+    </select>
+
+    <!-- 漏斗数据 会议类型 -->
+    <select id="listMeetingTypeMap" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT ccbi.conference_type AS id,
+                        ccbi.conference_type_name AS value
+        FROM co_conference_related_items ccri
+            INNER JOIN co_conference_base_info ccbi
+        ON ccri.conference_id = ccbi.id
+            INNER JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        WHERE ccri.delete_flag = 0
+          AND ccri.org_id = #{orgId}
+          AND ccri.doc_type = #{docType} ${paramVo.params.dataScope}
+    </select>
+    <!-- 漏斗数据 主持人 -->
+    <select id="listEmceeMap" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT ccbi.moderator_id AS id,
+                        ccbi.moderator_name AS value
+        FROM co_conference_related_items ccri
+            INNER JOIN co_conference_base_info ccbi
+        ON ccri.conference_id = ccbi.id
+            INNER JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        WHERE ccri.delete_flag = 0
+          AND ccri.org_id = #{orgId}
+          AND ccri.doc_type = #{docType} ${paramVo.params.dataScope}
+    </select>
+
+    <!-- 漏斗数据 部门 -->
+    <select id="listDeptMap" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT sd.dept_id AS id,
+                        sd.dept_name AS value
+        FROM co_conference_related_items ccri
+            INNER JOIN co_conference_base_info ccbi
+        ON ccri.conference_id = ccbi.id
+            INNER JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+            INNER JOIN sys_dept sd ON ccud.dept_or_usr_id = sd.dept_id
+        WHERE ccri.delete_flag = 0
+          AND ccri.org_id = #{orgId}
+          AND ccri.doc_type = #{docType} ${paramVo.params.dataScope}
+    </select>
+
+    <!-- 漏斗数据 签发人 -->
+    <select id="listSignerList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT ccri.signer_by AS id,
+                        ccri.signer_name AS value
+        FROM co_conference_related_items ccri
+            INNER JOIN co_conference_base_info ccbi
+        ON ccri.conference_id = ccbi.id
+            INNER JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        WHERE ccri.delete_flag = 0
+          AND ccri.signer_by IS NOT NULL
+          AND ccri.signer_name IS NOT NULL
+          AND ccri.org_id = #{orgId}
+          AND ccri.doc_type = #{docType} ${paramVo.params.dataScope}
+    </select>
+
+    <!-- 漏斗数据 创建人 -->
+    <select id="listCreateList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT ccri.create_by AS id,
+                        ccri.create_name AS value
+        FROM co_conference_related_items ccri
+            INNER JOIN co_conference_base_info ccbi
+        ON ccri.conference_id = ccbi.id
+            INNER JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        WHERE ccri.delete_flag = 0
+          AND ccri.org_id = #{orgId}
+          AND ccri.doc_type = #{docType} ${paramVo.params.dataScope}
+    </select>
+</mapper>

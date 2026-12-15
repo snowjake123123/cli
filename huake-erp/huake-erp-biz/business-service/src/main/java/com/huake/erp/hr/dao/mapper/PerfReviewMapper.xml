@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.PerfReviewMapper">
+
+    <sql id="auth_check">
+        <if test="reqVo.authUserIds != null and reqVo.authUserIds.size() > 0">
+            AND (pri.create_by = #{reqVo.currentUserId}
+                             OR (pri.create_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>)
+            OR (pri.review_by IN
+            <foreach collection="reqVo.authUserIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>))
+        </if>
+    </sql>
+
+    <select id="findList" resultType="com.huake.erp.hr.vo.resp.review.PerfReviewPageVo">
+        SELECT pri.id,
+            pri.code,
+            pri.assess_title,
+            pri.status,
+            pri.appeal_time,
+        pri.create_by,
+            pri.create_name,
+            pri.dept_name,
+            pri.post_name,
+        pri.review_by,
+            pri.review_name AS reexamineName,
+            pri.review_type,
+            pri.assess_id,
+            pri.review_result,
+            pri.appeal_score,
+            pri.final_score
+        FROM perf_review_info pri
+        <where>
+            <include refid="base_sql" />
+        </where>
+        ORDER BY
+        <if test="reqVo.sortMarkField != null and reqVo.sortMarkField != ''">
+            pri.${reqVo.sortMarkField} ${reqVo.sortMark},
+        </if>
+        pri.`status`, pri.appeal_time DESC
+    </select>
+
+
+    <select id="petitionerFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            pri.create_by AS id,
+            us.real_name AS `value`
+        FROM perf_review_info pri
+        LEFT JOIN sys_user us ON pri.create_by = us.user_id
+        <where>
+            <include refid="base_sql" />
+        </where>
+    </select>
+
+    <select id="deptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            pri.dept_id AS id,
+            pri.dept_name AS `value`
+        FROM perf_review_info pri
+        <where>
+            <include refid="base_sql" />
+        </where>
+    </select>
+
+    <select id="reexamineFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT
+            ifnull(us.user_id, 0) as user_id, ifnull(us.real_name, '空') as real_name
+        FROM perf_review_info pri
+        left join sys_user us on pri.review_by = us.user_id
+        <where>
+            <include refid="base_sql" />
+        </where>
+        order by user_id
+    </select>
+
+    <select id="postFunnel" resultType="java.lang.String">
+        SELECT DISTINCT
+        nullif(pri.post_name, '')
+        FROM perf_review_info pri
+        <where>
+            <include refid="base_sql"/>
+        </where>
+        order by
+        case when pri.post_name = ''
+        then 0
+        else 1
+        end
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM perf_review_info pri
+        <where>
+            pri.id IN
+            <foreach collection="reqVo.ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            <include refid="auth_check"/>
+            AND pri.org_id = #{reqVo.orgId}
+            and pri.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="base_sql">
+        pri.org_id = #{reqVo.orgId}
+        <include refid="auth_check"/>
+        <if test="reqVo.isAll != null and reqVo.isAll == 1">
+            AND ((pri.create_by != #{reqVo.currentUserId} AND pri.status != 0)
+            OR (pri.create_by = #{reqVo.currentUserId}))
+        </if>
+        <if test="reqVo.startTime != null">
+            AND pri.appeal_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND pri.appeal_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.status != null and reqVo.status.size() > 0">
+            AND pri.status IN
+            <foreach collection="reqVo.status" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.createBy != null and reqVo.createBy.size() > 0">
+            AND pri.create_by IN
+            <foreach collection="reqVo.createBy" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.deptNames != null and reqVo.deptNames.size() > 0">
+            AND pri.dept_name IN
+            <foreach collection="reqVo.deptNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        <if test="reqVo.postNames != null and reqVo.postNames.size() > 0">
+            AND (pri.post_name IN
+            <foreach collection="reqVo.postNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+            <if test="reqVo.postNames.contains('')">
+                OR (pri.post_name IS NULL OR pri.post_name = '')
+            </if>
+            )
+        </if>
+        <if test="reqVo.reviewTypes != null and reqVo.reviewTypes.size() > 0">
+            AND pri.review_type IN
+            <foreach collection="reqVo.reviewTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.reviewBys != null and reqVo.reviewBys.size() > 0">
+            AND (
+            pri.review_by IN
+            <foreach collection="reqVo.reviewBys" item="reviewBy" open="(" close=")" separator=",">
+                #{reviewBy}
+            </foreach>
+            <if test="reqVo.reviewBys.contains(0L)">
+                OR pri.review_by IS NULL
+            </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+                pri.assess_title LIKE concat('%', #{reqVo.keyword}, '%')
+                OR pri.post_name LIKE concat('%', #{reqVo.keyword}, '%')
+                OR pri.`code` LIKE concat('%', #{reqVo.keyword}, '%')
+                OR exists (
+                    select 1 from sys_user us
+                    <where>
+                        us.user_id = pri.create_by
+                        and us.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+                    </where>
+                )
+            )
+        </if>
+        and pri.delete_flag = 0
+    </sql>
+</mapper>

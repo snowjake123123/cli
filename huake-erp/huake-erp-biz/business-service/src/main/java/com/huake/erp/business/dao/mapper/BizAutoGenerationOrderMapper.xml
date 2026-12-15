@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizAutoGenerationOrderMapper">
+
+    <!-- 仅查询本组织备货总量大于0的产品，未填数量的行不生成下游单据 -->
+    <select id="selectProductByOrderId" resultType="com.huake.erp.business.vo.req.BizSupplyPlanProductVo">
+        SELECT if(bspb.sale_order_type = 12, 1, 0) AS purchaseType,
+        76 AS sourceType,
+        bspb.id AS sourceOrderId,
+        bspb.code AS sourceOrderCode,
+        bspb.create_by AS sourceOrderCreateBy,
+        bspb.create_name AS sourceOrderBy,
+        spu.pd_id AS pdId,
+        spu.pd_code AS pdCode,
+        sku.sku_pd_id AS skuPdId,
+        sku.sku_pd_code AS skuPdCode,
+        spu.pd_cn_name AS pdCnName,
+        spu.pd_en_name AS pdEnName,
+        spu.pd_cn_model AS pdCnModel,
+        spu.pd_en_model AS pdEnModel,
+        spu.specs_cn_name AS specsCnName,
+        spu.specs_en_name AS specsEnName,
+        ifnull(bspp.normal_quantity, 0) + ifnull(bspp.giveaway_quantity, 0) AS saleNum,
+        sale_product.sale_price AS salePrice,
+        spu.meter_unit_name AS meterUnitName,
+        bspb.currency_id AS currencyId,
+        bspb.currency_name AS currencyName,
+        sku.supplier_id AS supplierId,
+        sku.supplier_name AS supplierName,
+        sku.supplier_code AS supplierCode,
+        sku.production_cycle AS productionCycle,
+        bspb.delivery_date AS deliveryDate,
+        sku.manufacturer_no AS manufacturerNo,
+        bspb.id AS supplyPlanId,
+        sku.replenish_specs AS replenishSpecs,
+        bspb.sale_order_id AS saleOrderId,
+        bspb.sale_order_code AS saleOrderCode,
+        bspb.sale_order_by AS saleOrderCreateBy,
+        bspb.sale_order_by_name AS saleOrderBy,
+        bspb.sale_order_type AS saleOrderType,
+        bspb.customer_country AS countryName,
+        bspb.prepared_by,
+        bspb.prepared_name,
+        bspb.customer_country AS countryName,
+        bspps.sku_snapshot_id AS skuSnapshotId,
+        ifnull(bspps.sku_normal_quantity, 0) + ifnull(bspps.sku_giveaway_quantity, 0) as skuPdCount,
+        bspp.spu_snapshot_id AS spuSnapshotId,
+        sale_product.package_snapshot_id AS package_snapshot_id
+        FROM biz_supply_plan_base bspb
+        INNER JOIN biz_supply_plan_product bspp ON bspp.supply_plan_id = bspb.id AND bspp.org_id = #{orgId}
+        INNER JOIN biz_supply_plan_product_sku bspps ON bspps.product_id = bspp.product_id AND bspps.org_id = #{orgId}
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = bspps.sku_snapshot_id AND sku.org_id = #{orgId}
+        LEFT JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id= bspp.spu_snapshot_id AND spu.org_id = #{orgId}
+        left join(
+        select
+        bdop.order_id,
+        bdop.spu_snapshot_id,
+        bdop.package_snapshot_id,
+        round(bdop.base_currency_product_amount/bdop.count, 7) sale_price
+        from biz_domestic_order_product bdop
+        union all
+        select
+        beop.export_od_id order_id,
+        beop.spu_snapshot_id,
+        beop.package_snapshot_id,
+        round(beop.base_currency_order_amount/beop.quantity, 7) sale_price
+        from biz_export_order_product beop
+        ) sale_product on bspb.source_order_id = sale_product.order_id and bspp.spu_snapshot_id =
+        sale_product.spu_snapshot_id
+        WHERE bspb.delete_flag = 0
+        AND bspb.org_id = #{orgId}
+        AND (ifnull(bspps.sku_normal_quantity, 0) + ifnull(bspps.sku_giveaway_quantity, 0)) &gt; 0
+        AND bspps.stock_up IN
+        <foreach collection="stockUpList" item="stockUp" open="(" close=")" separator=",">
+            #{stockUp}
+        </foreach>
+        AND bspb.id = #{formId}
+    </select>
+
+    <select id="selectGiveawayProductByOrderId" resultType="com.huake.erp.business.vo.req.BizSupplyPlanProductVo">
+        SELECT case bgob.sale_order_type
+                   when 13 then 0
+                   else 1 end        as purchaseTypeId,
+               62                    as sourceType,
+               bgop.order_id         as sourceOrderId,
+               bgob.order_code       as sourceOrderCode,
+               bgob.create_by        as sourceOrderCreateBy,
+               bgob.create_name      as sourceOrderBy,
+               bgop.pd_id            as pdId,
+               bgop.pd_code          as pdCode,
+               pib.pd_cn_name        as pdCnName,
+               pib.pd_en_name        as pdEnName,
+               ccd.country_name      as countryName,
+               pib.pd_cn_model       as pdCnModel,
+               pib.pd_en_model       as pdEnModel,
+               pib.specs_cn_name     as specsCnName,
+               pib.specs_en_name     as specsEnName,
+               bgop.giveaway_count   as purchaseNum,
+               bgop.meter_unit_name  as meterUnitName,
+               bgob.currency_type_id as currencyId,
+               bgob.currency_type    as currencyName,
+               ps.supplier_id        as supplierId,
+               bsab.supplier_name    as supplierName,
+               bsab.supplier_code    as supplierCode,
+               ps.production_cycle   as deliveryCycle,
+               bgob.delivery_date    as deliveryDate,
+               ps.manufacturer_no    as factoryId
+        FROM biz_giveaway_order_base bgob
+                 LEFT JOIN biz_giveaway_order_product bgop on bgob.order_id = bgop.order_id
+                 LEFT JOIN pd_info_spu pib on bgop.pd_id = pib.pd_id
+                 LEFT JOIN crm_customer_detail ccd on bgob.customer_id = ccd.customer_id
+                 LEFT JOIN pd_info_sku ps on bgop.pd_id = ps.pd_id
+                 LEFT JOIN bp_supplier_archives_base bsab on ps.supplier_id = bsab.supplier_id
+        WHERE bgob.delete_flag = 0
+          AND bgop.stock_up = 1
+          and bgob.order_id = #{formId}
+    </select>
+</mapper>

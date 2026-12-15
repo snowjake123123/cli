@@ -1,0 +1,427 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper">
+    <select id="selectRecalculationRecord" resultMap="record_result">
+        SELECT <include refid="record_columns"/>
+        FROM hr_att_day_result r
+        WHERE r.id = #{id} AND <include refid="record_scope_where"/>
+    </select>
+    <!-- 申请声明日期之外的前一业务日，仅冻结跨夜工作时段与实际申请范围相交才纳入。 -->
+    <select id="selectApplicationOvernightDays" resultType="java.time.LocalDate">
+        SELECT DISTINCT r.attendance_date
+        FROM hr_att_day_result r
+        JOIN hr_att_shift_segment s ON s.shift_version_id = r.shift_version_id
+            AND s.org_id = r.org_id AND s.tenant_id = r.tenant_id
+        WHERE r.org_id = #{apply.orgId} AND r.user_id = #{apply.userId} AND r.source = 1
+          AND r.date_type = 1 AND s.off_next_day_flag = 1
+          AND r.attendance_date IN
+          <foreach collection="days" item="day" open="(" separator="," close=")">#{day}</foreach>
+          AND (
+              <if test="apply.applyType == 1">
+                  EXISTS (SELECT 1 FROM hr_att_leave_cover c
+                      WHERE c.apply_id = #{apply.id} AND c.org_id = r.org_id AND c.tenant_id = r.tenant_id
+                        AND c.start_time &lt; TIMESTAMP(DATE_ADD(r.attendance_date, INTERVAL 1 DAY), s.off_time)
+                        AND c.end_time &gt; TIMESTAMP(r.attendance_date, s.on_time))
+                  OR (NOT EXISTS (SELECT 1 FROM hr_att_leave_cover c
+                      WHERE c.apply_id = #{apply.id} AND c.org_id = r.org_id AND c.tenant_id = r.tenant_id) AND
+              </if>
+              #{apply.startTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+                  &lt; TIMESTAMP(DATE_ADD(r.attendance_date, INTERVAL 1 DAY), s.off_time)
+              AND #{apply.endTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+                  &gt; TIMESTAMP(r.attendance_date, s.on_time)
+              <if test="apply.applyType == 1">)</if>
+          )
+        ORDER BY r.attendance_date
+    </select>
+    <update id="updateImportedResult">
+        UPDATE hr_att_day_result SET
+            employee_id = #{row.employeeId}, employee_no = #{row.employeeNo,jdbcType=VARCHAR},
+            employee_name = #{row.employeeName,jdbcType=VARCHAR},
+            dept_id = #{row.deptId,jdbcType=BIGINT}, dept_name = #{row.deptName,jdbcType=VARCHAR},
+            node_count = #{row.nodeCount},
+            on1_scheduled_time = #{row.on1ScheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            on1_actual_time = #{row.on1ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            on1_result = #{row.on1Result,jdbcType=INTEGER}, on1_admin_adjusted = #{row.on1AdminAdjusted,jdbcType=INTEGER},
+            off1_scheduled_time = #{row.off1ScheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            off1_actual_time = #{row.off1ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            off1_result = #{row.off1Result,jdbcType=INTEGER}, off1_admin_adjusted = #{row.off1AdminAdjusted,jdbcType=INTEGER},
+            on2_scheduled_time = #{row.on2ScheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            on2_actual_time = #{row.on2ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            on2_result = #{row.on2Result,jdbcType=INTEGER}, on2_admin_adjusted = #{row.on2AdminAdjusted,jdbcType=INTEGER},
+            off2_scheduled_time = #{row.off2ScheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            off2_actual_time = #{row.off2ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            off2_result = #{row.off2Result,jdbcType=INTEGER}, off2_admin_adjusted = #{row.off2AdminAdjusted,jdbcType=INTEGER},
+            on3_scheduled_time = #{row.on3ScheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            on3_actual_time = #{row.on3ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            on3_result = #{row.on3Result,jdbcType=INTEGER}, on3_admin_adjusted = #{row.on3AdminAdjusted,jdbcType=INTEGER},
+            off3_scheduled_time = #{row.off3ScheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            off3_actual_time = #{row.off3ActualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            off3_result = #{row.off3Result,jdbcType=INTEGER}, off3_admin_adjusted = #{row.off3AdminAdjusted,jdbcType=INTEGER},
+            day_status = #{row.dayStatus,jdbcType=INTEGER}, day_exception_type = #{row.dayExceptionType,jdbcType=INTEGER},
+            late_count = #{row.lateCount}, severe_late_count = #{row.severeLateCount},
+            absent_late_count = #{row.absentLateCount}, early_leave_count = #{row.earlyLeaveCount},
+            missing_count = #{row.missingCount}, punch_flag = #{row.punchFlag},
+            due_attendance_flag = #{row.dueAttendanceFlag,jdbcType=INTEGER},
+            actual_attendance_flag = #{row.actualAttendanceFlag,jdbcType=INTEGER},
+            attendance_minutes = #{row.attendanceMinutes,jdbcType=INTEGER},
+            late_minutes = #{row.lateMinutes,jdbcType=INTEGER}, early_minutes = #{row.earlyMinutes,jdbcType=INTEGER},
+            leave_minutes = #{row.leaveMinutes,jdbcType=INTEGER}, out_minutes = #{row.outMinutes,jdbcType=INTEGER},
+            travel_minutes = #{row.travelMinutes,jdbcType=INTEGER}, overtime_minutes = #{row.overtimeMinutes,jdbcType=INTEGER},
+            date_type = #{row.dateType,jdbcType=INTEGER}, due_minutes = #{row.dueMinutes,jdbcType=INTEGER},
+            punch_window_start = #{row.punchWindowStart,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            punch_window_end = #{row.punchWindowEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+            group_version_id = #{row.groupVersionId,jdbcType=BIGINT}, shift_version_id = #{row.shiftVersionId,jdbcType=BIGINT},
+            calendar_date_kind = #{row.calendarDateKind,jdbcType=INTEGER},
+            calendar_holiday_name = #{row.calendarHolidayName,jdbcType=VARCHAR},
+            source_batch_id = #{row.sourceBatchId}, update_by = #{row.updateBy}, update_time = #{row.updateTime},
+            version = version + 1
+        WHERE id = #{row.id} AND org_id = #{row.orgId} AND source = 2 AND version = #{row.version}
+    </update>
+    <resultMap id="calculation_result" type="com.huake.erp.hr.entity.attendance.HrAttDayResult" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="on1_scheduled_time" property="on1ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on1_actual_time" property="on1ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off1_scheduled_time" property="off1ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off1_actual_time" property="off1ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on2_scheduled_time" property="on2ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on2_actual_time" property="on2ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off2_scheduled_time" property="off2ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off2_actual_time" property="off2ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on3_scheduled_time" property="on3ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on3_actual_time" property="on3ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off3_scheduled_time" property="off3ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off3_actual_time" property="off3ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="attendance_date" property="attendanceDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result column="punch_window_start" property="punchWindowStart" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="punch_window_end" property="punchWindowEnd" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <sql id="calculation_columns">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.record_columns"/>, r.group_version_id, r.target_group_version_id,
+        r.leave_minutes, r.out_minutes, r.travel_minutes, r.overtime_minutes,
+        r.punch_window_start, r.punch_window_end, r.due_attendance_flag, r.actual_attendance_flag,
+        r.date_type, r.shift_version_id, r.calendar_date_kind, r.calendar_holiday_name, r.source_batch_id, r.org_id, r.tenant_id, r.create_by, r.create_time, r.update_by, r.update_time
+    </sql>
+    <select id="selectDay" resultMap="calculation_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_columns"/> FROM hr_att_day_result r
+        WHERE r.org_id = #{orgId} AND r.user_id = #{userId} AND r.attendance_date = #{day}
+        <if test="locked">FOR UPDATE</if>
+    </select>
+    <select id="selectDays" resultMap="calculation_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_columns"/> FROM hr_att_day_result r
+        WHERE r.org_id = #{orgId} AND r.attendance_date = #{day}
+          AND r.user_id IN <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY r.user_id
+    </select>
+    <!-- 到期节点不限历史下界；空出勤标记回溯近31个自然日（含今天），覆盖跨零点后的休息日。 -->
+    <select id="selectPendingSettlement" resultMap="calculation_result">
+        SELECT r.id, r.tenant_id, r.org_id, r.user_id, r.attendance_date
+        FROM hr_att_day_result r
+        WHERE r.id &gt; #{lastId} AND r.source = 1 AND r.attendance_date &lt;= #{today}
+          AND MOD(r.user_id, #{shardTotal}) = #{shardIndex}
+          AND (
+              EXISTS (
+                  SELECT 1 FROM hr_att_day_node n
+                  WHERE n.tenant_id = r.tenant_id AND n.org_id = r.org_id AND n.user_id = r.user_id
+                    AND n.attendance_date = r.attendance_date AND n.valid_flag = 1
+                    AND (n.exempt_flag = 0 OR n.exempt_flag IS NULL)
+                    AND n.node_result IS NULL
+                    AND n.window_end &lt; #{now,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+              )
+              OR (
+                  r.attendance_date &gt; DATE_SUB(#{today}, INTERVAL 31 DAY) AND r.actual_attendance_flag IS NULL
+                  AND r.group_version_id IS NOT NULL
+                  AND (r.date_type IN (2, 3) OR (r.date_type = 1 AND r.shift_version_id IS NOT NULL))
+              )
+          )
+        ORDER BY r.id
+        LIMIT #{limit}
+    </select>
+    <select id="selectOpenAdjacentDays" resultType="java.time.LocalDate">
+        SELECT r.attendance_date FROM hr_att_day_result r
+        WHERE r.org_id = #{orgId} AND r.user_id = #{userId} AND r.source = 1
+          AND r.attendance_date IN (DATE_SUB(#{today}, INTERVAL 1 DAY), DATE_ADD(#{today}, INTERVAL 1 DAY))
+          AND r.punch_window_start &lt;= #{now,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+          <!-- 昨日窗口可能因晚走额度或弹性规则延长，返回候选后以实时节点窗口精确过滤。 -->
+          AND (r.punch_window_end &gt;= #{now,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+               OR r.attendance_date = DATE_SUB(#{today}, INTERVAL 1 DAY))
+        ORDER BY r.attendance_date
+    </select>
+    <!-- 同一Mapper会话执行写入并清理一级缓存；未写结果列继续采用数据库默认值。 -->
+    <insert id="insertInitialRows" flushCache="true">
+        INSERT INTO hr_att_day_result
+            (id, user_id, employee_id, employee_no, employee_name, dept_id, dept_name,
+             attendance_date, target_group_version_id, source, version, org_id, tenant_id,
+             create_by, create_time, update_by, update_time)
+        VALUES
+        <foreach collection="list" item="row" separator=",">
+            (#{row.id}, #{row.userId}, #{row.employeeId,jdbcType=BIGINT},
+             #{row.employeeNo,jdbcType=VARCHAR}, #{row.employeeName}, #{row.deptId,jdbcType=BIGINT},
+             #{row.deptName,jdbcType=VARCHAR},
+             #{row.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler},
+             #{row.targetGroupVersionId,jdbcType=BIGINT}, #{row.source}, #{row.version},
+             #{row.orgId}, #{row.tenantId}, #{row.createBy,jdbcType=BIGINT}, #{row.createTime},
+             #{row.updateBy,jdbcType=BIGINT}, #{row.updateTime})
+        </foreach>
+    </insert>
+    <update id="updateTargets">
+        UPDATE hr_att_day_result
+        SET target_group_version_id = CASE user_id
+            <foreach collection="rows" item="row">WHEN #{row.userId} THEN #{row.targetGroupVersionId,jdbcType=BIGINT}</foreach>
+            ELSE target_group_version_id END,
+            version = version + 1
+        WHERE org_id = #{orgId} AND attendance_date = #{day} AND source = 1
+          AND user_id IN <foreach collection="rows" item="row" open="(" separator="," close=")">#{row.userId}</foreach>
+        ORDER BY user_id
+    </update>
+    <select id="selectTargetMembers" resultMap="calculation_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_columns"/> FROM hr_att_day_result r
+        JOIN hr_att_group_version v ON v.id = r.target_group_version_id AND v.org_id = r.org_id AND v.delete_flag = 0
+        WHERE r.org_id = #{orgId} AND r.attendance_date = #{day} AND r.source = 1
+          AND v.group_id IN <foreach collection="groupIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY r.user_id
+    </select>
+    <select id="selectPreviousTargets" resultMap="calculation_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_columns"/> FROM hr_att_day_result r
+        JOIN (
+            SELECT user_id, MAX(attendance_date) AS last_date FROM hr_att_day_result
+            WHERE org_id = #{orgId} AND attendance_date &lt; #{day} AND source = 1 GROUP BY user_id
+        ) last_day ON last_day.user_id = r.user_id AND last_day.last_date = r.attendance_date
+        WHERE r.org_id = #{orgId} AND r.source = 1 ORDER BY r.user_id
+    </select>
+
+    <sql id="record_columns">
+        r.id, r.employee_id, r.user_id, r.employee_no, r.employee_name,
+        r.dept_id, r.dept_name, r.attendance_date, r.node_count, r.late_count,
+        r.severe_late_count, r.absent_late_count, r.early_leave_count, r.missing_count,
+        r.punch_flag, r.due_minutes, r.attendance_minutes,
+        r.late_minutes, r.early_minutes, r.day_status, r.day_exception_type, r.source, r.version,
+        r.on1_scheduled_time, r.on1_actual_time, r.on1_result, r.on1_admin_adjusted,
+        r.off1_scheduled_time, r.off1_actual_time, r.off1_result, r.off1_admin_adjusted,
+        r.on2_scheduled_time, r.on2_actual_time, r.on2_result, r.on2_admin_adjusted,
+        r.off2_scheduled_time, r.off2_actual_time, r.off2_result, r.off2_admin_adjusted,
+        r.on3_scheduled_time, r.on3_actual_time, r.on3_result, r.on3_admin_adjusted,
+        r.off3_scheduled_time, r.off3_actual_time, r.off3_result, r.off3_admin_adjusted
+    </sql>
+
+    <!-- 与确认单员工权限同口径：授权员工或当前任职部门，空权限拒绝。 -->
+    <sql id="record_scope_where">
+        r.org_id = #{reqVo.orgId}
+        <if test="reqVo.hasAllPermission == null or reqVo.hasAllPermission == false">
+            <choose>
+                <when test="reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0 and reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0">
+                    AND (r.employee_id IN
+                        <foreach collection="reqVo.permissionEmployeeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                        OR EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep
+                            WHERE ep.employee_id = r.employee_id AND ep.org_id = r.org_id
+                              AND ep.dept_id IN
+                              <foreach collection="reqVo.permissionDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>))
+                </when>
+                <when test="reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0">
+                    AND EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep
+                        WHERE ep.employee_id = r.employee_id AND ep.org_id = r.org_id
+                          AND ep.dept_id IN
+                          <foreach collection="reqVo.permissionDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+                </when>
+                <when test="reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0">
+                    AND r.employee_id IN
+                    <foreach collection="reqVo.permissionEmployeeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                </when>
+                <otherwise>AND 1 = 0</otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 姓名/部门候选仅共享普通搜索、业务日期和权限，不包含任何已选漏斗值。 -->
+    <sql id="page_base_where">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.record_scope_where"/>
+        AND r.attendance_date &lt;= CURDATE()
+        <if test="reqVo.startDate != null">
+            AND r.attendance_date <![CDATA[ >= ]]> #{reqVo.startDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+        </if>
+        <if test="reqVo.endDate != null">
+            AND r.attendance_date <![CDATA[ <= ]]> #{reqVo.endDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (r.employee_no LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR r.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR r.dept_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <sql id="employee_funnel_id">
+        CASE WHEN r.employee_id IS NULL OR r.employee_id = 0 THEN -99 ELSE r.employee_id END
+    </sql>
+    <sql id="dept_funnel_id">
+        CASE WHEN r.dept_id IS NULL OR r.dept_id = 0 THEN -99 ELSE r.dept_id END
+    </sql>
+
+    <sql id="page_filter_where">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.page_base_where"/>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="r.employee_id"/>
+            <property name="collection" value="reqVo.employeeIds"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="r.dept_id"/>
+            <property name="collection" value="reqVo.deptIds"/>
+        </include>
+        <if test="reqVo.dayStatuses != null and reqVo.dayStatuses.size() > 0">
+            AND
+            <foreach collection="reqVo.dayStatuses" item="status" open="(" separator=" OR " close=")">
+                <choose>
+                    <when test="status == -99">r.day_status IS NULL</when>
+                    <otherwise>r.day_status = #{status}</otherwise>
+                </choose>
+            </foreach>
+        </if>
+        <if test="reqVo.sources != null and reqVo.sources.size() > 0">
+            AND r.source IN
+            <foreach collection="reqVo.sources" item="source" open="(" separator="," close=")">
+                #{source}
+            </foreach>
+        </if>
+    </sql>
+
+    <resultMap id="record_result" type="com.huake.erp.hr.vo.resp.attendance.HrAttRecordPageRespVo"
+               extends="calculation_result" autoMapping="true"/>
+    <select id="selectRecordPage" resultMap="record_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.record_columns"/>, r.group_version_id,
+               r.date_type, r.shift_version_id, r.calendar_date_kind, r.calendar_holiday_name, r.org_id, r.tenant_id
+        FROM hr_att_day_result r
+        WHERE <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.page_filter_where"/>
+        ORDER BY r.attendance_date DESC, r.employee_no, r.id
+    </select>
+
+    <select id="selectPageVersionIdentities" resultType="com.huake.erp.hr.entity.attendance.HrAttGroupVersion">
+        SELECT DISTINCT v.id, v.org_id, v.tenant_id, v.group_id, v.group_version_no,
+               v.effective_business_date
+        FROM hr_att_day_result r
+        JOIN hr_att_group_version v ON v.id = r.group_version_id AND v.org_id = r.org_id
+            AND v.delete_flag = 0
+        WHERE r.org_id = #{orgId} AND r.source = 1
+          AND r.id IN <foreach collection="resultIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectPageApplyCounts" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttRecordPageRespVo">
+        SELECT p.result_id AS id,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 1 THEN a.id END) AS leave_apply_count,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 2 THEN a.id END) AS out_apply_count,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 3 THEN a.id END) AS travel_apply_count,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 4 THEN a.id END) AS overtime_apply_count
+        FROM (
+            <foreach collection="rows" item="row" separator=" UNION ALL ">
+                SELECT #{row.id} AS result_id, #{row.employeeId} AS employee_id,
+                       #{row.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler} AS attendance_date,
+                       #{row.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler} AS range_start,
+                       #{row.applyRangeEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler} AS range_end
+            </foreach>
+        ) p
+        LEFT JOIN hr_att_apply a ON a.org_id = #{orgId} AND a.employee_id = p.employee_id
+            AND a.business_status = 3 AND a.apply_type IN (1, 2, 3, 4)
+            AND <include refid="com.huake.erp.hr.dao.attendance.HrAttRecordDetailMapper.application_day_match">
+                <property name="businessDate" value="p.attendance_date"/>
+                <property name="rangeEnd" value="p.range_end"/>
+                <property name="rangeStart" value="p.range_start"/>
+            </include>
+        GROUP BY p.result_id
+    </select>
+
+    <resultMap id="page_result_node" type="com.huake.erp.hr.entity.attendance.HrAttDayNode" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="attendance_date" property="attendanceDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result column="shift_scheduled_time" property="shiftScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="actual_time" property="actualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectPageResultNodes" resultMap="page_result_node">
+        SELECT n.id, n.user_id, n.employee_id, n.attendance_date, n.segment_no, n.node_direction,
+               n.shift_scheduled_time, n.actual_time, n.late_minutes, n.early_minutes
+        FROM hr_att_day_result r
+        JOIN hr_att_day_node n ON n.org_id = r.org_id AND n.user_id = r.user_id
+            AND n.employee_id = r.employee_id AND n.attendance_date = r.attendance_date AND n.source = r.source
+        WHERE r.org_id = #{orgId} AND r.source = 1
+          AND r.id IN <foreach collection="resultIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND n.valid_flag = 1 AND n.node_scene = 1 AND n.segment_no BETWEEN 1 AND 3
+          AND n.shift_scheduled_time IS NOT NULL AND n.actual_time IS NOT NULL
+    </select>
+
+    <!-- 权限内组织级表头：不带日期/搜索/已选漏斗，任一固定槽字段非空即表示该段存在。 -->
+    <select id="selectOrgMaxSegmentNo" resultType="java.lang.Integer">
+        SELECT COALESCE(MAX(CASE
+            WHEN r.on3_scheduled_time IS NOT NULL OR r.on3_actual_time IS NOT NULL
+                OR r.on3_result IS NOT NULL OR r.on3_admin_adjusted IS NOT NULL
+                OR r.off3_scheduled_time IS NOT NULL OR r.off3_actual_time IS NOT NULL
+                OR r.off3_result IS NOT NULL OR r.off3_admin_adjusted IS NOT NULL THEN 3
+            WHEN r.on2_scheduled_time IS NOT NULL OR r.on2_actual_time IS NOT NULL
+                OR r.on2_result IS NOT NULL OR r.on2_admin_adjusted IS NOT NULL
+                OR r.off2_scheduled_time IS NOT NULL OR r.off2_actual_time IS NOT NULL
+                OR r.off2_result IS NOT NULL OR r.off2_admin_adjusted IS NOT NULL THEN 2
+            WHEN r.on1_scheduled_time IS NOT NULL OR r.on1_actual_time IS NOT NULL
+                OR r.on1_result IS NOT NULL OR r.on1_admin_adjusted IS NOT NULL
+                OR r.off1_scheduled_time IS NOT NULL OR r.off1_actual_time IS NOT NULL
+                OR r.off1_result IS NOT NULL OR r.off1_admin_adjusted IS NOT NULL THEN 1
+            ELSE 0 END), 0)
+        FROM hr_att_day_result r
+        WHERE <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.record_scope_where"/>
+          AND r.attendance_date &lt;= CURDATE()
+    </select>
+
+    <sql id="funnel_keyword_where">
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            AND ((f.id = -99 AND #{reqVo.nullFunnelLabel} LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%'))
+                OR (f.id != -99 AND f.value LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')))
+        </if>
+    </sql>
+    <sql id="funnel_order_by">
+        ORDER BY CASE
+            WHEN f.id = -99 THEN 0
+            <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                <foreach collection="reqVo.funnelSorts" item="id">WHEN f.id = #{id} THEN 1</foreach>
+            </if>
+            ELSE 2 END, f.value, f.id
+    </sql>
+
+    <select id="funnelEmployee" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT f.id, f.value
+        FROM (
+            SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.employee_funnel_id"/> AS id,
+                   CASE WHEN <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.employee_funnel_id"/> = -99 THEN NULL
+                       ELSE COALESCE(NULLIF(MAX(e.employee_name), ''), NULLIF(MAX(r.employee_name), ''),
+                           CAST(<include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.employee_funnel_id"/> AS CHAR)) END AS value
+            FROM hr_att_day_result r
+            LEFT JOIN hr_employee_file_base e ON e.id = r.employee_id AND e.org_id = r.org_id
+            WHERE <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.page_base_where"/>
+            GROUP BY <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.employee_funnel_id"/>
+        ) f
+        WHERE 1 = 1 <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.funnel_keyword_where"/>
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.funnel_order_by"/>
+    </select>
+
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT f.id, f.value
+        FROM (
+            SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.dept_funnel_id"/> AS id,
+                   CASE WHEN <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.dept_funnel_id"/> = -99 THEN NULL
+                       ELSE COALESCE(NULLIF(MAX(d.dept_name), ''), NULLIF(MAX(r.dept_name), ''),
+                           CAST(<include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.dept_funnel_id"/> AS CHAR)) END AS value
+            FROM hr_att_day_result r
+            LEFT JOIN sys_dept d ON d.dept_id = r.dept_id AND d.org_id = r.org_id AND d.delete_flag = 0
+            WHERE <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.page_base_where"/>
+            GROUP BY <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.dept_funnel_id"/>
+        ) f
+        WHERE 1 = 1 <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.funnel_keyword_where"/>
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.funnel_order_by"/>
+    </select>
+
+    <select id="selectRecordDetail" resultMap="record_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.record_columns"/>
+        FROM hr_att_day_result r
+        WHERE r.id = #{id}
+          AND r.org_id = #{orgId}
+    </select>
+
+    <select id="selectUserDates" resultMap="calculation_result">
+        SELECT <include refid="calculation_columns"/> FROM hr_att_day_result r
+        WHERE r.org_id = #{orgId} AND r.user_id = #{userId} AND r.attendance_date IN
+        <foreach collection="days" item="day" open="(" separator="," close=")">#{day}</foreach>
+    </select>
+</mapper>

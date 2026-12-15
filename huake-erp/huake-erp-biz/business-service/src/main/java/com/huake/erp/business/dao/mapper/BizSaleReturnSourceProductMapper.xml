@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSaleReturnSourceProductMapper">
+
+    <select id="pageForSelect" resultType="com.huake.erp.business.vo.resp.BizSaleReturnSourceProductResp">
+        SELECT ib.invoice_id,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_cn_model,
+               bpss.specs_cn_name,
+               ipd.order_num,
+               bpss.meter_unit_name,
+               bpss.meter_unit_symbol,
+               ipd.should_be_count AS sent_count,
+               IFNULL(returned.returned_count, 0) AS returned_count,
+               0 AS returns_count,
+               pi.sell_date_unit AS sell_date_unit_name,
+               pi.sell_by_date,
+               odb.bill_date AS outbound_date,
+               odb.bill_code AS outbound_code,
+               bpsk.sku_pd_id,
+               bpsk.sku_pd_code
+        FROM wms_invoice_base ib
+                 LEFT JOIN wms_invoice_product ipd ON ipd.invoice_id = ib.invoice_id
+                 LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = ipd.spu_snapshot_id
+                 LEFT JOIN biz_product_sku_snapshot bpsk ON bpsk.sku_snapshot_id = ipd.sku_snapshot_id
+                 LEFT JOIN wms_packing_base pb
+                           ON pb.source_order_id = IF(ib.is_merged = 1, ib.parent_id, ib.invoice_id)
+                 LEFT JOIN wms_outbound_delivery_base odb ON odb.source_bill_id = pb.packing_id
+                 LEFT JOIN pd_info_inventory pi ON pi.pd_id = ipd.pd_id
+                 LEFT JOIN (
+            SELECT spu.invoice_id,
+                   spu.pd_id,
+                   SUM(sku.returns_count) AS returned_count
+            FROM biz_sale_return_order sale_return
+                     LEFT JOIN biz_sale_return_product_spu spu ON spu.bill_id = sale_return.id
+                     LEFT JOIN biz_sale_return_product_sku sku ON sku.bill_product_spu_id = spu.id
+            WHERE sale_return.source_bill_id = #{req.saleId}
+              AND sale_return.delete_flag = 0
+              AND sale_return.flow_state IN (0, 1, 6)
+            GROUP BY spu.invoice_id, spu.pd_id
+        ) returned ON returned.invoice_id = ib.invoice_id AND returned.pd_id = ipd.pd_id
+        WHERE ib.sale_id = #{req.saleId}
+          AND ib.invoice_type = 0
+          AND ib.flow_state IN (1, 6)
+          AND ipd.should_be_count &gt; 0
+        <!-- 已退完的产品不再过滤，保留展示并回显已退数量；超退由提交校验拦截 -->
+        <if test="req.keyword != null and req.keyword != ''">
+            AND bpss.pd_code LIKE CONCAT('%', #{req.keyword}, '%')
+        </if>
+        ORDER BY ib.update_time DESC
+    </select>
+</mapper>

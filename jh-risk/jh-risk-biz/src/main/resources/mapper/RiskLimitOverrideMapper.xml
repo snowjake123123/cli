@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskLimitOverrideMapper">
+
+    <!--  覆盖限额分页查询  -->
+    <select id="selectOverridePage" resultType="com.huake.erp.risk.model.vo.resp.RiskLimitOverrideRespVo">
+        SELECT
+        ro.override_id AS overrideId,
+        ro.scope_type AS scopeType,
+        ro.scope_id AS scopeId,
+        ro.module_id AS moduleId,
+        ro.override_limit AS overrideLimit,
+        ro.org_id AS orgId,
+        ro.tenant_id AS tenantId,
+        ro.create_by AS createBy,
+        ro.create_time AS createTime,
+        ro.update_by AS updateBy,
+        ro.update_time AS updateTime,
+        rm.module_name AS moduleName,
+        rm.default_limit AS defaultLimit,
+        CASE ro.scope_type
+        WHEN 'DEPT' THEN sd.dept_name
+        WHEN 'ROLE' THEN sr.role_name
+        WHEN 'USER' THEN su.real_name
+        ELSE NULL END AS scopeName
+        FROM risk_limit_override ro
+        LEFT JOIN risk_module rm ON rm.module_id = ro.module_id AND rm.delete_flag = 0
+        LEFT JOIN ${erp_db}.sys_dept sd ON ro.scope_type = 'DEPT' AND sd.dept_id = ro.scope_id AND sd.delete_flag = 0
+        LEFT JOIN ${erp_db}.sys_role sr ON ro.scope_type = 'ROLE' AND sr.role_id = ro.scope_id AND sr.delete_flag = 0
+        LEFT JOIN ${erp_db}.sys_user su ON ro.scope_type = 'USER' AND su.user_id = ro.scope_id AND su.delete_flag = 0
+        <where>
+            AND ro.delete_flag = 0
+            <if test="vo.orgId != null">
+                AND ro.org_id = #{vo.orgId}
+            </if>
+            <if test="vo.scopeType != null and vo.scopeType != ''">
+                AND ro.scope_type = #{vo.scopeType}
+            </if>
+            <if test="vo.scopeIds != null and vo.scopeIds.size() > 0">
+                AND ro.scope_id IN
+                <foreach collection="vo.scopeIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            </if>
+            <if test="vo.moduleIds != null and vo.moduleIds.size() > 0">
+                AND ro.module_id IN
+                <foreach collection="vo.moduleIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            </if>
+            <if test="vo.keyword != null and vo.keyword != ''">
+                AND (rm.module_name LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR sd.dept_name LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR sr.role_name LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR su.real_name LIKE CONCAT('%', #{vo.keyword}, '%'))
+            </if>
+        </where>
+        ORDER BY ro.update_time DESC, ro.override_id DESC
+    </select>
+
+    <!--  计算指定用户在各受控模块上的生效限额：覆盖限额优先（未配置覆盖时回落模块默认），多个命中的覆盖取最大  -->
+    <select id="selectEffectiveLimits" resultType="java.util.Map">
+        SELECT
+        rm.module_id AS moduleId,
+        rm.default_limit AS defaultLimit,
+        COALESCE(MAX(ro.override_limit), rm.default_limit) AS effectiveLimit
+        FROM risk_module rm
+        LEFT JOIN risk_limit_override ro
+        ON ro.module_id = rm.module_id
+        AND ro.delete_flag = 0
+        AND ro.org_id = #{orgId}
+        AND (
+        (ro.scope_type = 'USER' AND ro.scope_id = #{userId})
+        OR (ro.scope_type = 'DEPT' AND ro.scope_id IN
+        (SELECT ud.dept_id FROM ${erp_db}.sys_user_dept ud WHERE ud.user_id = #{userId}))
+        OR (ro.scope_type = 'ROLE' AND ro.scope_id IN
+        (SELECT ur.role_id FROM ${erp_db}.sys_user_role ur WHERE ur.user_id = #{userId}))
+        )
+        WHERE rm.delete_flag = 0
+        AND rm.enabled = 1
+        AND rm.org_id = #{orgId}
+        <if test="moduleIds != null and moduleIds.size() > 0">
+            AND rm.module_id IN
+            <foreach collection="moduleIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        GROUP BY rm.module_id, rm.default_limit
+    </select>
+
+    <!--  批量计算多用户在各受控模块上的生效限额：覆盖限额优先（未配置覆盖时回落模块默认），多个命中的覆盖取最大  -->
+    <select id="selectBatchEffectiveLimits" resultType="java.util.Map">
+        SELECT
+        u.user_id AS userId,
+        rm.module_id AS moduleId,
+        COALESCE(MAX(ro.override_limit), rm.default_limit) AS effectiveLimit
+        FROM ${erp_db}.sys_user u
+        CROSS JOIN risk_module rm
+        LEFT JOIN risk_limit_override ro
+        ON ro.module_id = rm.module_id
+        AND ro.delete_flag = 0
+        AND (
+        (ro.scope_type = 'USER' AND ro.scope_id = u.user_id)
+        OR (ro.scope_type = 'DEPT' AND ro.scope_id IN
+        (SELECT ud.dept_id FROM ${erp_db}.sys_user_dept ud WHERE ud.user_id = u.user_id))
+        OR (ro.scope_type = 'ROLE' AND ro.scope_id IN
+        (SELECT ur.role_id FROM ${erp_db}.sys_user_role ur WHERE ur.user_id = u.user_id))
+        )
+        WHERE rm.delete_flag = 0
+        AND rm.enabled = 1
+        AND u.delete_flag = 0
+        <if test="userIds != null and userIds.size() > 0">
+            AND u.user_id IN
+            <foreach collection="userIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        <if test="moduleIds != null and moduleIds.size() > 0">
+            AND rm.module_id IN
+            <foreach collection="moduleIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        GROUP BY u.user_id, rm.module_id, rm.default_limit
+    </select>
+
+</mapper>

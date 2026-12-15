@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeFileJobMapper">
+    <update id="resignEmployees">
+        UPDATE hr_employee_file_job SET employee_status = 3, leave_date = #{leaveDate}
+        WHERE org_id = #{orgId} AND
+        <foreach collection="jobs" item="job" open="(" separator=" OR " close=")">
+            (id = #{job.id} AND employee_id = #{job.employeeId} AND employee_status = #{job.employeeStatus})
+        </foreach>
+    </update>
+
+    <update id="updateEmployeeStatus">
+        update hr_employee_file_job
+        set employee_status = #{employeeStatus}
+        <if test="leaveDate != null">
+            , leave_date = #{leaveDate}
+        </if>
+        where employee_id = #{employeeId} AND employee_status = #{expectedEmployeeStatus}
+    </update>
+
+    <select id="getJobByEmployeeId" resultType="com.huake.erp.hr.entity.HrEmployeeFileJob">
+        select * from hr_employee_file_job where employee_id = #{employeeId}
+    </select>
+
+    <select id="getJobByEmployeeIds" resultType="com.huake.erp.hr.entity.HrEmployeeFileJob">
+        select * from hr_employee_file_job hefj
+        <where>
+            <if test="employeeIds != null and employeeIds.size() != 0">
+                employee_id IN
+                <foreach collection="employeeIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <update id="updateEmployeeRegularBatch">
+        <if test="needUpdateJobs != null and needUpdateJobs.size() > 0">
+            UPDATE hr_employee_file_job
+            SET employee_status = 2,
+                regular_date = CASE id
+                    <foreach collection="needUpdateJobs" item="item">
+                        WHEN #{item.id} THEN #{item.regularDate}
+                    </foreach>
+                    ELSE regular_date
+                END
+            WHERE id IN
+            <foreach collection="needUpdateJobs" item="item" open="(" separator="," close=")">
+                #{item.id}
+            </foreach>
+        </if>
+    </update>
+
+    <!-- 覆盖导入 - 更新工作信息表（暂不导入计划转正日期/离职日期，避免覆盖导入清空已有值） -->
+    <update id="updateJobForImport">
+        <foreach collection="entitys" item="entity" separator=";">
+            UPDATE hr_employee_file_job
+            SET employee_type = #{entity.employeeType},
+            employee_status = #{entity.employeeStatus},
+            <if test="entity.entryDate != null">
+            entry_date = #{entity.entryDate},
+            </if>
+            regular_date = #{entity.regularDate},
+            work_email = #{entity.workEmail},
+            work_phone = #{entity.workPhone},
+            work_address = #{entity.workAddress}
+            WHERE employee_id = #{entity.employeeId}
+        </foreach>
+    </update>
+</mapper>

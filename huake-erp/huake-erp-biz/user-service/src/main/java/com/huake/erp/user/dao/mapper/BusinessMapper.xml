@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.BusinessMapper">
+    <select id="countQuote" resultType="java.lang.Integer">
+        select
+        count(*)
+        from ${quotation.tableName}
+        <where>
+            <if test="deptIds != null and deptIds.size() > 0">
+                and ${quotation.fieldName} in
+                <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+            <!-- 开票申请单为物理删除、表无 delete_flag 列，按枚举开关决定是否拼接逻辑删除条件 -->
+            <if test="quotation.deleteFlagFilter">
+                and delete_flag = 0
+            </if>
+        </where>
+    </select>
+
+    <select id="countQuoteReimbursement" resultType="java.lang.Integer">
+        select
+        count(*)
+        from fms_expense_apply
+        <where>
+            <if test="deptIds != null and deptIds.size() > 0">
+                and
+                (
+                dept_id in
+                <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+                or
+                expense_dept_id in
+                <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+                )
+            </if>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="countPaymentOrder" resultType="java.lang.Integer">
+        select
+        count(*)
+        from fms_payment_bill_base
+        <where>
+            <if test="deptIds != null and deptIds.size() > 0">
+                and
+                <foreach collection="deptIds" item="deptId" open="(" separator="or" close=")">
+                    dept_id like concat('%', #{deptId}, '%')
+                </foreach>
+            </if>
+            and delete_flag = 0
+        </where>
+    </select>
+</mapper>

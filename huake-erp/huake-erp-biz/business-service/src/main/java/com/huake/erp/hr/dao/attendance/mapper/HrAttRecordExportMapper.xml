@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttRecordExportMapper">
+    <sql id="scope">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.page_filter_where"/>
+        <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+            AND r.id IN <foreach collection="reqVo.ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+    </sql>
+    <sql id="day_cursor">
+        <if test="after != null">
+            AND (r.attendance_date &lt; #{after.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+                OR (r.attendance_date = #{after.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+                    AND (COALESCE(r.employee_name, '') &gt; COALESCE(#{after.employeeName}, '')
+                        OR (COALESCE(r.employee_name, '') = COALESCE(#{after.employeeName}, '') AND r.id &gt; #{after.id}))))
+        </if>
+    </sql>
+    <select id="countDays" resultType="long">
+        SELECT COUNT(*) FROM hr_att_day_result r WHERE <include refid="scope"/>
+    </select>
+    <select id="selectDays" resultMap="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_columns"/>
+        FROM hr_att_day_result r WHERE <include refid="scope"/> <include refid="day_cursor"/>
+        ORDER BY r.attendance_date DESC, COALESCE(r.employee_name, '') ASC, r.id ASC LIMIT #{limit}
+    </select>
+    <resultMap id="node" type="com.huake.erp.hr.entity.attendance.HrAttDayNode" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="attendance_date" property="attendanceDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result column="scheduled_time" property="scheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="shift_scheduled_time" property="shiftScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="actual_time" property="actualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectNodes" resultMap="node">
+        SELECT n.id, n.user_id, n.employee_id, n.attendance_date, n.source, n.node_direction, n.node_scene,
+               n.segment_no, n.node_key, n.shift_scheduled_time, n.scheduled_time, n.actual_time,
+               n.node_result, n.late_minutes, n.early_minutes, n.exempt_flag, n.exempt_type,
+               n.group_version_id, n.valid_flag,
+               CASE WHEN e.event_type = 3 THEN 2 ELSE NULL END AS evidence_type
+        FROM hr_att_day_result r JOIN hr_att_day_node n ON n.org_id = r.org_id
+            AND (n.user_id = r.user_id OR (n.user_id IS NULL AND r.user_id IS NULL)) AND n.employee_id = r.employee_id
+            AND n.attendance_date = r.attendance_date AND n.source = r.source AND n.valid_flag = 1
+        LEFT JOIN hr_att_punch_event e ON e.id = n.evidence_id AND n.evidence_type IN (2, 3)
+            AND e.org_id = n.org_id AND e.employee_id = n.employee_id
+            AND (e.user_id = n.user_id OR (e.user_id IS NULL AND n.user_id IS NULL))
+            AND e.attendance_date = n.attendance_date AND e.valid_status = 1
+            AND e.event_time = n.actual_time AND e.source = n.source
+        WHERE r.org_id = #{orgId} AND r.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY r.id, n.scheduled_time, n.node_direction DESC, n.id
+    </select>
+    <select id="selectVersions" resultType="com.huake.erp.hr.entity.attendance.HrAttGroupVersion">
+        SELECT DISTINCT v.id, v.org_id, v.tenant_id, v.group_id, v.group_version_no,
+               v.effective_business_date
+        FROM hr_att_day_result r JOIN hr_att_group_version v
+          ON v.id = r.group_version_id AND v.org_id = r.org_id AND v.delete_flag = 0
+        WHERE r.org_id = #{orgId} AND r.source = 1 AND r.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <!-- 宽边界只做候选裁剪；最终按冻结班次业务日精确匹配，不能直接导出候选。 -->
+    <sql id="candidate_day">
+        (EXISTS (SELECT 1 FROM hr_att_leave_cover c WHERE a.apply_type = 1
+            AND c.org_id = a.org_id AND c.apply_id = a.id AND c.biz_date = r.attendance_date)
+         OR (a.start_time &lt; DATE_ADD(r.attendance_date, INTERVAL 2 DAY) AND a.end_time &gt; r.attendance_date))
+    </sql>
+    <sql id="application_scope">
+        a.org_id = #{reqVo.orgId} AND a.apply_type = #{applyType} AND a.business_status = 3
+        AND EXISTS (SELECT 1 FROM hr_att_day_result r WHERE <include refid="scope"/>
+            AND r.employee_id = a.employee_id AND r.org_id = a.org_id AND <include refid="candidate_day"/>)
+    </sql>
+    <resultMap id="application" type="java.util.LinkedHashMap" autoMapping="true">
+        <id column="applyId" property="applyId" javaType="java.lang.Long"/>
+        <!-- Map自动映射可能将TINYINT(1)读成Boolean；枚举必须按原数值读取，不能丢失2/3/4。 -->
+        <result column="applyType" property="applyType" javaType="java.lang.Integer"/>
+        <result column="source" property="source" javaType="java.lang.Integer"/>
+        <result column="durationUnit" property="durationUnit" javaType="java.lang.Integer"/>
+        <result column="startHalf" property="startHalf" javaType="java.lang.Integer"/>
+        <result column="endHalf" property="endHalf" javaType="java.lang.Integer"/>
+        <result column="fertilityStatus" property="fertilityStatus" javaType="java.lang.Integer"/>
+        <result column="dystociaFlag" property="dystociaFlag" javaType="java.lang.Integer"/>
+        <result column="miscarriageFlag" property="miscarriageFlag" javaType="java.lang.Integer"/>
+        <result column="templateType" property="templateType" javaType="java.lang.Integer"/>
+        <result column="overtimeDateType" property="overtimeDateType" javaType="java.lang.Integer"/>
+        <result column="calcType" property="calcType" javaType="java.lang.Integer"/>
+        <result column="settleType" property="settleType" javaType="java.lang.Integer"/>
+        <result column="startTime" property="startTime" javaType="java.util.Date"
+                typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="endTime" property="endTime" javaType="java.util.Date"
+                typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="approvedTime" property="approvedTime" javaType="java.util.Date"
+                typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectApplications" resultMap="application">
+        SELECT a.id AS applyId, a.employee_id AS employeeId, a.bill_code AS billCode,
+               a.employee_no AS employeeNo, a.employee_name AS employeeName, a.dept_name AS deptName,
+               a.start_time AS startTime, a.end_time AS endTime, a.approved_time AS approvedTime,
+               a.reason, a.source, a.apply_type AS applyType,
+               COALESCE(l.duration_text, o.duration_text, t.duration_text, ot.duration_text) AS durationText,
+               l.leave_type_name AS leaveTypeName, l.start_time_type AS startHalf, l.end_time_type AS endHalf,
+               l.duration_unit AS durationUnit, l.fertility_status AS fertilityStatus,
+               DATE_FORMAT(l.expected_delivery_date, '%Y-%m-%d') AS expectedDeliveryDate,
+               DATE_FORMAT(l.actual_delivery_date, '%Y-%m-%d') AS actualDeliveryDate,
+               l.dystocia_flag AS dystociaFlag, l.baby_count AS babyCount,
+               l.miscarriage_4month_flag AS miscarriageFlag, l.pregnancy_month AS pregnancyMonth,
+               lt.template_type AS templateType, o.out_type_name AS outTypeName,
+               ot.overtime_date_type AS overtimeDateType, ot.overtime_type_name AS overtimeTypeName,
+               ot.calc_type AS calcType, ot.settle_type AS settleType
+        FROM hr_att_apply a
+        LEFT JOIN hr_att_leave l ON l.apply_id = a.id AND l.org_id = a.org_id AND a.apply_type = 1
+        LEFT JOIN hr_att_leave_type lt ON lt.id = l.leave_type_id AND lt.org_id = a.org_id
+        LEFT JOIN hr_att_out o ON o.apply_id = a.id AND o.org_id = a.org_id AND a.apply_type = 2
+        LEFT JOIN hr_att_travel t ON t.apply_id = a.id AND t.org_id = a.org_id AND a.apply_type = 3
+        LEFT JOIN hr_att_overtime ot ON ot.apply_id = a.id AND ot.org_id = a.org_id AND a.apply_type = 4
+        WHERE <include refid="application_scope"/>
+        <if test="after != null">
+            AND (COALESCE(a.start_time, '1000-01-01') &lt; COALESCE(#{after.startTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}, '1000-01-01')
+                OR (COALESCE(a.start_time, '1000-01-01') = COALESCE(#{after.startTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}, '1000-01-01')
+                    AND (COALESCE(a.bill_code, '') &lt; COALESCE(#{after.billCode}, '')
+                        OR (COALESCE(a.bill_code, '') = COALESCE(#{after.billCode}, '') AND a.id &lt; #{after.applyId}))))
+        </if>
+        ORDER BY COALESCE(a.start_time, '1000-01-01') DESC, COALESCE(a.bill_code, '') DESC, a.id DESC LIMIT #{limit}
+    </select>
+    <select id="selectApplicationDays" resultMap="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_result">
+        SELECT <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.calculation_columns"/>
+        FROM hr_att_day_result r WHERE <include refid="scope"/> <include refid="day_cursor"/>
+        AND EXISTS (SELECT 1 FROM hr_att_apply a WHERE a.org_id = r.org_id AND a.employee_id = r.employee_id
+            AND a.business_status = 3 AND a.id IN
+            <foreach collection="applications" item="a" open="(" separator="," close=")">#{a.applyId}</foreach>
+            AND <include refid="candidate_day"/>)
+        ORDER BY r.attendance_date DESC, COALESCE(r.employee_name, '') ASC, r.id ASC LIMIT #{limit}
+    </select>
+    <resultMap id="day_duration" type="java.util.LinkedHashMap" autoMapping="true">
+        <result column="applyType" property="applyType" javaType="java.lang.Integer"/>
+    </resultMap>
+    <select id="selectDayDurations" resultMap="day_duration">
+        SELECT p.id AS resultId, a.id AS applyId, a.apply_type AS applyType,
+               COALESCE(l.duration_text, o.duration_text, t.duration_text, ot.duration_text) AS durationText
+        FROM (
+            <foreach collection="rows" item="r" separator=" UNION ALL ">
+                SELECT #{r.id} AS id, #{r.employeeId} AS employee_id,
+                       #{r.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler} AS attendance_date,
+                       #{r.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler} AS range_start,
+                       #{r.applyRangeEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler} AS range_end
+            </foreach>
+        ) p JOIN hr_att_apply a ON a.org_id = #{orgId} AND a.employee_id = p.employee_id
+            AND a.business_status = 3 AND a.apply_type IN (1, 2, 3, 4)
+            AND <include refid="com.huake.erp.hr.dao.attendance.HrAttRecordDetailMapper.application_day_match">
+                <property name="businessDate" value="p.attendance_date"/>
+                <property name="rangeStart" value="p.range_start"/>
+                <property name="rangeEnd" value="p.range_end"/>
+            </include>
+        LEFT JOIN hr_att_leave l ON l.apply_id = a.id AND l.org_id = a.org_id AND a.apply_type = 1
+        LEFT JOIN hr_att_out o ON o.apply_id = a.id AND o.org_id = a.org_id AND a.apply_type = 2
+        LEFT JOIN hr_att_travel t ON t.apply_id = a.id AND t.org_id = a.org_id AND a.apply_type = 3
+        LEFT JOIN hr_att_overtime ot ON ot.apply_id = a.id AND ot.org_id = a.org_id AND a.apply_type = 4
+        ORDER BY a.start_time DESC, a.bill_code DESC, a.id DESC
+    </select>
+    <sql id="apply_ids">
+        org_id = #{orgId} AND apply_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </sql>
+    <resultMap id="application_detail" type="java.util.LinkedHashMap" autoMapping="true">
+        <result column="startHalf" property="startHalf" javaType="java.lang.Integer"/>
+        <result column="endHalf" property="endHalf" javaType="java.lang.Integer"/>
+    </resultMap>
+    <select id="selectDetails" resultMap="application_detail">
+        <choose>
+            <when test="applyType == 1">
+                SELECT apply_id AS applyId, 'name' AS kind, employee_name AS name, sort_no AS seq, id,
+                       NULL AS bizDate, NULL AS startDate, NULL AS endDate, NULL AS startHalf, NULL AS endHalf
+                FROM hr_att_leave_handover WHERE <include refid="apply_ids"/>
+                UNION ALL
+                SELECT apply_id AS applyId, 'cover' AS kind, NULL AS name, 0 AS seq, id,
+                       DATE_FORMAT(biz_date, '%Y-%m-%d') AS bizDate,
+                       NULL AS startDate, NULL AS endDate, NULL AS startHalf, NULL AS endHalf
+                FROM hr_att_leave_cover WHERE <include refid="apply_ids"/>
+            </when>
+            <when test="applyType == 2">
+                SELECT apply_id AS applyId, 'visit' AS kind, place_name AS name, object_name AS objectName,
+                       object_id AS objectId, address, row_no AS seq, id
+                FROM hr_att_out_visit WHERE <include refid="apply_ids"/>
+            </when>
+            <otherwise>
+                SELECT apply_id AS applyId, 'segment' AS kind, destination AS name, seq_no AS seq, id,
+                       DATE_FORMAT(start_date, '%Y-%m-%d') AS startDate, DATE_FORMAT(end_date, '%Y-%m-%d') AS endDate,
+                       start_half AS startHalf, end_half AS endHalf
+                FROM hr_att_travel_segment WHERE <include refid="apply_ids"/>
+                UNION ALL
+                SELECT apply_id AS applyId, 'object' AS kind, object_name AS name, 0 AS seq, id,
+                       NULL AS startDate, NULL AS endDate, NULL AS startHalf, NULL AS endHalf
+                FROM hr_att_travel_object WHERE <include refid="apply_ids"/>
+                UNION ALL
+                SELECT apply_id AS applyId, 'companion' AS kind, employee_name AS name, sort_no AS seq, id,
+                       NULL AS startDate, NULL AS endDate, NULL AS startHalf, NULL AS endHalf
+                FROM hr_att_travel_companion WHERE <include refid="apply_ids"/>
+            </otherwise>
+        </choose>
+        ORDER BY applyId, seq, id
+    </select>
+    <select id="countVisibleEmployees" resultType="long">
+        SELECT COUNT(DISTINCT r.employee_id) FROM (
+            <foreach collection="employeeIds" item="id" separator=" UNION ALL ">SELECT #{id} AS employee_id, #{reqVo.orgId} AS org_id</foreach>
+        ) r WHERE <include refid="com.huake.erp.hr.dao.attendance.HrAttDayResultMapper.record_scope_where"/>
+    </select>
+</mapper>

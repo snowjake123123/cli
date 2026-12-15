@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpChargeUserMapper">
+
+    <!-- 批量插入 -->
+    <insert id="insertBatch" parameterType="java.util.List">
+        INSERT INTO bp_charge_user
+        (id, obj_type, obj_id, user_id)
+        VALUES
+        <foreach collection="chargeUserList" item="cu" separator=",">
+            (#{cu.id}, #{cu.objType}, #{cu.objId}, #{cu.userId})
+        </foreach>
+    </insert>
+
+    <delete id="removeBatchIds">
+        DELETE FROM bp_charge_user
+        WHERE obj_type = #{value}
+        AND obj_id IN
+        <foreach collection="ids" open="(" close=")" separator="," item="id">
+            #{id}
+        </foreach>
+    </delete>
+
+    <select id="findByObjId" resultType="com.huake.erp.bp.vo.resp.BpChargeUserRespVo">
+        select bcu.id       as id,
+               bcu.obj_id   as objId,
+               bcu.obj_type as objType,
+               bcu.user_id  as userId,
+               su.real_name as chargeUserName
+        from bp_charge_user bcu
+                 join sys_user su on bcu.user_id = su.user_id
+        where bcu.obj_id = #{id}
+          and bcu.obj_type = #{objType}
+    </select>
+
+    <select id="getChargeUserList" resultType="com.huake.erp.bp.vo.resp.BpChargeUserRespVo">
+        SELECT DISTINCT su.user_id   AS chargeUserId,
+                        su.real_name AS chargeUserName
+        FROM bp_charge_user bcu
+                 INNER JOIN sys_user su ON bcu.user_id = su.user_id
+        WHERE bcu.obj_id = #{id}
+          AND bcu.obj_type = #{objType}
+          AND bcu.org_id = #{orgId}
+    </select>
+
+    <!--获取分管人userId集合-->
+    <select id="getBpChargeUserId" resultType="java.lang.Long">
+        SELECT DISTINCT bcu.user_id
+        FROM bp_charge_user bcu
+        WHERE bcu.obj_id = #{objId}
+          AND bcu.obj_type = #{objType}
+          AND bcu.org_id = #{orgId}
+    </select>
+
+
+    <!--查询用户分管的所有业务伙伴 包含承运商、供应商、服务商、客户-->
+    <select id="getBpArchiveByUserId" resultType="com.huake.erp.business.vo.mail.MailArchiveInfo">
+        SELECT
+        bcu.obj_id as archivesId,
+        59 as sourceBillType,
+        'Supplier' as archivesType,
+        t1.supplier_name as archivesName
+        FROM bp_charge_user bcu
+        inner join bp_supplier_archives_base t1 on t1.supplier_id = bcu.obj_id
+        where bcu.user_id = #{chargeUserId} and t1.delete_flag = 0
+        union all
+        SELECT
+        bcu.obj_id as archivesId,
+        60 as sourceBillType,
+        'Carrier' as archivesType,
+        t1.carrier_name as archivesName
+        FROM bp_charge_user bcu
+        inner join bp_carrier_archives_base t1 on t1.carrier_id = bcu.obj_id
+        where bcu.user_id = #{chargeUserId} and t1.delete_flag = 0
+        union all
+        SELECT
+        bcu.obj_id as archivesId,
+        61 as sourceBillType,
+        'DealingsCompany' as archivesType,
+        t1.dealings_name as archivesName
+        FROM bp_charge_user bcu
+        inner join bp_dealings_company_base t1 on t1.dealings_id = bcu.obj_id
+        where bcu.user_id = #{chargeUserId} and t1.delete_flag = 0
+        union all
+        select
+        ccu.customer_id as archivesId,
+        58 as sourceBillType,
+        'Customer' as archivesType,
+        ccb.customer_name as archivesName
+        from crm_charge_user ccu
+        left join crm_customer_base ccb on ccb.customer_id = ccu.customer_id
+        <where>
+            ccu.delete_flag = 0 and ccb.org_id = #{orgId} and ccb.delete_flag = 0
+            and ccu.user_id = #{chargeUserId}
+        </where>
+    </select>
+
+</mapper>

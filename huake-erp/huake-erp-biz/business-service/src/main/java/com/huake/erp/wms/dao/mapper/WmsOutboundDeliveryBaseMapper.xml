@@ -1,0 +1,559 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOutboundDeliveryBaseMapper">
+
+    <!--查询单个-->
+    <select id="queryById" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryBase">
+        select wodb.bill_id,
+               wodb.bill_code,
+               wodb.bill_date,
+               wodb.order_id,
+               wodb.order_type,
+               wodb.source_bill_id,
+               wodb.source_bill_type,
+               wodb.source_bill_code,
+               wodb.bill_status,
+               wodb.order_freeze_status,
+               wodb.customer_id,
+               wodb.customer_name,
+               wodb.plan_shipping_date,
+               wodb.actual_shipping_date,
+               wodb.addresser_id,
+               wodb.addresser_name,
+               wodb.currency_id,
+               wodb.currency_name,
+               wodb.remarks,
+               wodb.instance_id,
+               wodb.approval_status,
+               wodb.is_declare_customs,
+               wodb.delete_flag,
+               wodb.prepared_by,
+               wodb.prepared_name,
+               wodb.create_by,
+               suc.real_name create_name,
+               wodb.create_time,
+               wodb.update_by,
+               wodb.update_time,
+               wodb.org_id,
+               wodb.tenant_id,
+               group_concat(distinct wodp.sale_order_code)    sale_code,
+               group_concat(distinct wodp.sale_prepared_name) sale_prepared_name,
+               wodb.submit_date,
+               wodb.document_status,
+               wodb.is_factory_direct,
+               wodb.follower_id,
+               suf.real_name follower_name
+        from wms_outbound_delivery_base wodb
+                 left join wms_outbound_delivery_product wodp on wodb.bill_id = wodp.bill_id
+                 left join sys_user suf on wodb.follower_id = suf.user_id
+                 left join sys_user suc on wodb.create_by = suc.user_id
+        <where>
+            wodb.bill_id = #{billId}
+            and wodb.delete_flag = 0
+        </where>
+        group by wodb.bill_id
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getList" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryBase">
+        select distinct wodb.bill_id,
+        wodb.bill_code,
+        wodb.bill_date,
+        wodb.order_id,
+        wodb.order_type,
+        wodb.source_bill_id,
+        wodb.source_bill_type,
+        wodb.source_bill_code,
+        wodb.bill_status,
+        wodb.order_freeze_status,
+        wodb.customer_id,
+        wodb.customer_name,
+        wodb.plan_shipping_date,
+        wodb.actual_shipping_date,
+        wodb.addresser_id,
+        wodb.addresser_name,
+        wodb.currency_id,
+        wodb.currency_name,
+        wodb.remarks,
+        wodb.instance_id,
+        wodb.approval_status,
+        wodb.is_declare_customs,
+        wodb.delete_flag,
+        wodb.prepared_by,
+        wodb.prepared_name,
+        wodb.create_by,
+        suc.real_name create_name,
+        wodb.create_time,
+        wodb.update_by,
+        wodb.update_time,
+        wodb.org_id,
+        wodb.tenant_id,
+        group_concat(distinct wodp.sale_order_code) sale_code,
+        group_concat(distinct wodp.sale_prepared_name) sale_prepared_name,
+        wodb.document_status,
+        wodb.is_factory_direct,
+        wodb.follower_id,
+        suf.real_name follower_name
+        from wms_outbound_delivery_base wodb
+        left join wms_outbound_delivery_product wodp on wodb.bill_id = wodp.bill_id
+        left join sys_user suf on wodb.follower_id = suf.user_id
+        left join sys_user suc on wodb.create_by = suc.user_id
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="condition.billStatus != null">
+                <if test="condition.billStatus == 0">
+                    and wodb.bill_status in (0,1)
+                </if>
+                <if test="condition.billStatus == 1">
+                    and wodb.bill_status = 1
+                </if>
+                <if test="condition.billStatus == 2">
+                    and wodb.bill_status = 2
+                </if>
+            </if>
+            <if test="condition.orderType != null and condition.orderType.size() > 0">
+                and wodb.order_type in
+                <foreach collection="condition.orderType" item="orderType" open="(" separator="," close=")">
+                    #{orderType}
+                </foreach>
+            </if>
+            <if test="condition.billStatusList != null and condition.billStatusList.size() > 0">
+                and wodb.bill_status in
+                <foreach collection="condition.billStatusList" item="billStatus" open="(" separator="," close=")">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="condition.documentStatusList != null and condition.documentStatusList.size() > 0">
+                and wodb.document_status in
+                <foreach collection="condition.documentStatusList" item="documentStatus" open="(" separator=","
+                         close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="condition.createList != null and condition.createList.size() > 0">
+                and wodb.create_by in
+                <foreach collection="condition.createList" item="createId" open="(" separator="," close=")">
+                    #{createId}
+                </foreach>
+            </if>
+            <if test="condition.salePreparedNames != null and condition.salePreparedNames.size() > 0">
+                and (ifnull(wodb.sale_prepared_name, '空') in
+                <foreach collection="condition.salePreparedNames" item="salePreparedName" open="(" separator=","
+                         close=")">
+                    #{salePreparedName}
+                </foreach>)
+            </if>
+            <if test="condition.salePreparedIds != null and condition.salePreparedIds.size() > 0">
+                and wodp.sale_prepared_by in
+                <foreach collection="condition.salePreparedIds" item="salePreparedId" open="(" separator=","
+                         close=")">
+                    #{salePreparedId}
+                </foreach>
+            </if>
+            <if test="condition.approvalStatus != null and condition.approvalStatus.size() > 0">
+                and wodb.approval_status in
+                <foreach collection="condition.approvalStatus" item="approvalStatus" open="(" separator="," close=")">
+                    #{approvalStatus}
+                </foreach>
+            </if>
+            <if test="condition.isFactoryDirect != null">
+                and wodb.is_factory_direct = #{condition.isFactoryDirect}
+            </if>
+            <if test="condition.appKeyword != null and condition.appKeyword != '' ">
+                and (
+                    wodb.bill_code like concat('%',#{condition.appKeyword},'%') or
+                    wodb.prepared_name like concat('%',#{condition.appKeyword},'%')
+                )
+            </if>
+            <if test="condition.followerIds != null and condition.followerIds.size() > 0">
+                and (wodb.follower_id in
+                <foreach collection="condition.followerIds" item="followerId" index="index" open="(" close=")"
+                         separator=",">
+                    #{followerId}
+                </foreach>
+                <if test="condition.followerIds.contains(-99L)">
+                    or wodb.follower_id is null
+                </if>
+                )
+            </if>
+            <if test="condition.preparedList != null and condition.preparedList.size() > 0">
+                and wodb.prepared_by in
+                <foreach collection="condition.preparedList" item="prepared" open="(" separator="," close=")">
+                    #{prepared}
+                </foreach>
+            </if>
+        </where>
+        group by wodb.bill_id
+        order by
+        <if test="condition.billDateSort == 1">
+            wodb.`bill_date` asc,
+        </if>
+        <if test="condition.billDateSort == 0">
+            wodb.`bill_date` desc,
+        </if>
+        <if test="condition.actualShippingDateSort == 1">
+            wodb.`actual_shipping_date` asc,
+        </if>
+        <if test="condition.actualShippingDateSort == 0">
+            wodb.`actual_shipping_date` desc,
+        </if>
+        <if test="condition.planShippingDateSort == 1">
+            wodb.`plan_shipping_date` asc,
+        </if>
+        <if test="condition.planShippingDateSort == 0">
+            wodb.`plan_shipping_date` desc,
+        </if>
+        wodb.bill_status asc,
+        wodb.update_time desc,
+        wodb.`bill_date`
+    </select>
+    <!--出库单制单人列表-->
+    <select id="funnelPrepared" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select wodb.prepared_by user_id,
+        sup.real_name real_name
+        from wms_outbound_delivery_base wodb
+        left join sys_user sup on wodb.prepared_by = sup.user_id
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="condition.funnelKeyword != null and condition.funnelKeyword != ''">
+                and sup.real_name LIKE CONCAT('%', #{condition.funnelKeyword}, '%')
+            </if>
+        </where>
+        group by wodb.prepared_by
+        order by wodb.prepared_by
+    </select>
+
+    <!--出库单创建人列表-->
+    <select id="funnelCreators" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select wodb.create_by user_id,
+        suc.real_name real_name
+        from wms_outbound_delivery_base wodb
+        left join sys_user suc on wodb.create_by = suc.user_id
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="condition.funnelKeyword != null and condition.funnelKeyword != ''">
+                and suc.real_name LIKE CONCAT('%', #{condition.funnelKeyword}, '%')
+            </if>
+        </where>
+        group by wodb.create_by
+        order by wodb.create_by
+    </select>
+    <!--出库单销售制单人列表-->
+    <select id="getSaleCreators" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select wodp.sale_prepared_by user_id, ifnull(su.real_name, '空') real_name
+        from wms_outbound_delivery_base wodb
+        left join wms_outbound_delivery_product wodp on wodb.bill_id = wodp.bill_id
+        left join sys_user su on wodp.sale_prepared_by = su.user_id
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="condition.funnelKeyword != null and condition.funnelKeyword != ''">
+                and su.real_name LIKE CONCAT('%', #{condition.funnelKeyword}, '%')
+            </if>
+        </where>
+        group by wodp.sale_prepared_by
+        order by wodp.sale_prepared_by
+    </select>
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(wodb.follower_id, -99) userId, suf.real_name realName
+        FROM wms_outbound_delivery_base wodb
+        LEFT JOIN sys_user suf ON wodb.follower_id = suf.user_id
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="condition.funnelKeyword != null and condition.funnelKeyword != ''">
+                AND suf.real_name like concat('%', #{condition.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY wodb.follower_id
+        ORDER BY wodb.follower_id
+    </select>
+    <sql id="base_sel_sql">
+            wodb.delete_flag = 0
+            and wodb.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                wodb.bill_code like concat('%',#{condition.keyword},'%') or
+                wodb.prepared_name like concat('%',#{condition.keyword},'%') or
+                wodb.sale_code like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.startTime != null">
+                and wodb.bill_date <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wodb.bill_date <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+            <!-- 数据范围过滤 -->
+        <include refid="permission_sql"/>
+    </sql>
+    <sql id="permission_sql">
+        <if test="(condition.userIdsPermission != null and condition.userIdsPermission.size() > 0)">
+            and (
+            (wodb.create_by in
+            <foreach collection="condition.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            and wodb.create_by != -1
+            )
+            or
+            wodb.prepared_by in
+            <foreach collection="condition.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or
+            wodb.follower_id in
+            <foreach collection="condition.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <select id="getProductsByOutboundIds" resultType="com.huake.erp.wms.vo.resp.WmsOutboundProductVo">
+        select
+        wodb.bill_id,
+        wodp.outbound_delivery_product_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_cn_model,
+        bpss.specs_cn_name,
+        wodp.order_num,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        wodp.send_num,
+        wodp.sale_order_id,
+        wodp.sale_order_code,
+        wodp.sale_order_type,
+        wodp.sale_prepared_name,
+        case wodp.sale_order_type
+        when 12 then (select receipt_status
+        from biz_domestic_order_base bdo
+        where wodp.sale_order_id = bdo.order_id)
+        when 13 then (select receipt_status
+        from biz_export_order_base bfo
+        where wodp.sale_order_id = bfo.id)
+        else 0
+        end
+        as receipt_status
+        from wms_outbound_delivery_product wodp
+        left join wms_outbound_delivery_base wodb on wodb.bill_id = wodp.bill_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        where wodb.bill_id in
+        <foreach collection="outboundIds" item="outboundId" open="(" separator="," close=")">
+            #{outboundId}
+        </foreach>
+        and wodb.order_type in (12, 13)
+    </select>
+
+
+    <select id="getListNoPermission" resultType="com.huake.erp.wms.vo.resp.WmsOutboundFollowerRespVo">
+        select wodb.bill_id,
+        wodb.bill_code,
+        wodb.bill_date,
+        wodb.order_id,
+        wodb.order_type,
+        wodb.source_bill_id,
+        wodb.source_bill_type,
+        wodb.source_bill_code,
+        wodb.bill_status,
+        wodb.order_freeze_status,
+        wodb.customer_id,
+        wodb.customer_name,
+        wodb.actual_shipping_date,
+        wodb.plan_shipping_date,
+        wodb.addresser_id,
+        wodb.addresser_name,
+        wodb.currency_id,
+        wodb.currency_name,
+        wodb.remarks,
+        wodb.instance_id,
+        wodb.approval_status,
+        wodb.is_declare_customs,
+        wodb.delete_flag,
+        wodb.prepared_by,
+        wodb.prepared_name,
+        wodb.create_by,
+        suc.real_name create_name,
+        wodb.create_time,
+        wodb.update_by,
+        wodb.update_time,
+        wodb.org_id,
+        wodb.tenant_id,
+        wodb.sale_code,
+        wodb.sale_prepared_name,
+        wodb.document_status
+        from wms_outbound_delivery_base wodb
+        left join sys_user suc on wodb.create_by = suc.user_id
+        <where>
+            wodb.org_id = #{condition.orgId}
+            <if test="condition.billStatus != null">
+                <if test="condition.billStatus == 0">
+                    and wodb.bill_status in (0,1)
+                </if>
+                <if test="condition.billStatus == 1">
+                    and wodb.bill_status = 1
+                </if>
+                <if test="condition.billStatus == 2">
+                    and wodb.bill_status = 2
+                </if>
+            </if>
+            <if test="condition.orderType != null and condition.orderType.size() > 0">
+                and wodb.order_type in
+                <foreach collection="condition.orderType" item="orderType" open="(" separator="," close=")">
+                    #{orderType}
+                </foreach>
+            </if>
+            <if test="condition.billStatusList != null and condition.billStatusList.size() > 0">
+                and wodb.bill_status in
+                <foreach collection="condition.billStatusList" item="billStatus" open="(" separator="," close=")">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="condition.documentStatusList != null and condition.documentStatusList.size() > 0">
+                and wodb.document_status in
+                <foreach collection="condition.documentStatusList" item="documentStatus" open="(" separator=","
+                         close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <if test="condition.createList != null and condition.createList.size() > 0">
+                and wodb.create_by in
+                <foreach collection="condition.createList" item="createId" open="(" separator="," close=")">
+                    #{createId}
+                </foreach>
+            </if>
+            <if test="condition.salePreparedNames != null and condition.salePreparedNames.size() > 0">
+                and (ifnull(wodb.sale_prepared_name, '空') in
+                <foreach collection="condition.salePreparedNames" item="salePreparedName" open="(" separator=","
+                         close=")">
+                    #{salePreparedName}
+                </foreach>)
+            </if>
+            <if test="condition.approvalStatus != null and condition.approvalStatus.size() > 0">
+                and wodb.approval_status in
+                <foreach collection="condition.approvalStatus" item="approvalStatus" open="(" separator="," close=")">
+                    #{approvalStatus}
+                </foreach>
+            </if>
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                wodb.bill_code like concat('%',#{condition.keyword},'%') or
+                wodb.prepared_name like concat('%',#{condition.keyword},'%') or
+                wodb.sale_code like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.startTime != null">
+                and wodb.bill_date <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wodb.bill_date <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+        </where>
+        group by wodb.bill_id
+        order by
+        <if test="condition.billDateSort == 1">
+            wodb.`bill_date` asc,
+        </if>
+        <if test="condition.billDateSort == 0">
+            wodb.`bill_date` desc,
+        </if>
+        wodb.create_time desc, wodb.bill_id desc
+    </select>
+
+    <select id="getActualReissueNumByInvoiceIds"
+            resultType="com.huake.erp.business.vo.resp.trace.BizSaleAfterTraceVo$ExcelInfo">
+        SELECT wpb.source_order_id after_documents_id,
+        bpss.pd_id,
+        wpp.send_num actual_reissue_num
+        FROM wms_outbound_delivery_base wodb
+        LEFT JOIN wms_packing_base wpb on wodb.source_bill_id = wpb.packing_id
+        LEFT JOIN wms_packing_product wpp on wpp.packing_id = wpb.packing_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = wpp.spu_snapshot_id
+        where wodb.delete_flag = 0 and wodb.bill_status = 3
+        and wpb.source_order_id in
+        <foreach collection="invoiceIds" item="invoiceId" open="(" separator="," close=")">
+            #{invoiceId}
+        </foreach>
+    </select>
+
+    <select id="countQuantityAlreadyShipped" resultType="java.lang.Integer">
+        select count(*)
+        from wms_outbound_delivery_base
+        <where>
+            order_id = #{orderId} and order_type = #{orderType} and bill_status = 3 and delete_flag = 0
+        </where>
+    </select>
+
+    <resultMap id="WmsOutboundProductMoveVoResultMap" type="com.huake.erp.wms.vo.resp.WmsOutboundProductMoveVo">
+        <id column="bill_id" property="billId" jdbcType="BIGINT"/>
+        <result column="order_id" property="orderId" jdbcType="BIGINT"/>
+        <result column="order_type" property="orderType" jdbcType="INTEGER"/>
+        <result column="source_bill_type" property="sourceBillType" jdbcType="INTEGER"/>
+        <result column="submit_date" property="submitDate" jdbcType="TIMESTAMP"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="pd_id" property="pdId" jdbcType="BIGINT"/>
+        <result column="pd_code" property="pdCode" jdbcType="VARCHAR"/>
+        <result column="pd_img" property="pdImg" jdbcType="VARCHAR"/>
+        <result column="pd_cn_name" property="pdCnName" jdbcType="VARCHAR"/>
+        <result column="pd_en_name" property="pdEnName" jdbcType="VARCHAR"/>
+        <result column="pd_cn_model" property="pdCnModel" jdbcType="VARCHAR"/>
+        <result column="pd_en_model" property="pdEnModel" jdbcType="VARCHAR"/>
+        <result column="specs_cn_name" property="specsCnName" jdbcType="VARCHAR"/>
+        <result column="specs_en_name" property="specsEnName" jdbcType="VARCHAR"/>
+        <result column="order_num" property="orderNum" jdbcType="DECIMAL"/>
+        <result column="meter_unit_name" property="meterUnitName" jdbcType="VARCHAR"/>
+        <result column="send_num" property="sendNum" jdbcType="DECIMAL"/>
+        <result column="packing_num" property="packingNum" jdbcType="DECIMAL"/>
+        <result column="sale_order_id" property="saleOrderId" jdbcType="BIGINT"/>
+        <result column="sale_order_code" property="saleOrderCode" jdbcType="VARCHAR"/>
+        <result column="sale_order_type" property="saleOrderType" jdbcType="INTEGER"/>
+        <result column="sale_prepared_by" property="salePreparedBy" jdbcType="BIGINT"/>
+        <result column="sale_prepared_name" property="salePreparedName" jdbcType="VARCHAR"/>
+        <result column="tenant_id" property="tenantId" jdbcType="BIGINT"/>
+        <result column="outbound_delivery_product_sku_id" property="outboundDeliveryProductSkuId" jdbcType="BIGINT"/>
+        <result column="sku_pd_id" property="skuPdId" jdbcType="BIGINT"/>
+        <result column="sku_pd_code" property="skuPdCode" jdbcType="VARCHAR"/>
+        <result column="sku_send_num" property="skuSendNum" jdbcType="DECIMAL"/>
+        <result column="replenish_specs" property="replenishSpecs" jdbcType="VARCHAR"/>
+        <result column="outbound_unit_price" property="outboundUnitPrice" jdbcType="DECIMAL"/>
+        <result column="outbound_cost" property="outboundCost" jdbcType="DECIMAL"/>
+        <result column="unit_price_FIFO" property="unitPriceFIFO" jdbcType="DECIMAL"/>
+        <result column="cost_FIFO" property="costFIFO" jdbcType="DECIMAL"/>
+        <result column="unit_price_MWAM" property="unitPriceMWAM" jdbcType="DECIMAL"/>
+        <result column="cost_MWAM" property="costMWAM" jdbcType="DECIMAL"/>
+    </resultMap>
+    <select id="getByBillType" resultType="com.huake.erp.wms.entity.WmsOutboundDeliveryBase">
+        select * from wms_outbound_delivery_base
+        <where>
+            source_bill_type = #{billType} and delete_flag = 0
+            <if test="id != null">
+                and order_id = #{id}
+            </if>
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_outbound_delivery_base wodb
+        <where>
+            wodb.bill_id = #{condition.orderId}
+            and wodb.org_id = #{condition.orgId}
+            <include refid="permission_sql"/>
+            and wodb.delete_flag = 0
+        </where>
+    </select>
+
+    <update id="updateStateIfCurrent">
+        update wms_outbound_delivery_base
+        set bill_status = #{targetBillStatus},
+            approval_status = #{targetApprovalStatus},
+            <if test="shippingDate != null">
+                actual_shipping_date = #{shippingDate},
+            </if>
+            update_time = now()
+        where bill_id = #{billId}
+          and bill_status = #{oldBillStatus}
+          and approval_status = #{oldApprovalStatus}
+          and delete_flag = 0
+    </update>
+
+</mapper>

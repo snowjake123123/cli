@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomDomainVerificationMapper">
+
+    <sql id="domainVerificationColumns">
+        verification_id
+        , org_id, corp_app_id, trusted_domain, file_name, file_content, content_sha256,
+        verify_status, last_verify_time, last_verify_message, delete_flag, tenant_id,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="selectHistory" resultType="com.huake.erp.wecom.entity.WecomDomainVerification">
+        SELECT verification_id,
+               org_id,
+               corp_app_id,
+               trusted_domain,
+               file_name,
+               content_sha256,
+               verify_status,
+               last_verify_time,
+               last_verify_message,
+               delete_flag,
+               tenant_id,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        FROM wecom_domain_verification
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY create_time DESC
+    </select>
+
+    <select id="selectOnboardingDraftByOrg" resultType="com.huake.erp.wecom.entity.WecomDomainVerification">
+        SELECT
+        <include refid="domainVerificationColumns"/>
+        FROM wecom_domain_verification
+        WHERE org_id = #{orgId}
+          AND corp_app_id IS NULL
+          AND tenant_id = #{tenantId}
+          AND verify_status IN (0, 1, 3)
+          AND delete_flag = 0
+        ORDER BY create_time DESC LIMIT 1
+    </select>
+
+    <select id="selectOnboardingVerification" resultType="com.huake.erp.wecom.entity.WecomDomainVerification">
+        SELECT
+        <include refid="domainVerificationColumns"/>
+        FROM wecom_domain_verification
+        WHERE verification_id = #{verificationId}
+          AND tenant_id = #{tenantId}
+          AND verify_status = 1
+          AND delete_flag = 0
+          AND (org_id = #{orgId}
+          <if test="reusableCorpAppId != null">
+              OR corp_app_id = #{reusableCorpAppId}
+          </if>
+          ) LIMIT 1
+    </select>
+
+    <select id="selectByIdAndTenant" resultType="com.huake.erp.wecom.entity.WecomDomainVerification">
+        SELECT
+        <include refid="domainVerificationColumns"/>
+        FROM wecom_domain_verification
+        WHERE verification_id = #{verificationId}
+          AND corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0 LIMIT 1
+    </select>
+
+    <update id="disablePendingOnboardingRecords">
+        UPDATE wecom_domain_verification
+        SET verify_status = #{disabledStatus},
+            update_by     = #{updateBy},
+            update_time   = #{updateTime}
+        WHERE org_id = #{orgId}
+          AND corp_app_id IS NULL
+          AND tenant_id = #{tenantId}
+          AND verify_status IN (0, 1, 3)
+          AND delete_flag = 0
+    </update>
+
+    <update id="updateOnboardingDraft">
+        UPDATE wecom_domain_verification
+        SET file_name           = #{draft.fileName},
+            file_content        = #{draft.fileContent},
+            content_sha256      = #{draft.contentSha256},
+            verify_status       = #{draft.verifyStatus},
+            last_verify_time    = NULL,
+            last_verify_message = #{draft.lastVerifyMessage},
+            update_by           = #{updateBy},
+            update_time         = #{updateTime}
+        WHERE verification_id = #{draft.verificationId}
+          AND org_id = #{draft.orgId}
+          AND corp_app_id IS NULL
+          AND tenant_id = #{draft.tenantId}
+          AND verify_status IN (0, 1, 3)
+          AND delete_flag = 0
+    </update>
+
+    <select id="selectPublicFile" resultType="com.huake.erp.wecom.entity.WecomDomainVerification">
+        SELECT verification_id,
+               corp_app_id,
+               trusted_domain,
+               file_name,
+               file_content,
+               content_sha256,
+               verify_status,
+               tenant_id
+        FROM wecom_domain_verification
+        WHERE
+            file_name = #{fileName}
+          AND verify_status IN (0, 1, 3)
+          AND delete_flag = 0
+        ORDER BY CASE verify_status WHEN 1 THEN 0 WHEN 0 THEN 1 ELSE 2 END LIMIT 1
+    </select>
+
+    <select id="selectCurrentByDomain" resultType="com.huake.erp.wecom.entity.WecomDomainVerification">
+        SELECT verification_id, org_id, corp_app_id, trusted_domain, file_name, verify_status, tenant_id, delete_flag
+        FROM wecom_domain_verification
+        WHERE trusted_domain = #{trustedDomain}
+          AND verify_status IN (0, 1, 3)
+          AND delete_flag = 0 LIMIT 1
+    </select>
+
+    <update id="markFailed">
+        UPDATE wecom_domain_verification
+        SET verify_status       = #{failedStatus},
+            last_verify_time    = #{lastVerifyTime},
+            last_verify_message = #{lastVerifyMessage},
+            update_by           = #{updateBy},
+            update_time         = #{lastVerifyTime}
+        WHERE verification_id = #{verificationId}
+          AND corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND verify_status IN (0, 3)
+          AND delete_flag = 0
+    </update>
+
+    <update id="markOnboardingFailed">
+        UPDATE wecom_domain_verification
+        SET verify_status       = #{failedStatus},
+            last_verify_time    = #{lastVerifyTime},
+            last_verify_message = #{lastVerifyMessage},
+            update_by           = #{updateBy},
+            update_time         = #{lastVerifyTime}
+        WHERE verification_id = #{verificationId}
+          AND org_id = #{orgId}
+          AND corp_app_id IS NULL
+          AND tenant_id = #{tenantId}
+          AND verify_status IN (0, 3)
+          AND delete_flag = 0
+    </update>
+
+    <update id="disableActiveRecords">
+        UPDATE wecom_domain_verification
+        SET verify_status = #{disabledStatus},
+            update_by     = #{updateBy},
+            update_time   = #{updateTime}
+        WHERE corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND verification_id != #{verificationId}
+          AND verify_status = #{activeStatus}
+          AND delete_flag = 0
+    </update>
+
+    <update id="activateTarget">
+        UPDATE wecom_domain_verification
+        SET verify_status       = #{activeStatus},
+            last_verify_time    = #{lastVerifyTime},
+            last_verify_message = #{lastVerifyMessage},
+            update_by           = #{updateBy},
+            update_time         = #{lastVerifyTime}
+        WHERE verification_id = #{verificationId}
+          AND corp_app_id = #{corpAppId}
+          AND tenant_id = #{tenantId}
+          AND verify_status IN (0, 3)
+          AND delete_flag = 0
+    </update>
+
+    <update id="activateOnboarding">
+        UPDATE wecom_domain_verification
+        SET verify_status       = #{activeStatus},
+            last_verify_time    = #{lastVerifyTime},
+            last_verify_message = #{lastVerifyMessage},
+            update_by           = #{updateBy},
+            update_time         = #{lastVerifyTime}
+        WHERE verification_id = #{verificationId}
+          AND org_id = #{orgId}
+          AND corp_app_id IS NULL
+          AND tenant_id = #{tenantId}
+          AND verify_status IN (0, 3)
+          AND delete_flag = 0
+    </update>
+
+    <update id="attachOnboardingVerification">
+        UPDATE wecom_domain_verification
+        SET corp_app_id = #{corpAppId},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        WHERE verification_id = #{verificationId}
+          AND org_id = #{orgId}
+          AND tenant_id = #{tenantId}
+          AND verify_status = 1
+          AND delete_flag = 0
+          AND (corp_app_id IS NULL OR corp_app_id = #{corpAppId})
+    </update>
+
+</mapper>

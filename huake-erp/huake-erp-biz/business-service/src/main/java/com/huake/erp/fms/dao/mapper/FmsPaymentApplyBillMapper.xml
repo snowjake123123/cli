@@ -1,0 +1,522 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsPaymentApplyBillMapper">
+    <resultMap id="FmsPaymentApplyBillMap" type="com.huake.erp.fms.vo.resp.FmsPaymentApplyRelationVo">
+        <id column="bill_id" property="billId"/>
+        <result column="bill_status" property="billStatus"/>
+        <result column="bill_code" property="billCode"/>
+        <result column="flow_state" property="flowState"/>
+        <result column="instance_id" property="instanceId"/>
+        <result column="total_amount" property="totalAmount"/>
+        <result column="source_bill_type" property="sourceBillType"/>
+        <!-- 处理关联对象 -->
+        <collection property="relationBillList" ofType="com.huake.erp.fms.entity.FmsApplyBillRelationOrder"
+                    resultMap="ApplyBillRelationOrderResultMap"/>
+    </resultMap>
+
+    <!-- FmsApplyBillRelationOrder 的 resultMap -->
+    <resultMap id="ApplyBillRelationOrderResultMap" type="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        <id column="id" property="id" />
+        <result column="bill_id" property="billId" />
+        <result column="bill_type" property="billType" />
+        <result column="relation_id" property="relationId" />
+        <result column="relation_code" property="relationCode" />
+        <result column="relation_bill_type" property="relationBillType" />
+        <result column="relation_by" property="relationBy" />
+        <result column="relation_by_id" property="relationById" />
+        <result column="relation_customer_id" property="relationCustomerId" />
+        <result column="relation_currency" property="relationCurrency" />
+        <result column="relation_amount" property="relationAmount" />
+        <result column="apply_amount" property="applyAmount" />
+        <result property="baseCurrencyAmount" column="base_currency_amount" jdbcType="DECIMAL"/>
+        <result column="is_cancel" property="isCancel" javaType="java.lang.Boolean" />
+        <result column="cancel_time" property="cancelTime" javaType="java.util.Date" />
+    </resultMap>
+    <!-- 列表查询条件 -->
+    <sql id="listPaymentApplyBill_queryParam">
+        <if test="reqVo.orgId != null">
+            AND fpabb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (fpabb.bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fpabb.dept_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fpabb.create_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fpabb.account_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR fabro.relation_code LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.startTime != null">
+            AND fpabb.bill_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND fpabb.bill_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.createName != null and reqVo.createName != ''">
+            AND fpabb.create_name = #{reqVo.createName}
+        </if>
+        <if test="reqVo.relatedCode != null and reqVo.relatedCode != ''">
+            AND fabro.relation_code = #{reqVo.relatedCode}
+        </if>
+        <if test="reqVo.accountName != null and reqVo.accountName != ''">
+            AND fpabb.account_name = #{reqVo.accountName}
+        </if>
+        <if test="reqVo.billDate != null">
+            AND fpabb.bill_date = #{reqVo.billDate}
+        </if>
+        <if test="reqVo.billStatus != null and reqVo.billStatus.size() > 0">
+            AND fpabb.bill_status IN
+            <foreach collection="reqVo.billStatus" item="billState" open="(" close=")" separator=",">
+                #{billState}
+            </foreach>
+        </if>
+        <if test="reqVo.paymentStatus != null and reqVo.paymentStatus.size() > 0">
+            AND fpabb.payment_status IN
+            <foreach collection="reqVo.paymentStatus" item="paymentState" open="(" close=")" separator=",">
+                #{paymentState}
+            </foreach>
+        </if>
+        <if test="reqVo.flowState != null and reqVo.flowState.size() > 0">
+            AND fpabb.flow_state IN
+            <foreach collection="reqVo.flowState" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.createNames != null and reqVo.createNames.size() > 0">
+            AND fpabb.create_name IN
+            <foreach collection="reqVo.createNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+    </sql>
+
+    <insert id="batchSave">
+        INSERT INTO fms_payment_apply_bill_base
+        (bill_id, bill_code, bill_date, bill_status, flow_state, order_freeze_status, cancel_time, instance_id, dept_id,
+        dept_name, total_amount, currency_id, currency_name, expect_date, account_id, account_name, bank_account,
+        bank_of_deposit, payment_status, remark, source_bill_type, base_currency_amount,
+        delete_flag, tenant_id, create_by, create_name, create_time, update_by, update_time, org_id, submit_date)
+        VALUES
+        <foreach collection="paymentApplyBillBases" item="item" separator=",">
+            (#{item.billId}, #{item.billCode}, #{item.billDate}, #{item.billStatus}, #{item.flowState}, #{item.orderFreezeStatus},
+            #{item.cancelTime}, #{item.instanceId}, #{item.deptId}, #{item.deptName}, #{item.totalAmount}, #{item.currencyId},
+            #{item.currencyName}, #{item.expectDate}, #{item.accountId}, #{item.accountName}, #{item.bankAccount},
+            #{item.bankOfDeposit}, #{item.paymentStatus}, #{item.remark}, #{item.sourceBillType}, #{item.baseCurrencyAmount},
+            #{item.deleteFlag}, #{item.tenantId}, #{item.createBy},
+            #{item.createName}, #{item.createTime}, #{item.updateBy}, #{item.updateTime}, #{item.orgId}, #{item.submitDate})
+        </foreach>
+    </insert>
+
+    <!-- 条件查询付款申请单列表 -->
+    <select id="listPaymentApplyBill" resultType="com.huake.erp.fms.vo.resp.FmsPaymentApplyBillPageVo">
+        SELECT fpabb.bill_id AS billId,
+        fpabb.bill_code AS billCode,
+        fpabb.bill_date AS billDate,
+        fpabb.bill_status AS billStatus,
+        fpabb.flow_state AS flowState,
+        fpabb.dept_name AS deptName,
+        fpabb.currency_name AS currencyName,
+        fpabb.total_amount AS totalAmount,
+        fpabb.expect_date AS expectDate,
+        fpabb.account_name AS accountName,
+        fpabb.payment_status AS paymentStatus,
+        fpabb.create_name AS createName,
+        fpabb.order_freeze_status AS orderFreezeStatus,
+        SUM(if(fabro.actual_payment_status = 1,fabro.apply_amount,0)) AS totalActualPayment,
+        fpbb.payment_time AS paymentTime
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fabro ON fpabb.bill_id = fabro.bill_id
+        LEFT JOIN fms_payment_bill_base fpbb ON fpbb.source_id = fpabb.bill_id
+        AND fpbb.delete_flag = 0 and fpbb.flow_state in (1, 6)
+        and fpbb.is_red_bill = false and fpbb.actually_amount > fpbb.red_flush_amount
+        <where>
+            <include refid="listPaymentApplyBill_queryParam"/>
+            ${reqVo.params.dataScope}
+            and fpabb.delete_flag = 0
+        </where>
+        GROUP BY fpabb.bill_id
+        ORDER BY
+        <if test="reqVo.sortFieldName != null and reqVo.sortFieldName != ''">
+            ${reqVo.sortFieldName} ${reqVo.sortMark},
+        </if>
+        fpabb.bill_status, fpabb.update_time DESC
+    </select>
+
+
+    <select id="getPaymentApplySettlementIds" resultType="com.huake.erp.fms.vo.resp.FmsPaymentApplyBillBaseVo">
+        select fpabb.*, fabro.relation_id as settlementId from
+        fms_payment_apply_bill_base fpabb
+        inner join fms_apply_bill_relation_order fabro on fabro.bill_id = fpabb.bill_id
+        where fpabb.delete_flag = 0 and
+        fabro.relation_bill_type = 24
+        and fabro.relation_id in
+        <foreach collection="settlementIds" item="settlementId" open="(" close=")" separator=",">
+            #{settlementId}
+        </foreach>
+    </select>
+
+    <select id="funnelApplicant" resultType="java.lang.String">
+        SELECT DISTINCT fpabb.create_name AS createName
+        FROM fms_payment_apply_bill_base fpabb
+        WHERE fpabb.delete_flag = 0
+          AND fpabb.org_id = #{orgId} ${paramVo.params.dataScope}
+    </select>
+
+    <update id="clearSubmitDate">
+        update fms_payment_apply_bill_base
+        set submit_date = null
+        where bill_id = #{orderId}
+    </update>
+
+    <update id="updatePaymentApplyBillTotalAmount">
+        <foreach collection="paymentApplyBillBases" item="paymentApplyBillBase" separator=";">
+            update fms_payment_apply_bill_base
+            <set>
+                total_amount = total_amount - #{paymentApplyBillBase.totalAmount,jdbcType=DECIMAL}
+            </set>
+            where bill_id = #{paymentApplyBillBase.billId} and bill_status in (1,2)
+        </foreach>
+    </update>
+
+    <update id="updateBatchNoTenant">
+        <foreach collection="applyBillList" item="paymentApplyBillBase" separator=";">
+            update fms_payment_apply_bill_base
+            <set>
+                base_currency_amount = #{paymentApplyBillBase.baseCurrencyAmount,jdbcType=DECIMAL}
+            </set>
+            where bill_id = #{paymentApplyBillBase.billId}
+        </foreach>
+    </update>
+
+    <select id="selectAfterSaleSourceBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizRefundApplyInfosForSaleProfitDTO">
+        SELECT fpabb.bill_id,
+        fpabb.bill_code,
+        fpabb.currency_name,
+        COALESCE(fpabb.submit_date, fpabb.create_time) as submit_date,
+        baso.source_bill_id as relationId,
+        baso.source_bill_code as relationCode,
+        baso.source_bill_type as relationType,
+        fabro.apply_amount as relationAmount
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fabro on fabro.bill_id = fpabb.bill_id
+        LEFT JOIN biz_after_sales_order baso on baso.id = fabro.relation_id
+        WHERE fpabb.bill_status in (2, 3, 4)
+        and fpabb.delete_flag = 0
+        and fabro.bill_type = 26
+        and fabro.relation_bill_type = 40
+        <foreach collection="saleIds" item="saleId" open="and baso.source_bill_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+
+    <select id="selectSaleReturnSourceBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizRefundApplyInfosForSaleProfitDTO">
+        SELECT fpabb.bill_id,
+        fpabb.bill_code,
+        fpabb.currency_name,
+        COALESCE(fpabb.submit_date, fpabb.create_time) as submit_date,
+        bsro.source_bill_id as relationId,
+        bsro.source_bill_code as relationCode,
+        bsro.source_bill_type as relationType,
+        fabro.apply_amount as relationAmount
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fabro on fabro.bill_id = fpabb.bill_id
+        LEFT JOIN biz_sale_return_order bsro on bsro.id = fabro.relation_id
+        WHERE fpabb.bill_status in (2, 3, 4)
+        and fpabb.delete_flag = 0
+        and fabro.bill_type = 26
+        and fabro.relation_bill_type = 41
+        <foreach collection="saleIds" item="saleId" open="and bsro.source_bill_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+
+    <select id="selectSaleSourceBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizRefundApplyInfosForSaleProfitDTO">
+        SELECT fpabb.bill_id,
+        fpabb.bill_code,
+        fpabb.currency_name,
+        COALESCE(fpabb.submit_date, fpabb.create_time) as submit_date,
+        fabro.relation_id as relationId,
+        fabro.relation_code as relationCode,
+        fabro.relation_bill_type as relationType,
+        fabro.apply_amount as relationAmount
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fabro on fabro.bill_id = fpabb.bill_id
+        WHERE fpabb.bill_status = 3
+        and fpabb.delete_flag = 0
+        and fabro.bill_type = 26
+        and fabro.relation_bill_type in (12, 13)
+        <foreach collection="saleIds" item="saleId" open="and fabro.relation_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+
+    <select id="getPaymentApplyBillByRelationIds" resultType="com.huake.erp.fms.entity.FmsPaymentApplyBillBase">
+        SELECT fpabb.*, fabro.relation_id AS relationOrderId
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fabro ON fabro.bill_id = fpabb.bill_id
+        <where>
+            fabro.delete_flag = 0
+            AND fabro.is_cancel = 0
+            AND fpabb.delete_flag = 0
+            <if test="billStatusList != null and billStatusList.size() > 0">
+                AND fpabb.bill_status in
+                <foreach collection="billStatusList" item="billStatus" open="(" close=")" separator=",">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="relationIds != null and relationIds.size() > 0">
+                AND fabro.relation_id in
+                <foreach collection="relationIds" item="relationId" open="(" close=")" separator=",">
+                    #{relationId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getApplyAndPaymentByPurchaseId"
+            resultType="com.huake.erp.business.vo.resp.BizPurchasePaymentListVo">
+        SELECT
+        distinct fpabb.bill_id AS applyBillId,
+        fpabb.bill_code AS applyBillCode,
+        fpabb.bill_date AS applyBillDate,
+        fpabb.bill_status AS applyBillStatus,
+        fpabb.total_amount AS applyTotalAmount,
+        fpabb.currency_id AS applyCurrencyId,
+        fpabb.currency_name AS applyCurrencyName,
+        fpabb.payment_status AS applyPaymentStatus,
+        fpabb.create_name AS applyCreateName,
+        fprb.id AS paymentRelationId,
+        fprb.relation_amount AS paymentRelationAmount,
+        fpbb.bill_id AS paymentBillId,
+        fpbb.bill_code AS paymentBillCode,
+        fpbb.bill_date AS paymentBillDate,
+        fpbb.bill_status AS paymentBillStatus,
+        fpbb.payment_time AS paymentTime,
+        fpbb.payable_amount AS payableAmount,
+        fpbb.currency_id AS payableCurrencyId,
+        fpbb.currency_name AS payableCurrencyName,
+        fpbb.actually_amount,
+        fpbb.actually_currency_name,
+        fpbb.account_name,
+        fpbb.bank_account,
+        fpbb.create_name AS paymentBillCreateName,
+        fpbb.is_red_bill
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fabro ON fabro.bill_id = fpabb.bill_id
+        LEFT JOIN fms_payment_relation_bill fprb ON fpabb.bill_id = fprb.relation_id
+        LEFT JOIN fms_payment_bill_base fpbb ON fpbb.bill_id = fprb.bill_id AND fpbb.delete_flag = 0
+        where
+        fpabb.delete_flag = 0
+        AND fabro.delete_flag = 0
+        AND fabro.is_pur_expense = true
+        <if test="purchaseIds != null and purchaseIds.size() > 0">
+            AND fabro.relation_id in
+            <foreach collection="purchaseIds" item="purchaseId" open="(" close=")" separator=",">
+                #{purchaseId}
+            </foreach>
+        </if>
+        ORDER BY fpabb.bill_id;
+    </select>
+
+    <select id="getPaymentApplyAndRelationByRelationIds" resultMap="FmsPaymentApplyBillMap">
+        SELECT fpabb.bill_id, fpabb.bill_code, fpabb.bill_status,fpabb.flow_state, fpabb.instance_id,
+        fpabb.total_amount,fpabb.currency_id, fpabb.currency_name, fpabb.submit_date, fpabb.source_bill_type,
+        fabro.id, fabro.bill_id, fabro.bill_type, fabro.relation_id, fabro.relation_code, fabro.relation_bill_type,
+        fabro.relation_by, fabro.relation_by_id, fabro.relation_amount,fabro.relation_currency,fabro.apply_amount, fabro.base_currency_amount,
+        fabro.is_cancel, fabro.cancel_time
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fabro ON fabro.bill_id = fpabb.bill_id
+        <where>
+            fabro.delete_flag = 0
+            AND fabro.is_cancel = 0
+            AND fpabb.delete_flag = 0
+            <if test="billStatusList != null and billStatusList.size() > 0">
+                AND fpabb.bill_status in
+                <foreach collection="billStatusList" item="billStatus" open="(" close=")" separator=",">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="relationIds != null and relationIds.size() > 0">
+                AND fabro.relation_id in
+                <foreach collection="relationIds" item="relationId" open="(" close=")" separator=",">
+                    #{relationId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="getPaymentAmountByPurchaseId" resultMap="ApplyBillRelationOrderResultMap">
+        select fabro.apply_amount, fpabb.currency_name relation_currency from fms_apply_bill_relation_order fabro
+        left join fms_payment_apply_bill_base fpabb on fpabb.bill_id = fabro.bill_id
+        where
+        fpabb.delete_flag = 0
+        and fabro.bill_type = 26
+        and fpabb.bill_status in (-2, -1, 2, 3, 4, 8)
+        <if test="purchaseIds != null and purchaseIds.size() > 0">
+            AND fabro.relation_id in
+            <foreach collection="purchaseIds" item="purchaseId" open="(" close=")" separator=",">
+                #{purchaseId}
+            </foreach>
+        </if>
+        and exists (
+        select 1 from fms_payment_relation_bill fprb where fabro.bill_id = fprb.relation_id
+        )
+    </select>
+
+    <!-- 查询所有的付款申请单 -->
+    <select id="selectAllApplyNoTenant" resultType="com.huake.erp.fms.entity.FmsPaymentApplyBillBase">
+        select *
+        from fms_payment_apply_bill_base
+        where delete_flag = 0
+    </select>
+
+    <select id="selectApplyAmountByPurchaseOrderId" resultType="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        SELECT fabor.bill_id, fabor.relation_id,
+               CASE
+                   WHEN fpbb.is_red_bill THEN -COALESCE(fabor.apply_amount, 0)
+                   ELSE COALESCE(fabor.apply_amount, 0)
+                   END AS actualAmount
+        FROM fms_payment_bill_base fpbb
+                 LEFT JOIN fms_payment_relation_bill fprb ON fpbb.bill_id = fprb.bill_id
+                 LEFT JOIN fms_payment_apply_bill_base fpabb on fprb.relation_id = fpabb.bill_id
+                 LEFT JOIN fms_apply_bill_relation_order fabor on fpabb.bill_id = fabor.bill_id
+        WHERE fabor.relation_id = #{purchaseOrderId}
+          AND fabor.relation_bill_type = 3
+          AND fabor.bill_type = 26
+          AND fabor.is_pur_expense = true
+          AND fpbb.bill_status = 3 and fpbb.is_sub_bill = 0;
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM fms_payment_apply_bill_base fpabb
+        <where>
+            fpabb.bill_id = #{reqVo.orderId}
+            AND fpabb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and fpabb.delete_flag = 0
+        </where>
+
+    </select>
+
+    <select id="selectPaymentApplyForInputInvoice" resultType="com.huake.erp.fms.vo.resp.FmsInputRelOrderPageRespVo">
+        SELECT  DISTINCT fpabb.bill_id       AS relOrderId,
+                fpabb.bill_code     AS relOrderCode,
+                26                   AS relOrderType,
+                NULL                AS relOrderVersion,
+                NULL                AS relSubmitDateRate,
+                fpabb.create_by     AS relOrderCreateBy,
+                fpabb.create_name   AS relOrderCreateName,
+                fpabb.total_amount  AS relOrderAmount,
+                fpabb.bill_date AS orderDate,
+                fpabb.currency_name AS relOrderCurrency,
+                fpabb.base_currency_amount as relBaseCurrencyAmount,
+                IFNULL(fii.un_invoiced_amount, fpabb.base_currency_amount) AS unInvoicedAmount,
+                IFNULL(fii.invoiced_amount, 0) AS invoicedAmount
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_input_invoice fii on fii.rel_order_id = fpabb.bill_id AND fii.rel_order_type = 26 AND fii.delete_flag = 0
+        <where>
+            fpabb.delete_flag = 0
+            AND  fpabb.bill_status IN (3)
+            AND fpabb.source_bill_type = 0
+            AND fpabb.base_currency_amount > 0
+            AND fpabb.account_name = #{reqVo.accountName}
+            ${reqVo.params.dataScope}
+            <if test="reqVo.orgId != null">
+                AND fpabb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (fpabb.bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR fpabb.create_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.creators != null and reqVo.creators.size() > 0">
+                AND fpabb.create_by in
+                <foreach collection="reqVo.creators" item="creator" index="index" separator="," open="(" close=")">
+                    #{creator}
+                </foreach>
+            </if>
+            <!-- 一个来源单只能对应一张进项发票，已被占用的源单不再展示 -->
+            AND NOT EXISTS (
+                SELECT 1 FROM fms_input_invoice fii
+                WHERE fii.delete_flag = 0
+                  AND fii.rel_order_id = fpabb.bill_id
+                  AND fii.rel_order_type = 26
+            )
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        <choose>
+                            <!--单据状态 bill_status-->
+                            <when test="sort.sortKey == 'relBaseCurrencyAmount'">
+                                relBaseCurrencyAmount ${sort.sortValue}
+                            </when>
+                            <!--收票状态 invoice_status-->
+                            <when test="sort.sortKey == 'invoicedAmount'">
+                                invoicedAmount ${sort.sortValue}
+                            </when>
+                            <!--源单类型 source_order_type-->
+                            <when test="sort.sortKey == 'unInvoicedAmount'">
+                                unInvoicedAmount ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'orderDate'">
+                                orderDate ${sort.sortValue}
+                            </when>
+                        </choose>
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY
+                 fpabb.bill_status, fpabb.update_time desc, fpabb.bill_date
+            </otherwise>
+        </choose>
+    </select>
+    <select id="selectPaymentApplyCreatorForInputInvoice" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(fpabb.create_by, -99)            AS userId,
+                IFNULL(su.real_name, fpabb.create_name) AS realName
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN sys_user su on su.user_id = fpabb.create_by
+        <where>
+            fpabb.delete_flag = 0
+            AND  fpabb.bill_status IN (3)
+            AND fpabb.source_bill_type = 0
+            AND fpabb.base_currency_amount > 0
+            AND fpabb.account_name = #{reqVo.accountName}
+            ${reqVo.params.dataScope}
+            <if test="reqVo.orgId != null">
+                AND fpabb.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (fpabb.bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR fpabb.create_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            </if>
+            <!-- 一个来源单只能对应一张进项发票，已被占用的源单不再展示 -->
+            AND NOT EXISTS (
+            SELECT 1 FROM fms_input_invoice fii
+            WHERE fii.delete_flag = 0
+            AND fii.rel_order_id = fpabb.bill_id
+            AND fii.rel_order_type = 26
+            )
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN fpabb.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end,
+        fpabb.create_by ASC
+    </select>
+
+</mapper>

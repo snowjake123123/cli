@@ -1,0 +1,405 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.marketing.exhibition.dao.MarketingExhibitionMapper">
+
+    <resultMap id="MinePageQueryResultMap"
+               type="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionPageRespVo">
+        <id property="exhibitionId" column="exhibition_id"/>
+        <result property="exhibitionName" column="exhibition_name"/>
+        <result property="shortName" column="short_name"/>
+        <result property="englishName" column="english_name"/>
+        <result property="sourceType" column="source_type"/>
+        <result property="exhibitionStatus" column="exhibition_status"/>
+        <result property="selectedSessionId" column="selected_session_id"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="version" column="version"/>
+        <result property="favoriteFlag" column="favorite_flag"/>
+    </resultMap>
+
+    <sql id="PageColumns">
+        me.id AS exhibition_id,
+        me.name AS exhibition_name,
+        me.short_name,
+        me.english_name,
+        me.source_type,
+        <include refid="RealtimeExhibitionStatusExpression"/> AS exhibition_status,
+        me.selected_session_id,
+        me.update_time,
+        me.version
+    </sql>
+
+    <sql id="LatestSessionJoin">
+        <!-- 分页筛选与返回共用最新届次，保证展会状态口径一致。 -->
+        LEFT JOIN (
+            SELECT
+                ranked.exhibition_id,
+                ranked.start_time,
+                ranked.end_time,
+                ranked.country_id,
+                ranked.country_name,
+                ranked.city_id,
+                ranked.city_name
+            FROM (
+                SELECT
+                    mes.exhibition_id,
+                    mes.start_time,
+                    mes.end_time,
+                    mes.country_id,
+                    mes.country_name,
+                    mes.city_id,
+                    mes.city_name,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY mes.exhibition_id
+                        ORDER BY mes.start_time DESC, mes.create_time DESC, mes.id DESC
+                    ) AS row_num
+                FROM marketing_exhibition_session mes
+                WHERE mes.delete_flag = 0
+            ) ranked
+            WHERE ranked.row_num = 1
+        ) latest_session ON latest_session.exhibition_id = me.id
+    </sql>
+
+    <sql id="RealtimeExhibitionStatusExpression">
+        CASE
+            WHEN latest_session.exhibition_id IS NULL
+                OR latest_session.start_time IS NULL
+                OR latest_session.end_time IS NULL THEN 3
+            WHEN NOW() &lt; latest_session.start_time THEN 1
+            WHEN NOW() &lt;= latest_session.end_time THEN 2
+            ELSE 4
+        END
+    </sql>
+
+    <sql id="RealtimeExhibitionStatusFilter">
+        <if test="reqVo.exhibitionStatuses != null and reqVo.exhibitionStatuses.size() != 0">
+            AND <include refid="RealtimeExhibitionStatusExpression"/> IN
+            <foreach collection="reqVo.exhibitionStatuses" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 无最新届次或最新届次地点不完整时，列表展示与漏斗筛选统一按空值处理。 -->
+    <sql id="MineLocationEmptyCondition">
+        latest_session.exhibition_id IS NULL
+        OR latest_session.country_id IS NULL
+        OR latest_session.city_id IS NULL
+        OR NULLIF(TRIM(latest_session.country_name), '') IS NULL
+        OR NULLIF(TRIM(latest_session.city_name), '') IS NULL
+    </sql>
+
+    <sql id="MineLocationValueIdExpression">
+        CASE
+            WHEN <include refid="MineLocationEmptyCondition"/> THEN -1
+            ELSE latest_session.city_id
+        END
+    </sql>
+
+    <sql id="MineLocationValueNameExpression">
+        CASE
+            WHEN <include refid="MineLocationEmptyCondition"/> THEN NULL
+            ELSE CONCAT(latest_session.country_name, ' / ', latest_session.city_name)
+        END
+    </sql>
+
+    <sql id="CategoryOptionFilter">
+        <if test="reqVo.categoryOptionIds != null and reqVo.categoryOptionIds.size() != 0">
+            <!-- -1 表示筛选无有效类别关系，支持与真实选项 ID 同时多选。 -->
+            AND (
+                EXISTS (
+                    SELECT 1
+                    FROM marketing_exhibition_option_rel mor_category
+                    INNER JOIN marketing_exhibition_option mo_category
+                        ON mo_category.id = mor_category.option_id
+                        AND mo_category.delete_flag = 0
+                        AND mo_category.option_type = 1
+                    WHERE mor_category.exhibition_id = me.id
+                      AND mor_category.delete_flag = 0
+                      AND mor_category.option_type = 1
+                      AND mor_category.option_id IN
+                    <foreach collection="reqVo.categoryOptionIds" item="item" open="(" close=")" separator=",">
+                        #{item}
+                    </foreach>
+                )
+                <if test="reqVo.categoryOptionIds.contains(-1L)">
+                    OR NOT EXISTS (
+                        SELECT 1
+                        FROM marketing_exhibition_option_rel mor_category_empty
+                        INNER JOIN marketing_exhibition_option mo_category_empty
+                            ON mo_category_empty.id = mor_category_empty.option_id
+                            AND mo_category_empty.delete_flag = 0
+                            AND mo_category_empty.option_type = 1
+                        WHERE mor_category_empty.exhibition_id = me.id
+                          AND mor_category_empty.delete_flag = 0
+                          AND mor_category_empty.option_type = 1
+                    )
+                </if>
+            )
+        </if>
+    </sql>
+
+    <sql id="FrequencyOptionFilter">
+        <if test="reqVo.frequencyOptionIds != null and reqVo.frequencyOptionIds.size() != 0">
+            <!-- -1 表示筛选无有效频次关系，支持与真实选项 ID 同时多选。 -->
+            AND (
+                EXISTS (
+                    SELECT 1
+                    FROM marketing_exhibition_option_rel mor_frequency
+                    INNER JOIN marketing_exhibition_option mo_frequency
+                        ON mo_frequency.id = mor_frequency.option_id
+                        AND mo_frequency.delete_flag = 0
+                        AND mo_frequency.option_type = 2
+                    WHERE mor_frequency.exhibition_id = me.id
+                      AND mor_frequency.delete_flag = 0
+                      AND mor_frequency.option_type = 2
+                      AND mor_frequency.option_id IN
+                    <foreach collection="reqVo.frequencyOptionIds" item="item" open="(" close=")" separator=",">
+                        #{item}
+                    </foreach>
+                )
+                <if test="reqVo.frequencyOptionIds.contains(-1L)">
+                    OR NOT EXISTS (
+                        SELECT 1
+                        FROM marketing_exhibition_option_rel mor_frequency_empty
+                        INNER JOIN marketing_exhibition_option mo_frequency_empty
+                            ON mo_frequency_empty.id = mor_frequency_empty.option_id
+                            AND mo_frequency_empty.delete_flag = 0
+                            AND mo_frequency_empty.option_type = 2
+                        WHERE mor_frequency_empty.exhibition_id = me.id
+                          AND mor_frequency_empty.delete_flag = 0
+                          AND mor_frequency_empty.option_type = 2
+                    )
+                </if>
+            )
+        </if>
+    </sql>
+
+    <sql id="CommonPageWhere">
+        me.delete_flag = 0
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+                me.name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR me.short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR me.english_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR me.alias_names LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        <include refid="CategoryOptionFilter"/>
+        <include refid="FrequencyOptionFilter"/>
+        <include refid="RealtimeExhibitionStatusFilter"/>
+    </sql>
+
+    <sql id="MineLocationFilter">
+        <if test="reqVo.locationCityIds != null and reqVo.locationCityIds.size() != 0">
+            <!-- -1 表示无最新届次或最新届次地点不完整，支持与真实城市 ID 同时多选。 -->
+            AND <include refid="MineLocationValueIdExpression"/> IN
+            <foreach collection="reqVo.locationCityIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+    </sql>
+
+    <select id="findPage" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionPageRespVo">
+        SELECT
+            <include refid="PageColumns"/>,
+            CASE WHEN EXISTS (
+                SELECT 1
+                FROM marketing_exhibition_favorite mf
+                WHERE mf.exhibition_id = me.id
+                  AND mf.tenant_id = #{reqVo.tenantId}
+                  AND mf.org_id = #{reqVo.orgId}
+                  AND mf.user_id = #{reqVo.userId}
+                  AND mf.delete_flag = 0
+            ) THEN 1 ELSE 0 END AS favorite_flag
+        FROM marketing_exhibition me
+        <include refid="LatestSessionJoin"/>
+        <where>
+            <include refid="CommonPageWhere"/>
+            <if test="reqVo.favoriteFlag != null and reqVo.favoriteFlag">
+                AND EXISTS (
+                    SELECT 1
+                    FROM marketing_exhibition_favorite mf_filter
+                    WHERE mf_filter.exhibition_id = me.id
+                      AND mf_filter.tenant_id = #{reqVo.tenantId}
+                      AND mf_filter.org_id = #{reqVo.orgId}
+                      AND mf_filter.user_id = #{reqVo.userId}
+                      AND mf_filter.delete_flag = 0
+                )
+            </if>
+            <if test="reqVo.favoriteFlag != null and reqVo.favoriteFlag == false">
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM marketing_exhibition_favorite mf_filter
+                    WHERE mf_filter.exhibition_id = me.id
+                      AND mf_filter.tenant_id = #{reqVo.tenantId}
+                      AND mf_filter.org_id = #{reqVo.orgId}
+                      AND mf_filter.user_id = #{reqVo.userId}
+                      AND mf_filter.delete_flag = 0
+                )
+            </if>
+        </where>
+        ORDER BY ${reqVo.sortSql}
+    </select>
+
+    <select id="findSelectPage" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionSelectRespVo">
+        SELECT
+            me.id AS exhibition_id,
+            me.name AS exhibition_name
+        FROM marketing_exhibition me
+        <where>
+            me.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND me.name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            </if>
+        </where>
+        ORDER BY me.update_time DESC, me.id DESC
+    </select>
+
+    <select id="findMinePage" resultMap="MinePageQueryResultMap">
+        SELECT
+            <include refid="PageColumns"/>,
+            1 AS favorite_flag
+        FROM marketing_exhibition_favorite mf
+        INNER JOIN marketing_exhibition me ON me.id = mf.exhibition_id AND me.delete_flag = 0
+        <include refid="LatestSessionJoin"/>
+        <where>
+            mf.delete_flag = 0
+            AND mf.tenant_id = #{reqVo.tenantId}
+            AND mf.org_id = #{reqVo.orgId}
+            AND mf.user_id = #{reqVo.userId}
+            AND me.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    me.name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.english_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.alias_names LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <include refid="CategoryOptionFilter"/>
+            <include refid="FrequencyOptionFilter"/>
+            <include refid="RealtimeExhibitionStatusFilter"/>
+            <include refid="MineLocationFilter"/>
+        </where>
+        ORDER BY ${reqVo.sortSql}
+    </select>
+
+    <select id="findMineLocationFunnel" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionFunnelRespVo">
+        SELECT DISTINCT
+            <include refid="MineLocationValueIdExpression"/> AS value_id,
+            <include refid="MineLocationValueNameExpression"/> AS value_name
+        FROM marketing_exhibition_favorite mf
+        INNER JOIN marketing_exhibition me ON me.id = mf.exhibition_id AND me.delete_flag = 0
+        <include refid="LatestSessionJoin"/>
+        <where>
+            mf.delete_flag = 0
+            AND mf.tenant_id = #{reqVo.tenantId}
+            AND mf.org_id = #{reqVo.orgId}
+            AND mf.user_id = #{reqVo.userId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    me.name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.english_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.alias_names LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND <include refid="MineLocationValueNameExpression"/>
+                    LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="priorityCityIds != null and priorityCityIds.size() != 0">
+            CASE
+            <foreach collection="priorityCityIds" item="item" index="index">
+                WHEN value_id = #{item} THEN #{index}
+            </foreach>
+            ELSE 10000 END ASC,
+        </if>
+        value_name ASC,
+        value_id ASC
+    </select>
+
+    <select id="findOptionFunnel" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionFunnelRespVo">
+        SELECT DISTINCT
+            IFNULL(option_candidate.option_id, -1) AS value_id,
+            IFNULL(option_candidate.option_name, '空') AS value_name
+        FROM marketing_exhibition me
+        <!-- 先收敛有效选项关系，左关联后为无有效关系的展会生成空值桶。 -->
+        LEFT JOIN (
+            SELECT
+                mor.exhibition_id,
+                mo.id AS option_id,
+                mo.option_name,
+                mo.sort_no
+            FROM marketing_exhibition_option_rel mor
+            INNER JOIN marketing_exhibition_option mo ON mo.id = mor.option_id
+                AND mo.delete_flag = 0
+                AND mo.option_type = #{optionType}
+            WHERE mor.delete_flag = 0
+              AND mor.option_type = #{optionType}
+        ) option_candidate ON option_candidate.exhibition_id = me.id
+        <where>
+            me.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    me.name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.english_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.alias_names LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.favoriteFlag != null and reqVo.favoriteFlag">
+                AND EXISTS (
+                    SELECT 1
+                    FROM marketing_exhibition_favorite mf_filter
+                    WHERE mf_filter.exhibition_id = me.id
+                      AND mf_filter.tenant_id = #{reqVo.tenantId}
+                      AND mf_filter.org_id = #{reqVo.orgId}
+                      AND mf_filter.user_id = #{reqVo.userId}
+                      AND mf_filter.delete_flag = 0
+                )
+            </if>
+            <if test="reqVo.favoriteFlag != null and reqVo.favoriteFlag == false">
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM marketing_exhibition_favorite mf_filter
+                    WHERE mf_filter.exhibition_id = me.id
+                      AND mf_filter.tenant_id = #{reqVo.tenantId}
+                      AND mf_filter.org_id = #{reqVo.orgId}
+                      AND mf_filter.user_id = #{reqVo.userId}
+                      AND mf_filter.delete_flag = 0
+                )
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND IFNULL(option_candidate.option_name, '空') LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="priorityOptionIds != null and priorityOptionIds.size() != 0">
+            CASE
+            <foreach collection="priorityOptionIds" item="item" index="index">
+                WHEN IFNULL(option_candidate.option_id, -1) = #{item} THEN #{index}
+            </foreach>
+            ELSE 10000 END ASC,
+        </if>
+        IFNULL(option_candidate.sort_no, -1) ASC,
+        IFNULL(option_candidate.option_name, '空') ASC,
+        IFNULL(option_candidate.option_id, -1) DESC
+    </select>
+
+    <select id="countFavoriteReference" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM marketing_exhibition_favorite mf
+        WHERE mf.delete_flag = 0
+          AND mf.exhibition_id = #{exhibitionId}
+    </select>
+
+    <select id="countPlanReference" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM marketing_exhibition_plan mep
+        WHERE mep.delete_flag = 0
+          AND mep.exhibition_id = #{exhibitionId}
+    </select>
+</mapper>

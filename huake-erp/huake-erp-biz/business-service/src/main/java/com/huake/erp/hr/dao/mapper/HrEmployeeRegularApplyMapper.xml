@@ -1,0 +1,409 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeRegularApplyMapper">
+
+
+
+    <!-- 列表查询 -->
+    <select id="getEmployeeRegularApplyPageList" resultType="com.huake.erp.hr.vo.resp.HrEmployeeRegularApplyPageRespVo">
+        SELECT herab.id,
+        herab.regular_code,
+        herab.bill_date,
+        herab.create_by,
+        herab.create_name,
+        herab.flow_status,
+        herab.instance_id,
+        herab.regular_status,
+        herab.entry_date,
+        herab.probation_period,
+        herab.plan_regular_date,
+        herab.apply_regular_date,
+        herab.employee_name,
+        herab.dept_name,
+        herab.post_name,
+        herab.employee_type
+        FROM hr_employee_regular_apply_base herab
+        <where>
+            delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND herab.org_id = #{reqVo.orgId}
+            </if>
+
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date >= #{reqVo.startDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( herab.regular_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR herab.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.regularStatus != null and reqVo.regularStatus.size() > 0">
+                AND herab.regular_status IN
+                <foreach collection="reqVo.regularStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.employeeTypes != null and reqVo.employeeTypes.size() > 0">
+                AND (herab.employee_type IN
+                <foreach collection="reqVo.employeeTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+                <if test="reqVo.employeeTypes.contains(-99)">
+                    OR herab.employee_type is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.processStatus != null and reqVo.processStatus.size() > 0">
+                AND herab.flow_status IN
+                <foreach collection="reqVo.processStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.creators != null and reqVo.creators.size() > 0">
+                AND herab.create_by IN
+                <foreach collection="reqVo.creators" item="creator" open="(" close=")" separator=",">
+                    #{creator}
+                </foreach>
+            </if>
+            <if test="reqVo.employees != null and reqVo.employees.size() > 0">
+                AND herab.employee_id IN
+                <foreach collection="reqVo.employees" item="employee" open="(" close=")" separator=",">
+                    #{employee}
+                </foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND (herab.dept_id IN
+                <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="reqVo.deptIds.contains(-99L)">
+                    OR herab.dept_id is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.postIds != null and reqVo.postIds.size() > 0">
+                AND (herab.post_id IN
+                <foreach collection="reqVo.postIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="reqVo.postIds.contains(-99L)">
+                    OR herab.post_id is null
+                </if>
+                )
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and !reqVo.sorts.isEmpty()">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    ${sort.sortKey} ${sort.sortValue}
+                </foreach>
+                , herab.id desc
+            </when>
+            <otherwise>
+                ORDER BY herab.bill_date desc, herab.id desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getCreatorFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT herab.create_by as id,
+                su.real_name as value
+        FROM hr_employee_regular_apply_base herab
+        LEFT JOIN sys_user su on herab.create_by = su.user_id
+        <where>
+            herab.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND herab.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date >= #{reqVo.startDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( herab.regular_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR herab.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN herab.create_by = #{id} THEN 1
+            </foreach>
+            else 10000 end,
+        </if>
+        herab.bill_date desc, herab.id desc
+    </select>
+
+    <select id="getEmployeeFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT herab.employee_id as id,
+        hefb.employee_name as value
+        FROM hr_employee_regular_apply_base herab
+        LEFT JOIN hr_employee_file_base hefb on herab.employee_id = hefb.id
+        <where>
+            herab.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND herab.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date >= #{reqVo.startDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( herab.regular_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR herab.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and hefb.employee_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE
+                <foreach collection="reqVo.funnelSorts" item="id">
+                    WHEN herab.employee_id = #{id} THEN 1
+                </foreach>
+                else 10000 end, herab.bill_date desc, herab.id desc
+            </when>
+            <otherwise>
+                herab.bill_date desc, herab.id desc
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <select id="getDeptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT IFNULL(herab.dept_id, -99) as  id,
+        sd.dept_name as value
+        FROM hr_employee_regular_apply_base herab
+        LEFT JOIN sys_dept sd on herab.dept_id = sd.dept_id
+        <where>
+            herab.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND herab.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date >= #{reqVo.startDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( herab.regular_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR herab.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN herab.dept_id is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN herab.dept_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when sd.dept_name is null then 9999 else 10000 end,
+        herab.bill_date desc, herab.id desc
+    </select>
+
+    <select id="getPostFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT IFNULL(herab.post_id, -99) as id,
+        sp.post_name as value
+        FROM hr_employee_regular_apply_base herab
+        LEFT JOIN sys_post sp on herab.post_id = sp.post_id
+        <where>
+            herab.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND herab.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date >= #{reqVo.startDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date >= #{reqVo.startDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 0">
+                        AND herab.bill_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 1">
+                        AND herab.plan_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                    <when test="reqVo.selectDateType == 2">
+                        AND herab.apply_regular_date &lt;= #{reqVo.endDate}
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( herab.regular_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR herab.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sp.post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN herab.post_id is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN herab.post_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when sp.post_name is null then 9999 else 10000 end,
+        herab.bill_date desc, herab.id desc
+    </select>
+
+    <select id="listNeedEffect" resultType="com.huake.erp.hr.entity.HrEmployeeRegularApplyBase">
+        SELECT *
+        FROM hr_employee_regular_apply_base
+        WHERE delete_flag = 0
+          AND regular_status = 1
+          AND flow_status IN (1, 6)
+          AND apply_regular_date <![CDATA[ <= ]]> #{today}
+        ORDER BY id
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_employee_regular_apply_base herab
+        <where>
+            herab.id = #{reqVo.orderId}
+            AND herab.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and herab.delete_flag = 0
+        </where>
+    </select>
+
+    <update id="updateRegularApplyBatch">
+        UPDATE hr_employee_regular_apply_base
+        SET regular_status = 2
+        WHERE id IN
+        <foreach collection="list" item="item" open="(" separator="," close=")">
+            #{item.id}
+        </foreach>
+    </update>
+</mapper>

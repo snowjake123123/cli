@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomResignationHandoverArchiveMapper">
+    <sql id="columns">
+        handover_archive_id
+        , handover_detail_id, relation_id, archive_id,
+        archive_code, archive_name, source_owner_present, erp_owner_status,
+        error_code, error_message, delete_flag, tenant_id, create_by, create_time,
+        update_by, update_time
+    </sql>
+    <sql id="qualifiedColumns">
+        archive
+        .
+        handover_archive_id
+        , archive.handover_detail_id, archive.relation_id,
+        archive.archive_id, archive.archive_code, archive.archive_name,
+        archive.source_owner_present, archive.erp_owner_status, archive.error_code,
+        archive.error_message, archive.delete_flag, archive.tenant_id,
+        archive.create_by, archive.create_time, archive.update_by, archive.update_time
+    </sql>
+    <insert id="insertArchive">
+        INSERT INTO wecom_resignation_handover_archive
+        (handover_archive_id, handover_detail_id, relation_id, archive_id,
+         archive_code, archive_name, source_owner_present, erp_owner_status,
+         error_code, error_message, delete_flag, tenant_id, create_by, create_time,
+         update_by, update_time)
+        VALUES (#{archive.handoverArchiveId}, #{archive.handoverDetailId},
+                #{archive.relationId}, #{archive.archiveId}, #{archive.archiveCode},
+                #{archive.archiveName}, #{archive.sourceOwnerPresent},
+                #{archive.erpOwnerStatus}, #{archive.errorCode}, #{archive.errorMessage},
+                #{archive.deleteFlag}, #{archive.tenantId}, #{archive.createBy},
+                #{archive.createTime}, #{archive.updateBy}, #{archive.updateTime})
+    </insert>
+    <insert id="insertArchiveBatch">
+        INSERT INTO wecom_resignation_handover_archive
+        (handover_archive_id, handover_detail_id, relation_id, archive_id,
+         archive_code, archive_name, source_owner_present, erp_owner_status,
+         error_code, error_message, delete_flag, tenant_id, create_by, create_time,
+         update_by, update_time)
+        VALUES
+        <foreach collection="archives" item="archive" separator=",">
+            (#{archive.handoverArchiveId}, #{archive.handoverDetailId},
+             #{archive.relationId}, #{archive.archiveId}, #{archive.archiveCode},
+             #{archive.archiveName}, #{archive.sourceOwnerPresent},
+             #{archive.erpOwnerStatus}, #{archive.errorCode}, #{archive.errorMessage},
+             #{archive.deleteFlag}, #{archive.tenantId}, #{archive.createBy},
+             #{archive.createTime}, #{archive.updateBy}, #{archive.updateTime})
+        </foreach>
+    </insert>
+    <select id="selectByDetail" resultType="com.huake.erp.wecom.entity.WecomResignationHandoverArchive">
+        SELECT <include refid="columns"/>
+        FROM wecom_resignation_handover_archive
+        WHERE handover_detail_id = #{handoverDetailId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY handover_archive_id
+    </select>
+    <select id="selectByTask" resultType="com.huake.erp.wecom.entity.WecomResignationHandoverArchive">
+        SELECT <include refid="qualifiedColumns"/>
+        FROM wecom_resignation_handover_archive archive
+        INNER JOIN wecom_resignation_handover_detail detail
+                ON detail.handover_detail_id = archive.handover_detail_id
+               AND detail.handover_task_id = #{handoverTaskId}
+               AND detail.tenant_id = #{tenantId}
+               AND detail.delete_flag = 0
+        WHERE archive.tenant_id = #{tenantId}
+          AND archive.delete_flag = 0
+        ORDER BY archive.handover_detail_id, archive.handover_archive_id
+    </select>
+    <update id="updateArchive">
+        UPDATE wecom_resignation_handover_archive
+        SET erp_owner_status = #{archive.erpOwnerStatus},
+            error_code       = #{archive.errorCode},
+            error_message    = #{archive.errorMessage},
+            update_by        = #{archive.updateBy},
+            update_time      = #{archive.updateTime}
+        WHERE handover_archive_id = #{archive.handoverArchiveId}
+          AND handover_detail_id = #{archive.handoverDetailId}
+          AND tenant_id = #{archive.tenantId}
+          AND delete_flag = 0
+    </update>
+    <update id="resetOwnerStatusForRetry">
+        UPDATE wecom_resignation_handover_archive
+        SET erp_owner_status = #{pendingStatus},
+            error_code       = NULL,
+            error_message    = NULL,
+            update_by        = #{updateBy},
+            update_time      = #{updateTime}
+        WHERE handover_detail_id = #{handoverDetailId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+    </update>
+</mapper>

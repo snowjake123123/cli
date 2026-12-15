@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttGroupScopeMapper">
+
+    <!-- 基础映射 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.hr.entity.attendance.HrAttGroupScope">
+        <id column="id" property="id"/>
+        <result column="group_id" property="groupId"/>
+        <result column="group_version_id" property="groupVersionId"/>
+        <result column="scope_usage" property="scopeUsage"/>
+        <result column="object_type" property="objectType"/>
+        <result column="object_id" property="objectId"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <!-- 含对象名称的范围声明行映射（联查 sys_dept / sys_user 一次带出 objectName） -->
+    <resultMap id="ScopeVoResultMap" type="com.huake.erp.hr.vo.resp.attendance.HrAttGroupScopeVo">
+        <id column="id" property="id"/>
+        <result column="group_id" property="groupId"/>
+        <result column="scope_usage" property="scopeUsage"/>
+        <result column="object_type" property="objectType"/>
+        <result column="object_id" property="objectId"/>
+        <result column="object_name" property="objectName"/>
+        <result column="object_status" property="objectStatus"/>
+    </resultMap>
+
+    <!-- 基础查询列 -->
+    <sql id="Base_Column_List">
+        id, group_version_id, scope_usage, object_type, object_id, delete_flag,
+        create_by, create_time, org_id, tenant_id
+    </sql>
+
+    <!-- 使用员工别名e，离职日仍有资格，次日排除；同一人员取最后一个适用雇佣周期。 -->
+    <sql id="attendance_eligible">
+        EXISTS (SELECT 1 FROM hr_employee_file_job job
+            WHERE job.employee_id = e.id AND job.org_id = e.org_id AND job.tenant_id = e.tenant_id
+              AND (job.entry_date IS NULL OR job.entry_date &lt; DATE_ADD(#{businessDate}, INTERVAL 1 DAY))
+              AND (job.employee_status IS NULL OR job.employee_status IN (1, 2, 4, 5)
+                OR (job.employee_status = 3 AND EXISTS (
+                    SELECT 1 FROM hr_employee_job_history history
+                    WHERE history.employee_id = e.id AND history.org_id = e.org_id AND history.tenant_id = e.tenant_id
+                      AND history.entry_date &lt; DATE_ADD(#{businessDate}, INTERVAL 1 DAY)
+                      AND history.leave_date &gt;= #{businessDate}
+                      AND history.leave_date &lt; DATE_ADD(#{businessDate}, INTERVAL 1 DAY)
+                      AND NOT EXISTS (SELECT 1 FROM hr_employee_job_history later
+                          WHERE later.employee_id = history.employee_id AND later.org_id = history.org_id
+                            AND later.tenant_id = history.tenant_id
+                            AND later.entry_date &lt; DATE_ADD(#{businessDate}, INTERVAL 1 DAY)
+                            AND (later.entry_date &gt; history.entry_date
+                                OR (later.entry_date = history.entry_date AND later.id &gt; history.id)))
+                )))
+        )
+    </sql>
+
+    <select id="selectAttendanceEmployees" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttActiveUserVo">
+        SELECT e.id AS employeeId, e.employee_name AS employeeName, e.employee_job_number AS employeeNo,
+               e.user_id AS userId, dp.dept_id AS deptId, d.dept_name AS deptName,
+               su.user_status AS userStatus, d.dept_status AS deptStatus
+        FROM hr_employee_file_base e
+        INNER JOIN sys_user su ON su.user_id = e.user_id AND su.org_id = e.org_id
+            AND su.delete_flag = 0 AND su.user_status = 0
+        INNER JOIN hr_employee_file_dept_post dp ON dp.employee_id = e.id AND dp.is_main = 1
+        INNER JOIN sys_dept d ON d.dept_id = dp.dept_id AND d.delete_flag = 0 AND d.dept_status = 0
+        WHERE e.org_id = #{orgId} AND e.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND <include refid="attendance_eligible"/>
+        GROUP BY e.id
+        ORDER BY e.id
+    </select>
+
+    <!-- 基础资料与资格分离；主部门有重复历史行时确定性取最后一条，不放大人员结果。 -->
+    <select id="selectEmployeeIdentities" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttActiveUserVo">
+        SELECT e.id AS employeeId, e.employee_name AS employeeName, e.employee_job_number AS employeeNo,
+               e.user_id AS userId, dp.dept_id AS deptId, d.dept_name AS deptName
+        FROM hr_employee_file_base e
+        LEFT JOIN hr_employee_file_dept_post dp ON dp.employee_id = e.id AND dp.org_id = e.org_id
+            AND dp.is_main = 1
+            AND NOT EXISTS (SELECT 1 FROM hr_employee_file_dept_post later
+                WHERE later.employee_id = dp.employee_id AND later.org_id = dp.org_id
+                  AND later.is_main = 1 AND later.id &gt; dp.id)
+        LEFT JOIN sys_dept d ON d.dept_id = dp.dept_id AND d.org_id = e.org_id
+        WHERE e.org_id = #{orgId} AND e.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY e.id
+    </select>
+
+    <!-- 回落用：取组织内除指定组外的全部当前生效考勤组声明行。
+         生效口径与 HrAttGroupScopeItemMapper.effective_group_condition 保持一致 -->
+    <select id="selectFallbackDeclares" resultMap="BaseResultMap">
+        SELECT s.id, v.group_id, s.group_version_id, s.scope_usage, s.object_type, s.object_id, s.delete_flag,
+               s.create_by, s.create_time, s.org_id, s.tenant_id
+        FROM hr_att_group_scope s
+        JOIN hr_att_group_version v ON v.id = s.group_version_id AND v.org_id = s.org_id
+        JOIN hr_att_group g ON g.id = v.group_id AND g.org_id = v.org_id
+        WHERE s.org_id = #{orgId}
+          AND s.delete_flag = 0 AND v.cancel_flag = 0 AND v.delete_flag = 0
+          AND v.effective_business_date &lt;= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00'))
+          AND NOT EXISTS (SELECT 1 FROM hr_att_group_version nv WHERE nv.group_id = v.group_id
+              AND nv.org_id = v.org_id AND nv.cancel_flag = 0 AND nv.delete_flag = 0
+              AND nv.effective_business_date &lt;= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00'))
+              AND (nv.effective_business_date &gt; v.effective_business_date
+                  OR (nv.effective_business_date = v.effective_business_date AND nv.group_version_no &gt; v.group_version_no)))
+          AND g.delete_flag = 0
+        <if test="excludeGroupId != null">
+            AND g.id != #{excludeGroupId}
+        </if>
+    </select>
+
+    <!-- 按考勤组ID集合批量查询范围声明行（联查带出对象名称） -->
+    <select id="selectVoByGroupIds" resultMap="ScopeVoResultMap">
+        SELECT s.id, v.group_id, s.group_version_id, s.scope_usage, s.object_type, s.object_id,
+               CASE s.object_type
+                   WHEN 1 THEN d.dept_name
+                   WHEN 2 THEN e.employee_name
+                   ELSE NULL
+               END AS object_name,
+               CASE s.object_type
+                   WHEN 1 THEN d.dept_status
+                   WHEN 2 THEN (CASE WHEN EXISTS (SELECT 1 FROM hr_employee_file_job j
+                                                 WHERE j.employee_id = e.id AND j.employee_status = 3)
+                                      THEN 1 ELSE u.user_status END)
+                   ELSE NULL
+               END AS object_status
+        FROM hr_att_group_scope s
+        JOIN hr_att_group_version v ON v.id = s.group_version_id AND v.org_id = s.org_id
+        LEFT JOIN sys_dept d ON s.object_type = 1 AND s.object_id = d.dept_id AND d.delete_flag = 0
+        LEFT JOIN hr_employee_file_base e ON s.object_type = 2 AND s.object_id = e.id
+        LEFT JOIN sys_user u ON u.user_id = e.user_id AND u.delete_flag = 0
+        WHERE v.group_id IN
+        <foreach collection="groupIds" item="groupId" open="(" separator="," close=")">
+            #{groupId}
+        </foreach>
+          AND s.org_id = #{orgId}
+          AND s.delete_flag = 0 AND v.delete_flag = 0 AND v.cancel_flag = 0
+          AND NOT EXISTS (SELECT 1 FROM hr_att_group_version nv WHERE nv.group_id = v.group_id AND nv.org_id = v.org_id
+              AND nv.delete_flag = 0 AND nv.cancel_flag = 0 AND (nv.effective_business_date &gt; v.effective_business_date
+                OR (nv.effective_business_date = v.effective_business_date AND nv.group_version_no &gt; v.group_version_no)))
+        ORDER BY v.group_id, s.scope_usage, s.id
+    </select>
+
+    <!--
+      组织在职员工及其主部门：考勤组「范围选择」与「范围展开」的唯一人员数据源。
+      口径（与前端可选人员严格一致，避免「选得到的人」与「落得了明细的人」不一致）：
+        1. 以员工档案为主体，必须关联启用账号（sys_user 未删除、未禁用）；
+        2. 任职记录状态为在职，或者状态为空且关联账号启用；
+        3. 必须有有效主部门（is_main = 1，且部门存在、未删除、未停用）。
+      动态条件（都不传 = 组织内全部，即范围模式=「全部」的展开口径）：
+        deptIds     按主部门集合过滤，部门选择含全部下级，调用方先用 sys_dept 递归取好
+        employeeIds 按员工档案ID过滤，前端人员选择回传的 object_id 就是档案ID
+        userIds     配置只读解析按组织用户过滤，null不限制、空集合返回空
+    -->
+    <select id="listEmployees" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttActiveUserVo">
+        SELECT
+           e.id AS employeeId,
+           e.employee_name AS employeeName,
+           e.employee_job_number AS employeeNo,
+           e.user_id AS userId,
+               dp.dept_id AS deptId,
+               d.dept_name AS deptName,
+               su.user_status AS userStatus,
+               d.dept_status AS deptStatus
+        FROM hr_employee_file_base e
+        INNER JOIN sys_user su
+                ON su.user_id = e.user_id AND su.org_id = e.org_id AND su.delete_flag = 0 AND su.user_status = 0
+        INNER JOIN hr_employee_file_dept_post dp
+                ON dp.employee_id = e.id AND dp.is_main = 1
+        INNER JOIN sys_dept d
+                ON d.dept_id = dp.dept_id AND d.delete_flag = 0 AND d.dept_status = 0
+        WHERE e.org_id = #{orgId}
+          AND EXISTS (SELECT 1 FROM hr_employee_file_job j
+                      WHERE j.employee_id = e.id AND j.org_id = e.org_id
+                        AND (j.employee_status IS NULL OR j.employee_status IN (1, 2, 4, 5)))
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND dp.dept_id IN
+            <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="employeeIds != null and employeeIds.size() > 0">
+            AND e.id IN
+            <foreach collection="employeeIds" item="employeeId" open="(" separator="," close=")">
+                #{employeeId}
+            </foreach>
+        </if>
+        <if test="userIds != null">
+            <choose>
+                <when test="userIds.size() > 0">
+                    AND e.user_id IN
+                    <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                        #{userId}
+                    </foreach>
+                </when>
+                <otherwise>AND 1 = 0</otherwise>
+            </choose>
+        </if>
+        group by e.id
+        ORDER BY e.id ASC
+    </select>
+
+</mapper>

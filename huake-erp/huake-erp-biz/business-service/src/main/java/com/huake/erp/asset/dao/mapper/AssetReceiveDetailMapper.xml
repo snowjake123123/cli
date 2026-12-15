@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.asset.dao.AssetReceiveDetailMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.asset.entity.AssetReceiveDetail">
+        <id column="receive_detail_id" property="receiveDetailId" />
+        <result column="receive_order_id" property="receiveOrderId" />
+        <result column="asset_id" property="assetId" />
+        <result column="asset_code" property="assetCode" />
+        <result column="asset_name" property="assetName" />
+        <result column="spec_model" property="specModel" />
+        <result column="stock_qty" property="stockQty" />
+        <result column="receive_num" property="receiveNum" />
+        <result column="returned_num" property="returnedNum" />
+        <result column="location" property="location" />
+        <result column="org_id" property="orgId" />
+        <result column="tenant_id" property="tenantId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        receive_detail_id, receive_order_id, asset_id, asset_code, asset_name, spec_model, stock_qty, receive_num, returned_num, location, org_id, tenant_id
+    </sql>
+
+    <!--
+      归还审核通过累加已归还数量：守卫写在 where 里，靠「行锁 + 条件更新」保证并发下不超发。
+      两条归还单同时读到 returned_num 老值时，后提交的那条会因条件不成立影响 0 行，由调用方抛错整单回滚；
+      Java 侧先查后算做不到这一点，故本方法不能用 selectOne + updateById 替代。
+    -->
+    <update id="increaseReturnedNum">
+        update asset_receive_detail
+        set returned_num = returned_num + #{returnNum}
+        where receive_detail_id = #{receiveDetailId}
+        and org_id = #{orgId}
+        and returned_num + #{returnNum} <![CDATA[ <= ]]> receive_num
+    </update>
+
+    <!--
+      未关联领用单的归还明细补匹配回写锚点：只取「审核通过、该资产、尚未归还完」的领用明细，
+      按单据日期倒序取最近一张（同日按主键兜底）。找不到返回 null，归还通过时只回写档案、不累加 returned_num。
+      查询在审批回调里跑，登录人是审批人，org 必须按单据取，不能按登录人取。
+    -->
+    <select id="selectLatestReturnableByAsset" resultMap="BaseResultMap">
+        select ard.receive_detail_id, ard.receive_order_id, ard.asset_id, ard.asset_code, ard.asset_name,
+        ard.spec_model, ard.stock_qty, ard.receive_num, ard.returned_num, ard.location, ard.org_id, ard.tenant_id
+        from asset_receive_detail ard
+        inner join asset_receive_order aro on aro.receive_order_id = ard.receive_order_id
+        where ard.asset_id = #{assetId}
+        and ard.org_id = #{orgId}
+        and aro.org_id = #{orgId}
+        and aro.delete_flag = 0
+        and aro.flow_status = 1
+        and ard.returned_num <![CDATA[ < ]]> ard.receive_num
+        order by aro.bill_date desc, ard.receive_detail_id desc
+        limit 1
+    </select>
+
+    <!--
+      领用单下未归还完的明细：归还单关联领用单时按「领用单 + 资产id」定位 receive_detail_id，
+      同一张领用单内资产不重复（94105），所以这里的 asset_id 天然唯一，可直接当映射键用。
+    -->
+    <select id="selectUnreturnedByReceiveOrder" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from asset_receive_detail
+        where receive_order_id = #{receiveOrderId}
+        and org_id = #{orgId}
+        and returned_num <![CDATA[ < ]]> receive_num
+    </select>
+
+    <!--
+      归还单明细放大镜：只出该领用单未归还（returned_num &lt; receive_num）的行。
+      数据范围仍按头表制单人∪创建人判定（复用领用单列表的 receivePermission 片段，跨 namespace 引用），
+      与「能选到这张领用单」保持同一口径；本表无 delete_flag（全模块物理删除）。
+    -->
+    <select id="findReturnableAssetPage" resultType="com.huake.erp.asset.vo.resp.AssetReturnableDetailResp">
+        select
+        ard.receive_detail_id as receiveDetailId,
+        ard.asset_id as assetId,
+        ard.asset_code as assetCode,
+        ard.asset_name as assetName,
+        ard.spec_model as specModel,
+        ard.location as location,
+        ard.receive_num as receiveNum,
+        ard.returned_num as returnedNum,
+        (ard.receive_num - ard.returned_num) as unreturnedNum
+        from asset_receive_detail ard
+        inner join asset_receive_order aro on aro.receive_order_id = ard.receive_order_id
+        <where>
+            aro.delete_flag = 0
+            and aro.org_id = #{reqVo.orgId}
+            and ard.receive_order_id = #{reqVo.selectReceiveOrderId}
+            and ard.returned_num <![CDATA[ < ]]> ard.receive_num
+            <include refid="com.huake.erp.asset.dao.AssetReceiveOrderMapper.receivePermission"/>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (ard.asset_name like concat('%', #{reqVo.keyword}, '%')
+                or ard.asset_code like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+        </where>
+        order by ard.receive_detail_id asc
+    </select>
+
+</mapper>

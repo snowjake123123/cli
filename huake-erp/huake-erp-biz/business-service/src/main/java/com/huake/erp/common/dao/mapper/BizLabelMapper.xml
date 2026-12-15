@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.common.dao.BizLabelMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.common.entity.BizLabel">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="description" column="description" jdbcType="VARCHAR"/>
+        <result property="colour" column="colour" jdbcType="VARCHAR"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+        <result property="type" column="type" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select id,
+               description,
+               colour,
+               sort,
+               delete_flag,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               org_id,
+               tenant_id
+        from biz_label
+    </sql>
+    <sql id="base_sel_sql">
+        bl.delete_flag = 0
+        <if test="condition.orgId != null">
+            and bl.org_id = #{condition.orgId}
+        </if>
+        <if test="condition.keyword != null and condition.keyword != ''">
+            AND (bl.description like concat('%', #{condition.keyword}, '%')
+            )
+        </if>
+        <if test="condition.startTime != null">
+            AND bl.create_time &gt;= #{condition.startTime}
+        </if>
+        <if test="condition.endTime != null">
+            AND bl.create_time &lt;= #{condition.endTime}
+        </if>
+    </sql>
+
+    <select id="getCreatorFunnel" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct
+        bl.create_by as user_id,
+        su.real_name as real_name
+        from biz_label bl
+        left join sys_user su on su.user_id = bl.create_by
+        <where>
+            <include refid="base_sel_sql"/>
+        </where>
+        order by bl.create_by asc
+    </select>
+    <select id="getList" resultMap="BaseResultMap">
+        select
+        bl.id,
+        bl.description,
+        bl.colour,
+        bl.type,
+        bl.sort,
+        bl.delete_flag,
+        bl.create_by,
+        bl.create_time,
+        bl.update_by,
+        bl.update_time,
+        bl.org_id,
+        bl.tenant_id,
+        su.real_name as create_name
+        from biz_label bl
+        left join sys_user su on su.user_id = bl.create_by
+        <where>
+            <include refid="base_sel_sql"/>
+            <if test="condition.createUser != null and condition.createUser.size() > 0">
+                AND bl.create_by IN
+                <foreach collection="condition.createUser" item="createUser" open="(" close=")" separator=",">
+                    #{createUser}
+                </foreach>
+            </if>
+            <if test="condition.type != null and condition.type.size() > 0">
+                AND
+                <foreach collection="condition.type" item="type" open="(" close=")" separator="or">
+                    find_in_set(#{type},bl.type)
+                </foreach>
+            </if>
+        </where>
+        order by bl.sort desc
+    </select>
+
+    <select id="getMaxSort" resultType="java.lang.Integer">
+        select max(sort)
+        from biz_label
+        where org_id = #{orgId}
+    </select>
+
+
+    <select id="selectLabelList" resultType="com.huake.erp.common.entity.BizLabel">
+        select *, u.real_name as createName
+        from biz_label t
+                 left join sys_user u on t.create_by = u.user_id
+        where t.delete_flag = 0
+          and t.org_id = #{condition.orgId}
+        order by t.sort desc
+    </select>
+
+</mapper>
+

@@ -1,0 +1,405 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.asset.dao.AssetPurchaseOrderMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.asset.entity.AssetPurchaseOrder">
+        <id column="purchase_order_id" property="purchaseOrderId" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="bill_code" property="billCode" />
+        <result column="bill_date" property="billDate" />
+        <result column="prepared_by" property="preparedBy" />
+        <result column="prepared_name" property="preparedName" />
+        <result column="prepared_dept_id" property="preparedDeptId" />
+        <result column="prepared_dept_name" property="preparedDeptName" />
+        <result column="require_user_id" property="requireUserId" />
+        <result column="require_user_name" property="requireUserName" />
+        <result column="require_dept_id" property="requireDeptId" />
+        <result column="require_dept_name" property="requireDeptName" />
+        <result column="expect_arrival_date" property="expectArrivalDate" />
+        <result column="total_amount" property="totalAmount" />
+        <result column="supplier_id" property="supplierId" />
+        <result column="supplier_name" property="supplierName" />
+        <result column="contact_name" property="contactName" />
+        <result column="contact_phone" property="contactPhone" />
+        <result column="purchase_channel" property="purchaseChannel" />
+        <result column="purchase_method" property="purchaseMethod" />
+        <result column="urgency" property="urgency" />
+        <result column="entry_status" property="entryStatus" />
+        <result column="remark" property="remark" />
+        <result column="instance_id" property="instanceId" />
+        <result column="flow_status" property="flowStatus" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        tenant_id,
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        purchase_order_id, bill_code, bill_date, prepared_by, prepared_name, prepared_dept_id, prepared_dept_name, require_user_id, require_user_name, require_dept_id, require_dept_name, expect_arrival_date, total_amount, supplier_id, supplier_name, contact_name, contact_phone, purchase_channel, purchase_method, urgency, entry_status, remark, instance_id, flow_status, org_id
+    </sql>
+
+    <!--
+      角色数据范围（Mapper 方法上的 @AccessControl 注入 userIdsPermission）：制单人或创建人命中即可见。
+      总经理、未配数据权限、范围为「全部」时切面不注入集合，此处不拼条件。
+    -->
+    <sql id="purchasePermission">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            apo.create_by in
+            <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            or apo.prepared_by in
+            <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <!--
+      明细分类/明细资产名称一律用 exists，不 join asset_purchase_detail：
+      join 会按明细行数放大头表，MyBatis-Plus 的自动 count 随之虚高。
+      asset_purchase_detail 无 delete_flag（全模块物理删除），条件里不要写。
+    -->
+    <sql id="purchaseWhere">
+        apo.delete_flag = 0
+        and apo.org_id = #{reqVo.orgId}
+        <include refid="purchasePermission"/>
+        <if test="reqVo.startDate != null">
+            and apo.bill_date <![CDATA[ >= ]]> #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            and apo.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+        </if>
+        <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+            and apo.flow_status in
+            <foreach item="item" collection="reqVo.flowStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.entryStatusList != null and reqVo.entryStatusList.size() > 0">
+            and apo.entry_status in
+            <foreach item="item" collection="reqVo.entryStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.urgencyList != null and reqVo.urgencyList.size() > 0">
+            and apo.urgency in
+            <foreach item="item" collection="reqVo.urgencyList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and (apo.prepared_by in
+            <foreach item="item" collection="reqVo.preparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedByList.contains(0L)">or apo.prepared_by is null</if>
+            )
+        </if>
+        <if test="reqVo.preparedDeptList != null and reqVo.preparedDeptList.size() > 0">
+            and (apo.prepared_dept_id in
+            <foreach item="item" collection="reqVo.preparedDeptList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedDeptList.contains(0L)">or apo.prepared_dept_id is null</if>
+            )
+        </if>
+        <if test="reqVo.requireUserList != null and reqVo.requireUserList.size() > 0">
+            and (apo.require_user_id in
+            <foreach item="item" collection="reqVo.requireUserList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.requireUserList.contains(0L)">or apo.require_user_id is null</if>
+            )
+        </if>
+        <if test="reqVo.requireDeptList != null and reqVo.requireDeptList.size() > 0">
+            and (apo.require_dept_id in
+            <foreach item="item" collection="reqVo.requireDeptList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.requireDeptList.contains(0L)">or apo.require_dept_id is null</if>
+            )
+        </if>
+        <!-- 供应商按名称筛：与 funnelSupplier 用同一个归一表达式，勾「空」这一档即筛未填写，不需要额外的空值标记入参 -->
+        <if test="reqVo.supplierNameList != null and reqVo.supplierNameList.size() > 0">
+            and ifnull(nullif(apo.supplier_name, ''), '空') in
+            <foreach item="item" collection="reqVo.supplierNameList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+            and exists (
+            select 1 from asset_purchase_detail pc
+            inner join asset_category_rel rel on rel.host_id = pc.purchase_detail_id and rel.host_type = 3
+            where pc.purchase_order_id = apo.purchase_order_id
+            and rel.category_id in
+            <foreach item="item" collection="reqVo.categoryIdList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+            apo.bill_code like concat('%', #{reqVo.keyword}, '%')
+            or apo.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or apo.require_user_name like concat('%', #{reqVo.keyword}, '%')
+            or exists (
+            select 1 from asset_purchase_detail pk
+            where pk.purchase_order_id = apo.purchase_order_id
+            and pk.asset_name like concat('%', #{reqVo.keyword}, '%')
+            )
+            )
+        </if>
+    </sql>
+
+    <!--
+      排序：入参是 PageVO 的 sorts（sortKey=响应字段名驼峰写法，sortValue=asc/desc），形态与开票申请分页一致，支持多列、数组顺序即优先级。
+      可排序列按 PRD 4.2.1 列头标注（单据日期/订单总额/期望到货日期），其余列不支持。
+      列名和方向全部写成固定字面量，不对 sorts 做任何 ${} 拼接：sortKey 不在本片段里落到 otherwise，
+      otherwise 渲染常量 NULL（MySQL 忽略常量排序项，既不多出一列，也不会打断其后排序键的优先级），
+      sortValue 只认 desc（大小写不敏感），其余值一律按 asc，前端传什么都拼不出多余 SQL。
+      可空列（订单总额/期望到货日期）前置一列 xxx is null，MySQL 没有 NULLS LAST，
+      升序时 NULL 默认排最前，用它把空值钉到尾部，与分类分页的内存排序口径一致。
+      未指定排序时按审批状态优先（PRD 默认排序），档位：未提交(4) → 审批驳回(2)/审批拒绝(7) → 待审核(0) → 审核通过(1)/免审(6) → 其余(3/5 等)垫底；
+      末尾恒带更新时间与主键兜底，保证分页稳定。
+    -->
+    <sql id="purchaseOrderBy">
+        order by
+        <if test="reqVo.sorts != null and reqVo.sorts.size > 0">
+            <foreach collection="reqVo.sorts" item="sort" separator="," close=",">
+                <choose>
+                    <when test="sort.sortKey == 'billDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">apo.bill_date desc</when>
+                    <when test="sort.sortKey == 'billDate'">apo.bill_date asc</when>
+                    <when test="sort.sortKey == 'totalAmount' and 'desc'.equalsIgnoreCase(sort.sortValue)">apo.total_amount is null, apo.total_amount desc</when>
+                    <when test="sort.sortKey == 'totalAmount'">apo.total_amount is null, apo.total_amount asc</when>
+                    <when test="sort.sortKey == 'expectArrivalDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">apo.expect_arrival_date is null, apo.expect_arrival_date desc</when>
+                    <when test="sort.sortKey == 'expectArrivalDate'">apo.expect_arrival_date is null, apo.expect_arrival_date asc</when>
+                    <otherwise>NULL</otherwise>
+                </choose>
+            </foreach>
+        </if>
+        case apo.flow_status when 4 then 1 when 2 then 2 when 7 then 2 when 0 then 3 when 1 then 4 when 6 then 4 else 5 end asc,
+        apo.update_time desc, apo.purchase_order_id desc
+    </sql>
+
+    <!-- assetNames（明细名称聚合）与 categoryNames/createName 由 Service 批量装配，列表 SQL 只出头表列 -->
+    <select id="findOrderPage" resultType="com.huake.erp.asset.vo.resp.AssetPurchaseOrderListResp">
+        select
+        apo.purchase_order_id as purchaseOrderId,
+        apo.bill_code as billCode,
+        apo.bill_date as billDate,
+        apo.prepared_by as preparedBy,
+        apo.prepared_name as preparedName,
+        apo.prepared_dept_name as preparedDeptName,
+        apo.require_user_name as requireUserName,
+        apo.require_dept_name as requireDeptName,
+        apo.expect_arrival_date as expectArrivalDate,
+        apo.total_amount as totalAmount,
+        apo.supplier_id as supplierId,
+        apo.supplier_name as supplierName,
+        apo.urgency as urgency,
+        apo.entry_status as entryStatus,
+        apo.flow_status as flowStatus,
+        apo.create_by as createBy,
+        apo.create_time as createTime,
+        apo.update_time as updateTime
+        from asset_purchase_order apo
+        <where>
+            <include refid="purchaseWhere"/>
+        </where>
+        <include refid="purchaseOrderBy"/>
+    </select>
+
+    <!--
+      漏斗公共排序：funnelSorts 传「已勾选的候选值」（用户/部门/分类/供应商传 id 的字符串形式），
+      命中的整体置顶，其余沿用 id 升序；不传时与改造前的顺序完全一致。
+      派生表 + 外层 order by 是绕开 MySQL「select distinct 的 order by 表达式必须出现在 select 列里」的限制，与 CRM funnelAggregation 同法。
+      ${} 只吃本 XML 写死的列名，候选值一律走 #{} 占位。
+    -->
+    <sql id="funnelPinSort">
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                order by case when ${pinColumn} in
+                <foreach item="item" collection="reqVo.funnelSorts" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+                then 0 else 1 end, ${tieBreaker} asc
+            </when>
+            <otherwise>
+                order by ${tieBreaker} asc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 漏斗候选值：分页返回（Page 作首参），id 为 0 表示未填写，Service 再把名称替换成国际化后的「空」；漏斗面板内搜索走 funnelKeyword -->
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(apo.prepared_by, 0) as userId, ifnull(su.real_name, '空') as realName
+        from asset_purchase_order apo
+        left join sys_user su on su.user_id = apo.prepared_by
+        <where>
+            <include refid="purchaseWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and su.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelPreparedDept" resultType="com.huake.erp.user.entity.SysDept">
+        select funnel.deptId, funnel.deptName
+        from (
+        select distinct ifnull(apo.prepared_dept_id, 0) as deptId, ifnull(sd.dept_name, '空') as deptName
+        from asset_purchase_order apo
+        left join sys_dept sd on sd.dept_id = apo.prepared_dept_id
+        <where>
+            <include refid="purchaseWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.deptId as char)"/>
+            <property name="tieBreaker" value="funnel.deptId"/>
+        </include>
+    </select>
+
+    <!-- 需求人取自「选人（员工档案）」组件，id 是 hr_employee_file_base.id，不是 sys_user.user_id -->
+    <select id="funnelRequireUser" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(apo.require_user_id, 0) as userId, ifnull(ru.employee_name, '空') as realName
+        from asset_purchase_order apo
+        left join hr_employee_file_base ru on ru.id = apo.require_user_id
+        <where>
+            <include refid="purchaseWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and ru.employee_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelRequireDept" resultType="com.huake.erp.user.entity.SysDept">
+        select funnel.deptId, funnel.deptName
+        from (
+        select distinct ifnull(apo.require_dept_id, 0) as deptId, ifnull(sd.dept_name, '空') as deptName
+        from asset_purchase_order apo
+        left join sys_dept sd on sd.dept_id = apo.require_dept_id
+        <where>
+            <include refid="purchaseWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.deptId as char)"/>
+            <property name="tieBreaker" value="funnel.deptId"/>
+        </include>
+    </select>
+
+    <!-- 供应商漏斗按名称去重：供货商 id 可能为空或指向已删档案，同一名称只出一条；空值归一成字面量「空」，由 Service 换成当前语言文案 -->
+    <select id="funnelSupplier" resultType="java.lang.String">
+        select funnel.supplierName
+        from (
+        select distinct ifnull(nullif(apo.supplier_name, ''), '空') as supplierName
+        from asset_purchase_order apo
+        <where>
+            <include refid="purchaseWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and apo.supplier_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="funnel.supplierName"/>
+            <property name="tieBreaker" value="funnel.supplierName"/>
+        </include>
+    </select>
+
+    <select id="funnelCategory" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select funnel.id, funnel.value
+        from (
+        select distinct cat.category_id as id, cat.category_cn_name as value
+        from asset_purchase_order apo
+        inner join asset_purchase_detail pd on pd.purchase_order_id = apo.purchase_order_id
+        inner join asset_category_rel rel on rel.host_id = pd.purchase_detail_id and rel.host_type = 3
+        inner join asset_category cat on cat.category_id = rel.category_id and cat.delete_flag = 0
+        <where>
+            <include refid="purchaseWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and cat.category_cn_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.id as char)"/>
+            <property name="tieBreaker" value="funnel.id"/>
+        </include>
+    </select>
+
+    <!--
+      入库单放大镜：只回头表，明细由前端二次调 GET asset/purchase/{id}。
+      理由：AssetEntryOrderService 若注入 AssetPurchaseOrderService 取明细会形成循环依赖（采购单审核通过要生成入库单）。
+      「审核通过且未全部入库」由 Service 强制 flowStatusList/entryStatusList 后复用 purchaseWhere，不在这里写死。
+      排序固定，不接收排序入参：放大镜不参与列表排序配置。
+    -->
+    <select id="findSelectablePage" resultType="com.huake.erp.asset.vo.resp.AssetPurchaseSelectResp">
+        select
+        apo.purchase_order_id as purchaseOrderId,
+        apo.bill_code as billCode,
+        apo.bill_date as billDate,
+        apo.prepared_name as preparedName,
+        apo.require_user_name as requireUserName,
+        apo.expect_arrival_date as expectArrivalDate,
+        apo.total_amount as totalAmount,
+        apo.supplier_id as supplierId,
+        apo.supplier_name as supplierName,
+        apo.urgency as urgency,
+        apo.entry_status as entryStatus
+        from asset_purchase_order apo
+        <where>
+            <include refid="purchaseWhere"/>
+        </where>
+        order by apo.update_time desc, apo.purchase_order_id desc
+    </select>
+
+    <!--
+      全景图/跨模块跳转的查看权限：purchasePermission 片段与列表同源（制单人 ∪ 创建人），
+      保证「列表看得到 ↔ 点得进」。
+    -->
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from asset_purchase_order apo
+        <where>
+            apo.delete_flag = 0
+            and apo.org_id = #{reqVo.orgId}
+            and apo.purchase_order_id = #{reqVo.orderId}
+            <include refid="purchasePermission"/>
+        </where>
+    </select>
+
+</mapper>

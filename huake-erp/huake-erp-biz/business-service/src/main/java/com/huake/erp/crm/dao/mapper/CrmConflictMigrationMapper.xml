@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmConflictMigrationMapper">
+
+    <update id="handlerMigrationCustomerInfo">
+        update ${tableName}
+        set customer_id = #{crmMergeDto.retainCustomerId}
+        <where>
+            <if test="hasOrgId">
+                org_id = #{crmMergeDto.orgId}
+            </if>
+            and customer_id = #{crmMergeDto.mergeCustomerId}
+        </where>
+    </update>
+
+    <update id="handlerMigrationCustomerDesignatedClient">
+        update ${tableName}
+        set ${customerIdColumn} = #{crmMergeDto.retainCustomerId}
+        <where>
+            <if test="hasOrgId">
+                org_id = #{crmMergeDto.orgId}
+            </if>
+            and ${customerIdColumn} = #{crmMergeDto.mergeCustomerId}
+        </where>
+    </update>
+
+    <select id="listMigrationCustomerContact" resultType="java.util.Map">
+        select ${idColumn}      as id,
+               customer_id      as customerId,
+               ${contactColumn} as contactId
+        from ${tableName}
+        <where>
+            <if test="hasOrgId">
+                org_id = #{crmMergeDto.orgId}
+            </if>
+            and customer_id = #{crmMergeDto.mergeCustomerId}
+        </where>
+    </select>
+
+    <select id="selectMergeMailInfo" resultType="com.huake.erp.crm.entity.CrmMailRelation">
+        select * from crm_mail_relation
+        <where>
+            customer_id in
+            <foreach collection="customerIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </where>
+    </select>
+    <select id="getContactByCustomerId" resultType="com.huake.erp.model.system.entity.SysContact">
+        select
+            contact_id, module_id, common_mail, alternative_mail
+        from sys_contact
+        <where>
+            module_id in
+            <foreach collection="customerIdList" item="item" open="(" close=")" separator=",">
+               #{item}
+            </foreach>
+        </where>
+    </select>
+    <delete id="deleteMailRelationByIds">
+        delete from crm_mail_relation
+        <where>
+            id in
+            <foreach collection="deleteCustomerIdList" item="item" open="(" close=")" separator=",">
+               #{item}
+            </foreach>
+        </where>
+    </delete>
+
+    <update id="updateMigrationCustomerContact">
+        update ${tableName}
+        set customer_id = #{customerId},
+            ${contactColumn} = #{contactId}
+        <where>
+            ${idColumn} = #{id}
+        </where>
+    </update>
+    <update id="updateDealStatus">
+        update crm_customer_base
+        set deal_status = #{customerStatus}
+        <where>
+            customer_id = #{customerId}
+        </where>
+    </update>
+    <update id="updateSysContactInfo">
+        <foreach collection="contactList" item="item" separator=";">
+            update sys_contact
+            <set>
+                module_id = #{item.moduleId},
+                common_mail = #{item.commonMail},
+                common_mail_domain = #{item.commonMailDomain},
+                is_default = true,
+                alternative_mail = #{item.alternativeMail},
+                alternative_mail_domain = #{item.alternativeMailDomain}
+            </set>
+            <where>
+                contact_id = #{item.contactId}
+            </where>
+        </foreach>
+    </update>
+</mapper>

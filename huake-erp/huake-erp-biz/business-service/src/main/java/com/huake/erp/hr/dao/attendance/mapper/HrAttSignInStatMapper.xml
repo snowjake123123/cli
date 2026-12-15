@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttSignInStatMapper">
+    <!-- 统计各区块共用同一人员权限、签到时间和成功事实资格。 -->
+    <sql id="stat_where">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttSignInMapper.visible_sign_in"/>
+        AND r.status IN (1, 2, 3)
+        AND r.sign_in_time &gt;= #{reqVo.rangeStart}
+        AND r.sign_in_time &lt; #{reqVo.rangeEnd}
+    </sql>
+
+    <!-- 合法零分钟参与平均，缺失或倒置的签退不进入分子和分母。 -->
+    <sql id="valid_duration">
+        r
+        .
+        status
+        = 2 AND r.sign_out_time IS NOT NULL
+        AND r.sign_out_time &gt;= r.sign_in_time
+        AND r.duration_minutes IS NOT NULL AND r.duration_minutes &gt;= 0
+    </sql>
+
+    <select id="summary" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttSignInStatSummaryRespVo">
+        SELECT COUNT(*) AS signInCount,
+               COUNT(DISTINCT r.user_id) AS personCount,
+               COUNT(DISTINCT CASE WHEN r.object_type &gt; 0 AND r.object_id &gt; 0 THEN r.object_type END,
+                              CASE WHEN r.object_type &gt; 0 AND r.object_id &gt; 0 THEN r.object_id END) AS objectCount,
+               COALESCE(SUM(CASE WHEN r.status = 3 THEN 1 ELSE 0 END), 0) AS abnormalCount,
+               COALESCE(SUM(CASE WHEN <include refid="valid_duration"/> THEN r.duration_minutes ELSE 0 END), 0) AS normalDurationMinutes,
+               COALESCE(SUM(CASE WHEN <include refid="valid_duration"/> THEN 1 ELSE 0 END), 0) AS normalDurationCount
+        FROM hr_att_sign_in r WHERE <include refid="stat_where"/>
+    </select>
+
+    <!-- 固定分支生成周期表达式，不能把客户端周期拼入SQL。时间字段按业务本地时间存储。 -->
+    <sql id="period_start">
+        <choose>
+            <when test="reqVo.periodType == 2">DATE_SUB(DATE(r.sign_in_time), INTERVAL WEEKDAY(r.sign_in_time) DAY)</when>
+            <when test="reqVo.periodType == 3">CAST(DATE_FORMAT(r.sign_in_time, '%Y-%m-01') AS DATE)</when>
+            <when test="reqVo.periodType == 4">MAKEDATE(YEAR(r.sign_in_time), 1) + INTERVAL (QUARTER(r.sign_in_time) - 1) QUARTER</when>
+            <otherwise>DATE(r.sign_in_time)</otherwise>
+        </choose>
+    </sql>
+
+    <select id="trend" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttSignInStatTrendRespVo">
+        SELECT <include refid="period_start"/> AS periodStart,
+               COUNT(*) AS signInCount,
+               SUM(CASE WHEN r.status = 3 THEN 1 ELSE 0 END) AS abnormalCount
+        FROM hr_att_sign_in r WHERE <include refid="stat_where"/>
+        GROUP BY periodStart ORDER BY periodStart
+    </select>
+
+    <!-- 按ID而非名称分组；ROW_NUMBER仅用于选择最近快照，不做内存排行。 -->
+    <sql id="rank_id">
+        <choose>
+            <when test="reqVo.rankType == 1">r.user_id</when>
+            <when test="reqVo.rankType == 2">r.object_id</when>
+            <otherwise>COALESCE(r.dept_id, 0)</otherwise>
+        </choose>
+    </sql>
+    <sql id="rank_object_type">
+        <choose><when test="reqVo.rankType == 2">r.object_type</when><otherwise>NULL</otherwise></choose>
+    </sql>
+    <sql id="rank_name">
+        <choose>
+            <when test="reqVo.rankType == 1">r.user_name</when>
+            <when test="reqVo.rankType == 2">r.object_name</when>
+            <otherwise>CASE WHEN r.dept_id IS NULL OR r.dept_id = 0 THEN NULL ELSE r.dept_name END</otherwise>
+        </choose>
+    </sql>
+    <select id="rank" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttSignInStatRankRespVo">
+        SELECT ranked.group_id AS id, #{reqVo.rankType} AS rankType, ranked.group_type AS objectType,
+               MAX(CASE WHEN ranked.row_num = 1 THEN ranked.group_name END) AS name,
+               COUNT(*) AS signInCount, MAX(ranked.sign_in_time) AS latestSignInTime,
+               MAX(CASE WHEN ranked.row_num = 1 THEN ranked.id END) AS latestRecordId
+        FROM (
+            SELECT r.id, r.sign_in_time, <include refid="rank_id"/> AS group_id,
+                   <include refid="rank_object_type"/> AS group_type, <include refid="rank_name"/> AS group_name,
+                   ROW_NUMBER() OVER (PARTITION BY <include refid="rank_id"/>, <include refid="rank_object_type"/>
+                                      ORDER BY r.sign_in_time DESC, r.id DESC) AS row_num
+            FROM hr_att_sign_in r WHERE <include refid="stat_where"/>
+            <if test="reqVo.rankType == 2">AND r.object_type &gt; 0 AND r.object_id &gt; 0</if>
+        ) ranked
+        GROUP BY ranked.group_id, ranked.group_type
+        ORDER BY signInCount DESC, latestSignInTime DESC, ranked.group_type, ranked.group_id
+    </select>
+
+    <!-- 未签退取截止时刻，不用通用update_time假冒最终时间；关单延迟由生产任务处理。 -->
+    <select id="recentAbnormal" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttSignInStatAbnormalRespVo">
+        SELECT r.id, r.sign_in_time, r.user_id, r.user_name,
+               r.object_type, r.object_id, r.object_name, r.abnormal_reason,
+               COALESCE(r.sign_out_time, r.sign_out_deadline) AS finalTime
+        FROM hr_att_sign_in r WHERE <include refid="stat_where"/> AND r.status = 3
+        ORDER BY finalTime DESC, r.sign_in_time DESC, r.id DESC LIMIT 10
+    </select>
+</mapper>

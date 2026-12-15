@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttShiftSegmentMapper">
+    <resultMap id="segment_time" type="com.huake.erp.hr.entity.attendance.HrAttShiftSegment" autoMapping="true">
+        <result column="on_time" property="onTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalTimeTypeHandler"/>
+        <result column="off_time" property="offTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalTimeTypeHandler"/>
+    </resultMap>
+
+    <!-- 按班次版本行ID集合查询（租户条件由拦截器统一处理） -->
+    <select id="listByShiftIds" resultMap="segment_time">
+        SELECT d.id, d.shift_version_id, d.segment_no, d.on_time, d.off_time, d.off_next_day_flag, d.on_punch_flag, d.on_early_minutes, d.on_late_minutes, d.on_absent_minutes, d.off_punch_flag, d.off_delay_minutes, d.off_early_minutes, d.create_by, d.create_time, d.update_by, d.update_time, d.org_id, d.tenant_id, v.shift_id AS shift_id
+        FROM hr_att_shift_segment d
+        JOIN hr_att_shift_version v ON v.id = d.shift_version_id AND v.org_id = d.org_id
+        WHERE d.org_id = #{orgId}
+          AND v.shift_id IN
+        <foreach collection="shiftIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND NOT EXISTS (SELECT 1 FROM hr_att_shift_version nv WHERE nv.shift_id = v.shift_id
+                          AND nv.org_id = v.org_id AND nv.shift_version_no &gt; v.shift_version_no)
+        ORDER BY d.shift_version_id, d.segment_no
+    </select>
+    <select id="listByVersionIds" resultMap="segment_time">
+        SELECT d.id, d.shift_version_id, d.segment_no, d.on_time, d.off_time, d.off_next_day_flag, d.on_punch_flag, d.on_early_minutes, d.on_late_minutes, d.on_absent_minutes, d.off_punch_flag, d.off_delay_minutes, d.off_early_minutes, d.create_by, d.create_time, d.update_by, d.update_time, d.org_id, d.tenant_id, v.shift_id AS shift_id
+        FROM hr_att_shift_segment d
+        JOIN hr_att_shift_version v ON v.id = d.shift_version_id AND v.org_id = d.org_id
+        WHERE d.org_id = #{orgId}
+          AND d.shift_version_id IN
+        <foreach collection="versionIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+
+        ORDER BY d.shift_version_id, d.segment_no
+    </select>
+
+    <!-- 版本内容禁止按稳定班次ID物理删除，保留方法供旧管理调用显式拒绝删除。 -->
+
+</mapper>

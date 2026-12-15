@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoPublicDocCategoryMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoPublicDocCategory">
+        <!--@Table co_public_doc_category-->
+        <result property="categoryId" column="category_id" jdbcType="BIGINT"/>
+        <result property="categoryCode" column="category_code" jdbcType="VARCHAR"/>
+        <result property="categoryCnName" column="category_cn_name" jdbcType="VARCHAR"/>
+        <result property="categoryEnName" column="category_en_name" jdbcType="VARCHAR"/>
+        <result property="parentId" column="parent_id" jdbcType="BIGINT"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="createName" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+    </resultMap>
+    <sql id="selectVo">
+        select cpdc.category_id,
+               cpdc.category_code,
+               cpdc.category_cn_name,
+               cpdc.category_en_name,
+               cpdc.parent_id,
+               cpdc.sort,
+               cpdc.delete_flag,
+               cpdc.create_by,
+               cpdc.create_time,
+               cpdc.update_by,
+               cpdc.update_time,
+               cpdc.tenant_id,
+               cpdc.org_id,
+               su.real_name createName
+        from co_public_doc_category cpdc
+                 left join sys_user su on su.user_id = cpdc.create_by
+    </sql>
+    <!--查询单个-->
+    <select id="getCategoryById" resultMap="BaseResultMap">
+        <include refid="selectVo"/>
+        where category_id = #{id}
+    </select>
+
+    <!--查询列表数据-->
+    <select id="page" resultType="com.huake.erp.co.vo.resp.CoPublicDocCategoryPageVo">
+        <include refid="selectVo"/>
+        <where>
+            <if test="vo.orgId != null">
+                and cpdc.org_id = #{vo.orgId}
+            </if>
+            <if test="vo.parentId != null">
+                and cpdc.parent_id = #{vo.parentId}
+            </if>
+            <if test="vo.createIds !=null and vo.createIds.size()>0">
+                and cpdc.create_by in
+                <foreach collection="vo.createIds" item="createId" separator="," open="(" close=")">
+                    #{createId}
+                </foreach>
+            </if>
+            <if test="vo.categoryIds !=null and vo.categoryIds.size()>0">
+                and cpdc.category_id in
+                <foreach collection="vo.categoryIds" item="categoryId" separator="," open="(" close=")">
+                    #{categoryId}
+                </foreach>
+            </if>
+            and cpdc.delete_flag = 0
+        </where>
+        group by cpdc.category_id
+        order by cpdc.sort
+    </select>
+    <select id="getMaxSortByParentId" resultType="java.lang.Integer">
+        select
+        max(sort)
+        from co_public_doc_category
+        <where>
+            org_id = #{orgId}
+            and parent_id = #{parentId}
+        </where>
+    </select>
+    <select id="selectParentNodeSeries" resultType="int">
+        SELECT T0.lvl
+        FROM (SELECT @r AS _category_id,
+                     (SELECT @r := parent_id
+              FROM co_public_doc_category
+              WHERE category_id = _category_id) AS parent_id1, @l := @l + 1                       AS lvl
+        FROM (SELECT @r := #{categoryId}, @l := 0) vars, co_public_doc_category h
+        WHERE @r <![CDATA[ <> ]]> 0) T0
+            JOIN co_public_doc_category T1
+        ON T0._category_id = T1.category_id
+        ORDER BY lvl desc
+            limit 1
+    </select>
+    <select id="selectSubordinateCategory" resultMap="BaseResultMap">
+        with recursive region_temp as (
+        select
+        *
+        from co_public_doc_category
+        where category_id in
+        <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">
+            #{categoryId}
+        </foreach>
+        and delete_flag = 0
+        union all
+        select
+        t.*
+        from co_public_doc_category t
+        inner join region_temp on region_temp.category_id = t.parent_id and t.delete_flag = 0)
+        select *
+        from region_temp
+    </select>
+    <select id="selectParentCategory" resultType="com.huake.erp.co.entity.CoPublicDocCategory">
+        with recursive region_temp as (
+        select
+        *
+        from co_public_doc_category
+        where category_id in
+        <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">
+            #{categoryId}
+        </foreach>
+        and delete_flag = 0
+        union all
+        select
+        t.*
+        from co_public_doc_category t
+        inner join region_temp on region_temp.parent_id = t.category_id and t.delete_flag = 0)
+        select *
+        from region_temp
+    </select>
+
+    <select id="selectSubordinateSeries" resultType="java.lang.Integer">
+        SELECT lvl
+        FROM (SELECT @ids AS _category_ids,
+                     (SELECT @ids := GROUP_CONCAT(category_id)
+              FROM co_document_category
+              WHERE FIND_IN_SET(parent_id, @ids)) AS cids, @l := @l + 1                         AS lvl
+        FROM co_document_category, (SELECT @ids := #{categoryId}, @l := 0) b
+        WHERE @ids IS NOT NULL) id
+            , co_document_category d
+        WHERE FIND_IN_SET(d.category_id, id._category_ids)
+        ORDER BY lvl desc
+            limit 1
+    </select>
+    <select id="creates" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct su.user_id,
+        su.real_name,
+        su.user_no,
+        su.user_code,
+        su.user_en_name
+        from co_public_doc_category cpdc
+        left join sys_user su on su.user_id = cpdc.create_by and cpdc.org_id = su.org_id
+        where cpdc.org_id=#{orgId} AND cpdc.delete_flag = 0
+        <if test="categoryIds !=null and categoryIds.size()>0">
+            and cpdc.category_id in
+            <foreach collection="categoryIds" item="categoryId" close=")" open="(" separator=",">
+                #{categoryId}
+            </foreach>
+        </if>
+    </select>
+</mapper>
+

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmGuidingSuggestionMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.entity.CrmGuidingSuggestion">
+        <id column="suggestion_id" property="suggestionId"/>
+        <result column="customer_id" property="customerId"/>
+        <result column="theme" property="theme"/>
+        <result column="theme_i18n" property="themeI18n" typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler"/>
+        <result column="mentor" property="mentor"/>
+        <result column="content" property="content"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        suggestion_id
+        , customer_id, theme, theme_i18n, mentor, content, delete_flag, create_by, create_time, update_by, update_time, tenant_id
+    </sql>
+    <select id="getByCustomerIds" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from crm_guiding_suggestion
+        <where>
+            <if test="customerIds != null and customerIds.size() > 0">
+                customer_id in
+                <foreach collection="customerIds" item="id" separator="," open="(" close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getRecipientByCustomerId" resultType="java.lang.Long">
+        select
+        distinct charge_user.user_id
+        from crm_guiding_suggestion suggestion
+        inner join crm_guiding_suggestion_charge_user charge_user on suggestion.suggestion_id = charge_user.suggestion_id
+        <where>
+            suggestion.customer_id = #{customerId}
+            and suggestion.delete_flag = 0
+        </where>
+
+    </select>
+
+    <update id="updateForMigration">
+        UPDATE crm_guiding_suggestion
+        SET customer_id = #{targetCustomerId}
+        WHERE customer_id = #{sourceCustomerId}
+          AND create_time &gt;= #{startTime}
+          AND create_time &lt;= #{endTime}
+          AND delete_flag = 0
+    </update>
+
+    <!-- 迁移预计数量统计（非精确值） -->
+    <select id="countForMigration" resultType="int">
+        SELECT COUNT(1)
+        FROM crm_guiding_suggestion
+        WHERE customer_id = #{sourceCustomerId}
+          AND create_time &gt;= #{startTime}
+          AND create_time &lt;= #{endTime}
+          AND delete_flag = 0
+    </select>
+
+</mapper>

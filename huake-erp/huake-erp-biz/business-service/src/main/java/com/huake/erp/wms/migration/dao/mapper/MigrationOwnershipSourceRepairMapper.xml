@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationOwnershipSourceRepairMapper">
+    <!-- 原 IBD 主键有界读取；租户组织显式限定，保留状态、数量和所有候选，不猜专项数量。 -->
+    <select id="sources" resultType="java.util.LinkedHashMap">
+        WITH ibds AS (
+        SELECT i.ibd_id AS ibdId,i.tenant_id AS tenantId,v.org_id AS orgId,
+        v.pd_id AS pdId,v.sku_pd_id AS skuPdId,v.warehouse_id AS warehouseId,v.position_id AS positionId,
+        i.sale_order_code AS saleOrderCode,i.operate_count AS sourceQuantity,i.remnant_inv_count AS remainingQuantity,
+        r.order_type AS sourceBillType,r.order_id AS sourceBillId,i.record_status AS recordStatus,i.rush_back_time AS
+        rushBackTime,i.operate_time AS effectiveAt
+        FROM wms_inv_ibd_record i JOIN wms_inv_base v ON v.inv_id=i.inv_id AND v.tenant_id=i.tenant_id
+        LEFT JOIN wms_inv_relation_order r ON r.relation_id=i.relation_id AND r.tenant_id=i.tenant_id AND
+        r.org_id=v.org_id
+        WHERE i.tenant_id=#{request.tenantId} AND v.org_id=#{request.orgId}
+        AND i.ibd_id IN
+        <foreach collection="ibdIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ), order_candidates AS (
+        SELECT b.ibdId,12 AS orderType,d.order_id AS orderId,d.order_code AS orderCode,d.prepared_by AS orderCreatorId
+        FROM ibds b JOIN biz_domestic_order_base d ON d.tenant_id=b.tenantId AND d.org_id=b.orgId
+        AND d.order_code=b.saleOrderCode COLLATE utf8mb4_0900_ai_ci AND d.delete_flag=0
+        WHERE b.saleOrderCode IS NOT NULL AND b.saleOrderCode&lt;&gt;'—' AND b.saleOrderCode&lt;&gt;''
+        UNION ALL
+        SELECT b.ibdId,13,e.id,e.code,e.prepared_by
+        FROM ibds b JOIN biz_export_order_base e ON e.tenant_id=b.tenantId AND e.org_id=b.orgId
+        AND e.code=b.saleOrderCode COLLATE utf8mb4_0900_ai_ci AND e.delete_flag=0
+        WHERE b.saleOrderCode IS NOT NULL AND b.saleOrderCode&lt;&gt;'—' AND b.saleOrderCode&lt;&gt;''
+        UNION ALL
+        SELECT b.ibdId,40,a.id,a.bill_code,a.create_by
+        FROM ibds b JOIN biz_after_sales_order a ON a.tenant_id=b.tenantId AND a.org_id=b.orgId
+        AND a.bill_code=b.saleOrderCode COLLATE utf8mb4_0900_ai_ci AND a.delete_flag=0
+        WHERE b.saleOrderCode IS NOT NULL AND b.saleOrderCode&lt;&gt;'—' AND b.saleOrderCode&lt;&gt;''
+        UNION ALL
+        SELECT b.ibdId,62,g.order_id,g.order_code,g.create_by
+        FROM ibds b JOIN biz_giveaway_order_base g ON g.tenant_id=b.tenantId AND g.org_id=b.orgId
+        AND g.order_code=b.saleOrderCode COLLATE utf8mb4_0900_ai_ci AND g.delete_flag=0
+        WHERE b.saleOrderCode IS NOT NULL AND b.saleOrderCode&lt;&gt;'—' AND b.saleOrderCode&lt;&gt;''
+        ), line_candidates AS (
+        SELECT o.ibdId,o.orderType,o.orderId,p.id AS orderLineId,p.id AS legacyOrderLineId,'SPU' AS lineKind
+        FROM order_candidates o JOIN ibds b ON b.ibdId=o.ibdId
+        JOIN biz_domestic_order_product p ON o.orderType=12 AND p.order_id=o.orderId AND p.tenant_id=b.tenantId
+        JOIN biz_product_spu_snapshot s ON s.spu_snapshot_id=p.spu_snapshot_id AND s.tenant_id=b.tenantId AND
+        s.org_id=b.orgId AND s.pd_id=b.pdId
+        UNION ALL
+        SELECT o.ibdId,o.orderType,o.orderId,p.id,p.id,'SPU'
+        FROM order_candidates o JOIN ibds b ON b.ibdId=o.ibdId
+        JOIN biz_export_order_product p ON o.orderType=13 AND p.export_od_id=o.orderId AND p.tenant_id=b.tenantId
+        JOIN biz_product_spu_snapshot s ON s.spu_snapshot_id=p.spu_snapshot_id AND s.tenant_id=b.tenantId AND
+        s.org_id=b.orgId AND s.pd_id=b.pdId
+        UNION ALL
+        SELECT o.ibdId,o.orderType,o.orderId,p.id,k.id,'AFTER_SPU_WITH_SKU'
+        FROM order_candidates o JOIN ibds b ON b.ibdId=o.ibdId
+        JOIN biz_after_sales_order_product_spu p ON o.orderType=40 AND p.bill_id=o.orderId AND p.pd_id=b.pdId
+        AND p.tenant_id=b.tenantId AND p.org_id=b.orgId
+        JOIN biz_after_sales_order_product_sku k ON k.bill_id=o.orderId AND k.bill_product_spu_id=p.id
+        AND k.sku_pd_id=b.skuPdId AND k.tenant_id=b.tenantId AND k.org_id=b.orgId
+        JOIN biz_product_sku_snapshot sk ON sk.sku_snapshot_id=k.sku_snapshot_id AND sk.sku_pd_id=b.skuPdId
+        AND sk.tenant_id=b.tenantId AND sk.org_id=b.orgId
+        JOIN biz_product_spu_snapshot sp ON sp.spu_snapshot_id=sk.spu_snapshot_id AND sp.pd_id=b.pdId
+        AND sp.tenant_id=b.tenantId AND sp.org_id=b.orgId
+        UNION ALL
+        <!-- 原IBD同时证明SKU；赠品业务归属使用赠品单与赠品产品行，不改挂父销售。 -->
+        SELECT o.ibdId,o.orderType,o.orderId,p.id,p.id,'GIVEAWAY_PRODUCT'
+        FROM order_candidates o JOIN ibds b ON b.ibdId=o.ibdId
+        JOIN biz_giveaway_order_product p ON o.orderType=62 AND p.order_id=o.orderId
+        AND p.tenant_id=b.tenantId AND p.pd_id=b.pdId
+        )
+        SELECT b.ibdId,b.tenantId,b.orgId,b.pdId,b.skuPdId,b.warehouseId,b.positionId,b.saleOrderCode,
+        b.sourceQuantity,b.remainingQuantity,b.sourceBillType,b.sourceBillId,b.recordStatus,b.rushBackTime,b.effectiveAt,
+        o.orderType,o.orderId,o.orderCode,o.orderCreatorId,l.orderLineId,l.legacyOrderLineId,l.lineKind
+        FROM ibds b LEFT JOIN order_candidates o ON o.ibdId=b.ibdId
+        LEFT JOIN line_candidates l ON l.ibdId=o.ibdId AND l.orderType=o.orderType AND l.orderId=o.orderId
+        ORDER BY b.ibdId,o.orderType,o.orderId,l.orderLineId,l.legacyOrderLineId
+    </select>
+    <sql id="receiptCostColumns">
+        s.id,s.pd_id AS pdId,s.sku_pd_id AS skuPdId,s.warehouse_type AS warehouseType,
+        s.cost_scope_type AS costScopeType,s.related_order_type AS orderType,s.related_order_id AS orderId,
+        s.related_order_line_id AS orderLineId,s.cost_method AS costMethod,s.quantity,
+        s.inventory_cost_amount AS amount,s.wms_inventory_movement_id AS movementId,
+        s.wms_inventory_movement_detail_id AS movementDetailId,s.cost_fact_key AS factKey,
+        s.settlement_order_key AS settlementOrderKey,s.result_payload AS payload,s.version,
+        s.cost_result_version AS costResultVersion,s.settlement_type AS settlementType,s.status,
+        s.original_settlement_id AS originalSettlementId,
+        s.replay_batch_id AS replayBatchId,b.wms_migration_batch_id AS sourceMigrationBatchId
+    </sql>
+    <select id="receiptCosts" resultType="java.util.LinkedHashMap">
+        SELECT <include refid="receiptCostColumns"/>
+        FROM wms_inventory_cost_settlement s LEFT JOIN wms_migration_batch b ON b.id=s.replay_batch_id
+        WHERE s.tenant_id=#{request.tenantId} AND s.org_id=#{request.orgId} AND s.delete_flag=0 AND s.current_flag=1
+        AND s.wms_inventory_movement_detail_id IN
+        <foreach collection="movementIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY s.id
+    </select>
+    <select id="receiptSliceSources" resultType="java.util.LinkedHashMap">
+        SELECT <include refid="receiptCostColumns"/>
+        FROM wms_inventory_cost_settlement s LEFT JOIN wms_migration_batch b ON b.id=s.replay_batch_id
+        WHERE s.tenant_id=#{request.tenantId} AND s.org_id=#{request.orgId} AND s.delete_flag=0 AND s.current_flag=1
+        AND s.id IN
+        <foreach collection="settlementIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY s.id
+    </select>
+    <select id="receiptLayers" resultType="java.util.LinkedHashMap">
+        SELECT id,pd_id AS pdId,sku_pd_id AS skuPdId,warehouse_type AS warehouseType,cost_method AS costMethod,
+        source_key AS sourceKey,original_qty AS originalQuantity,original_amount AS originalAmount,
+        remaining_qty AS quantity,remaining_amount AS amount,version
+        FROM wms_inventory_cost_layer
+        WHERE tenant_id=#{request.tenantId} AND org_id=#{request.orgId} AND delete_flag=0 AND source_key IN
+        <foreach collection="movementIds" item="id" open="(" separator="," close=")">CONCAT('MIG-COST-',#{id})</foreach>
+        ORDER BY id
+    </select>
+</mapper>

@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.BizSaleReportStatisticMapper">
+
+    <select id="quoteInfo" resultType="com.huake.erp.business.vo.resp.BizSaleStatisticsPageVo">
+        select bsqs.prepared_by as create_by,
+        bsqs.prepared_name as createName,
+        bsqs.quotation_dept_id as deptId,
+        bsqs.quotation_dept_name as deptName,
+        COUNT(0) as quoteCount,
+        SUM(bsqs.base_currency_amount) as quoteAmount
+        from biz_sale_quotation_sheet bsqs
+        <where>
+            <!-- ${req.params.dataScope} -->
+            bsqs.sheet_status=3 and bsqs.prepared_by is not null and bsqs.quotation_dept_id is not null
+            <if test="req.userIds !=null and req.userIds.size()>0">
+                <foreach collection="req.userIds" item="userId" open="and bsqs.prepared_by in(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="req.creators !=null and req.creators.size()>0">
+                <foreach collection="req.creators" item="creater" open="and bsqs.prepared_by in(" close=")"
+                         separator=",">
+                    #{creater}
+                </foreach>
+            </if>
+            <if test="req.orgId != null">
+                AND bsqs.org_id = #{req.orgId}
+            </if>
+            <if test="req.startDate != null">
+                AND bsqs.sheet_time &gt;= #{req.startDate}
+            </if>
+            <if test="req.endDate != null">
+                AND bsqs.sheet_time &lt;= #{req.endDate}
+            </if>
+
+        </where>
+        group by bsqs.prepared_by, bsqs.quotation_dept_id
+    </select>
+
+    <select id="quoteInfoWithScope" resultType="com.huake.erp.business.vo.resp.BizSaleStatisticsPageVo">
+        select bsqs.prepared_by as create_by,
+        su.real_name as create_name,
+        bsqs.quotation_dept_id as deptId,
+        bsqs.quotation_dept_name as deptName,
+        COUNT(0) as quoteCount,
+        SUM(bsqs.base_currency_amount) as quoteAmount
+        from biz_sale_quotation_sheet bsqs
+        left join sys_user su on su.user_id = bsqs.prepared_by
+        <where>
+            bsqs.prepared_by is not null and bsqs.quotation_dept_id is not null
+            <if test="req.orgId != null">
+                AND bsqs.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND bsqs.submit_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND bsqs.submit_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+        </where>
+        group by bsqs.prepared_by, bsqs.quotation_dept_id
+    </select>
+
+
+    <select id="exportInfoWithScope" resultType="com.huake.erp.business.vo.resp.BizSaleStatisticsDataVo">
+        select beob.prepared_by as create_by,
+        su.real_name as create_name,
+        beob.dept_id,
+        beob.dept_name,
+        beob.submit_date,
+        beob.total_order_amount as orderAmount,
+        beob.currency_name
+        from biz_export_order_base beob
+        left join sys_user su on su.user_id = beob.prepared_by
+        <where>
+            beob.prepared_by is not null and beob.dept_id is not null
+            <if test="req.orgId != null">
+                AND beob.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND beob.submit_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND beob.submit_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+            and beob.document_status in (-2, -1, 2, 3, 4, 8)
+        </where>
+    </select>
+
+    <select id="domesticInfoWithScope" resultType="com.huake.erp.business.vo.resp.BizSaleStatisticsDataVo">
+        select bdob.prepared_by as createBy,
+        su.real_name as createName,
+        bdob.sale_department_id as deptId,
+        bdob.sale_department as deptName,
+        bdob.submit_date,
+        bdob.total_order_amount as orderAmount,
+        bdob.currency_type as currency_name
+        from biz_domestic_order_base bdob
+        left join sys_user su on su.user_id = bdob.prepared_by
+        <where>
+            bdob.prepared_by is not null and bdob.sale_department_id is not null
+            <if test="req.orgId != null">
+                AND bdob.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND bdob.submit_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND bdob.submit_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+            and bdob.order_status in (-2, -1, 2, 3, 4, 8)
+        </where>
+    </select>
+    <select id="exportCountByQuote" resultType="com.huake.erp.business.vo.resp.BizSaleStatisticsPageVo">
+        select beob.prepared_by as create_by,
+        su.real_name as create_name,
+        beob.dept_id,
+        beob.dept_name,
+        COUNT(0) as exportCount
+        from biz_export_order_base beob
+        left join sys_user su on su.user_id = beob.prepared_by
+        <where>
+            beob.source = 1 and beob.prepared_by is not null and beob.dept_id is not null
+            <if test="req.creators !=null and req.creators.size()>0">
+                <foreach collection="req.creators" item="creater" open="and beob.prepared_by in(" close=")"
+                         separator=",">
+                    #{creater}
+                </foreach>
+            </if>
+            <if test="req.orgId != null">
+                AND beob.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND beob.submit_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND beob.submit_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+            and beob.document_status in (-2, -1, 2, 3, 4, 8)
+        </where>
+        group by beob.prepared_by, beob.dept_id
+    </select>
+    <select id="domesticCountByQuote" resultType="com.huake.erp.business.vo.resp.BizSaleStatisticsPageVo">
+        select bdob.prepared_by as createBy,
+        su.real_name as createName,
+        bdob.sale_department_id as deptId,
+        bdob.sale_department as deptName,
+        COUNT(0) as domesticCount
+        from biz_domestic_order_base bdob
+        left join sys_user su on su.user_id = bdob.prepared_by
+        <where>
+            bdob.source=1
+            and bdob.prepared_by is not null
+            and bdob.sale_department_id is not null
+            <if test="req.creators !=null and req.creators.size()>0">
+                <foreach collection="req.creators" item="creater" open="and bdob.prepared_by  in(" close=")"
+                         separator=",">
+                    #{creater}
+                </foreach>
+            </if>
+            <if test="req.orgId != null">
+                AND bdob.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND bdob.submit_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND bdob.submit_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+            and bdob.order_status in (-2, -1, 2, 3, 4, 8)
+        </where>
+        group by bdob.prepared_by, bdob.sale_department_id
+    </select>
+    <select id="selectExportCustomerCount" resultType="com.huake.erp.business.vo.resp.BizCrmRespVo">
+        select distinct beob.prepared_by as create_by,
+        beob.dept_id,
+        beob.customer_id,
+        beob.customer_name
+        from biz_export_order_base beob
+        <where>
+            beob.document_status =3
+            and beob.prepared_by is not null
+            and beob.dept_id is not null
+            <if test="req.creators !=null and req.creators.size()>0">
+                <foreach collection="req.creators" item="creater" open="and beob.prepared_by in(" close=")"
+                         separator=",">
+                    #{creater}
+                </foreach>
+            </if>
+            <if test="req.orgId != null">
+                AND beob.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND beob.submit_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND beob.submit_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+        </where>
+        group by beob.prepared_by, beob.dept_id
+    </select>
+    <select id="selectDomesticCustomerCount" resultType="com.huake.erp.business.vo.resp.BizCrmRespVo">
+        select distinct bdob.prepared_by as createBy,
+        bdob.sale_department_id as deptId,
+        bdob.customer_id,
+        bdob.customer_name
+        from biz_domestic_order_base bdob
+        <where>
+            bdob.order_status =3
+            and bdob.prepared_by is not null
+            and bdob.sale_department_id is not null
+            <if test="req.creators !=null and req.creators.size()>0">
+                <foreach collection="req.creators" item="creater" open="and bdob.prepared_by  in(" close=")"
+                         separator=",">
+                    #{creater}
+                </foreach>
+            </if>
+            <if test="req.orgId != null">
+                AND bdob.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND bdob.submit_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND bdob.submit_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+        </where>
+        group by bdob.prepared_by, bdob.sale_department_id
+    </select>
+    <select id="selectPrivateCustomerCount" resultType="java.util.Map">
+        select us.user_id,
+        COUNT(0) count
+        from crm_charge_user us
+        left join
+        crm_customer_base base on base.customer_id = us.customer_id and base.delete_flag = 0 AND base.customer_status = 0 AND base.recycle_type= 0
+        where us.delete_flag = 0
+        <if test="userIds!=null and userIds.size()>0">
+            <foreach collection="userIds" item="userId" open="and us.user_id in(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        </if>
+        <if test="orgId!= null">
+            and base.org_id = #{orgId}
+        </if>
+        group by us.user_id
+    </select>
+
+    <select id="collectionClaimWithScope" resultType="com.huake.erp.business.vo.resp.BizSaleStatisticsCollectionClaimRespVo">
+        select fccr.claimant_id,
+        su.real_name claimant_name,
+        fccr.exchange_settlement_amount,
+        CASE fccr.source_order_type
+            WHEN 12 THEN bdob.sale_department_id
+            WHEN 13 THEN beob.dept_id
+            WHEN 40 THEN CASE baso.source_bill_type
+                WHEN 12 THEN bdob2.sale_department_id
+                WHEN 13 THEN beob2.dept_id
+            ELSE NULL END
+        ELSE NULL END AS dept_id,
+        CASE fccr.source_order_type
+            WHEN 12 THEN bdob.sale_department
+            WHEN 13 THEN beob.dept_name
+            WHEN 40 THEN CASE baso.source_bill_type
+                WHEN 12 THEN bdob2.sale_department
+                WHEN 13 THEN beob2.dept_name
+            ELSE NULL END
+        ELSE NULL END AS dept_name
+        from fms_collection_claim fcc
+        left join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+        LEFT JOIN biz_domestic_order_base bdob on fccr.related_order_id = bdob.order_id
+        LEFT JOIN biz_export_order_base beob on fccr.related_order_id = beob.id
+        LEFT JOIN biz_after_sales_order baso ON fccr.source_order_type = 40 AND fccr.related_order_id = baso.id
+        LEFT JOIN biz_domestic_order_base bdob2 ON baso.source_bill_type = 12 AND baso.source_bill_id = bdob2.order_id
+        LEFT JOIN biz_export_order_base beob2 ON baso.source_bill_type = 13 AND baso.source_bill_id = beob2.id
+        left join sys_user su on su.user_id = fccr.claimant_id
+        <where>
+            fcc.order_type = 34
+            and fcc.order_status in (3, 7)
+            and fcc.delete_flag = 0
+            <if test="req.creators !=null and req.creators.size()>0">
+                <foreach collection="req.creators" item="creater" open="and fccr.claimant_id in(" close=")"
+                         separator=",">
+                    #{creater}
+                </foreach>
+            </if>
+            <if test="req.orgId != null">
+                AND fcc.org_id = #{req.orgId}
+            </if>
+            <if test="req.startTime != null">
+                AND fcc.order_date &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND fcc.order_date &lt;= #{req.endTime}
+            </if>
+            ${req.params.dataScope}
+        </where>
+    </select>
+</mapper>
+

@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoDocumentCategoryMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoDocumentCategory">
+        <id column="category_id" property="categoryId"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="category_cn_name" property="categoryCnName"/>
+        <result column="category_en_name" property="categoryEnName"/>
+        <result column="parent_id" property="parentId"/>
+        <result column="sort" property="sort"/>
+        <result column="is_init" property="init"/>
+        <result column="remarks" property="remarks"/>
+        <result column="org_id" property="orgId"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.co.vo.resp.CoDocumentCategoryPageVo" extends="BaseResultMap">
+        <result column="create_name" property="createName"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        delete_flag
+        ,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id, is_init,
+        category_id, category_cn_name, category_en_name, parent_id, remarks, org_id, sort
+    </sql>
+    <select id="page" resultMap="PageResultMap">
+        select
+        category.*, us.real_name as create_name
+        from co_document_category category
+        left join sys_user us on category.create_by = us.user_id
+        <where>
+            <if test="selVo.orgId != null">
+                and category.org_id = #{selVo.orgId}
+            </if>
+            <if test="selVo.createBy != null">
+                and category.create_by = #{selVo.createBy}
+            </if>
+            <if test="selVo.categoryId != null">
+                and category.parent_id = #{selVo.categoryId}
+            </if>
+            <if test="selVo.init != null">
+                and is_init = #{selVo.init}
+            </if>
+            and category.delete_flag = 0
+        </where>
+        order by category.sort
+    </select>
+
+    <select id="selectMaxHierarchy" resultType="java.lang.Integer">
+        SELECT T0.lvl
+        FROM (SELECT @r AS _category_id,
+                     (SELECT @r := parent_id
+              FROM
+                  co_document_category
+              WHERE
+                  category_id = _category_id) AS parent_id1, @l := @l + 1 AS lvl
+        FROM
+            (SELECT @r := #{categoryId}, @l := 0) vars, co_document_category h
+        WHERE
+            @r <![CDATA[ <> ]]> 0
+            ) T0
+            JOIN co_document_category T1
+        ON T0._category_id = T1.category_id
+        ORDER BY lvl desc
+            limit 1
+    </select>
+
+    <select id="selectMaxSubordinate" resultType="java.lang.Integer">
+        SELECT lvl
+        FROM (SELECT @ids AS _category_ids,
+                     (SELECT @ids := GROUP_CONCAT(category_id)
+              FROM
+                  co_document_category
+              WHERE
+                  FIND_IN_SET(parent_id
+                  , @ids)) AS cids, @l := @l + 1 AS lvl
+        FROM
+            co_document_category, (SELECT @ids := #{categoryId}, @l := 0) b
+        WHERE
+            @ids IS NOT NULL
+            ) id
+            , co_document_category d
+        WHERE
+            FIND_IN_SET(d.category_id
+            , id._category_ids)
+        ORDER BY
+            lvl desc
+            limit 1
+    </select>
+
+    <select id="selectChildCategory" resultMap="BaseResultMap">
+        with recursive region_temp as (
+        select
+        *
+        from co_document_category
+        where category_id in
+        <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">
+            #{categoryId}
+        </foreach>
+        and delete_flag = 0
+        union all
+        select
+        t.*
+        from co_document_category t
+        inner join region_temp on region_temp.category_id = t.parent_id and t.delete_flag = 0)
+        select *
+        from region_temp
+    </select>
+    <select id="selectByPrimaryKey" resultMap="PageResultMap">
+        select
+        category.*, us.real_name as create_name
+        from co_document_category category
+        left join sys_user us on category.create_by = us.user_id and us.delete_flag = 0
+        <where>
+            <if test="categoryId != null">
+                and category.category_id = #{categoryId}
+            </if>
+        </where>
+    </select>
+    <select id="getMaxSortByParentId" resultType="java.lang.Integer">
+        select
+        max(sort)
+        from co_document_category
+        <where>
+            org_id = #{orgId}
+            and parent_id = #{parentId}
+        </where>
+    </select>
+    <select id="selectByOrgIdList" resultMap="BaseResultMap">
+        select category_id,
+        category_cn_name,
+        category_en_name,
+        parent_id,
+        sort,
+        is_init,
+        delete_flag,
+        remarks,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id,
+        org_id from co_document_category
+        <where>
+            <if test="orgIds != null and orgIds.size() > 0">
+                and org_id in
+                <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">
+                    #{orgId}
+                </foreach>
+            </if>
+            and delete_flag = 0;
+        </where>
+    </select>
+
+</mapper>

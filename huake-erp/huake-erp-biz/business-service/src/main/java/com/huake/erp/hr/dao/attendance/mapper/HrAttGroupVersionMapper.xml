@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttGroupVersionMapper">
+    <resultMap id="version_view" type="com.huake.erp.hr.entity.attendance.HrAttGroupVersion" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="rest_day_start_time" property="restDayStartTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalTimeTypeHandler"/>
+    </resultMap>
+    <sql id="version_columns">v.id, v.group_id, v.group_version_no, v.effective_business_date, v.cancel_flag, v.leader_user_id, v.att_type, v.field_punch_flag, v.field_approval_flag, v.field_remark_flag, v.field_photo_flag, v.out_punch_mode, v.out_early_minutes, v.travel_punch_mode, v.leave_punch_mode, v.patch_allow_flag, v.patch_type, v.patch_limit_days, v.patch_times_per_month, v.entry_on_exempt_flag, v.dimission_off_exempt_flag, v.view_rule_flag, v.need_punch_scope_mode, v.no_punch_scope_mode, v.remark, v.timezone, v.auto_holiday_rest_flag, v.out_mid_shift_flag, v.out_early_absent_minutes, v.out_late_minutes, v.out_late_absent_minutes, v.travel_early_minutes, v.travel_early_absent_minutes, v.travel_late_minutes, v.travel_late_absent_minutes, v.leave_mid_shift_flag, v.leave_early_minutes, v.leave_early_absent_minutes, v.leave_late_minutes, v.leave_late_absent_minutes, v.rest_approval_flag, v.rest_day_start_time, v.rest_attendance_flag, v.patch_day_limit_flag, v.late_patch_limit_minutes, v.early_patch_limit_minutes, v.patch_times_limit_flag, v.entry_off_exempt_flag, v.dimission_on_exempt_flag, v.need_punch_count, v.no_punch_count, v.gps_punch_flag, v.wifi_punch_flag, v.punch_mode, v.quick_shift_version_id, v.delete_flag, v.create_by, v.create_time, v.update_by, v.update_time, v.org_id, v.tenant_id</sql>
+    <!-- 先按组和日期选唯一版本，再关联人员；同日按内容版本号取最后一次。 -->
+    <sql id="applicable">
+        v.cancel_flag = 0 AND v.effective_business_date &lt;= #{businessDate}
+        AND NOT EXISTS (SELECT 1 FROM hr_att_group_version later
+            WHERE later.org_id = v.org_id AND later.group_id = v.group_id
+              AND later.delete_flag = 0 AND later.cancel_flag = 0 AND later.effective_business_date &lt;= #{businessDate}
+              AND (later.effective_business_date &gt; v.effective_business_date
+               OR (later.effective_business_date = v.effective_business_date AND later.group_version_no &gt; v.group_version_no)))
+    </sql>
+    <!-- 当前生效版本中标记为无需打卡（scope_usage = 2）的成员；使用员工别名 e，供统计与确认名单按当前身份排除。 -->
+    <sql id="no_punch_member">
+        EXISTS (SELECT 1 FROM hr_att_group_scope_item si
+            JOIN hr_att_group_version nv ON nv.id = si.group_version_id AND nv.org_id = si.org_id
+                AND nv.delete_flag = 0 AND nv.cancel_flag = 0
+                AND nv.effective_business_date &lt;= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00'))
+                AND NOT EXISTS (SELECT 1 FROM hr_att_group_version later
+                    WHERE later.org_id = nv.org_id AND later.group_id = nv.group_id
+                      AND later.delete_flag = 0 AND later.cancel_flag = 0
+                      AND later.effective_business_date &lt;= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00'))
+                      AND (later.effective_business_date &gt; nv.effective_business_date
+                       OR (later.effective_business_date = nv.effective_business_date
+                           AND later.group_version_no &gt; nv.group_version_no)))
+            JOIN hr_att_group ng ON ng.id = nv.group_id AND ng.org_id = nv.org_id AND ng.delete_flag = 0
+            WHERE si.user_id = e.user_id AND si.org_id = e.org_id AND si.scope_usage = 2)
+    </sql>
+    <select id="selectApplicableForOrg" resultMap="version_view">
+        SELECT <include refid="version_columns"/> FROM hr_att_group_version v
+        JOIN hr_att_group g ON g.id = v.group_id AND g.org_id = v.org_id AND g.delete_flag = 0
+        WHERE v.org_id = #{orgId} AND v.delete_flag = 0 AND <include refid="applicable"/>
+    </select>
+
+    <select id="selectApplicable" resultMap="version_view">
+        SELECT <include refid="version_columns"/> FROM hr_att_group_version v
+        JOIN hr_att_group g ON g.id = v.group_id AND g.org_id = v.org_id AND g.delete_flag = 0
+        WHERE v.org_id = #{orgId} AND v.delete_flag = 0 AND <include refid="applicable"/> AND v.group_id IN
+        <foreach collection="groupIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectLatestForOrg" resultMap="version_view">
+        SELECT <include refid="version_columns"/> FROM hr_att_group_version v
+        JOIN hr_att_group g ON g.id = v.group_id AND g.org_id = v.org_id AND g.delete_flag = 0
+        WHERE v.org_id = #{orgId} AND v.delete_flag = 0 AND v.cancel_flag = 0 AND NOT EXISTS (SELECT 1 FROM hr_att_group_version later
+            WHERE later.org_id = v.org_id AND later.group_id = v.group_id AND later.delete_flag = 0
+              AND later.cancel_flag = 0 AND (later.effective_business_date &gt; v.effective_business_date
+               OR (later.effective_business_date = v.effective_business_date AND later.group_version_no &gt; v.group_version_no)))
+    </select>
+
+    <!-- 已计算结果按冻结ID读取，历史申请补建可能引用晚于业务日生效的版本，不重新按日期选版。 -->
+    <select id="selectIdentity" resultMap="version_view">
+        SELECT <include refid="version_columns"/> FROM hr_att_group_version v
+
+        WHERE v.org_id = #{orgId} AND v.delete_flag = 0 AND v.id = #{id}
+        <if test="locked">FOR SHARE</if>
+    </select>
+
+    <select id="selectIdentities" resultMap="version_view">
+        SELECT <include refid="version_columns"/>, leader.real_name AS leader_name
+        FROM hr_att_group_version v
+        LEFT JOIN sys_user leader ON leader.user_id = v.leader_user_id AND leader.org_id = v.org_id
+            AND leader.delete_flag = 0
+
+        WHERE v.org_id = #{orgId} AND v.delete_flag = 0 AND v.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectByEffectiveDate" resultMap="version_view">
+        SELECT <include refid="version_columns"/> FROM hr_att_group_version v
+
+        WHERE v.org_id = #{orgId} AND v.delete_flag = 0 AND v.cancel_flag = 0 AND v.effective_business_date = #{businessDate} AND v.group_id IN
+        <foreach collection="groupIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="lockOrganization" resultType="java.lang.Long">
+        SELECT org_id FROM sys_organization WHERE org_id = #{orgId} AND delete_flag = 0 FOR UPDATE
+    </select>
+
+    <select id="lockGroups" resultType="com.huake.erp.hr.entity.attendance.HrAttGroup">
+        SELECT id, version_no FROM hr_att_group WHERE org_id = #{orgId} AND delete_flag = 0
+        ORDER BY id FOR UPDATE
+    </select>
+    <select id="selectMaxVersionNoByGroups" resultMap="version_view">
+        SELECT group_id, MAX(group_version_no) AS group_version_no FROM hr_att_group_version
+        WHERE org_id = #{orgId} AND group_id IN
+        <foreach collection="groupIds" item="id" open="(" separator="," close=")">#{id}</foreach> GROUP BY group_id
+    </select>
+
+    <select id="selectApplicableForUser" resultMap="version_view">
+        SELECT v.id, v.group_id, v.group_version_no, v.effective_business_date, v.org_id, v.tenant_id,
+               MAX(si.scope_usage) AS user_scope_usage
+        FROM hr_att_group_version v
+        JOIN hr_att_group g ON g.id = v.group_id AND g.org_id = v.org_id AND g.delete_flag = 0
+        JOIN hr_att_group_scope_item si ON si.group_version_id = v.id AND si.org_id = v.org_id AND si.user_id = #{userId}
+        JOIN hr_employee_file_base e ON e.org_id = si.org_id AND e.user_id = si.user_id
+        JOIN sys_user su ON su.user_id = e.user_id AND su.org_id = e.org_id
+            AND su.delete_flag = 0 AND su.user_status = 0
+        JOIN hr_employee_file_dept_post dp ON dp.employee_id = e.id AND dp.is_main = 1
+        JOIN sys_dept d ON d.dept_id = dp.dept_id AND d.delete_flag = 0 AND d.dept_status = 0
+        WHERE v.org_id = #{orgId} AND v.delete_flag = 0 AND <include refid="applicable"/>
+          AND <include refid="com.huake.erp.hr.dao.attendance.HrAttGroupScopeMapper.attendance_eligible"/>
+        GROUP BY v.id
+    </select>
+    <select id="selectApplicableIdentity" resultMap="version_view">
+        SELECT <include refid="version_columns"/> FROM hr_att_group_version v
+        WHERE v.org_id = #{orgId} AND v.id = #{id} AND v.delete_flag = 0 AND <include refid="applicable"/>
+    </select>
+</mapper>

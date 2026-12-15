@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInvWarningRuleProductRelMapper">
+
+    <!-- 基础结果映射 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsInvWarningRuleProductRel">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="ruleId" column="rule_id" jdbcType="BIGINT"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!-- 产品信息结果映射 -->
+    <resultMap id="ProductInfoResultMap" type="com.huake.erp.wms.vo.resp.WmsInvWarningRuleRespVo$ProductInfo">
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+        <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+        <result property="pdCnModel" column="pd_cn_model" jdbcType="VARCHAR"/>
+        <result property="specsCnName" column="specs_cn_name" jdbcType="VARCHAR"/>
+        <result property="pdType" column="pd_type" jdbcType="INTEGER"/>
+        <result property="meterUnitName" column="meter_unit_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <!-- 批量添加规则-产品关联 -->
+    <insert id="batchAddWarningProducts">
+        INSERT INTO wms_inv_warning_rule_product_rel (id, rule_id, pd_id, tenant_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id},#{item.ruleId}, #{item.pdId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <!-- 删除规则-产品关联 -->
+    <delete id="deleteWarningProduct">
+        DELETE FROM wms_inv_warning_rule_product_rel
+        WHERE rule_id = #{ruleId}
+        AND pd_id = #{pdId}
+    </delete>
+
+    <!-- 根据规则ID删除所有关联产品 -->
+    <delete id="deleteAllProductsByRuleId">
+        DELETE FROM wms_inv_warning_rule_product_rel
+        WHERE rule_id = #{ruleId}
+    </delete>
+
+    <!-- 根据规则ID查询关联产品ID列表 -->
+    <select id="queryProductIdsByRuleId" resultType="java.lang.Long">
+        SELECT pd_id
+        FROM wms_inv_warning_rule_product_rel
+        WHERE rule_id = #{ruleId}
+    </select>
+
+    <!-- 查询规则下的产品信息列表（关联产品表，分页） -->
+    <select id="queryProductsByRuleId" resultMap="ProductInfoResultMap">
+        SELECT
+            rel.pd_id,
+            spu.pd_code,
+            spu.pd_cn_name,
+            spu.pd_cn_model,
+            spu.specs_cn_name,
+            spu.pd_type,
+            detail.meter_unit_name
+        FROM
+            wms_inv_warning_rule_product_rel rel
+        INNER JOIN pd_info_spu spu ON rel.pd_id = spu.pd_id
+        INNER JOIN pd_info_detail detail ON rel.pd_id = detail.pd_id
+        WHERE
+            rel.rule_id = #{ruleId}
+            AND spu.delete_flag = 0
+        ORDER BY
+            spu.pd_code
+    </select>
+
+</mapper>

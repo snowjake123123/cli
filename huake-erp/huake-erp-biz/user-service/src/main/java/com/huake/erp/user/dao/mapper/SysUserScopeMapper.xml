@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysUserScopeMapper">
+
+
+    <!--查询指定用户在当前组织下作为分属主管的所有下属的userIds-->
+    <select id="getScopeAsChargeLeaderWithSub" resultType="java.lang.Long">
+        with recursive temp AS (SELECT user_id
+                                FROM sys_user
+                                WHERE org_id = #{orgId}
+                                  AND branch_leader = #{userId}
+                                UNION ALL
+                                SELECT su.user_id
+                                FROM sys_user su
+                                         JOIN temp c ON su.branch_leader = c.user_id
+                                    AND org_id = #{orgId})
+        SELECT DISTINCT su.user_id
+        FROM temp
+                 inner join sys_user su on su.user_id = temp.user_id and su.delete_flag = 0
+    </select>
+
+
+    <!--查询指定用户在当前组织下作为直属主管的所有下属的userIds-->
+    <select id="getScopeAsDirectionLeaderWithSub" resultType="java.lang.Long">
+        with recursive temp AS (SELECT user_id
+                                FROM sys_user
+                                WHERE org_id = #{orgId}
+                                  AND immediate_leader = #{userId}
+                                UNION ALL
+                                SELECT su.user_id
+                                FROM sys_user su
+                                         JOIN temp c ON su.immediate_leader = c.user_id
+                                    AND org_id = #{orgId})
+        SELECT DISTINCT su.user_id
+        FROM temp
+                 inner join sys_user su on su.user_id = temp.user_id and su.delete_flag = 0
+    </select>
+
+
+    <!--查询指定用户在当前组织下作为直属主管 + 分属主管的所有下属的userIds-->
+    <sql id="getScopeAsLeaderWithSubSql">
+        with recursive temp AS (SELECT user_id
+                                FROM sys_user
+                                WHERE org_id = #{orgId}
+                                  AND (immediate_leader = #{userId} OR branch_leader = #{userId})
+                                UNION ALL
+                                SELECT su.user_id
+                                FROM sys_user su
+                                         JOIN temp c
+                                              ON (su.immediate_leader = c.user_id OR su.branch_leader = c.user_id)
+                                                  AND org_id = #{orgId})
+        SELECT DISTINCT su.user_id
+        FROM temp
+                 inner join sys_user su on su.user_id = temp.user_id and su.delete_flag = 0
+    </sql>
+    <select id="getScopeAsLeaderWithSub" resultType="java.lang.Long">
+        <include refid="getScopeAsLeaderWithSubSql"/>
+    </select>
+
+    <!--询指定用户在当前组织下作为部门主管（部门负责人）的所有下属的userIds 不包括下属部门-->
+    <select id="getScopeAsDeptLeader" resultType="java.lang.Long">
+        select DISTINCT su.user_id
+        from sys_user su
+                 left join sys_user_dept sud on su.user_id = sud.user_id
+        where su.delete_flag = 0
+          and sud.dept_id in
+              (select dept_id from sys_dept where dept_leader = #{userId} and org_id = #{orgId} and delete_flag = 0)
+    </select>
+
+
+    <!--查询指定用户在当前组织下作为部门主管（部门负责人）并且包含主管部门的子部门在内的所有下属的userIds-->
+    <sql id="getUserScopeAsDeptLeaderAndSubDeptSql">
+        with recursive region_temp as (select *
+                                       from sys_dept
+                                       where dept_leader = #{userId}
+                                         and org_id = #{orgId}
+                                         and delete_flag = 0
+                                       union all
+                                       select t.*
+                                       from sys_dept t
+                                                inner join region_temp t1 on t1.dept_id = t.parent_id and t.delete_flag = 0)
+        select DISTINCT su.user_id
+        from sys_user su
+                 left join sys_user_dept sud on su.user_id = sud.user_id
+                 left join sys_dept sd on sd.dept_id = sud.dept_id and sd.org_id = #{orgId}
+                 left join region_temp temp on temp.dept_id = sud.dept_id
+        where su.delete_flag = 0
+          and temp.delete_flag = 0
+    </sql>
+    <select id="getUserScopeAsDeptLeaderAndSubDept" resultType="java.lang.Long">
+        <include refid="getUserScopeAsDeptLeaderAndSubDeptSql"/>
+    </select>
+
+
+    <!--查询指定用户在当前组织下 所在部门以及下属部门的所有人员的userIds-->
+    <select id="getDeptAndSubDeptUserIds" resultType="java.lang.Long">
+        WITH recursive region_temp AS (SELECT sud.dept_id
+                                       FROM sys_user_dept sud
+                                                inner join sys_dept sd on sd.dept_id = sud.dept_id and sd.org_id = #{orgId}
+                                       WHERE user_id = #{userId}
+                                       UNION ALL
+                                       SELECT t.dept_id
+                                       FROM sys_dept t
+                                                JOIN region_temp t1 ON t1.dept_id = t.parent_id
+                                           AND t.delete_flag = 0 and t.org_id = #{orgId})
+        SELECT DISTINCT su.user_id
+        FROM sys_user su
+                 inner join sys_user_dept sud ON sud.user_id = su.user_id
+                 inner JOIN region_temp temp ON temp.dept_id = sud.dept_id
+                 inner JOIN sys_dept sd ON sd.dept_id = sud.dept_id and sd.delete_flag = 0 AND sd.org_id = #{orgId}
+        WHERE su.delete_flag = 0
+          and sd.org_id = #{orgId}
+    </select>
+
+    <!--查询指定用户在当前组织下 全部下属员工的userIds-->
+    <select id="getScopeAllWithSub" resultType="java.lang.Long">
+        select * from (<include refid="getUserScopeAsDeptLeaderAndSubDeptSql"/>) a
+        union all
+        select * from (<include refid="getScopeAsLeaderWithSubSql"/>) b
+    </select>
+
+
+    <!--查询用户列表-->
+    <select id="getUserScopeByCondition" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select
+        distinct u.user_id,u.user_no,u.user_code,
+        u.real_name,u.user_en_name
+        from sys_user u
+        inner join sys_user_dept sud on sud.user_id = u.user_id
+        inner join sys_dept d on d.dept_id = sud.dept_id and u.org_id = d.org_id
+        <where>
+            u.delete_flag = 0 AND u.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and u.real_name LIKE concat('%',#{condition.keyword},'%')
+            </if>
+            <choose>
+                <when test="condition.userId != null">
+                    AND u.user_id = #{condition.userId}
+                </when>
+                <otherwise>
+                    <if test="condition.userIds != null and condition.userIds.size() > 0">
+                        AND u.user_id in
+                        <foreach collection="condition.userIds" item="userId" open="(" separator="," close=")">
+                            #{userId}
+                        </foreach>
+                    </if>
+                    <if test="condition.deptIds != null and condition.deptIds.size() > 0">
+                        AND sud.dept_id IN
+                        <foreach collection="condition.deptIds" item="id" open="(" close=")" separator=",">
+                            #{id}
+                        </foreach>
+                    </if>
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+
+</mapper>

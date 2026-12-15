@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomResignationHandoverTaskMapper">
+
+    <sql id="handoverTaskColumns">
+        handover_task_id
+        , org_bind_id, handover_internal_user_id, handover_sys_user_id, handover_wecom_user_id,
+        handover_user_name, task_status, total_count,
+        success_count, fail_count, pending_count, retry_count, idempotency_key, start_time,
+        finish_time, last_error_code, last_error_message, delete_flag, tenant_id,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="selectByIdAndTenant"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverTask">
+        SELECT
+        <include refid="handoverTaskColumns"/>
+        FROM wecom_resignation_handover_task
+        WHERE handover_task_id = #{handoverTaskId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdForWorker"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverTask">
+        SELECT
+        <include refid="handoverTaskColumns"/>
+        FROM wecom_resignation_handover_task
+        WHERE handover_task_id = #{handoverTaskId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectPageByOrgBind"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverTask">
+        SELECT
+        <include refid="handoverTaskColumns"/>
+        FROM wecom_resignation_handover_task
+        WHERE org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY create_time DESC, handover_task_id DESC
+    </select>
+
+    <select id="selectByIdempotencyKey"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverTask">
+        SELECT
+        <include refid="handoverTaskColumns"/>
+        FROM wecom_resignation_handover_task
+        WHERE tenant_id = #{tenantId}
+          AND idempotency_key = #{idempotencyKey}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <insert id="insertTask">
+        INSERT INTO wecom_resignation_handover_task
+        (handover_task_id, org_bind_id, handover_internal_user_id, handover_sys_user_id, handover_wecom_user_id,
+         handover_user_name, task_status, total_count,
+         success_count, fail_count, pending_count, retry_count, idempotency_key, start_time,
+         finish_time, last_error_code, last_error_message, delete_flag, tenant_id,
+         create_by, create_time, update_by, update_time)
+        VALUES (#{task.handoverTaskId}, #{task.orgBindId}, #{task.handoverInternalUserId},
+                #{task.handoverSysUserId},
+                #{task.handoverWecomUserId}, #{task.handoverUserName},
+                #{task.taskStatus}, #{task.totalCount},
+                #{task.successCount}, #{task.failCount}, #{task.pendingCount}, #{task.retryCount},
+                #{task.idempotencyKey}, #{task.startTime}, #{task.finishTime}, #{task.lastErrorCode},
+                #{task.lastErrorMessage}, #{task.deleteFlag}, #{task.tenantId}, #{task.createBy},
+                #{task.createTime}, #{task.updateBy}, #{task.updateTime})
+    </insert>
+
+    <update id="markRunning">
+        UPDATE wecom_resignation_handover_task
+        SET task_status        = #{runningStatus},
+            start_time         = COALESCE(start_time, #{startTime}),
+            finish_time        = NULL,
+            last_error_code    = NULL,
+            last_error_message = NULL,
+            update_by          = #{updateBy},
+            update_time        = #{startTime}
+        WHERE handover_task_id = #{handoverTaskId}
+          AND tenant_id = #{tenantId}
+          AND task_status = #{pendingStatus}
+          AND delete_flag = 0
+    </update>
+
+    <update id="updateTask">
+        UPDATE wecom_resignation_handover_task
+        SET task_status        = #{task.taskStatus},
+            total_count        = #{task.totalCount},
+            success_count      = #{task.successCount},
+            fail_count         = #{task.failCount},
+            pending_count      = #{task.pendingCount},
+            retry_count        = #{task.retryCount},
+            start_time         = #{task.startTime},
+            finish_time        = #{task.finishTime},
+            last_error_code    = #{task.lastErrorCode},
+            last_error_message = #{task.lastErrorMessage},
+            update_by          = #{task.updateBy},
+            update_time        = #{task.updateTime}
+        WHERE handover_task_id = #{task.handoverTaskId}
+          AND tenant_id = #{task.tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <select id="selectRecoverableTasks"
+            resultType="com.huake.erp.wecom.entity.WecomResignationHandoverTask">
+        SELECT
+        <include refid="handoverTaskColumns"/>
+        FROM wecom_resignation_handover_task
+        WHERE task_status IN (0, 1)
+          AND delete_flag = 0
+        ORDER BY create_time
+    </select>
+
+</mapper>

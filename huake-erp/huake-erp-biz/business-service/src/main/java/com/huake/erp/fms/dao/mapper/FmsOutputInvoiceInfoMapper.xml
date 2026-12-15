@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsOutputInvoiceInfoMapper">
+
+    <delete id="physicalDelInvoiceInfos">
+        DELETE FROM fms_output_invoice_info
+               WHERE id in
+        <foreach collection="delIds" item="id" index="index" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+    <select id="countValidReferenceByInvoiceNums" resultType="int">
+        SELECT
+        COUNT( 1 )
+        FROM
+        fms_output_invoice_info info
+        LEFT JOIN fms_invoice_stub stub ON stub.invoice_num = info.invoice_num AND info.org_id = stub.org_id
+        LEFT JOIN fms_invoice_stub_write_off_detail wo ON wo.source_invoice_id = info.invoice_id AND
+        stub.invoice_stub_id = wo.invoice_stub_id AND info.source_order_id = wo.source_order_id
+        WHERE
+        info.org_id = #{orgId}
+        AND info.invoice_num IN
+        <foreach collection="invoiceNums" item="invoiceNum" index="index" open="(" close=")" separator=",">
+            #{invoiceNum}
+        </foreach>
+        AND (wo.`status` = 1 OR wo.write_off_detail_id is NULL)
+    </select>
+
+    <!-- 查询所有销项发票信息（跨租户，不过滤tenant_id） -->
+    <select id="getInvoiceInfoNoTenant" resultType="com.huake.erp.fms.entity.FmsOutputInvoiceInfo">
+        SELECT *
+        FROM fms_output_invoice_info
+        WHERE invoice_num IS NOT NULL
+          AND invoice_num != ''
+    </select>
+</mapper>

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.inq.InqSupplierPickMapper">
+
+    <!-- 按同一产品汇总报价供货商，报价历史只查一遍。 -->
+    <sql id="supplierProductJoins">
+        <if test="reqVo.pdId != null">
+            LEFT JOIN (
+                SELECT DISTINCT sku.supplier_id
+                FROM pd_info_sku sku
+                WHERE sku.pd_id = #{reqVo.pdId}
+                  AND sku.supplier_id IS NOT NULL
+            ) product_supplier ON product_supplier.supplier_id = bsab.supplier_id
+            LEFT JOIN (
+                SELECT DISTINCT q.supplier_id
+                FROM biz_inq_pur_inquiry_product_quotation q
+                LEFT JOIN pd_info_sku q_sku ON q_sku.sku_pd_id = q.sku_pd_id
+                    AND q_sku.pd_id = #{reqVo.pdId}
+                LEFT JOIN biz_inq_sale_inquiry_product_spu q_spu ON q_spu.inquiry_product_id = q.pd_info_id
+                    AND q_spu.pd_id = #{reqVo.pdId}
+                LEFT JOIN biz_inq_pur_inquiry_product_spu_recommend rec ON rec.id = q.pd_info_id
+                LEFT JOIN biz_inq_sale_inquiry_product_spu rec_spu ON rec_spu.inquiry_product_id = rec.inquiry_product_id
+                    AND rec_spu.pd_id = #{reqVo.pdId}
+                WHERE q.is_quoted &lt;&gt; 2
+                  AND q.supplier_id IS NOT NULL
+                  AND (q_sku.sku_pd_id IS NOT NULL OR q_spu.inquiry_product_id IS NOT NULL
+                       OR rec_spu.inquiry_product_id IS NOT NULL)
+            ) history_supplier ON history_supplier.supplier_id = bsab.supplier_id
+        </if>
+    </sql>
+
+    <!-- 分组标记：1 关联供货商，2 相关供货商，3 权限范围内其他供货商。 -->
+    <sql id="supplierSegment">
+        <choose>
+            <when test="reqVo.pdId != null or (reqVo.pdCnName != null and reqVo.pdCnName != '')">
+                CASE
+                    <if test="reqVo.pdId != null">
+                        WHEN product_supplier.supplier_id IS NOT NULL THEN 1
+                        WHEN history_supplier.supplier_id IS NOT NULL THEN 2
+                    </if>
+                    <if test="reqVo.pdCnName != null and reqVo.pdCnName != ''">
+                        WHEN bsab.main_product IS NOT NULL AND EXISTS (
+                            SELECT 1
+                            FROM (
+                                SELECT 1 AS item_no
+                                UNION ALL SELECT 2
+                                UNION ALL SELECT 3
+                                UNION ALL SELECT 4
+                                UNION ALL SELECT 5
+                                UNION ALL SELECT 6
+                                UNION ALL SELECT 7
+                                UNION ALL SELECT 8
+                                UNION ALL SELECT 9
+                                UNION ALL SELECT 10
+                            ) product_item
+                            WHERE TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(bsab.main_product, ',', product_item.item_no), ',', -1)) &lt;&gt; ''
+                              AND REPLACE(#{reqVo.pdCnName}, ' ', '') LIKE CONCAT('%', REPLACE(TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(bsab.main_product, ',', product_item.item_no), ',', -1)), ' ', ''), '%')
+                        ) THEN 2
+                    </if>
+                    ELSE 3
+                END
+            </when>
+            <otherwise>3</otherwise>
+        </choose>
+    </sql>
+
+    <!-- 只验证是否有可见分管人，避免同一供货商因多个分管人产生重复记录。 -->
+    <sql id="supplierConditions">
+        WHERE bsab.org_id = #{reqVo.orgId}
+          AND bsab.delete_flag = 0
+          AND EXISTS (
+              SELECT 1
+              FROM bp_charge_user bcu
+              WHERE bcu.obj_id = bsab.supplier_id
+              ${reqVo.params.dataScope}
+          )
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bsab.supplier_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR bsab.supplier_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="relatedOnly">
+            AND <include refid="supplierSegment"/> IN (1, 2)
+        </if>
+    </sql>
+
+    <select id="pageSupplierPick" resultType="com.huake.erp.business.vo.resp.inq.SupplierPickVo">
+        <bind name="relatedOnly" value="reqVo.selType == 0 and (reqVo.keyword == null or reqVo.keyword == '')"/>
+        SELECT
+            bsab.supplier_id AS supplierId,
+            bsab.supplier_code AS supplierCode,
+            bsab.supplier_name AS supplierName,
+            bsab.supplier_short_name AS supplierShortName,
+            bsab.main_product AS mainProduct,
+            (SELECT GROUP_CONCAT(su2.real_name SEPARATOR ',')
+             FROM bp_charge_user cu2
+             LEFT JOIN sys_user su2 ON su2.user_id = cu2.user_id
+             WHERE cu2.obj_id = bsab.supplier_id) AS chargeUserName,
+            <include refid="supplierSegment"/> AS segment
+        FROM bp_supplier_archives_base bsab
+        <include refid="supplierProductJoins"/>
+        <include refid="supplierConditions"/>
+        ORDER BY segment ASC, bsab.supplier_id ASC
+    </select>
+
+    <select id="countSupplierPick" resultType="long">
+        <bind name="relatedOnly" value="reqVo.selType == 0 and (reqVo.keyword == null or reqVo.keyword == '')"/>
+        SELECT COUNT(*)
+        FROM bp_supplier_archives_base bsab
+        <if test="relatedOnly">
+            <include refid="supplierProductJoins"/>
+        </if>
+        <include refid="supplierConditions"/>
+    </select>
+</mapper>

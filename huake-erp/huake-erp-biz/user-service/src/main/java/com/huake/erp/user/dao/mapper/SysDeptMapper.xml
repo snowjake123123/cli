@@ -1,0 +1,710 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysDeptMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysDept">
+        <id property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="parentId" column="parent_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deptCode" column="dept_code" jdbcType="VARCHAR"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="deptName" column="dept_name" jdbcType="VARCHAR"/>
+        <result property="deptEnName" column="dept_en_name" jdbcType="VARCHAR"/>
+        <result property="deptOrder" column="dept_order" jdbcType="INTEGER"/>
+        <result property="deptLeader" column="dept_leader" jdbcType="BIGINT"/>
+        <result property="deptPhone" column="dept_phone" jdbcType="VARCHAR"/>
+        <result property="deptEmail" column="dept_email" jdbcType="VARCHAR"/>
+        <result property="deptStatus" column="dept_status" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+
+    <resultMap id="BaseResultMapVO" type="com.huake.erp.user.vo.resp.SysDeptVo">
+        <id property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="parentId" column="parent_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deptCode" column="dept_code" jdbcType="VARCHAR"/>
+        <result property="orgName" column="org_name" jdbcType="VARCHAR"/>
+        <result property="deptName" column="dept_name" jdbcType="VARCHAR"/>
+        <result property="deptOrder" column="dept_order" jdbcType="INTEGER"/>
+        <result property="deptLeader" column="dept_leader" jdbcType="BIGINT"/>
+        <result property="deptLeaderName" column="dept_leader_name" jdbcType="VARCHAR"/>
+        <result property="deptPhone" column="dept_phone" jdbcType="VARCHAR"/>
+        <result property="deptEmail" column="dept_email" jdbcType="VARCHAR"/>
+        <result property="deptStatus" column="dept_status" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_user_name" jdbcType="VARCHAR"/>
+        <result property="parentDeptName" column="parent_dept_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <resultMap id="treeMap" type="com.huake.erp.user.vo.resp.OrgTreeNode">
+        <id column="id" property="id"/>
+        <result column="parent_id" property="parentId"/>
+        <result column="title" property="title"/>
+        <result column="org_id" property="orgId"/>
+        <result column="dept_code" property="code"/>
+        <result column="type" property="type"/>
+        <result column="itemCount" property="itemCount"/>
+    </resultMap>
+
+    <resultMap id="UserDeptResultMap" type="com.huake.erp.user.vo.resp.SysUserDeptRespVo">
+        <result property="userId" column="user_id"/>
+        <collection property="depts" ofType="com.huake.erp.user.entity.SysDept" resultMap="BaseResultMap"/>
+    </resultMap>
+
+    <!--逻辑删除部门-->
+    <update id="updateDeptStatus">
+        update sys_dept set delete_flag = 1
+        <where>
+            <choose>
+                <when test="deptIds != null and deptIds.size > 0">
+                    dept_id in
+                    <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                        #{deptId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+    <!--部门列表-->
+    <select id="selectDeptList" resultMap="BaseResultMapVO">
+        select
+        d.dept_id,
+        d.dept_code,
+        d.parent_id,
+        d.org_id,
+        d.dept_code,
+        o.org_name,
+        d.dept_name,
+        d.dept_en_name,
+        d.dept_order,
+        d.dept_leader,
+        u2.real_name as dept_leader_name,
+        d.dept_phone,
+        d.dept_email,
+        d.delete_flag,
+        d.dept_status,
+        d.remarks,
+        d.create_by,
+        d.create_time,
+        CASE
+        when d.create_by = -1 THEN '系统内置'
+        when d.create_by = -2 THEN t.admin_name
+        ELSE u.real_name
+        END as create_user_name,
+        pd.dept_name as parent_dept_name
+        from sys_dept d
+        left join sys_dept pd on pd.dept_id = d.parent_id
+        left join sys_organization o on o.org_id = d.org_id
+        left join sys_user u on u.user_id = d.create_by
+        left join sys_user u2 on u2.user_id = d.dept_leader
+        left join sys_tenant t on t.tenant_id = d.tenant_id
+        where d.delete_flag = 0
+        <if test="dept.orgId != null">
+            AND d.org_id = #{dept.orgId}
+        </if>
+        <choose>
+            <when test="dept.parentDeptIdsContainsEmpty != null">
+                AND (pd.dept_id IS NULL
+                <if test="dept.parentDeptIds != null and dept.parentDeptIds.size() > 0">
+                    OR pd.dept_id IN
+                    <foreach collection="dept.parentDeptIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+                )
+            </when>
+            <otherwise>
+                <if test="dept.parentDeptIds != null and dept.parentDeptIds.size() > 0">
+                    AND pd.dept_id IN
+                    <foreach collection="dept.parentDeptIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+            </otherwise>
+        </choose>
+        <choose>
+            <when test="dept.deptLeadersContainsEmpty != null">
+                AND (d.dept_leader IS NULL
+                <if test="dept.deptLeaders != null and dept.deptLeaders.size() > 0">
+                    OR d.dept_leader IN
+                    <foreach collection="dept.deptLeaders" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+                )
+            </when>
+            <otherwise>
+                <if test="dept.deptLeaders != null and dept.deptLeaders.size() > 0">
+                    AND d.dept_leader IN
+                    <foreach collection="dept.deptLeaders" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+            </otherwise>
+        </choose>
+        <if test="dept.parentId != null">
+            AND (d.parent_id = #{dept.parentId})
+        </if>
+        <if test="dept.deptStatusList != null and dept.deptStatusList.size() > 0">
+            AND d.dept_status in
+            <foreach collection="dept.deptStatusList" item="deptStatus" open="(" separator="," close=")">
+                #{deptStatus}
+            </foreach>
+        </if>
+        <if test="dept.keyword != null and dept.keyword != ''">
+            AND (d.dept_name like concat('%', #{dept.keyword}, '%') or
+            u2.real_name like concat('%', #{dept.keyword}, '%') or
+            d.dept_code like concat('%', #{dept.keyword}, '%') or
+            pd.dept_name like concat('%', #{dept.keyword}, '%')
+            )
+        </if>
+        order by d.parent_id, d.dept_order
+    </select>
+
+
+    <!--部门树-->
+    <select id="deptTree" resultMap="treeMap">
+        select dept_id as id, parent_id, dept_name as title, org_id, dept_code
+        from sys_dept
+        where delete_flag = 0
+          and dept_status = 0
+        <if test="orgId != null">
+          and org_id = #{orgId}
+        </if>
+        order by parent_id, dept_order
+    </select>
+
+    <!--查询部门下人数（包含子部门）-->
+    <select id="selectDeptUserCount" resultMap="treeMap">
+        select d.dept_id as id, d.dept_code, d.parent_id, d.dept_name as title, count(u.user_id) as itemCount
+        from sys_dept d
+                 left join sys_user_dept u on d.dept_id = u.dept_id
+        where d.delete_flag = 0
+        group by d.dept_id
+    </select>
+
+    <select id="getDeptById" resultMap="BaseResultMapVO">
+        select d.dept_id,
+               d.dept_code,
+               d.parent_id,
+               d.org_id,
+               d.dept_code,
+               o.org_name,
+               d.dept_name,
+               d.dept_en_name,
+               d.dept_order,
+               d.dept_leader,
+               u2.real_name as dept_leader_name,
+               d.dept_phone,
+               d.dept_email,
+               d.delete_flag,
+               d.dept_status,
+               d.remarks,
+               d.create_by,
+               d.create_time,
+               CASE
+                   when d.create_by = -1 THEN '系统内置'
+                   when d.create_by = -2 THEN t.admin_name
+                   ELSE u.real_name
+                   END      as create_user_name,
+               pd.dept_name as parent_dept_name
+        from sys_dept d
+                 left join sys_dept pd on pd.dept_id = d.parent_id
+                 left join sys_organization o on o.org_id = d.org_id
+                 left join sys_user u on u.user_id = d.create_by
+                 left join sys_user u2 on u2.user_id = d.dept_leader
+                 left join sys_tenant t on t.tenant_id = d.tenant_id
+        where d.delete_flag = 0
+          and d.dept_id = #{deptId}
+    </select>
+
+    <!--根据父级部门查询所属子部门信息-->
+    <select id="selectChildDeptByUserId" resultMap="BaseResultMap">
+        with recursive region_temp as (select *
+                                       from sys_dept
+                                       where dept_leader = #{userId}
+                                         and tenant_id = #{tenantId}
+                                         and org_id = #{orgId}
+                                         and delete_flag = 0
+                                       union all
+                                       select t.*
+                                       from sys_dept t
+                                                inner join region_temp t1 on t1.dept_id = t.parent_id and t.delete_flag = 0)
+        select *
+        from region_temp
+    </select>
+
+    <select id="getUserDeptByUserIds" resultMap="UserDeptResultMap">
+        select
+        us.user_id, sd.dept_name, sd.dept_id, sd.dept_code, sd.parent_id
+        from
+        sys_user us, sys_user_dept ud ,sys_dept sd
+        where
+        us.user_id = ud.user_id and ud.dept_id = sd.dept_id
+        and sd.org_id = #{orgId}
+        and us.user_id in
+        <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+        and us.delete_flag = 0 and sd.delete_flag = 0
+    </select>
+
+    <!--获取当前用户所属部门-->
+    <select id="getOwnerDept" resultMap="BaseResultMap">
+        SELECT dept.*
+        FROM sys_dept dept,
+        sys_user_dept ud
+        where dept.dept_id = ud.dept_id
+        and dept.org_id = #{orgId}
+        and ud.user_id = #{userId}
+        <if test="deptStatus != null">
+            and dept.dept_status = #{deptStatus}
+        </if>
+        and dept.delete_flag = 0
+    </select>
+
+    <!--获取当前用户所属部门-->
+    <select id="getOwnersDept" resultMap="BaseResultMap">
+        SELECT dept.*
+        FROM sys_dept dept,
+        sys_user_dept ud
+        where dept.dept_id = ud.dept_id
+        and dept.org_id = #{orgId}
+        and ud.user_id in
+        <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        <if test="deptStatus != null">
+            and dept.dept_status = #{deptStatus}
+        </if>
+        and dept.delete_flag = 0
+    </select>
+
+    <!--获取当前用户所属部门的所有人员id-->
+    <select id="getUserIdsOwnerDept" resultType="java.lang.Long">
+        select distinct sud.user_id
+        from sys_user su
+                 left join sys_user_dept sud on su.user_id = sud.user_id
+        where su.delete_flag = 0
+          and dept_id in (select t.dept_id
+                          from sys_dept sd
+                                   left join sys_user_dept t on t.dept_id = sd.dept_id
+                          where t.user_id = #{userId}
+                            and sd.org_id = #{orgId}
+                            and sd.delete_flag = 0)
+    </select>
+
+
+    <!--根据部门id集合获取父节点信息-->
+    <select id="selectParentDept" resultMap="BaseResultMap">
+        with recursive region_temp as (select *
+        from sys_dept
+        where dept_id in
+        <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+            #{deptId}
+        </foreach>
+        and delete_flag = 0
+        union all
+        select t.*
+        from sys_dept t
+        inner join region_temp on region_temp.parent_id = t.dept_id and t.delete_flag = 0)
+        select *
+        from region_temp
+    </select>
+
+
+    <!--根据部门id集合获取子节点信息-->
+    <select id="selectChildDept" resultMap="BaseResultMap">
+        with recursive region_temp as (select *
+        from sys_dept
+        where dept_id in
+        <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+            #{deptId}
+        </foreach>
+        and delete_flag = 0
+        union all
+        select t.*
+        from sys_dept t
+        inner join region_temp on region_temp.dept_id = t.parent_id and t.delete_flag = 0)
+        select *
+        from region_temp
+    </select>
+
+    <select id="getMaxSort" resultType="java.lang.Integer">
+        select
+        max(dept_order)
+        from sys_dept
+        <where>
+            and org_id = #{orgId}
+            and parent_id = #{parentId}
+        </where>
+    </select>
+    <select id="getDeptListByIds" resultType="com.huake.erp.user.vo.resp.SysDeptListVo">
+        select d.dept_id,d.dept_name,d.dept_code,d.dept_en_name,d.dept_order,d.parent_id, d.dept_leader, d.dept_status
+        from sys_dept d
+        <where>
+            d.dept_id in
+            <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </where>
+    </select>
+    <select id="getOrgDeptListVo" resultType="com.huake.erp.user.vo.resp.SysDeptListVo">
+        select d.dept_id,d.dept_name,d.dept_code,d.dept_en_name,d.dept_order,d.parent_id
+        from sys_dept d
+        <where>
+            d.org_id = #{orgId} and d.delete_flag = 0 and d.dept_status = 0
+        </where>
+    </select>
+    <!-- app端邮件获取部门集合 -->
+    <select id="listAppAllDept" resultType="com.huake.erp.model.system.vo.resp.app.SysAppDeptRespVo">
+        SELECT sd.dept_id,
+               sd.dept_name,
+               sd.parent_id,
+               (SELECT count(1)
+                FROM sys_user_dept sud
+                         INNER JOIN sys_user su ON sud.user_id = su.user_id AND user_email is not null
+                WHERE sd.dept_id = sud.dept_id) AS childNum
+        FROM sys_dept sd
+        WHERE sd.delete_flag = 0
+          AND sd.dept_status = 0
+          AND sd.org_id = #{orgId}
+    </select>
+
+    <resultMap id="SysUserDeptDataVo" type="com.huake.erp.user.vo.resp.SysUserDeptDataVo">
+        <id property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="userNo" column="user_no" jdbcType="VARCHAR"/>
+        <result property="userCode" column="user_code" jdbcType="VARCHAR"/>
+        <result property="realName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="userEnName" column="user_en_name" jdbcType="VARCHAR"/>
+        <result property="userStatus" column="user_status" jdbcType="INTEGER"/>
+        <result property="deptStatus" column="dept_status" jdbcType="INTEGER"/>
+        <result property="postStatus" column="post_status" jdbcType="INTEGER"/>
+        <collection property="deptIds" ofType="java.lang.Long">
+            <result column="dept_id" jdbcType="BIGINT"/>
+        </collection>
+        <collection property="postIds" ofType="java.lang.Long">
+            <result column="post_id" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+    <select id="listUserByOrgId" resultMap="SysUserDeptDataVo">
+        SELECT u.user_id,
+               u.user_no,
+               u.user_code,
+               u.real_name,
+               u.user_en_name,
+               ud.dept_id,
+               up.post_id,
+               sd.dept_status,
+               sp.post_status,
+               u.user_status
+        FROM sys_user u
+                 INNER JOIN sys_user_dept ud ON u.user_id = ud.user_id
+                 INNER JOIN sys_user_post up ON u.user_id = up.user_id
+                 INNER JOIN sys_dept sd ON sd.dept_id = ud.dept_id
+                 INNER JOIN sys_post sp ON sp.post_id = up.post_id AND sp.org_id = #{orgId}
+        WHERE u.org_id = #{orgId}
+          and sd.org_id = #{orgId}
+          and u.delete_flag = 0
+    </select>
+
+    <select id="listUserByOrgIdForHr" resultMap="SysUserDeptDataVo">
+        SELECT u.user_id,
+               u.user_no,
+               u.user_code,
+               u.real_name,
+               u.user_en_name,
+               ud.dept_id,
+               up.post_id,
+               IFNULL(ud.dept_id, 1) AS dept_id,
+               IFNULL(up.post_id, 1) AS post_id,
+               u.user_status
+        FROM sys_user u
+                 LEFT JOIN sys_user_dept ud ON u.user_id = ud.user_id
+                 LEFT JOIN sys_user_post up ON u.user_id = up.user_id
+                 LEFT JOIN sys_dept sd ON sd.dept_id = ud.dept_id AND sd.org_id = #{orgId}
+                 LEFT JOIN sys_post sp ON sp.post_id = up.post_id AND sp.org_id = #{orgId}
+        WHERE u.org_id = #{orgId}
+          and u.delete_flag = 0
+    </select>
+
+    <resultMap id="SysPostDeptDataVo" type="com.huake.erp.user.vo.resp.SysPostDeptDataVo">
+        <id property="postId" column="post_id" jdbcType="BIGINT"/>
+        <result property="postCode" column="post_code" jdbcType="VARCHAR"/>
+        <result property="postName" column="post_name" jdbcType="VARCHAR"/>
+        <result property="postEnName" column="post_en_name" jdbcType="VARCHAR"/>
+        <result property="postStatus" column="post_status" jdbcType="INTEGER"/>
+        <collection property="deptIds" ofType="java.lang.Long">
+            <result column="dept_id"/>
+        </collection>
+    </resultMap>
+
+    <select id="listPostByOrgId" resultMap="SysPostDeptDataVo">
+        SELECT p.post_id,
+               p.post_code,
+               p.post_name,
+               p.post_en_name,
+               p.post_status,
+               pd.dept_id
+        FROM sys_post p
+                 LEFT JOIN sys_post_dept pd ON p.post_id = pd.post_id
+        WHERE p.org_id = #{orgId}
+          and p.delete_flag = 0
+    </select>
+
+    <select id="deletedListPostByOrgId" resultMap="SysPostDeptDataVo">
+        SELECT p.post_id,
+               p.post_code,
+               p.post_name,
+               p.post_en_name,
+               p.post_status,
+               pd.dept_id
+        FROM sys_post p
+                 LEFT JOIN sys_post_dept pd ON p.post_id = pd.post_id
+        WHERE p.org_id = #{orgId}
+          and p.delete_flag = 1
+    </select>
+
+    <select id="getDeptLeaderPostByDeptIdsIgnoreOrgId" resultType="com.huake.erp.user.vo.resp.SysUserDeptPostRespVo">
+        SELECT
+            dept.dept_name,
+            dept.dept_id,
+            post.post_name,
+            post.post_id,
+            us.user_id,
+            us.real_name as userName
+        FROM
+            sys_dept dept,
+            sys_post_dept pd,
+            sys_post post,
+            sys_user_post upost,
+            sys_user us
+        <where>
+            dept.dept_id IN
+            <foreach collection="deptIdList" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+            AND dept.dept_id = pd.dept_id
+            AND post.post_id = pd.post_id
+            AND upost.user_id = dept.dept_leader
+            AND upost.post_id = pd.post_id
+            AND us.user_id = dept.dept_leader
+            AND dept.delete_flag = 0
+            and us.delete_flag = 0
+            and us.user_status = 0
+        </where>
+
+    </select>
+    <select id="getDeptLeaderByDeptIdsIgnoreOrgId" resultType="com.huake.erp.user.vo.resp.SysUserDeptPostRespVo">
+        SELECT
+            dept.dept_name,
+            dept.dept_id,
+            us.user_id,
+            us.real_name as userName
+        FROM
+            sys_dept dept,
+            sys_user us
+        <where>
+            dept.dept_leader = us.user_id
+            AND dept.dept_id IN
+            <foreach collection="deptIdList" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+            and dept.delete_flag = 0
+            and us.delete_flag = 0
+            and us.user_status = 0
+        </where>
+    </select>
+
+    <select id="getDeptAndUserByDeptIdsIgnoreOrgId" resultType="com.huake.erp.user.vo.resp.SysDeptUserRespVo">
+        SELECT
+            dept.dept_id,
+            us.user_id,
+            us.real_name AS userName
+        FROM
+            sys_dept dept,
+            sys_user_dept udept,
+            sys_user us
+        WHERE
+            dept.dept_id = udept.dept_id
+          AND udept.user_id = us.user_id
+          AND dept.dept_id IN
+          <foreach collection="deptIdList" item="deptId" open="(" separator="," close=")">
+              #{deptId}
+          </foreach>
+          AND dept.delete_flag = 0
+          AND dept.dept_status = 0
+          AND us.delete_flag = 0
+          and us.user_status = 0
+    </select>
+    <select id="getEnableDeptByDeptIds" resultMap="BaseResultMap">
+        SELECT
+            *
+        from sys_dept
+        <where>
+            dept_id IN
+            <foreach collection="deptIdList" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+            AND dept_status = 0
+            AND delete_flag = 0
+        </where>
+    </select>
+    <select id="getDeptHeadById" resultType="com.huake.erp.hr.entity.scheme.PerfSchemeExamCandidate">
+        SELECT DISTINCT
+               sd.dept_id   AS deptId,
+               sd.dept_name AS deptName,
+               su.user_id   AS userId,
+               su.real_name AS userName
+        FROM sys_dept sd
+                 INNER JOIN sys_user su ON su.user_id = sd.dept_leader AND su.user_status = 0
+        WHERE sd.dept_id IN
+        <foreach collection="deptIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <!--获取当前用户所属部门 下拉-->
+    <select id="getDeptNoTenantByOrgId" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT dept_id as id, dept_name as `value`
+        FROM sys_dept
+        where dept_status = 0
+          and delete_flag = 0
+          and org_id = #{orgId}
+    </select>
+
+    <select id="personFunnel" resultType="com.huake.erp.model.base.vo.UserIdName">
+        select distinct
+        d.dept_leader AS userId,
+        u2.real_name as realName
+        from sys_dept d
+        left join sys_dept pd on pd.dept_id = d.parent_id
+        left join sys_organization o on o.org_id = d.org_id
+        left join sys_user u on u.user_id = d.create_by
+        left join sys_user u2 on u2.user_id = d.dept_leader
+        left join sys_tenant t on t.tenant_id = d.tenant_id
+        where d.delete_flag = 0
+        <if test="dept.orgId != null">
+            AND d.org_id = #{dept.orgId}
+        </if>
+        <if test="dept.parentId != null">
+            AND (d.parent_id = #{dept.parentId})
+        </if>
+        <if test="dept.keyword != null and dept.keyword != ''">
+            AND (d.dept_name like concat('%', #{dept.keyword}, '%') or
+            u2.real_name like concat('%', #{dept.keyword}, '%') or
+            d.dept_code like concat('%', #{dept.keyword}, '%') or
+            pd.dept_name like concat('%', #{dept.keyword}, '%')
+            )
+        </if>
+    </select>
+
+    <select id="superiorDeptFunnel" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        select distinct
+        pd.dept_id AS deptId,
+        pd.dept_name as deptName
+        from sys_dept d
+        left join sys_dept pd on pd.dept_id = d.parent_id
+        left join sys_organization o on o.org_id = d.org_id
+        left join sys_user u on u.user_id = d.create_by
+        left join sys_user u2 on u2.user_id = d.dept_leader
+        left join sys_tenant t on t.tenant_id = d.tenant_id
+        where d.delete_flag = 0
+        <if test="dept.orgId != null">
+            AND d.org_id = #{dept.orgId}
+        </if>
+        <if test="dept.parentId != null">
+            AND (d.parent_id = #{dept.parentId})
+        </if>
+        <if test="dept.keyword != null and dept.keyword != ''">
+            AND (d.dept_name like concat('%', #{dept.keyword}, '%') or
+            u2.real_name like concat('%', #{dept.keyword}, '%') or
+            d.dept_code like concat('%', #{dept.keyword}, '%') or
+            pd.dept_name like concat('%', #{dept.keyword}, '%')
+            )
+        </if>
+    </select>
+
+    <select id="getAllChildrenDepts" resultType="com.huake.erp.model.base.vo.DownListVo">
+        with recursive region_temp as (select dept_id as id ,
+                                              dept_name as value,
+                                                CAST(LPAD(dept_id, 20, '0') AS CHAR(5000)) AS sort_path
+                                       from sys_dept
+                                       where delete_flag = 0
+                                         AND dept_status = 0
+                                        <if test="deptId != null">
+                                            and dept_id = #{deptId}
+                                        </if>
+                                        <if test="deptId == null">
+                                            AND parent_id = 0
+                                        </if>
+                                        <if test="orgId != null">
+                                            AND org_id = #{orgId}
+                                        </if>
+                                       union all
+                                       select t.dept_id as id, t.dept_name as value,
+                                        CONCAT(rt.sort_path, '.', LPAD(t.dept_id, 20, '0')) AS sort_path
+                                       from sys_dept t
+                                                inner join region_temp rt on rt.id = t.parent_id and t.delete_flag = 0 AND dept_status = 0
+                                        <if test="orgId != null">
+                                            AND org_id = #{orgId}
+                                        </if>
+                                       )
+        select id, value
+        from region_temp
+        ORDER BY sort_path;
+    </select>
+
+    <select id="getAllChildrenDeptIds" resultType="java.lang.Long">
+        with recursive cte AS (SELECT sd1.dept_id
+                               FROM sys_dept sd1
+                               WHERE sd1.delete_flag = 0
+                                 AND sd1.dept_id = #{deptId}
+                                 AND sd1.org_id = #{orgId}
+                               UNION ALL
+                               SELECT sd2.dept_id
+                               FROM sys_dept sd2
+                                        INNER JOIN cte ON sd2.parent_id = cte.dept_id
+                               WHERE sd2.delete_flag = 0
+                                 AND sd2.org_id = #{orgId})
+        SELECT dept_id
+        FROM cte
+    </select>
+
+    <select id="getDeptTreeByDeptIds" resultType="com.huake.erp.model.base.model.node.TreeNode">
+        select dept_id as id, parent_id, dept_name as title,dept_status as status, dept_leader as leader
+        from sys_dept
+        <where>
+            <if test="deptIds != null and deptIds.size() > 0">
+                and dept_id in
+                <foreach item="deptId" collection="deptIds" open="(" separator="," close=")">
+                    #{deptId}
+                </foreach>
+            </if>
+        </where>
+        order by parent_id, dept_order
+    </select>
+
+    <select id="selectDeletedDept" resultType="com.huake.erp.user.entity.SysDept">
+        select *
+        from sys_dept
+        where delete_flag = 1
+          AND org_id = #{orgId}
+    </select>
+</mapper>

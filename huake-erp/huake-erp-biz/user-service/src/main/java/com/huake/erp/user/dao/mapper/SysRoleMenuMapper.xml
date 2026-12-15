@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysRoleMenuMapper">
+
+    <insert id="batchInsertRoleMenu">
+        insert into sys_role_menu(role_id, menu_id, is_system_created_show) values
+        <foreach item="item" index="index" collection="roleMenus" separator=",">
+            (#{item.roleId},#{item.menuId}, IFNULL(#{item.isSystemCreatedShow}, DEFAULT(is_system_created_show)))
+        </foreach>
+    </insert>
+    <insert id="batchSaveRoleMenu">
+        insert into sys_role_menu(role_id, menu_id, is_system_created_show) values
+        <foreach item="item" index="index" collection="roleMenus" separator=",">
+            (#{item.roleId},#{item.menuId}, IFNULL(#{item.isSystemCreatedShow}, DEFAULT(is_system_created_show)))
+        </foreach>
+    </insert>
+    <!--删除-->
+    <delete id="deleteByRoleIds">
+        delete from sys_role_menu
+        <where>
+            <choose>
+                <when test="roleIds != null and roleIds.size > 0">
+                    role_id in
+                    <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+                        #{roleId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+
+    <!--查询角色对应的所有菜单id-->
+    <select id="getByRoleId" resultType="java.lang.Long">
+        select rm.menu_id
+        from sys_role_menu rm
+                 left join sys_menu m on m.menu_id = rm.menu_id
+        where rm.role_id = #{roleId}
+        order by m.parent_id, m.order_num
+    </select>
+
+    <!--查询角色对应的所有菜单id-->
+    <select id="getMenuIdsByRoleIds" resultType="java.lang.Long">
+        select DISTINCT rm.menu_id
+        from sys_role_menu rm
+        left join sys_menu m on m.menu_id = rm.menu_id
+        where rm.role_id in
+        <foreach collection="roleIdList" item="roleId" separator="," open="(" close=")">
+            #{roleId}
+        </foreach>
+        GROUP BY rm.menu_id
+    </select>
+    <select id="getMenusByPvId" resultType="java.lang.Long">
+        select DISTINCT menu_id
+        from sys_pv_menu
+        where pv_id = #{pvId}
+    </select>
+
+    <select id="existsPermission" resultType="java.lang.Boolean">
+        select count(*)
+        from sys_role_menu rmenu
+        inner join sys_menu menu on menu.menu_id = rmenu.menu_id
+        <where>
+            rmenu.tenant_id = #{tenantId} and menu.permission = #{permission}
+        </where>
+    </select>
+
+    <!--查询角色对应的所有菜单id-->
+    <select id="getUnSelectedSystemShowMenus" resultType="java.lang.Long">
+        select DISTINCT rm.menu_id
+        from sys_role_menu rm
+                 left join sys_menu m on m.menu_id = rm.menu_id
+        where rm.role_id = #{roleId} and menu_type = 1 and m.is_view_system_created_bill = 1 and rm.is_system_created_show = false
+    </select>
+
+</mapper>

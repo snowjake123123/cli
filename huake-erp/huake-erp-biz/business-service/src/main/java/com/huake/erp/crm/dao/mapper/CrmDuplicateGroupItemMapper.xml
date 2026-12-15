@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmDuplicateGroupItemMapper">
+
+    <!-- 根据冲突组ID查询客户ID列表 -->
+    <select id="selectCustomerIdsByGroupId" resultType="java.lang.Long">
+        SELECT customer_id
+        FROM crm_duplicate_group_item
+        WHERE group_id = #{groupId}
+    </select>
+
+    <!-- 根据多个冲突组ID批量查询明细 -->
+    <select id="selectItemsByGroupIds" resultType="com.huake.erp.crm.entity.CrmDuplicateGroupItem">
+        SELECT item_id, group_id, customer_id, ignore_tag
+        FROM crm_duplicate_group_item
+        WHERE group_id IN
+        <foreach collection="groupIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <!-- 批量插入明细 -->
+    <insert id="batchInsertItems">
+        INSERT INTO crm_duplicate_group_item (item_id, group_id, customer_id, ignore_tag)
+        VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{item.itemId}, #{item.groupId}, #{item.customerId}, #{item.ignoreTag})
+        </foreach>
+    </insert>
+
+    <!-- 唤醒：将指定组的已忽略(1)改为曾忽略(2) -->
+    <update id="wakeUpIgnoreTag">
+        UPDATE crm_duplicate_group_item
+        SET ignore_tag = 2
+        WHERE ignore_tag = 1
+          AND group_id IN
+        <foreach collection="groupIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <!-- 删除指定组下指定客户的明细 -->
+    <delete id="deleteByGroupIdAndCustomerIds">
+        DELETE FROM crm_duplicate_group_item
+        WHERE group_id = #{groupId}
+          AND customer_id IN
+        <foreach collection="customerIds" item="custId" open="(" separator="," close=")">
+            #{custId}
+        </foreach>
+    </delete>
+
+    <!-- 按组ID批量物理删除全部明细 -->
+    <delete id="deleteByGroupIds">
+        DELETE FROM crm_duplicate_group_item
+        WHERE group_id IN
+        <foreach collection="groupIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <!-- 分页查询冲突组内客户信息（带忽略标记，按联系时间倒序） -->
+    <select id="selectCustomerPageByGroupId" resultType="com.huake.erp.crm.vo.resp.CrmDuplicateGroupDetailRespVo$CustomerCard">
+        SELECT 
+            b.customer_id as customerId,
+            b.customer_name as customerName,
+            b.customer_code as customerCode,
+            b.contact_time as contactTime,
+            b.customer_status as customerStatus,
+            b.customer_type as customerType,
+            b.customer_type_name as customerTypeName,
+            b.customer_level as customerLevel,
+            b.business_type as businessType,
+            b.business_type_name as businessTypeName,
+            b.customer_source_name as customerSourceName,
+            b.trace_status_name as traceStatusName,
+            i.ignore_tag as ignoreTag
+        FROM crm_duplicate_group_item i
+        inner join crm_customer_base b ON i.customer_id = b.customer_id
+        WHERE i.group_id = #{groupId}
+          AND b.delete_flag = 0
+        ORDER BY IFNULL(b.contact_time, b.create_time) DESC
+    </select>
+</mapper>

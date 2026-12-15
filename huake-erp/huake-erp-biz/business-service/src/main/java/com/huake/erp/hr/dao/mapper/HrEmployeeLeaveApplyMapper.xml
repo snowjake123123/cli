@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeLeaveApplyMapper">
+
+    <update id="updateLeaveStatusById">
+        UPDATE hr_employee_leave_apply SET leave_status = #{leaveStatus}, update_time = now()
+        WHERE id = #{id} AND flow_status = #{flowStatus} AND leave_status = #{expectedLeaveStatus} AND delete_flag = 0
+    </update>
+
+    <sql id="baseListCondition">
+        lea.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND lea.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.dateType != null and reqVo.startDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND lea.leave_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </when>
+                <otherwise>
+                    AND lea.bill_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.dateType != null and reqVo.endDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND lea.leave_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </when>
+                <otherwise>
+                    AND lea.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (lea.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR lea.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.applicantIds != null and reqVo.applicantIds.size() > 0">
+            AND lea.create_by IN
+            <foreach collection="reqVo.applicantIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.employeeIds != null and reqVo.employeeIds.size() > 0">
+            AND lea.employee_id IN
+            <foreach collection="reqVo.employeeIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="lea.dept_id"/>
+            <property name="collection" value="reqVo.deptIds"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="lea.post_id"/>
+            <property name="collection" value="reqVo.postIds"/>
+        </include>
+        <if test="reqVo.flowStatus != null and reqVo.flowStatus.size() > 0">
+            AND lea.flow_status IN
+            <foreach collection="reqVo.flowStatus" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.leaveStatus != null and reqVo.leaveStatus.size() > 0">
+            AND lea.leave_status IN
+            <foreach collection="reqVo.leaveStatus" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.employeeTypes != null and reqVo.employeeTypes.size() > 0">
+            AND (lea.employee_type IN
+            <foreach collection="reqVo.employeeTypes" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+            <if test="reqVo.employeeTypes.contains(-99)">
+                or lea.employee_type is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.employeeStatus != null and reqVo.employeeStatus.size() > 0">
+            AND (lea.employee_status IN
+            <foreach collection="reqVo.employeeStatus" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+            <if test="reqVo.employeeStatus.contains(-99)">
+                or lea.employee_status is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.leaveReasons != null and reqVo.leaveReasons.size() > 0">
+            AND lea.leave_reason IN
+            <foreach collection="reqVo.leaveReasons" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <sql id="baseFunnelCondition">
+        lea.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND lea.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.dateType != null and reqVo.startDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND lea.leave_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </when>
+                <otherwise>
+                    AND lea.bill_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.dateType != null and reqVo.endDate != null">
+            <choose>
+                <when test="reqVo.dateType == 2">
+                    AND lea.leave_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </when>
+                <otherwise>
+                    AND lea.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (lea.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR lea.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.hr.entity.HrEmployeeLeaveApply">
+        SELECT lea.*
+        FROM hr_employee_leave_apply lea
+        <where>
+            <include refid="baseListCondition"/>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and !reqVo.sorts.isEmpty()">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'billDate'">
+                        lea.bill_date ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'leaveDate'">
+                        lea.leave_date ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY lea.bill_date DESC, lea.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="applicantFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT su.user_id AS id, su.real_name AS value
+        FROM hr_employee_leave_apply lea
+                 LEFT JOIN sys_user su ON su.user_id = lea.create_by
+        <where>
+            <include refid="baseFunnelCondition"/>
+            AND su.user_id IS NOT NULL
+            AND su.real_name IS NOT NULL
+            AND su.real_name != ''
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN su.user_id = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        su.user_id
+    </select>
+
+    <select id="employeeFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT lea.employee_id AS id, lea.employee_name AS value
+        FROM hr_employee_leave_apply lea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            AND lea.employee_id IS NOT NULL
+            AND lea.employee_name IS NOT NULL
+            AND lea.employee_name != ''
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND lea.employee_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN lea.employee_id = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        lea.employee_name
+    </select>
+
+    <select id="deptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT IFNULL(lea.dept_id, -99) AS id, lea.dept_name AS value
+        FROM hr_employee_leave_apply lea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND lea.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN lea.dept_name is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN lea.dept_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when lea.dept_name is null then 9999 else 10000 end,
+        lea.create_time DESC
+    </select>
+
+    <select id="postFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT IFNULL(lea.post_id, -99) AS id, lea.post_name AS value
+        FROM hr_employee_leave_apply lea
+        <where>
+            <include refid="baseFunnelCondition"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND lea.post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN lea.post_id is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN lea.post_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when lea.post_name is null then 9999 else 10000 end,
+        lea.create_time DESC
+    </select>
+
+    <select id="listNeedEffect" resultType="com.huake.erp.hr.entity.HrEmployeeLeaveApply">
+        SELECT *
+        FROM hr_employee_leave_apply
+        WHERE delete_flag = 0
+          AND leave_status = 1
+          AND flow_status IN (1, 6)
+          AND leave_date <![CDATA[ <= ]]> #{today}
+        ORDER BY id
+    </select>
+    <select id="getById" resultType="com.huake.erp.hr.entity.HrEmployeeLeaveApply">
+        SELECT *
+        FROM hr_employee_leave_apply
+        WHERE id = #{id}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_employee_leave_apply lea
+        <where>
+            lea.id = #{reqVo.orderId}
+            AND lea.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            AND lea.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTakeStockProductMapper">
+
+    <!-- 根据计划单id查询相关联盘点产品列表 -->
+    <select id="findPdsByPlanId" resultType="com.huake.erp.wms.vo.resp.WmsCheckProductPageRespVo">
+        SELECT wicp.id,
+               wicp.pd_id,
+               wicp.pd_code,
+               wicp.sku_pd_id,
+               wicp.sku_pd_code,
+               wicp.pd_cn_name,
+               CONCAT(ifnull(wicp.specs_cn_name, ''), if(sku.replenish_specs is null or trim(sku.replenish_specs) = '', '', concat('; ', sku.replenish_specs))) as specs_cn_name,
+               wicp.pd_cn_model,
+               wicp.meter_unit_name
+        FROM wms_inventory_check_product wicp
+                 left join pd_info_sku sku on sku.sku_pd_id = wicp.sku_pd_id and sku.pd_id = wicp.pd_id
+        WHERE wicp.plan_id = #{id}
+    </select>
+
+
+    <select id="selectListByIds" resultType="com.huake.erp.wms.entity.WmsInventoryCheckProduct">
+        SELECT *
+        FROM wms_inventory_check_product
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <update id="updateProduct">
+        UPDATE wms_inventory_check_product
+        <set>
+            <if test="actualVolume != null">
+                actual_volume = #{actualVolume},
+            </if>
+            <if test="profitVolume != null">
+                profit_volume = #{profitVolume},
+            </if>
+            <if test="shortagesVolume != null">
+                shortages_volume = #{shortagesVolume},
+            </if>
+            <if test="checkerName != null and checkerName !=''">
+                checker_name = #{checkerName},
+            </if>
+        </set>
+        WHERE id = #{id}
+    </update>
+</mapper>

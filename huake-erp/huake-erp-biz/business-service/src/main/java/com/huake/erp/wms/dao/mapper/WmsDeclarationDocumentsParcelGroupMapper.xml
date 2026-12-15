@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsDeclarationDocumentsParcelGroupMapper">
+
+    <resultMap id="ParcelResultMap" type="com.huake.erp.wms.vo.req.WmsDeclarationDocumentUpdateParcelGroup">
+        <result property="parcelGroupId" column="parcel_group_id" jdbcType="BIGINT"/>
+        <result property="documentId" column="document_id" jdbcType="BIGINT"/>
+        <result property="parcelGroupCode" column="parcel_group_code" jdbcType="VARCHAR"/>
+        <result property="parcelGroupCopyNum" column="parcel_group_copy_num" jdbcType="INTEGER"/>
+        <result property="parcelGroupUnitName" column="parcel_group_unit_name" jdbcType="VARCHAR"/>
+        <result property="length" column="length" jdbcType="VARCHAR"/>
+        <result property="width" column="width" jdbcType="VARCHAR"/>
+        <result property="height" column="height" jdbcType="DECIMAL"/>
+        <result property="volume" column="volume" jdbcType="VARCHAR"/>
+        <result property="netWeight" column="net_weight" jdbcType="DECIMAL"/>
+        <result property="grossWeight" column="gross_weight" jdbcType="DECIMAL"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+        <result property="isFactoryDirect" column="is_factory_direct" jdbcType="BOOLEAN"/>
+        <result property="productMergedStatus" column="product_merged_status" jdbcType="BOOLEAN"/>
+        <collection property="relations" ofType="com.huake.erp.wms.vo.req.WmsDeclarationDocumentUpdateParcelGroupRelation">
+            <id property="uniqueRandomValue" column="unique_random_value" jdbcType="VARCHAR"/>
+            <result property="documentProductId" column="document_product_id" jdbcType="DECIMAL"/>
+            <result property="packingNum" column="packing_num" jdbcType="DECIMAL"/>
+            <result property="pdCode" column="pd_code" jdbcType="DECIMAL"/>
+            <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+            <result property="initNum" column="init_num" jdbcType="DECIMAL"/>
+            <result property="pdNetWeight" column="pd_net_weight" jdbcType="DECIMAL"/>
+            <result property="customsCode" column="customs_code" jdbcType="VARCHAR"/>
+            <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+            <result property="packageCount" column="package_count" jdbcType="DECIMAL"/>
+            <result property="packageUnit" column="package_unit" jdbcType="VARCHAR"/>
+            <result property="totalPackingNum" column="total_packing_num" jdbcType="DECIMAL"/>
+            <result property="packageModes" column="package_modes" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+
+    <select id="findParcelGroupsByDocumentIds" resultMap="ParcelResultMap">
+        SELECT *
+        FROM (
+                 SELECT wpp.*,
+                        wddpgr.packing_num,
+                        UUID() AS unique_random_value,
+                        wddpgr.document_product_id,
+                        bpss.pd_code,
+                        wddpgr.pd_id,
+                        wddpgr.init_num,
+                        wddpgr.pd_net_weight,
+                        wddpgr.customs_code,
+                        bpss.pd_cn_name,
+                        bpps.package_count,
+                        bpps.package_unit,
+                        bpps.package_modes,
+                        wpp.parcel_group_copy_num * wddpgr.packing_num as total_packing_num
+                 FROM wms_declaration_documents_parcel_group wpp
+                          LEFT JOIN wms_declaration_documents_parcel_group_relation wddpgr
+                                    on wpp.parcel_group_id = wddpgr.parcel_group_id
+                            LEFT JOIN biz_product_spu_snapshot bpss on wddpgr.pd_id = bpss.pd_id
+                            LEFT JOIN wms_declaration_documents_product wdcp on wdcp.spu_snapshot_id = bpss.spu_snapshot_id
+                            LEFT JOIN biz_product_pack_snapshot bpps on wdcp.package_snapshot_id = bpps.pd_package_snapshot_id
+        WHERE wdcp.document_id in
+                    <foreach collection="documentIds" separator="," close=")" open="(" item="documentId">
+                        #{documentId}
+                    </foreach>
+                   AND wdcp.document_id = wpp.document_id
+                   AND wddpgr.document_product_id = -1
+
+                 UNION ALL
+
+                 SELECT wpp.*,
+                        wddpgr.packing_num,
+                        wddpgr.document_product_id as unique_random_value,
+                        wddpgr.document_product_id,
+                        bpss.pd_code,
+                        wddpgr.pd_id,
+                        wddpgr.init_num,
+                        wddpgr.pd_net_weight,
+                        wddpgr.customs_code,
+                        bpss.pd_cn_name,
+                        bpps.package_count,
+                        bpps.package_unit,
+                        bpps.package_modes,
+                        wpp.parcel_group_copy_num * wddpgr.packing_num as total_packing_num
+                 FROM wms_declaration_documents_parcel_group wpp
+                          LEFT JOIN wms_declaration_documents_parcel_group_relation wddpgr
+                                    on wpp.parcel_group_id = wddpgr.parcel_group_id
+                          LEFT JOIN wms_declaration_documents_product wdcp
+                                    on wddpgr.document_product_id = wdcp.id AND wddpgr.document_product_id != -1
+                          LEFT JOIN biz_product_spu_snapshot bpss on wdcp.spu_snapshot_id = bpss.spu_snapshot_id
+                          LEFT JOIN biz_product_pack_snapshot bpps on wdcp.package_snapshot_id = bpps.pd_package_snapshot_id
+        WHERE wdcp.document_id in
+                    <foreach collection="documentIds" separator="," close=")" open="(" item="documentId">
+                        #{documentId}
+                    </foreach>
+                   AND wdcp.document_id = wpp.document_id
+                   AND wddpgr.document_product_id != -1) etc
+        ORDER BY parcel_group_id
+    </select>
+
+    <select id="findParcelGroupsByDocumentIdsAndMergedStatus" resultMap="ParcelResultMap">
+        SELECT *
+        FROM (
+        SELECT wpp.*,
+        wddpgr.packing_num,
+        UUID() AS unique_random_value,
+        wddpgr.document_product_id,
+        bpss.pd_code,
+        wddpgr.pd_id,
+        wddpgr.init_num,
+        wddpgr.pd_net_weight,
+        wddpgr.customs_code,
+        bpss.pd_cn_name,
+        IFNULL(bpps.package_count, 1) as package_count,
+        IFNULL(bpps.package_unit, bpss.meter_unit_name) as package_unit
+        FROM wms_declaration_documents_parcel_group wpp
+        LEFT JOIN wms_declaration_documents_parcel_group_relation wddpgr
+        on wpp.parcel_group_id = wddpgr.parcel_group_id
+        LEFT JOIN biz_product_spu_snapshot bpss on wddpgr.pd_id = bpss.pd_id
+        LEFT JOIN wms_declaration_documents_product wdcp on wdcp.spu_snapshot_id = bpss.spu_snapshot_id
+        LEFT JOIN biz_product_pack_snapshot bpps on wdcp.package_snapshot_id = bpps.pd_package_snapshot_id
+        WHERE wdcp.document_id in
+        <foreach collection="documentIds" separator="," close=")" open="(" item="documentId">
+            #{documentId}
+        </foreach>
+        AND wdcp.document_id = wpp.document_id
+        AND wddpgr.document_product_id = -1
+        AND wpp.product_merged_status = #{productMergedStatus}
+
+        UNION ALL
+
+        SELECT wpp.*,
+        wddpgr.packing_num,
+        wddpgr.document_product_id as unique_random_value,
+        wddpgr.document_product_id,
+        bpss.pd_code,
+        wddpgr.pd_id,
+        wddpgr.init_num,
+        wddpgr.pd_net_weight,
+        wddpgr.customs_code,
+        bpss.pd_cn_name,
+        IFNULL(bpps.package_count, 1) as package_count,
+        IFNULL(bpps.package_unit, bpss.meter_unit_name) as package_unit
+        FROM wms_declaration_documents_parcel_group wpp
+        LEFT JOIN wms_declaration_documents_parcel_group_relation wddpgr
+        on wpp.parcel_group_id = wddpgr.parcel_group_id
+        LEFT JOIN wms_declaration_documents_product wdcp
+        on wddpgr.document_product_id = wdcp.id AND wddpgr.document_product_id != -1
+        LEFT JOIN biz_product_spu_snapshot bpss on wdcp.spu_snapshot_id = bpss.spu_snapshot_id
+        LEFT JOIN biz_product_pack_snapshot bpps on wdcp.package_snapshot_id = bpps.pd_package_snapshot_id
+        WHERE wdcp.document_id in
+        <foreach collection="documentIds" separator="," close=")" open="(" item="documentId">
+            #{documentId}
+        </foreach>
+        AND wdcp.document_id = wpp.document_id
+        AND wddpgr.document_product_id != -1
+        AND wpp.product_merged_status = #{productMergedStatus}) etc
+        ORDER BY parcel_group_id
+    </select>
+</mapper>

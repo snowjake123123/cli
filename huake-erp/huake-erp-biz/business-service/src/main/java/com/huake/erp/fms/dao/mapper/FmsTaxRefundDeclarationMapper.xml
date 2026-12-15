@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundDeclarationBatchMapper">
+    <resultMap id="batchRespMap" type="com.huake.erp.fms.declaration.vo.resp.DeclarationBatchRespVo">
+        <id property="id" column="id"/>
+        <result property="batchNo" column="batch_no"/>
+        <result property="taxPeriod" column="tax_period"/>
+        <result property="batchSeq" column="batch_seq"/>
+        <result property="declarationName" column="declaration_name"/>
+        <result property="declarationDate" column="declaration_date"/>
+        <result property="currency" column="currency"/>
+        <result property="estimatedRefundAmount" column="estimated_refund_amount"/>
+        <result property="actualReceivedAmount" column="actual_received_amount"/>
+        <result property="arrivalStatus" column="arrival_status"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+        <collection property="receipts" ofType="com.huake.erp.fms.customs.vo.resp.CustomsRelatedDocumentSimpleRespVo" column="receipt_id">
+            <id property="id" column="receipt_id"/>
+            <result property="no" column="receipt_no"/>
+        </collection>
+    </resultMap>
+
+    <sql id="pageWhere">
+        d.delete_flag = 0
+        <if test="req.orgId != null">
+            and d.org_id = #{req.orgId}
+        </if>
+        <if test="req.arrivalStatusList != null and req.arrivalStatusList.size() > 0">
+            and d.arrival_status in
+            <foreach collection="req.arrivalStatusList" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <if test="req.declarationIdList != null and req.declarationIdList.size() > 0">
+            and d.create_by in
+            <foreach collection="req.declarationIdList" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            and (d.batch_no like concat('%',#{req.keyword},'%')
+                or exists (select 1 from fms_tax_refund_declaration_item i
+                           where i.batch_id = d.id
+                             and (i.customs_no like concat('%',#{req.keyword},'%')
+                                 or i.sys_customs_no like concat('%',#{req.keyword},'%')))
+                or exists (select 1 from fms_tax_refund_write_off w
+                           where w.batch_id = d.id and w.delete_flag = 0
+                             and w.receipt_no like concat('%',#{req.keyword},'%'))
+            )
+        </if>
+        <choose>
+            <when test="req.dateType == 1">
+                <if test="req.startDate != null">and d.create_time &gt;= #{req.startDate}</if>
+                <if test="req.endDate != null">and d.create_time &lt; #{req.endDate}</if>
+            </when>
+            <otherwise>
+                <if test="req.startDate != null">and d.declaration_date &gt;= #{req.startDate}</if>
+                <if test="req.endDate != null">and d.declaration_date &lt; #{req.endDate}</if>
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="findPage" resultMap="batchRespMap">
+        select d.id,d.batch_no,d.tax_period,d.batch_seq,d.declaration_name,d.declaration_date,d.currency,
+               d.estimated_refund_amount,d.actual_received_amount,d.arrival_status,d.create_by,d.create_time,d.update_time,
+               w.receipt_no, w.receipt_id as receipt_id
+        from fms_tax_refund_declaration_batch d
+        left join fms_tax_refund_write_off w on w.batch_id = d.id and w.delete_flag = 0
+        <where>
+            <include refid="pageWhere"/>
+        </where>
+        <include refid="batchPageOrder"/>
+    </select>
+
+    <!-- 申报人动态漏斗，筛选条件与列表一致，支持漏斗框按姓名过滤 -->
+    <select id="declarationNameFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select IFNULL(d.create_by, -99) id, d.declaration_name value
+        from fms_tax_refund_declaration_batch d
+        <where>
+            <include refid="pageWhere"/>
+            <if test="req.keyword != null and req.keyword != ''">
+                and d.declaration_name like concat('%',#{req.keyword},'%')
+            </if>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND d.declaration_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        group by d.declaration_name
+        ORDER BY
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="req.funnelSorts" item="id">
+                WHEN d.create_by = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        d.create_by
+    </select>
+
+    <select id="selectByIdAndOrg" resultType="com.huake.erp.fms.declaration.entity.FmsTaxRefundDeclarationBatch">
+        select *
+        from fms_tax_refund_declaration_batch
+        where delete_flag = 0 and org_id = #{orgId} and id = #{id}
+    </select>
+
+    <select id="selectByPeriodAndSeq" resultType="com.huake.erp.fms.declaration.entity.FmsTaxRefundDeclarationBatch">
+        select *
+        from fms_tax_refund_declaration_batch
+        where delete_flag = 0 and org_id = #{orgId} and tax_period = #{taxPeriod} and batch_seq = #{batchSeq}
+    </select>
+
+    <!--
+      核销后累加批次实际到账总额，并按容差0.01口径重判到账状态：与预计退税总额相差不超过0.01即视为全部到账。
+
+      注意：arrival_status 必须写在 actual_received_amount 之前。MySQL 的 UPDATE 按 SET 从左到右赋值，
+      后面的表达式读到的已是前面更新后的值，若先更新金额再判定，实际会是「新金额 ± 本次金额」，
+      即本次金额被重复计算一次，导致多笔核销时到账状态判错。
+      判定表达式统一基于「变更前的 actual_received_amount ± 本次金额」，即本次变更后的最终金额，
+      这样书写在 MySQL（左到右赋值）与标准 SQL（全部读旧值）下结果一致。
+    -->
+    <update id="increaseActualReceived">
+        update fms_tax_refund_declaration_batch
+        set arrival_status = case
+                when actual_received_amount + #{total} &gt;= estimated_refund_amount - 0.01 then 2
+                when actual_received_amount + #{total} &lt;= 0.01 then 0
+                else 1 end,
+            actual_received_amount = actual_received_amount + #{total},
+            version = version + 1
+        where delete_flag = 0
+          and org_id = #{orgId}
+          and id = #{batchId}
+    </update>
+
+    <!--
+      核销流水删除后冲减批次实际到账总额，到账状态按同一容差0.01口径重判，金额下限取0避免负数。
+      判定表达式同样基于「变更前的 actual_received_amount - 本次冲减金额」，写法约束见 increaseActualReceived。
+    -->
+    <update id="decreaseActualReceived">
+        update fms_tax_refund_declaration_batch
+        set arrival_status = case
+                when greatest(actual_received_amount - #{total}, 0) &gt;= estimated_refund_amount - 0.01 then 2
+                when greatest(actual_received_amount - #{total}, 0) &lt;= 0.01 then 0
+                else 1 end,
+            actual_received_amount = greatest(actual_received_amount - #{total}, 0),
+            version = version + 1
+        where delete_flag = 0
+          and org_id = #{orgId}
+          and id = #{batchId}
+    </update>
+
+    <!-- 批量删除退税申报批次：仅当批次仍为未到账时生效，到账状态在 WHERE 中兜底防并发核销。
+         必须物理删除：批次号受 uk_tenant_org_batch_no 唯一约束，逻辑删除的行仍占用批次号，
+         重新导入同批次号会触发 Duplicate entry（同 uk_declaration_batch 的既有结论）。 -->
+    <delete id="deleteUnarrivedByIds">
+        delete from fms_tax_refund_declaration_batch
+        where delete_flag = 0
+          and org_id = #{orgId}
+          and arrival_status = 0
+          and id in
+        <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <sql id="batchPageOrder">
+        <choose>
+            <when test="req.sorts != null and req.sorts.size() > 0">
+                order by
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'declarationDate' and sort.sortValue == 'asc'">
+                            d.declaration_date asc
+                        </when>
+                        <when test="sort.sortKey == 'declarationDate' and sort.sortValue == 'desc'">
+                            d.declaration_date desc
+                        </when>
+                        <when test="sort.sortKey == 'estimatedRefundAmount' and sort.sortValue == 'asc'">
+                            d.estimated_refund_amount asc
+                        </when>
+                        <when test="sort.sortKey == 'estimatedRefundAmount' and sort.sortValue == 'desc'">
+                            d.estimated_refund_amount desc
+                        </when>
+                        <when test="sort.sortKey == 'actualReceivedAmount' and sort.sortValue == 'asc'">
+                            d.actual_received_amount asc
+                        </when>
+                        <when test="sort.sortKey == 'actualReceivedAmount' and sort.sortValue == 'desc'">
+                            d.actual_received_amount desc
+                        </when>
+                        <when test="sort.sortKey == 'batchNo' and sort.sortValue == 'asc'">
+                            d.batch_no asc
+                        </when>
+                        <when test="sort.sortKey == 'batchNo' and sort.sortValue == 'desc'">
+                            d.batch_no desc
+                        </when>
+                        <when test="sort.sortKey == 'createTime' and sort.sortValue == 'asc'">
+                            d.create_time asc
+                        </when>
+                        <when test="sort.sortKey == 'createTime' and sort.sortValue == 'desc'">
+                            d.create_time desc
+                        </when>
+                    </choose>
+                </foreach>
+                , d.id desc
+            </when>
+            <otherwise>
+                order by d.arrival_status asc, d.declaration_date desc, d.id desc
+            </otherwise>
+        </choose>
+    </sql>
+</mapper>

@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.CrmDistributionStatisticMapper">
+
+    <!--客户分布报表统计-->
+    <select id="getDistributionStatisticByRegion" resultType="com.huake.erp.crm.vo.resp.CrmDistributionStatisticVo">
+        select sgc.id as areaId,
+        sgc.cname AS areaName,
+        count(distinct ccb.customer_id) AS customerNumber
+        from
+        crm_customer_base ccb
+        INNER join crm_customer_detail ccd on ccb.customer_id = ccd.customer_id
+        INNER join sys_geographical_continent sgc on sgc.id = ccd.region
+        <include refid="userIdsLeftSql" />
+        <include refid="deptIdsLeftSql" />
+        <where>
+            <include refid="commonWhereSql" />
+            and ccd.country_id != 1
+            <include refid="customerStatusSql" />
+            <include refid="dateRangeSql" />
+            <include refid="userDeptWhereSql" />
+        </where>
+        group by sgc.id
+        order by customerNumber desc
+    </select>
+
+    <!--客户分布报表统计-按国家-->
+    <select id="getDistributionStatisticByCountry" resultType="com.huake.erp.crm.vo.resp.CrmDistributionStatisticVo">
+        SELECT
+        sgc.id AS areaId,
+        sgc.cname AS areaName,
+        count(distinct ccb.customer_id) AS customerNumber
+        FROM
+        crm_customer_base ccb
+        INNER JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        INNER JOIN sys_geographical_country sgc ON sgc.id = ccd.country_id
+        <include refid="userIdsLeftSql" />
+        <include refid="deptIdsLeftSql" />
+        <where>
+            <include refid="commonWhereSql" />
+            and ccd.country_id != 1
+            <include refid="customerStatusSql" />
+            <include refid="dateRangeSql" />
+            <include refid="userDeptWhereSql" />
+        </where>
+        GROUP BY sgc.id
+        order by customerNumber desc
+        limit 20
+    </select>
+
+    <!--客户分布报表统计-按省市-->
+    <select id="getDistributionStatisticByState" resultType="com.huake.erp.crm.vo.resp.CrmDistributionStatisticVo">
+        SELECT
+        areaId,
+        areaName,
+        <if test="condition.queryType != null">
+            <choose>
+                <when test="condition.queryType == 1">
+                customerNumber
+                </when>
+                <otherwise>
+                    ROUND(customerNumber / NULLIF(sum(customerNumber) OVER(), 0) * 100, 2) AS customerNumberPercent
+                </otherwise>
+            </choose>
+        </if>
+        from
+        (
+            SELECT
+            sgs.id AS areaId,
+            sgs.cname AS areaName,
+            count(distinct ccb.customer_id) AS customerNumber
+            FROM
+            crm_customer_base ccb
+            INNER JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+            INNER JOIN sys_geographical_state sgs ON sgs.id = ccd.province_id
+            <include refid="userIdsLeftSql" />
+            <include refid="deptIdsLeftSql" />
+            <where>
+                <include refid="commonWhereSql" />
+                and ccd.country_id = 1
+                <include refid="customerStatusSql" />
+                <include refid="dateRangeSql" />
+                <include refid="userDeptWhereSql" />
+            </where>
+            GROUP BY sgs.id
+            ORDER BY sgs.id
+        ) t1
+        order by
+        <if test="condition.queryType != null">
+            <choose>
+                <when test="condition.queryType == 1">
+                    customerNumber
+                </when>
+                <otherwise>
+                    customerNumberPercent
+                </otherwise>
+            </choose>
+        </if>
+        desc
+    </select>
+    <sql id="commonWhereSql">
+        ccb.recycle_type = 0
+        and ccb.delete_flag = 0
+        and ccb.org_id = #{condition.orgId}
+    </sql>
+
+    <sql id="userIdsLeftSql">
+        <if test="condition.userIds != null and condition.userIds.size > 0">
+            LEFT JOIN
+            (SELECT customer_id FROM crm_charge_user WHERE
+            user_id IN
+            <foreach collection="condition.userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            ) ccu ON ccb.customer_id = ccu.customer_id
+        </if>
+    </sql>
+
+    <sql id="userDeptWhereSql">
+        <trim prefix="AND (" suffix=")" prefixOverrides="OR">
+            <if test="condition.userIds != null and condition.userIds.size > 0">
+                (ccb.customer_status = 0 AND ccu.customer_id IS NOT NULL)
+            </if>
+            <if test="condition.deptIds != null and condition.deptIds.size > 0">
+                OR (ccb.customer_status = 1 AND copdr.customer_id IS NOT NULL)
+            </if>
+        </trim>
+    </sql>
+
+    <sql id="deptIdsLeftSql">
+        <if test="condition.deptIds != null and condition.deptIds.size > 0">
+            LEFT JOIN (SELECT customer_id FROM crm_open_pool_dept_relation
+            WHERE dept_id IN
+            <foreach collection="condition.deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+            ) copdr ON ccb.customer_id = copdr.customer_id
+        </if>
+    </sql>
+
+    <sql id="dateRangeSql">
+        <if test="condition.startDate != null">
+            and ccb.create_time  <![CDATA[ >= ]]> #{condition.startDate}
+        </if>
+        <if test="condition.endDate != null">
+            and ccb.create_time  <![CDATA[ <= ]]> #{condition.endDate}
+        </if>
+    </sql>
+
+    <sql id="customerStatusSql">
+        <!-- 1-私海 2-新增 3-重点 4-公海 5-监管 6-我的收藏 -->
+        <choose>
+            <when test="condition.customerType == 1">
+                and ccb.customer_status = 0
+            </when>
+            <when test="condition.customerType == 2">
+                and ccb.customer_status = 0
+                and ccb.create_time &gt;= #{condition.newCustomerDate}
+            </when>
+            <when test="condition.customerType == 3">
+                and ccb.customer_status = 0
+                and ccb.trace_status = 3
+            </when>
+            <when test="condition.customerType == 4">
+                and ccb.customer_status = 1
+            </when>
+            <when test="condition.customerType == 5">
+                and ccb.customer_status in (0,1)
+                and ccb.has_supervise = 1
+            </when>
+            <when test="condition.customerType == 6">
+                and ccb.customer_status in (0,1)
+                AND ccb.customer_id in ( SELECT customer_id FROM crm_customer_favorites where
+                customer_id = ccb.customer_id
+                and org_id = #{condition.orgId}
+                AND user_id = #{condition.currentUserId})
+            </when>
+            <otherwise>
+                and ccb.customer_status in (0,1)
+            </otherwise>
+        </choose>
+    </sql>
+</mapper>
+

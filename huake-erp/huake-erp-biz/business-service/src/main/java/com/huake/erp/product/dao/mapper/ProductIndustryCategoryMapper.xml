@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.ProductIndustryCategoryMapper">
+
+    <resultMap id="PageResultMap" type="com.huake.erp.product.vo.resp.ProductCategoryVo">
+        <id property="categoryId" column="category_id" jdbcType="INTEGER"/>
+        <result property="categoryCnName" column="category_cn_name" jdbcType="BIGINT"/>
+        <result property="categoryEnName" column="category_en_name" jdbcType="INTEGER"/>
+        <result property="parentId" column="parent_id" jdbcType="VARCHAR"/>
+        <result property="parentName" column="parent_name" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="DATE"/>
+    </resultMap>
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.ProductIndustryCategory">
+        <id property="categoryId" column="category_id" jdbcType="INTEGER"/>
+        <result property="categoryCnName" column="category_cn_name" jdbcType="BIGINT"/>
+        <result property="categoryEnName" column="category_en_name" jdbcType="INTEGER"/>
+        <result property="parentId" column="parent_id" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <select id="getSubclassProductIndustryCategory" resultMap="PageResultMap">
+        WITH RECURSIVE temp_region AS (
+            SELECT
+                pic.category_id,
+                pic.category_cn_name,
+                pic.category_en_name,
+                pic.parent_id,
+                pic.remarks,
+                pic.create_by,
+                pic.create_time
+            FROM pd_industry_category pic
+            WHERE pic.parent_id = #{categoryId}
+              AND pic.org_id = #{orgId}
+              AND pic.is_init = false
+              AND pic.delete_flag = 0
+            UNION ALL
+            SELECT
+                child.category_id,
+                child.category_cn_name,
+                child.category_en_name,
+                child.parent_id,
+                child.remarks,
+                child.create_by,
+                child.create_time
+            FROM pd_industry_category child
+                     INNER JOIN temp_region it ON child.parent_id = it.category_id
+            WHERE child.org_id = #{orgId}
+              AND child.is_init = false
+              AND child.delete_flag = 0
+        )
+        SELECT
+            it.category_id,
+            it.category_cn_name,
+            it.category_en_name,
+            it.parent_id,
+            CASE
+                WHEN it.parent_id = 0 THEN '行业目录'
+                ELSE p.category_cn_name
+                END AS parent_name,
+            it.remarks,
+            su.real_name AS create_by,
+            it.create_time
+        FROM temp_region it
+         LEFT JOIN pd_industry_category p ON it.parent_id = p.category_id
+         LEFT JOIN sys_user su ON it.create_by = su.user_id
+        WHERE it.category_id != #{categoryId}
+        ORDER BY it.create_time DESC
+    </select>
+
+
+    <select id="judgmentLevel" resultType="java.lang.Integer">
+        SELECT count(*)
+        FROM (SELECT @r AS _id,
+                     (SELECT @r := parent_id
+              FROM pd_industry_category
+              WHERE category_id = _id) AS parent_id
+            FROM
+                (SELECT @r := #{parentId}) vars
+           , pd_industry_category
+            ) T1
+            JOIN pd_industry_category T2
+        ON T1._id = T2.category_id;
+    </select>
+
+    <select id="getCategoryDetailById" resultMap="PageResultMap">
+        SELECT pic.category_id,
+               pic.category_cn_name,
+               pic.category_en_name,
+               pic.parent_id,
+               pic.remarks,
+               pic.category_cn_name as parent_name
+        FROM pd_industry_category pic
+                 LEFT JOIN pd_industry_category picp ON picp.category_id = pic.parent_id
+        WHERE pic.category_id = #{id}
+          AND pic.org_id = #{orgId}
+    </select>
+
+    <select id="judgmentSubsetLevel" resultType="java.lang.Integer">
+        select max(temp.lev)
+        from (with recursive region_temp as
+                                 (select 1 as lev, parent_id, category_id, tenant_id
+                                  from pd_industry_category pic
+                                  WHERE category_id = #{categoryId}
+                                  union all
+                                  select lev + 1, pic.parent_id, pic.category_id, pic.tenant_id
+                                  from pd_industry_category pic
+                                           inner join region_temp p on pic.parent_id = p.category_id)
+              select *
+              from region_temp) temp
+    </select>
+
+    <resultMap id="CategoryResultMap" type="com.huake.erp.product.vo.req.MainIndustryEditCategoryDataVo">
+        <id property="industryId" column="industry_id"/>
+        <collection property="productCategory" ofType="com.huake.erp.product.entity.ProductCategory" javaType="List">
+            <id property="categoryId" column="category_id" jdbcType="BIGINT"/>
+            <result property="categoryCnName" column="category_cn_name" jdbcType="VARCHAR"/>
+            <result property="categoryEnName" column="category_en_name" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <select id="getCategoryByIndustryIds" resultMap="CategoryResultMap">
+        SELECT
+            picr.industry_id,
+            pic.category_id,
+            pic.category_cn_name,
+            pic.category_en_name
+        FROM pd_industry_category_relation picr
+        LEFT JOIN pd_industry_category pic ON picr.category_id = pic.category_id 
+        AND pic.delete_flag = 0
+        <where>
+            <if test="idList != null and idList.size() > 0">
+                AND picr.industry_id IN 
+                <foreach collection="idList" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="getSubCategories" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+            pic.category_id as id,
+            pic.category_cn_name as value
+        FROM pd_industry_category pic
+        WHERE pic.delete_flag = 0
+          AND pic.org_id = #{orgId}
+          AND pic.parent_id = #{categoryId}
+        ORDER BY pic.create_time desc
+    </select>
+
+</mapper>

@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.file.dao.SysFileRelatedMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysFileRelated">
+        <id property="relatedId" column="related_id" jdbcType="BIGINT"/>
+        <result property="fileId" column="file_id" jdbcType="BIGINT"/>
+        <result property="fileName" column="file_name" jdbcType="VARCHAR"/>
+        <result property="fileBytes" column="file_bytes" jdbcType="INTEGER"/>
+        <result property="objType" column="obj_type" jdbcType="INTEGER"/>
+        <result property="objId" column="obj_id" jdbcType="BIGINT"/>
+        <result property="objFileName" column="obj_file_name" jdbcType="VARCHAR"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="bizType" column="biz_type" jdbcType="BIGINT"/>
+        <result property="auxId" column="aux_id" jdbcType="BIGINT"/>
+        <result property="auxName" column="aux_name" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="isMain" column="is_main" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.model.system.vo.resp.SysObjFileVo">
+        <id property="objId" column="obj_id" jdbcType="BIGINT"/>
+        <result property="objType" column="objType" jdbcType="BIGINT"/>
+        <collection property="files" ofType="com.huake.erp.model.system.vo.resp.SysObjFileRelVo">
+            <id property="relatedId" column="related_id" jdbcType="BIGINT"/>
+            <result property="fileId" column="file_id" jdbcType="BIGINT"/>
+            <result property="fileRealName" column="file_real_name" jdbcType="VARCHAR"/>
+            <result property="md5Code" column="md5_code" jdbcType="VARCHAR"/>
+            <result property="fileSourceType" column="file_source_type" jdbcType="VARCHAR"/>
+            <result property="fileSize" column="file_size" jdbcType="VARCHAR"/>
+            <result property="fileExt" column="file_ext" jdbcType="VARCHAR"/>
+            <result property="filePath" column="file_path" jdbcType="VARCHAR"/>
+            <result property="fileStoragePath" column="file_storage_path" jdbcType="VARCHAR"/>
+            <result property="privateRead" column="private_read" jdbcType="INTEGER"/>
+            <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        </collection>
+    </resultMap>
+
+    <insert id="insertBatch">
+        insert into sys_file_related (related_id, file_id, file_name, file_bytes, obj_type, obj_id,
+        obj_file_name, tenant_id, org_id, create_time, biz_type, aux_id, aux_name, remarks, is_main, create_by)
+        values
+        <foreach collection="fileRelatedList" item="item" separator=",">
+            (#{item.relatedId}, #{item.fileId}, #{item.fileName}, #{item.fileBytes}, #{item.objType}, #{item.objId},
+            #{item.objFileName}, #{item.tenantId}, #{item.orgId}, #{item.createTime}, #{item.bizType}, #{item.auxId}, #{item.auxName}, #{item.remarks}, #{item.isMain}, #{item.createBy})
+        </foreach>
+    </insert>
+    <update id="updateBatchFileBytes">
+        <foreach collection="fileRelatedList" item="item" separator=";">
+            update sys_file_related set file_bytes = #{item.fileBytes} where related_id = #{item.relatedId}
+        </foreach>
+    </update>
+    <update id="updateFileId">
+        update sys_file_related set file_id = #{existFileId} where file_id in
+        <foreach collection="removeFileIds" item="fileId" open="(" close=")" separator=",">
+            #{fileId}
+        </foreach>
+    </update>
+    <!--根据文件ID集合删除相关文件关联记录-->
+    <delete id="deleteRelatedByFileIdsAndObj">
+        delete from sys_file_related where
+        obj_id = #{objId} and obj_type = #{objType} and file_id in
+        <foreach collection="fileIds" item="fileId" open="(" close=")" separator=",">
+            #{fileId}
+        </foreach>
+    </delete>
+
+
+    <!--根据业务id集合删除相关文件关联记录-->
+    <delete id="deleteFileRelatedByObjIds">
+        delete from sys_file_related where obj_id in
+        <foreach collection="objIds" item="objId" open="(" close=")" separator=",">
+            #{objId}
+        </foreach>
+        <!-- 不分业务类型的通用删除不碰私有读文件的关联：它们只由所属业务释放 -->
+        and file_id not in (select sf.file_id from sys_file sf where sf.private_read = 1
+            <foreach collection="privatePatterns" item="pattern">or sf.file_storage_path like binary #{pattern}</foreach>)
+    </delete>
+
+
+    <!--根据业务id集合删除相关文件关联记录-->
+    <delete id="deleteFileRelatedByObjIdsAndObjType">
+        delete from sys_file_related where obj_type = #{objType} and obj_id in
+        <foreach collection="objIds" item="objId" open="(" close=")" separator=",">
+            #{objId}
+        </foreach>
+    </delete>
+
+    <!--通过管理主键id删除关联记录-->
+    <delete id="deleteRelatedByRelateIds">
+        delete from sys_file_related where related_id in
+        <foreach collection="relateIds" item="relateId" open="(" close=")" separator=",">
+            #{relateId}
+        </foreach>
+    </delete>
+
+
+    <!--批量查询文件id信息 ps：file_real_name重名不会被覆盖，会取先查出来的值 -->
+    <select id="getFileRelatedByObjIds" resultMap="BaseResultVOMap">
+        select
+        sfr.related_id, sfr.obj_type, sfr.obj_id, sfr.file_name as file_real_name, sf.*
+        from sys_file_related sfr
+        left join sys_file sf on sfr.file_id = sf.file_id
+        <where>
+            sf.delete_flag = 0
+            <if test="objType != null">
+                and sfr.obj_type = #{objType}
+            </if>
+            <if test="objIds != null and objIds.size() > 0">
+                and sfr.obj_id in
+                <foreach collection="objIds" item="objId" open="(" close=")" separator=",">
+                    #{objId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+
+    <select id="listFileByIds" resultType="com.huake.erp.model.system.entity.SysFile">
+        select * from sys_file
+        <where>
+            <if test="fileIds != null and fileIds.size()>0">
+                file_id in
+                <foreach collection="fileIds" item="fileId" open="(" close=")" separator=",">
+                    #{fileId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!--通过业务id和业务类型查询关联的文件信息-->
+    <select id="queryFilesByObjIdAndType" resultType="com.huake.erp.model.system.entity.SysFile">
+        select
+        sf.file_id,
+        COALESCE(NULLIF(sfr.obj_file_name, ''), sfr.file_name) as file_real_name,
+        sf.md5_code,
+        sf.file_source_type,
+        sf.file_size,
+        sf.file_ext,
+        sf.file_path,
+        sf.file_storage_path,
+        sf.private_read,
+        sf.delete_flag,
+        sfr.create_by,
+        sfr.create_time,
+        sfr.tenant_id,
+        su.real_name as create_name
+        from sys_file_related sfr
+        left join sys_file sf on sfr.file_id = sf.file_id
+        left join sys_user su on su.user_id = sfr.create_by and su.delete_flag = 0
+        <where>
+            sf.delete_flag = 0
+            and sfr.obj_id = #{objId} and sfr.obj_type = #{objType}
+        </where>
+        order by sfr.related_id asc
+    </select>
+
+    <!--批量查询文件关联记录map-->
+    <select id="getFileRelatedIdMap" resultType="com.huake.erp.model.system.entity.SysFileRelated">
+        select sfr.file_name as file_real_name, sfr.*, sf.file_path,
+        sf.file_size,sf.file_ext,sf.file_source_type,sf.md5_code
+        from sys_file_related sfr
+        left join sys_file sf on sfr.file_id = sf.file_id
+        <where>
+            <if test="relatedIds != null and relatedIds.size()>0">
+                sfr.related_id in
+                <foreach collection="relatedIds" item="relatedId" open="(" close=")" separator=",">
+                    #{relatedId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+
+    <!--查询文件关联记录-->
+    <select id="getFileRelatedById" resultType="com.huake.erp.model.system.entity.SysFileRelated">
+        select sfr.file_name as file_real_name, sfr.*, sf.file_path, sf.file_size,sf.file_ext,sf.file_source_type
+        from sys_file_related sfr
+        left join sys_file sf on sfr.file_id = sf.file_id
+        <where>
+            sfr.related_id = #{relatedId}
+        </where>
+    </select>
+
+    <!--通过objId+objType 查询附件关联relatedId信息-->
+    <select id="listRelatedIdsByObjIdsAndObjType" resultType="java.lang.Long">
+        select
+        distinct sfr.related_id
+        from sys_file_related sfr
+        left join sys_file sf on sfr.file_id = sf.file_id
+        <where>
+            sf.delete_flag = 0
+            <if test="objType != null">
+                and sfr.obj_type = #{objType}
+            </if>
+            <if test="objIds != null and objIds.size() > 0">
+                and sfr.obj_id in
+                <foreach collection="objIds" item="objId" open="(" close=")" separator=",">
+                    #{objId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="selectFileBytes0" resultType="com.huake.erp.model.system.entity.SysFileRelated">
+        select sfr.related_id, sf.file_size from sys_file_related sfr LEFT JOIN sys_file sf on sfr.file_id = sf.file_id
+        where sf.delete_flag = 0 and sfr.file_bytes = 0
+    </select>
+
+    <select id="selectRelatedFile" resultType="com.huake.erp.model.system.entity.SysFile">
+        select sf.*, sfr.file_bytes
+        from sys_file_related sfr
+        inner join sys_file sf on sf.file_id = sfr.file_id and sf.delete_flag = 0
+        where sfr.obj_type = #{objType} and sfr.obj_id = #{objId} and sfr.file_id = #{fileId}
+        limit 1
+    </select>
+
+    <select id="selectLiveRelations" resultType="com.huake.erp.model.system.entity.SysFileRelated">
+        select sfr.obj_id, sfr.file_id
+        from sys_file_related sfr
+        inner join sys_file sf on sf.file_id = sfr.file_id and sf.delete_flag = 0
+        where sfr.obj_type = #{objType} and sfr.obj_id in
+        <foreach collection="objIds" item="objId" open="(" close=")" separator=",">#{objId}</foreach>
+    </select>
+
+    <!--仍有关联记录的文件ID：加锁读，看得到其他事务刚提交的关联-->
+    <select id="referencedFileIds" resultType="java.lang.Long">
+        select distinct file_id from sys_file_related
+        where file_id in
+        <foreach collection="fileIds" item="fileId" open="(" close=")" separator=",">
+            #{fileId}
+        </foreach>
+        lock in share mode
+    </select>
+
+    <!--查询群发单显副本缺失的附件关联待补数据：副本obj_id=明细id，租户/组织取主邮件附件行，
+        创建人取任务提交人，创建时间取明细发送时间；NOT EXISTS 过滤已补建/已有数据，可重跑；
+        ${erp_mail} 为 mybatis-plus 全局变量，各环境在 starter 配置中维护(值带反引号)-->
+    <select id="listMassSingleShowMissingAttachments" resultMap="BaseResultMap">
+        select r.file_id, r.file_name, r.file_bytes,
+               99 as obj_type, d.id as obj_id, r.obj_file_name,
+               r.tenant_id, r.org_id, d.send_time as create_time,
+               t.submit_user_id as create_by, r.biz_type, r.aux_id,
+               r.aux_name, r.remarks, r.is_main
+        from ${erp_mail}.mail_single_show_detail d
+        inner join ${erp_mail}.mail_single_show_task t on t.task_id = d.task_id
+        inner join sys_file_related r on r.obj_id = d.mail_id and r.obj_type = 99
+        where d.send_status = 0
+          and d.message_id is not null
+          and d.delete_flag = 0
+          and not exists (select 1 from sys_file_related x where x.obj_id = d.id and x.obj_type = 99)
+    </select>
+
+    <select id="lockHistoryRepairNames" resultMap="BaseResultMap">
+        select related_id, file_name, obj_file_name
+        from sys_file_related
+        where file_id = #{fileId}
+        order by related_id for update
+    </select>
+
+    <update id="updateHistoryRepairNames">
+        update sys_file_related
+        set file_name = case related_id
+            <foreach collection="rows" item="row">
+                when #{row.relatedId} then #{row.fileName}
+            </foreach>
+            else file_name end,
+            obj_file_name = case related_id
+            <foreach collection="rows" item="row">
+                when #{row.relatedId} then #{row.objFileName}
+            </foreach>
+            else obj_file_name end
+        where file_id = #{fileId} and related_id in
+        <foreach collection="rows" item="row" open="(" separator="," close=")">
+            #{row.relatedId}
+        </foreach>
+    </update>
+</mapper>
+

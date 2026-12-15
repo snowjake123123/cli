@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysOrderClauseMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysOrderClause">
+        <!--@Table sys_order_clause-->
+        <id property="clauseId" column="clause_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="clauseCode" column="clause_code" jdbcType="VARCHAR"/>
+        <result property="clauseName" column="clause_name" jdbcType="VARCHAR"/>
+        <result property="clauseType" column="clause_type" jdbcType="INTEGER"/>
+        <result property="clauseStatus" column="clause_status" jdbcType="INTEGER"/>
+        <result property="clauseContent" column="clause_content" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+    </resultMap>
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.model.system.vo.resp.SysOrderClausePageVo">
+        <!--@Table sys_order_clause-->
+        <id property="clauseId" column="clause_id" jdbcType="BIGINT"/>
+        <result property="clauseCode" column="clause_code" jdbcType="VARCHAR"/>
+        <result property="clauseName" column="clause_name" jdbcType="VARCHAR"/>
+        <result property="clauseType" column="clause_type" jdbcType="INTEGER"/>
+        <result property="clauseTypeValue" column="dict_label" jdbcType="VARCHAR"/>
+        <result property="clauseStatus" column="clause_status" jdbcType="INTEGER"/>
+        <result property="clauseContent" column="clause_content" jdbcType="VARCHAR"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="orgName" column="org_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <sql id="selectClauseSql">
+        select oc.clause_id,
+               oc.clause_code,
+               oc.clause_name,
+               oc.clause_type,
+               oc.clause_status,
+               oc.remarks,
+               oc.clause_content,
+               oc.create_by,
+               oc.create_time,
+               u.real_name,
+               d.dict_label,
+               oc.org_id,
+               o.org_name
+        from sys_order_clause oc
+                 left join sys_user u on u.user_id = oc.create_by
+                 left join sys_dict_data d on d.dict_value = oc.clause_type
+                 left join sys_organization o on o.org_id = oc.org_id
+    </sql>
+    <!--列表查询-->
+    <select id="getClauseList" resultMap="BaseResultMapVo">
+        <include refid="selectClauseSql"/>
+        <where>
+            d.dict_type = 'sys_order_clause_type'
+            and oc.delete_flag=0 and oc.org_id=#{orderClause.orgId}
+            <if test="orderClause.keyword != null and orderClause.keyword != ''">
+                and (oc.clause_code like concat('%', #{orderClause.keyword},'%')
+                or oc.clause_name like concat('%', #{orderClause.keyword},'%')
+                or o.org_name like concat('%', #{orderClause.keyword}, '%')
+                or d.dict_label like concat('%', #{orderClause.keyword},'%'))
+            </if>
+            <if test="orderClause.clauseStatus != null ">
+                and oc.clause_status = #{orderClause.clauseStatus}
+            </if>
+            <if test="orderClause.clauseType != null and orderClause.clauseType != ''">
+                and oc.clause_type = #{orderClause.clauseType}
+            </if>
+        </where>
+        order by oc.create_time desc
+    </select>
+
+
+    <select id="getClauseOne" resultMap="BaseResultMapVo">
+        <include refid="selectClauseSql"/>
+        <where>d.dict_type = 'sys_order_clause_type'
+            and oc.clause_id = #{clauseId}
+            and oc.org_id = #{orgId}
+        </where>
+    </select>
+
+
+    <!--逻辑删除-->
+    <update id="delete">
+        update sys_order_clause set delete_flag = 1
+        <where>
+            <choose>
+                <when test="orderClauseIds != null and orderClauseIds.size > 0">
+                    clause_id in
+                    <foreach collection="orderClauseIds" item="clauseId" open="(" separator="," close=")">
+                        #{clauseId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+</mapper>
+

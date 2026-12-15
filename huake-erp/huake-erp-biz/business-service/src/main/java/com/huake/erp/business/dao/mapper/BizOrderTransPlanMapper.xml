@@ -1,0 +1,309 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizOrderTransPlanMapper">
+
+    <sql id="Transport_Sale_Ids">
+        <foreach collection="saleIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </sql>
+    <select id="selectSalesWithOtherTransport" resultType="java.lang.Long">
+        SELECT c.bill_id FROM biz_order_trans_plan_card c
+        WHERE c.org_id=#{orgId} AND c.bill_type IN (12,13) AND c.bill_id IN <include refid="Transport_Sale_Ids"/>
+        UNION
+        SELECT p.sale_id FROM biz_order_trans_plan_card c
+        JOIN wms_invoice_base b ON b.invoice_id=c.bill_id AND c.bill_type=18
+        JOIN wms_invoice_product p ON p.source_invoice_id=b.invoice_id
+        WHERE c.org_id=#{orgId} AND b.org_id=#{orgId} AND b.delete_flag=0 AND b.bill_status!=5
+          AND IFNULL(b.is_merged,0)=0 AND p.sale_id IN <include refid="Transport_Sale_Ids"/>
+        UNION
+        SELECT p.sale_order_id FROM biz_order_trans_plan_card c
+        JOIN biz_factory_invoice_order b ON b.notice_id=c.bill_id AND c.bill_type=6
+        JOIN biz_purchase_order_base p ON p.order_id=b.source_order_id
+        WHERE c.org_id=#{orgId} AND b.org_id=#{orgId} AND b.delete_flag=0 AND p.delete_flag=0 AND b.order_status!=5
+          AND b.notice_id NOT IN
+        <foreach collection="factoryIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND p.sale_order_id IN <include refid="Transport_Sale_Ids"/>
+        UNION
+        SELECT b.sale_id FROM biz_order_trans_plan_card c
+        JOIN pm_outsourcing_outbound b ON b.outbound_id=c.bill_id AND c.bill_type=114
+        WHERE c.org_id=#{orgId} AND b.org_id=#{orgId} AND b.delete_flag=0 AND b.bill_status!=5
+          AND b.sale_id IN <include refid="Transport_Sale_Ids"/>
+    </select>
+
+    <select id="getBpIdByOrderId" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT botp.carrier_id   AS id,
+               botp.carrier_name AS `value`
+        FROM biz_order_trans_plan botp
+                 left join biz_order_trans_plan_card botpc on botp.card_id = botpc.card_id
+        WHERE botp.is_enabled = true
+          AND botpc.bill_id = #{moduleId}
+    </select>
+    <select id="getRelationCarrierName" resultType="java.lang.String">
+        SELECT DISTINCT botp.carrier_name
+        FROM biz_order_trans_plan botp
+                 left join biz_order_trans_plan_card botpc on botp.card_id = botpc.card_id
+        WHERE botpc.bill_id = #{bpId}
+    </select>
+    <select id="queryInvoiceIdBySaleIds" resultType="com.huake.erp.business.entity.BizOrderTransPlanCard">
+        select distinct wip.invoice_id bill_id,
+        wi.bill_code,
+        18 bill_type,
+        if(wi.bill_status =5,true,false) is_cancel_order
+        from wms_invoice_product wip
+        left join wms_invoice_base wi on wip.invoice_id = wi.invoice_id
+        where
+        wi.is_merged = 0 and wi.bill_status != 5
+        and wip.sale_id in
+        <foreach collection="saleIds" item="saleId" open="(" separator="," close=")">
+            #{saleId}
+        </foreach>
+    </select>
+    <select id="queryNoticeIdBySaleIds" resultType="com.huake.erp.business.entity.BizOrderTransPlanCard">
+        select distinct brno.notice_id bill_id,
+        brno.order_code bill_code,
+        6 bill_type,
+        if(brno.order_status =5,true,false) is_cancel_order
+        from biz_factory_invoice_order brno
+        left join biz_purchase_order_base bpo on brno.source_order_id = bpo.order_id
+        where
+        brno.delete_flag = 0 and
+        brno.order_status != 5
+        and bpo.sale_order_id in
+        <foreach collection="saleIds" item="saleId" open="(" separator="," close=")">
+            #{saleId}
+        </foreach>
+    </select>
+    <select id="queryOutboundOrderIdBySaleIds"
+            resultType="com.huake.erp.business.entity.BizOrderTransPlanCard">
+        select
+            distinct
+            bpo.outbound_id bill_id,
+            bpo.bill_code,
+            114 bill_type,
+            if(bpo.bill_status = 5, true, false) is_cancel_order
+        from pm_outsourcing_outbound bpo
+        <where>
+            and bpo.order_id in
+            <foreach collection="saleIds" item="saleId" open="(" separator="," close=")">
+                #{saleId}
+            </foreach>
+            and bpo.delete_flag = 0
+            and bpo.bill_status != 5
+        </where>
+    </select>
+    <resultMap id="CardMap" type="com.huake.erp.business.entity.BizOrderTransPlanCard">
+        <result column="card_id" property="cardId"/>
+        <result column="bill_id" property="billId"/>
+        <result column="bill_type" property="billType"/>
+        <result column="bill_code" property="billCode"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="is_from_sale_order" property="isFromSaleOrder"/>
+        <result column="is_sale_order_modifiable" property="isSaleOrderModifiable"/>
+        <result column="tenant_id" property="tenantId"/>
+        <collection property="transPlans" ofType="com.huake.erp.business.entity.BizOrderTransPlan">
+            <result column="id" property="id"/>
+            <result column="transportation_mode_id" property="transportationModeId"/>
+            <result column="recipient" property="recipient"/>
+            <result column="addressee" property="addressee"/>
+            <result column="receiving_number" property="receivingNumber"/>
+            <result column="receiving_address" property="receivingAddress"/>
+            <result column="receiving_mail" property="receivingMail"/>
+            <result column="postal_code" property="postalCode"/>
+            <result column="tracking_number" property="trackingNumber"/>
+            <result column="transport_id" property="transportId"/>
+            <result column="transport_name" property="transportName"/>
+            <result column="transport_en_name" property="transportEnName"/>
+            <result column="carrier_id" property="carrierId"/>
+            <result column="carrier_name" property="carrierName"/>
+            <result column="contact_person" property="contactPerson"/>
+            <result column="contact_number" property="contactNumber"/>
+            <result column="warehousing_date" property="warehousingDate"/>
+            <result column="arrival_date" property="arrivalDate"/>
+            <result column="currency_id" property="currencyId"/>
+            <result column="currency_name" property="currencyName"/>
+            <result column="base_currency_amount" property="baseCurrencyAmount"/>
+            <result column="remark" property="remark"/>
+            <result column="create_by" property="createBy"/>
+            <result column="create_name" property="createName"/>
+            <result column="create_time" property="createTime"/>
+            <result column="tenant_id" property="tenantId"/>
+            <result column="settlement_method_id" property="settlementMethodId"/>
+            <result column="settlement_method_name" property="settlementMethodName"/>
+            <result column="cost_type_name" property="costTypeName"/>
+            <result column="cost_type_id" property="costTypeId"/>
+            <result column="cost_amount" property="costAmount"/>
+            <result column="trans_card_id" property="cardId"/>
+            <result column="parcel_id_str" property="parcelIdStr"/>
+            <result column="parcelStr" property="parcelStr"/>
+        </collection>
+    </resultMap>
+    <!-- 出运计划继承与详情查询共用运输方案业务字段。 -->
+    <sql id="transPlanBusinessColumns">
+        botp.transportation_mode_id,
+        botp.recipient, botp.addressee, botp.receiving_number, botp.receiving_address, botp.receiving_mail, botp.postal_code,
+        botp.transport_id, botp.transport_name, botp.transport_en_name, botp.tracking_number,
+        botp.carrier_id, botp.carrier_name, botp.contact_person, botp.contact_number,
+        botp.warehousing_date, botp.arrival_date,
+        botp.settlement_method_id, botp.settlement_method_name, botp.cost_type_id, botp.cost_type_name, botp.cost_amount,
+        botp.currency_id, botp.currency_name, botp.base_currency_amount, botp.remark
+    </sql>
+    <select id="getTransPlanByBillIds" resultMap="CardMap">
+        select botpc.card_id,
+        botpc.bill_id,
+        botpc.bill_type,
+        botpc.bill_code,
+        botpc.update_time,
+        botpc.org_id,
+        botpc.is_from_sale_order,
+        botpc.is_sale_order_modifiable,
+        botpc.org_id,
+        botpc.org_id,
+        botp.id,
+        botp.card_id trans_card_id,
+        <include refid="transPlanBusinessColumns"/>,
+        botp.create_by,
+        botp.create_name,
+        botp.create_time,
+        botp.is_enabled,
+        botp.parcel_id_str,
+        group_concat(wpp.parcel_code ORDER BY find_in_set(wpp.parcel_id, botp.parcel_id_str)) parcelStr,
+        botp.card_id,
+        su.real_name create_name
+        from biz_order_trans_plan_card botpc
+        left join biz_order_trans_plan botp on botpc.card_id = botp.card_id
+        LEFT JOIN wms_packing_parcel wpp ON FIND_IN_SET(wpp.parcel_id,botp.parcel_id_str)
+        left join sys_user su on botp.create_by = su.user_id
+        where botpc.bill_id in
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+        group by botp.card_id, botp.id
+        order by botpc.update_time desc, botpc.card_id desc
+    </select>
+    <select id="getTransPlanByCardId" resultMap="CardMap">
+        select botpc.card_id,
+               botpc.bill_id,
+               botpc.bill_type,
+               botpc.bill_code,
+               botpc.update_time,
+               botpc.org_id,
+               botpc.is_from_sale_order,
+               botpc.is_sale_order_modifiable,
+               botpc.org_id,
+               botpc.org_id,
+               botp.id,
+               botp.card_id                                                                          trans_card_id,
+               <include refid="transPlanBusinessColumns"/>,
+               botp.create_by,
+               botp.create_name,
+               botp.create_time,
+               botp.is_enabled,
+               botp.parcel_id_str,
+               group_concat(wpp.parcel_code ORDER BY find_in_set(wpp.parcel_id, botp.parcel_id_str)) parcelStr,
+               botp.card_id,
+               su.real_name                                                                          create_name
+        from biz_order_trans_plan_card botpc
+                 left join biz_order_trans_plan botp
+                           on botpc.card_id = botp.card_id
+                 LEFT JOIN wms_packing_parcel wpp ON FIND_IN_SET(wpp.parcel_id, botp.parcel_id_str)
+                 left join sys_user su on botp.create_by = su.user_id
+        where botpc.card_id = #{cardId}
+        group by botp.card_id, botp.id
+        order by botpc.update_time desc, botpc.card_id desc
+    </select>
+    <select id="queryCompletedTransPlanBySaleId"
+            resultType="com.huake.erp.business.entity.BizOrderTransPlanCard">
+        select
+        card.*
+        from
+        biz_order_trans_plan_card card, biz_order_trans_plan plan
+        <where>
+            card.org_id = #{orgId} and card.bill_id = #{saleId} and card.card_id = plan.card_id and card.bill_type in (12, 13)
+        </where>
+        union all
+        select
+        card.*
+        from biz_order_trans_plan_card card
+        inner join biz_order_trans_plan plan on card.card_id = plan.card_id
+        inner join biz_factory_invoice_order brno on brno.notice_id = card.bill_id
+        left join biz_purchase_order_base bpo on brno.source_order_id = bpo.order_id
+        <where>
+            card.org_id = #{orgId} and bpo.sale_order_id = #{saleId}
+            and brno.delete_flag=0 and brno.order_status = 3
+        </where>
+
+    </select>
+
+    <sql id="invoiceTransportForRebuildFieldsPresent">
+        and botp.is_enabled = 1
+        and botp.transportation_mode_id is not null
+        and (
+            trim(botp.recipient) &lt;&gt; '' or trim(botp.addressee) &lt;&gt; '' or trim(botp.receiving_number) &lt;&gt; ''
+            or trim(botp.receiving_address) &lt;&gt; '' or trim(botp.receiving_mail) &lt;&gt; '' or trim(botp.postal_code) &lt;&gt; ''
+            or botp.transport_id &gt; 0 or trim(botp.transport_name) &lt;&gt; '' or trim(botp.transport_en_name) &lt;&gt; ''
+            or trim(botp.tracking_number) &lt;&gt; ''
+            or botp.carrier_id &gt; 0 or trim(botp.carrier_name) &lt;&gt; '' or trim(botp.contact_person) &lt;&gt; ''
+            or trim(botp.contact_number) &lt;&gt; ''
+            or botp.warehousing_date is not null or botp.arrival_date is not null
+            or botp.settlement_method_id &gt; 0 or trim(botp.settlement_method_name) &lt;&gt; ''
+            or botp.cost_type_id &gt; 0 or trim(botp.cost_type_name) &lt;&gt; '' or botp.cost_amount is not null
+            or botp.currency_id &gt; 0 or trim(botp.currency_name) &lt;&gt; '' or botp.base_currency_amount is not null
+            or trim(botp.remark) &lt;&gt; ''
+        )
+    </sql>
+
+    <select id="selectInvoiceTransportForRebuild" resultType="com.huake.erp.business.entity.BizOrderTransPlan">
+        select <include refid="transPlanBusinessColumns"/>
+        from biz_order_trans_plan_card card
+        inner join biz_order_trans_plan botp on botp.card_id = card.card_id
+        where card.bill_type = 18 and card.org_id = #{orgId}
+          <include refid="invoiceTransportForRebuildFieldsPresent"/>
+          and card.bill_id = (
+            select invoice.invoice_id
+            from wms_invoice_base invoice
+            where invoice.org_id = #{orgId}
+              and invoice.sale_id = #{saleId}
+              and invoice.source_order_id = #{saleId}
+              and invoice.source_order_type = #{saleType}
+              and invoice.delete_flag = 0
+              and invoice.is_merged = 0
+              <choose>
+                  <when test="executing">
+                      and invoice.bill_status = 2 and invoice.flow_state in ('0', '1', '6')
+                  </when>
+                  <otherwise>
+                      and invoice.bill_status = 3
+                  </otherwise>
+              </choose>
+              and exists (
+                select 1
+                from biz_order_trans_plan_card card
+                inner join biz_order_trans_plan botp on botp.card_id = card.card_id
+                where card.bill_id = invoice.invoice_id and card.bill_type = 18 and card.org_id = invoice.org_id
+                <include refid="invoiceTransportForRebuildFieldsPresent"/>
+              )
+            order by
+            <if test="executing">
+                case when invoice.flow_state = '0' then 0 else 1 end,
+            </if>
+            invoice.create_time desc, invoice.invoice_id desc
+            limit 1
+          )
+        order by botp.id
+    </select>
+
+    <!-- 售后服务单生成出运计划单兜底：取销售订单名下最近一张已维护运输方案的出运计划单id（非合并、非作废） -->
+    <select id="selectLatestTransPlanInvoiceIdBySaleId" resultType="java.lang.Long">
+        select wi.invoice_id
+        from wms_invoice_base wi
+                 inner join biz_order_trans_plan_card botpc
+                            on botpc.bill_id = wi.invoice_id and botpc.bill_type = 18
+        where wi.sale_id = #{saleId}
+          and wi.is_merged = 0
+          and wi.bill_status != 5
+          and wi.delete_flag = 0
+        order by wi.bill_date desc, wi.invoice_id desc
+        limit 1
+    </select>
+
+</mapper>

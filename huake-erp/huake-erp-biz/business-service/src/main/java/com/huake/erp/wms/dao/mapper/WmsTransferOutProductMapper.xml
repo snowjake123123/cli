@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTransferOutProductMapper">
+
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.wms.vo.resp.WmsTransferOutProductVo">
+        <!--@Table wms_transfer_out_product-->
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="orderId" column="order_id" jdbcType="BIGINT"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="productName" column="product_name" jdbcType="VARCHAR"/>
+        <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+        <result property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+        <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+        <result property="planTransferCount" column="plan_transfer_count" jdbcType="DECIMAL"/>
+        <result property="realTransferCount" column="real_transfer_count" jdbcType="DECIMAL"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="pd_cn_model" property="pdCnModel"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result column="available_count" property="availableCount" jdbcType="DECIMAL"/>
+        <collection property="details" ofType="com.huake.erp.wms.entity.WmsTransferOutProductDetail">
+            <id property="id" column="detail_id" jdbcType="BIGINT"/>
+            <result property="orderId" column="detail_order_id" jdbcType="BIGINT"/>
+            <result property="lineKey" column="detail_line_key" jdbcType="VARCHAR"/>
+            <result property="pdId" column="detail_pd_id" jdbcType="BIGINT"/>
+            <result property="transferCount" column="detail_transfer_count" jdbcType="DECIMAL"/>
+            <result property="warehouseId" column="detail_warehouse_id" jdbcType="BIGINT"/>
+            <result property="positionId" column="detail_position_id" jdbcType="BIGINT"/>
+            <result property="positionCode" column="detail_position_code" jdbcType="VARCHAR"/>
+            <result property="productName" column="detail_product_name" jdbcType="VARCHAR"/>
+            <result property="skuPdId" column="detail_sku_pd_id" jdbcType="BIGINT"/>
+            <result property="systemBatchNo" column="detail_system_batch_no" jdbcType="VARCHAR"/>
+            <result property="systemBatchType" column="detail_system_batch_type" jdbcType="INTEGER"/>
+            <result property="externalBatchNo" column="detail_external_batch_no" jdbcType="VARCHAR"/>
+            <result property="orgId" column="detail_org_id" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+
+    <!--查询库存调拨出库单产品详情-->
+    <select id="getTransferOutOrderPrdPage" resultMap="BaseResultVOMap">
+        select wtop.id,
+               wtop.order_id,
+               wtop.product_name,
+               pib.pd_code,
+               wtop.pd_id,
+               wtop.sku_pd_id,
+               sku.sku_pd_code,
+               wtop.plan_transfer_count,
+               wtop.create_by,
+               wtop.create_time,
+               wtop.update_by,
+               wtop.update_time,
+               wtop.org_id,
+               wtop.tenant_id,
+               pib.pd_cn_name,
+               pib.pd_cn_model,
+               CONCAT(ifnull(pib.specs_cn_name, ''),
+                      if(sku.replenish_specs is null or trim(sku.replenish_specs) = '', '',
+                         concat('; ', sku.replenish_specs))) as specs_cn_name,
+               pid.meter_unit_name,
+               wtopd.id                                      as detail_id,
+               wtopd.order_id                                as detail_order_id,
+               wtopd.line_key                                as detail_line_key,
+               wtopd.warehouse_id                            as detail_warehouse_id,
+               wtopd.position_id                             as detail_position_id,
+               wtopd.pd_id                                   as detail_pd_id,
+               wtopd.product_name                            as detail_product_name,
+               wtopd.sku_pd_id                               as detail_sku_pd_id,
+               wtopd.system_batch_no                         as detail_system_batch_no,
+               wtopd.system_batch_type                       as detail_system_batch_type,
+               wtopd.external_batch_no                       as detail_external_batch_no,
+               wtopd.transfer_count                          as detail_transfer_count,
+               wtopd.org_id                                  as detail_org_id,
+               wp.position_code                              as detail_position_code
+        from wms_transfer_out_product wtop
+                 left join wms_transfer_out_product_detail wtopd
+                           on wtopd.order_id = wtop.order_id and wtop.pd_id = wtopd.pd_id and
+                              wtopd.sku_pd_id = wtop.sku_pd_id
+                 left join sys_warehouse_position wp on wtopd.warehouse_id = wp.warehouse_id and
+                                                        wtopd.position_id = wp.id
+                 left join pd_info_spu pib on wtop.pd_id = pib.pd_id
+                 left join pd_info_sku sku on sku.sku_pd_id = wtop.sku_pd_id and sku.pd_id = pib.pd_id
+                 left join pd_info_detail pid on wtop.pd_id = pid.pd_id
+        where wtop.order_id = #{transferOutOrderId}
+        order by wtop.id
+    </select>
+
+
+    <!--查询库存调拨出库单产品详情-->
+    <select id="getTransferInOrderPrdPage" resultMap="BaseResultVOMap">
+        select wtop.id,
+               wtop.order_id,
+               wtop.product_name,
+               wtop.pd_id,
+               pib.pd_code,
+               wtop.sku_pd_id,
+               sku.sku_pd_code,
+               ifnull(sum(wtipd.transfer_count), 0)          as real_transfer_count,
+               wtop.real_transfer_count                      as plan_transfer_count,
+               wtop.create_by,
+               wtop.create_time,
+               wtop.update_by,
+               wtop.update_time,
+               wtop.org_id,
+               wtop.tenant_id,
+               pib.pd_cn_name,
+               pib.pd_cn_model,
+               CONCAT(ifnull(pib.specs_cn_name, ''),
+                      if(sku.replenish_specs is null or trim(sku.replenish_specs) = '', '',
+                         concat('; ', sku.replenish_specs))) as specs_cn_name,
+               pid.meter_unit_name
+        from wms_transfer_out_product wtop
+                 left join wms_transfer_in_order wtio on wtio.source_order_id = wtop.order_id
+                 left join wms_transfer_out_product_detail wtopd on wtio.source_order_id = wtopd.order_id
+            and wtop.pd_id = wtopd.pd_id and wtopd.sku_pd_id = wtop.sku_pd_id
+                 left join wms_transfer_in_product_detail wtipd
+                           on wtio.order_id = wtipd.order_id and wtipd.pd_id = wtop.pd_id and
+                              wtipd.sku_pd_id = wtop.sku_pd_id
+                                   and wtopd.system_batch_no = wtipd.source_system_batch_no
+                                   and wtopd.external_batch_no = wtipd.source_external_batch_no
+                 left join pd_info_spu pib on wtop.pd_id = pib.pd_id
+                 left join pd_info_sku sku on sku.sku_pd_id = wtop.sku_pd_id and sku.pd_id = pib.pd_id
+                 left join pd_info_detail pid on wtop.pd_id = pid.pd_id
+        where wtop.order_id = #{transferOutOrderId}
+        group by wtop.id, wtopd.system_batch_no, wtopd.external_batch_no
+        order by wtop.id
+    </select>
+
+
+</mapper>
+

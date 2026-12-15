@@ -1,0 +1,490 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.CrmOperationStatisticsMapper">
+
+
+    <!--用户数据-->
+    <select id="user" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        SELECT u.user_id, u.real_name AS userName
+        from sys_user u
+        <where>
+            u.org_id = #{reqVo.orgId}
+            and u.delete_flag = 0
+            and (u.user_status = 0 or (u.user_status = 1 and u.dimission_date &gt;= #{reqVo.startDate}))
+            and exists (
+            select 1 from crm_charge_user cu where cu.user_id = u.user_id and cu.delete_flag = 0
+            )
+            ${reqVo.params.dataScope}
+        </where>
+    </select>
+
+    <!--新增客户数-->
+    <select id="newCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select base.create_by as user_id, count(*) as newAddCustomNumber
+        from crm_customer_base base
+        <where>
+            base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="localityStartDate">
+                <property name="field" value="base.create_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="base.create_time"/>
+            </include>
+        </where>
+        group by base.create_by
+    </select>
+
+    <!--优化客户数-->
+    <select id="optimizeCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select user_id, count(*) as optimizeCustomNumber
+        from (
+        select record.operate_by as user_id, record.data_id customer_id
+        from crm_edit_record record
+        <where>
+            exists(
+            select 1 from
+            crm_customer_base base
+            <where>
+                base.customer_id = record.data_id
+                and org_id = #{reqVo.orgId}
+            </where>
+            )
+            <include refid="localityUserSql">
+                <property name="field" value="record.operate_by"/>
+            </include>
+            <include refid="localityStartDate">
+                <property name="field" value="record.operate_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="record.operate_time"/>
+            </include>
+        </where>
+        group by record.operate_by, record.data_id
+        union
+        select record.user_id, record.customer_id
+        from crm_operation_record record
+        <where>
+            and record.org_id = #{reqVo.orgId}
+            <include refid="localityUserSql">
+                <property name="field" value="record.user_id"/>
+            </include>
+            <include refid="localityStartDate">
+                <property name="field" value="record.operation_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="record.operation_time"/>
+            </include>
+            and customer_id is not null
+        </where>
+        ) tmp
+        group by user_id
+    </select>
+
+    <!--未建档客户数-->
+    <select id="unArchivesCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select user_id, count(*) unArchivesCustomNumber
+        from (
+        select distinct account.user_id, mail.from_address
+        from ${erp_mail}.mail_account account
+        inner join (
+        select mail.account_id, mail.from_address
+        from
+        ${erp_mail}.mail_info mail
+        <where>
+            mail.delete_flag = 0
+            and mail.is_deprecated = false
+            and mail.is_dispense = false
+            and mail.is_recycle = false
+            and mail.org_id = #{reqVo.orgId}
+            and not exists (
+            select 1
+            from sys_contact contact
+            <where>
+                contact.org_id = #{reqVo.orgId}
+                and contact.common_mail = mail.from_address
+                and contact.module_name = 'Customer'
+                and contact.delete_flag = 0
+            </where>
+            )
+            and not exists(
+            select contact.alternative_mail cmail
+            from sys_contact contact
+            <where>
+                contact.org_id = #{reqVo.orgId}
+                and contact.alternative_mail = mail.from_address
+                and contact.module_name = 'Customer'
+                and contact.delete_flag = 0
+            </where>
+            )
+        </where>
+        ) mail ON account.account_id = mail.account_id
+        <where>
+            account.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+        </where>
+        ) unArchivesCustomer
+        group by user_id
+    </select>
+
+    <!--未建档潜客数-->
+    <select id="undocumentedCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select user_id, count(*) undocumentedCustomer
+        from (
+        select distinct account.user_id, mri.from_address
+        from ${erp_mail}.mail_account account
+        inner join (
+        select mail.account_id, mail.from_address
+        from ${erp_mail}.mail_info mail
+        <where>
+            mail.delete_flag = 0
+            and mail.is_deprecated = false
+            and mail.is_dispense = false
+            and mail.is_recycle = false
+            and mail.org_id = #{reqVo.orgId}
+            and not exists(
+            select 1
+            from sys_contact contact
+            <where>
+                contact.org_id = #{reqVo.orgId}
+                and contact.common_mail = mail.from_address
+                and contact.module_name = 'Customer'
+                and contact.delete_flag = 0
+            </where>
+            )
+            and not exists(
+            select contact.alternative_mail
+            from sys_contact contact
+            <where>
+                contact.org_id = #{reqVo.orgId}
+                and contact.alternative_mail = mail.from_address
+                and contact.module_name = 'Customer'
+                and contact.delete_flag = 0
+            </where>
+            )
+            <if test="reqVo.restrictedMailList != null and reqVo.restrictedMailList.size() > 0">
+                and from_address not in
+                <foreach collection="reqVo.restrictedMailList" item="restrictedMail" open="(" separator="," close=")">
+                    #{restrictedMail}
+                </foreach>
+            </if>
+        </where>
+        ) mri ON account.account_id = mri.account_id
+        <where>
+            ${reqVo.params.dataScope}
+        </where>
+        <if test="reqVo.restrictedMailList != null and reqVo.restrictedMailList.size() > 0">
+            union
+            select distinct account.user_id, mail.from_address
+            from ${erp_mail}.mail_account account
+            inner join (
+            select
+            mail.from_address, mail.account_id
+            from ${erp_mail}.mail_info mail
+            <where>
+                and mail.delete_flag = 0
+                and mail.is_deprecated = FALSE
+                and mail.is_recycle = FALSE
+                and mail.is_draft = FALSE
+                and mail.org_id = #{reqVo.orgId}
+            </where>
+            ) mail on account.account_id = mail.account_id
+            <where>
+                account.org_id = #{reqVo.orgId}
+                ${reqVo.params.dataScope}
+            </where>
+        </if>
+        ) unArchivesCustomer
+        group by user_id
+    </select>
+
+    <!--私海客户数-->
+    <select id="privateSeaCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select cu.user_id,
+        sum(CASE WHEN base.deal_status = '1' THEN 1 ELSE 0 END) as dealCustomNumber,
+        sum(CASE WHEN base.deal_status = '0' THEN 1 ELSE 0 END) as unDealCustomNumber,
+        count(*) as privateCustomNumber
+        from crm_customer_base base
+        inner join crm_charge_user cu on base.customer_id = cu.customer_id and cu.delete_flag = 0
+        <where>
+            and base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and base.customer_status = 0
+            and base.recycle_type = 0 and base.delete_flag = 0
+        </where>
+        group by cu.user_id
+    </select>
+
+    <!--公海客户数-->
+    <select id="openSeaCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select base.create_by as user_id, count(*) as publicCustomNumber
+        from crm_customer_base base
+        <where>
+            and base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="localityStartDate">
+                <property name="field" value="base.create_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="base.create_time"/>
+            </include>
+            and base.customer_status in (1, 2, 3)
+            and base.recycle_type = 0 and base.delete_flag = 0
+        </where>
+        group by create_by
+    </select>
+
+    <!--领取/释放/强开客户获取-->
+    <select id="operateCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select user_id,
+        sum(case when operation_type = 0 then 1 else 0 end) as receiveCustomNumber,
+        sum(case when operation_type = 1 then 1 else 0 end) as releaseCustomNumber,
+        sum(case when operation_type = 2 then 1 else 0 end) as forceCustomNumber
+        from crm_stat_operation_record record
+        <where>
+            org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="localityStartDate">
+                <property name="field" value="record.create_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="record.create_time"/>
+            </include>
+        </where>
+        group by user_id
+    </select>
+
+    <!--档案完善率-->
+    <select id="archivesRateCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select cu.user_id, ROUND(avg(ifnull(base.customer_completion_rate, 0)), 2) as archivesRate
+        from crm_customer_base base
+        inner join crm_charge_user cu on base.customer_id = cu.customer_id and cu.delete_flag = 0
+        <where>
+            base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and base.customer_status = 0
+            and base.recycle_type = 0 and base.delete_flag = 0
+        </where>
+        group by cu.user_id
+    </select>
+
+    <!--邮件跟进客户数-->
+    <select id="mailCountCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select create_by as user_id, count(*) as mailCustomNumber
+        from (
+        select mail.create_by, base.customer_id
+        FROM crm_customer_base base,
+        sys_contact contact,
+        ${erp_mail}.mail_info mail,
+        ${erp_mail}.mail_contacts contacts
+        <where>
+            base.org_id = #{reqVo.orgId}
+            and mail.org_id = #{reqVo.orgId}
+            and mail.mail_id = contacts.mail_id
+            and base.customer_id = contact.module_id and contact.module_name = 'Customer'
+            and contacts.contact_address in (contact.common_mail, contact.alternative_mail)
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                and mail.create_by in
+                <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <include refid="localityStartDate">
+                <property name="field" value="COALESCE(mail.received_date, mail.send_date)"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="COALESCE(mail.received_date, mail.send_date)"/>
+            </include>
+            and mail.delete_flag = 0
+            and mail.is_deprecated = FALSE
+            and mail.is_recycle = FALSE
+            and mail.is_draft = FALSE
+            and base.recycle_type = 0 and base.delete_flag = 0 and contact.delete_flag = 0
+        </where>
+        group by mail.create_by, base.customer_id
+        ) tmp
+        group by create_by
+    </select>
+
+    <!--联系记录客户数统计-->
+    <select id="contactRecordCustomer" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        select record.create_by as user_id,
+        sum(case when follow_up_mode_name = '电话跟进' then 1 else 0 end) as phoneCustomNumber,
+        sum(case when follow_up_mode_name = '线上跟进' then 1 else 0 end) as onlineCustomNumber,
+        sum(case when follow_up_mode_name = '面谈跟进' then 1 else 0 end) as faceCustomNumber
+        from crm_contact_record record, crm_customer_base base
+        <where>
+            record.customer_id = base.customer_id
+            and base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="localityStartDate">
+                <property name="field" value="record.start_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="record.start_time"/>
+            </include>
+            and record.delete_flag = 0
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+        group by user_id
+    </select>
+
+    <resultMap id="allContactRecordMap" type="com.huake.erp.crm.vo.resp.MailFollowUpRespVo">
+        <id column="user_id" property="userId"/>
+        <collection property="customerIds" ofType="java.lang.Long">
+            <result column="customer_id" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+    <!--联系记录客户数统计-->
+    <select id="allContactRecordByCustomer" resultMap="allContactRecordMap">
+        select record.create_by as user_id, record.customer_id as customer_id
+        from crm_contact_record record, crm_customer_base base
+        <where>
+            record.customer_id = base.customer_id
+            and base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="localityStartDate">
+                <property name="field" value="record.start_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="record.start_time"/>
+            </include>
+            and record.delete_flag = 0
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+
+    <!--客户数据统计-->
+    <select id="customerStatistic" resultType="com.huake.erp.crm.vo.resp.CustomerStatisticRespVo">
+        select
+        ifnull(sum(CASE WHEN base.deal_status = '1' and base.customer_status = 0 THEN 1 ELSE 0 END), 0) privateSeaDeal,
+        ifnull(sum(CASE WHEN base.deal_status = '0' and base.customer_status = 0 THEN 1 ELSE 0 END), 0) privateSeaUnfilled,
+        ifnull(sum(CASE WHEN base.deal_status = '1' and base.customer_status in (1, 2, 3) THEN 1 ELSE 0 END), 0) openSeaDeal,
+        ifnull(sum(CASE WHEN base.deal_status = '0' and base.customer_status in (1, 2, 3) THEN 1 ELSE 0 END), 0) openSeaUnfilled
+        from crm_customer_base base
+        inner join crm_charge_user cu on base.customer_id = cu.customer_id and cu.delete_flag = 0
+        <where>
+            base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="localityStartDate">
+                <property name="field" value="base.create_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="base.create_time"/>
+            </include>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </select>
+
+    <!-- 跟进方式处理 -->
+    <select id="customerFollowStatistic" resultType="com.huake.erp.crm.vo.resp.CustomerStatisticBaseRespVo">
+        select record.follow_up_mode_name as name, count(record.record_id) as value
+        from crm_contact_record record, crm_customer_base base
+        <where>
+            record.customer_id = base.customer_id
+            and base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="localityStartDate">
+                <property name="field" value="record.start_time"/>
+            </include>
+            <include refid="localityEndDate">
+                <property name="field" value="record.start_time"/>
+            </include>
+            and record.delete_flag = 0
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+        group by record.follow_up_mode_name
+    </select>
+
+    <!--查询邮件信息-->
+    <!-- 和邮件跟进记录中的邮件跟进数量  CrmFollowUpMethodMapper.countMailRecord -->
+    <select id="selectMailInfo" resultType="com.huake.erp.crm.vo.resp.MailFollowUpRespVo">
+        select
+            distinct *
+        from
+        (
+        <include refid="mail_sql">
+            <property name="mail_column" value="contact.common_mail"/>
+        </include>
+        union all
+        <include refid="mail_sql">
+            <property name="mail_column" value="contact.alternative_mail"/>
+        </include>
+        ) mail
+    </select>
+
+    <select id="selectMailContactInfo" resultType="com.huake.erp.crm.vo.resp.MailFollowUpContactRespVo">
+        SELECT
+        base.customer_id,
+        contact.common_mail,
+        contact.alternative_mail
+        FROM
+        crm_customer_base base
+        INNER JOIN sys_contact contact
+        WHERE
+        base.customer_id = contact.module_id
+        AND base.org_id = #{reqVo.orgId}
+        AND (
+        contact.common_mail in
+        <foreach collection="reqVo.emails" item="email" open="(" separator="," close=")">
+            #{email}
+        </foreach>
+        OR contact.alternative_mail in
+        <foreach collection="reqVo.emails" item="email" open="(" separator="," close=")">
+            #{email}
+        </foreach>
+        )
+        AND contact.module_name = 'Customer'
+        AND base.recycle_type = 0 and base.delete_flag = 0 and contact.delete_flag = 0
+    </select>
+
+    <!--局部用户调整-->
+    <sql id="localityUserSql">
+        <if test="reqVo.userIds != null and reqVo.userIds.size() != 0">
+            and ${field} in
+            <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </if>
+    </sql>
+
+    <!--局部开始日期-->
+    <sql id="localityStartDate">
+        <if test="reqVo.startDate != null">
+            and ${field} >= #{reqVo.startDate}
+        </if>
+    </sql>
+
+    <sql id="mail_sql">
+        select
+            info.create_by AS userId, info.mail_id AS mailId, base.customer_id customerId
+        from
+        crm_customer_base base
+        inner join sys_contact contact on base.customer_id = contact.module_id and contact.module_name = 'Customer' and contact.delete_flag = 0 and ${mail_column} is not null and ${mail_column} != ''
+        INNER JOIN ${erp_mail}.mail_contacts mrc ON mrc.contact_address = ${mail_column}
+        inner join ${erp_mail}.mail_info info on mrc.mail_id = info.mail_id
+        inner join ${erp_mail}.mail_account ma on ma.account_id = info.account_id and ma.delete_flag = 0
+        <where>
+            info.org_id = #{reqVo.orgId} and base.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <if test="reqVo.startDate != null and reqVo.endDate != null">
+                and info.send_date between #{reqVo.startDate} and #{reqVo.endDate}
+            </if>
+            and base.customer_status in (0, 1 ,2) and base.recycle_type = 0 and base.delete_flag = 0
+            and info.is_recycle = 0 and info.delete_flag = 0
+            AND info.send_status = 0 and info.is_deprecated = false
+            and info.is_draft = false
+            AND info.folder_type = 2
+        </where>
+    </sql>
+
+    <!--局部结束日期-->
+    <sql id="localityEndDate">
+        <if test="reqVo.endDate != null">
+            and ${field} <![CDATA[ <= ]]> #{reqVo.endDate}
+        </if>
+    </sql>
+</mapper>
+

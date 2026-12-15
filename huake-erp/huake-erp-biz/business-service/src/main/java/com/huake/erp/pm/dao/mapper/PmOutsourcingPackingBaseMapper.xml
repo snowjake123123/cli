@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmOutsourcingPackingBaseMapper">
+
+
+    <select id="getPage" resultType="com.huake.erp.pm.vo.resp.PmOutsourcePackingPageVo">
+        select
+        popb.*
+        from
+        pm_outsourcing_packing_base popb
+        <where>
+            <include refid="base_query" />
+            <include refid="funnel_query" />
+        </where>
+        order by
+        <if test="reqVo.billDateSort != null and reqVo.billDateSort == 'desc'">
+            popb.bill_date desc,
+        </if>
+        <if test="reqVo.billDateSort != null and reqVo.billDateSort == 'asc'">
+            popb.bill_date asc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'desc'">
+            popb.create_time desc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'asc'">
+            popb.create_time asc,
+        </if>
+        popb.bill_status, popb.update_time desc
+    </select>
+
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(popb.prepared_by, 0) as user_id, ifnull(su.real_name, '空') as real_name
+        from
+        pm_outsourcing_packing_base popb
+        left join sys_user su on popb.prepared_by = su.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id asc
+    </select>
+
+    <select id="funnelCoordinator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(popb.cooperation_by, 0) as user_id, ifnull(su.real_name, '空') as real_name
+        from
+        pm_outsourcing_packing_base popb
+        left join sys_user su on popb.cooperation_by = su.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id asc
+    </select>
+
+    <select id="funnelSourcePrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct ifnull(popb.source_order_prepared_by, 0) as user_id, ifnull(su.real_name, '空') as real_name
+        from
+        pm_outsourcing_packing_base popb
+        left join sys_user su on popb.source_order_prepared_by = su.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id asc
+    </select>
+
+    <select id="funnelCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+        distinct popb.create_by as user_id, su.real_name as real_name
+        from
+        pm_outsourcing_packing_base popb
+        left join sys_user su on popb.create_by = su.user_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by user_id asc
+    </select>
+
+    <select id="funnelOutsourcingCarrier" resultType="com.huake.erp.bp.entity.BpCarrierArchivesBase">
+        select
+        distinct ifnull(popb.carrier_id, 0) as carrier_id, ifnull(bcab.carrier_name, '空') as carrier_name
+        from
+        pm_outsourcing_packing_base popb
+        left join bp_carrier_archives_base bcab on popb.carrier_id = bcab.carrier_id
+        <where>
+            <include refid="base_query" />
+        </where>
+        order by carrier_id asc
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from
+        pm_outsourcing_packing_base popb
+        <where>
+            <if test="reqVo.orderId != null">
+                AND popb.order_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND popb.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            and popb.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="base_query">
+        <if test="reqVo.orgId != null">
+            and popb.org_id = #{reqVo.orgId}
+        </if>
+        <include refid="permission_sql" />
+        <if test="reqVo.orderTimeStart != null">
+            and popb.bill_date >= #{reqVo.orderTimeStart}
+        </if>
+        <if test="reqVo.orderTimeEnd != null">
+            and popb.bill_date <![CDATA[ <= ]]> #{reqVo.orderTimeEnd}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+            popb.bill_code like concat('%', #{reqVo.keyword}, '%')
+            or popb.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or popb.sale_code like concat('%', #{reqVo.keyword}, '%')
+            or popb.outsource_order_code like concat('%', #{reqVo.keyword}, '%')
+            or popb.source_order_prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or popb.source_order_code like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        and popb.delete_flag = 0
+    </sql>
+
+    <sql id="permission_sql">
+        <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+            and (
+                (
+                popb.create_by in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                and popb.create_by != -1
+                )
+                or popb.prepared_by in
+                <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                <if test="reqVo.userId != null">
+                    or popb.cooperation_by = #{reqVo.userId}
+                </if>
+            )
+        </if>
+    </sql>
+
+    <sql id="funnel_query">
+        <if test="reqVo.billStatusList != null and reqVo.billStatusList.size() > 0">
+            and popb.bill_status in
+            <foreach item="item" collection="reqVo.billStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+            and popb.flow_status in
+            <foreach item="item" collection="reqVo.flowStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and (
+            popb.prepared_by in
+            <foreach item="item" collection="reqVo.preparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedByList.contains(0L)">
+                or popb.prepared_by = -1
+            </if>
+            )
+        </if>
+        <if test="reqVo.cooperationByList != null and reqVo.cooperationByList.size() > 0">
+            and (
+            popb.cooperation_by in
+            <foreach item="item" collection="reqVo.cooperationByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.cooperationByList.contains(0L)">
+                or popb.cooperation_by is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.sourceOrderPreparedByList != null and reqVo.sourceOrderPreparedByList.size() > 0">
+            and (
+            popb.source_order_prepared_by in
+            <foreach item="item" collection="reqVo.sourceOrderPreparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.sourceOrderPreparedByList.contains(0L)">
+                or popb.source_order_prepared_by is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.carrierIdList != null and reqVo.carrierIdList.size() > 0">
+            and (
+            popb.carrier_id in
+            <foreach item="item" collection="reqVo.carrierIdList" separator="," open="(" close=")" index="">#{item}
+            </foreach>
+            <if test="reqVo.supplierIdList.contains(0L)">
+                or popb.carrier_id is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.checkStatusList != null and reqVo.checkStatusList.size() != 0">
+            AND popb.check_status in
+            <foreach collection="reqVo.checkStatusList" item="status" index="index" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            and popb.create_by in
+            <foreach item="item" collection="reqVo.createByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+    </sql>
+</mapper>

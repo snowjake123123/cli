@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailSendLogMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailSendErrorLog">
+        <!--@Table mail_send_log-->
+        <id property="mailId" column="mail_id" jdbcType="INTEGER"/>
+        <result property="retrySendCount" column="retry_send_count" jdbcType="INTEGER"/>
+        <result property="retrySendTime" column="retry_send_time" jdbcType="TIMESTAMP"/>
+        <result property="finalSendResult" column="final_send_result" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <sql id="column">
+        mail_id
+        , retry_send_count, retry_send_time, final_send_result, delete_flag, org_id, tenant_id
+    </sql>
+
+    <!--新增所有列-->
+    <insert id="insertBatch">
+        insert into mail_send_log(mail_id, retry_send_count, retry_send_time, final_send_result, delete_flag, org_id, tenant_id)
+        values
+        <if test="records != null and records.size() > 0">
+            <foreach collection="records" item="item" separator=",">
+                (#{item.mailId}, #{item.retrySendCount}, #{item.retrySendTime}, #{item.finalSendResult}, #{item.deleteFlag}, #{item.orgId}, #{item.tenantId})
+            </foreach>
+        </if>
+    </insert>
+
+    <!--更新邮件发送失败日志-->
+    <update id="updateFinalResult">
+        <foreach collection="records" item="item" index="index" open="" close="" separator=";">
+            update mail_send_log
+            <set>
+                retry_send_count = #{item.retrySendCount},
+                retry_send_time = #{item.retrySendTime},
+                final_send_result = #{item.finalSendResult}
+            </set>
+            where mail_id = ${item.mailId}
+        </foreach>
+    </update>
+
+
+    <!--通过主键删除-->
+    <delete id="deleteByMailIds">
+        delete
+        from mail_send_log
+        <where>
+            <choose>
+                <when test="mailIds !=null and mailIds.size()>0">
+                    mail_id in
+                    <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+                        #{mailId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1!=1
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+
+    <!--查询所有发送失败的邮件记录 至多重试1次-->
+    <select id="scanAllSendFailMail" resultMap="BaseResultMap">
+        select
+        <include refid="column"/>
+        from mail_send_log where final_send_result = 1 and 1 > retry_send_count
+    </select>
+
+    <!--根据邮件id查询邮件发送失败记录-->
+    <select id="getByMailIds" resultType="com.huake.erp.mail.entity.MailSendErrorLog">
+        select
+        <include refid="column"/>
+        from mail_send_log
+        <where>
+            <if test="mailIds !=null and mailIds.size()>0">
+                mail_id in
+                <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+                    #{mailId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+</mapper>

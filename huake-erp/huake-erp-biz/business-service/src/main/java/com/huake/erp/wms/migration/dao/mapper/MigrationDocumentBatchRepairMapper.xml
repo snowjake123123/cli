@@ -1,0 +1,434 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationDocumentBatchRepairMapper">
+
+    <select id="pageCompleted" resultType="java.lang.Long">
+        SELECT r.id FROM biz_sale_return_order r WHERE r.tenant_id=#{task.tenantId} AND r.org_id=#{task.orgId} AND
+        r.delete_flag=0 AND r.id > #{task.cursorId} AND EXISTS(SELECT 1 FROM wms_sale_return_entry e WHERE
+        e.source_bill_id=r.id AND e.tenant_id=r.tenant_id AND e.org_id=r.org_id AND e.delete_flag=0 AND e.bill_status=3)
+        <if test="scope.billIds != null and !scope.billIds.isEmpty()">AND r.id IN
+            <foreach collection="scope.billIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="scope.skuPdIds != null and !scope.skuPdIds.isEmpty()">AND EXISTS(SELECT 1 FROM
+            biz_sale_return_product_sku s JOIN biz_product_sku_snapshot ss ON ss.sku_snapshot_id=s.sku_snapshot_id AND
+            ss.tenant_id=s.tenant_id AND ss.org_id=s.org_id WHERE s.bill_id=r.id AND s.tenant_id=r.tenant_id AND
+            s.org_id=r.org_id AND ss.sku_pd_id IN <foreach collection="scope.skuPdIds" item="id" open="(" separator=","
+                                                           close=")">#{id}</foreach>)
+        </if>
+        ORDER BY r.id LIMIT 100
+    </select>
+
+    <select id="pagePending" resultType="java.lang.Long">
+        SELECT r.id FROM biz_sale_return_order r WHERE r.tenant_id=#{task.tenantId} AND r.org_id=#{task.orgId} AND
+        r.delete_flag=0 AND r.id > #{task.cursorId} AND EXISTS(SELECT 1 FROM wms_sale_return_entry e WHERE
+        e.source_bill_id=r.id AND e.tenant_id=r.tenant_id AND e.org_id=r.org_id AND e.delete_flag=0 AND e.bill_status IN
+        (1,2))
+        <if test="scope.billIds != null and !scope.billIds.isEmpty()">AND r.id IN
+            <foreach collection="scope.billIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="scope.skuPdIds != null and !scope.skuPdIds.isEmpty()">AND EXISTS(SELECT 1 FROM
+            biz_sale_return_product_sku s JOIN biz_product_sku_snapshot ss ON ss.sku_snapshot_id=s.sku_snapshot_id AND
+            ss.tenant_id=s.tenant_id AND ss.org_id=s.org_id WHERE s.bill_id=r.id AND s.tenant_id=r.tenant_id AND
+            s.org_id=r.org_id AND ss.sku_pd_id IN <foreach collection="scope.skuPdIds" item="id" open="(" separator=","
+                                                           close=")">#{id}</foreach>)
+        </if>
+        ORDER BY r.id LIMIT 100
+    </select>
+
+    <select id="pageTransfer" resultType="java.lang.Long">
+        SELECT o.order_id FROM wms_transfer_out_order o WHERE o.tenant_id=#{task.tenantId} AND o.org_id=#{task.orgId}
+        AND o.delete_flag=0 AND o.order_status IN (2,3) AND o.order_id > #{task.cursorId}
+        <if test="scope.billIds != null and !scope.billIds.isEmpty()">AND o.order_id IN
+            <foreach collection="scope.billIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="scope.skuPdIds != null and !scope.skuPdIds.isEmpty()">AND EXISTS(SELECT 1 FROM
+            wms_transfer_out_product_detail d WHERE d.order_id=o.order_id AND d.tenant_id=o.tenant_id AND
+            d.org_id=o.org_id AND d.sku_pd_id IN <foreach collection="scope.skuPdIds" item="id" open="(" separator=","
+                                                          close=")">#{id}</foreach>)
+        </if>
+        ORDER BY o.order_id LIMIT 100
+    </select>
+
+    <!-- 旧库 tinyint(1) 存多值枚举；显式数值投影，禁止 JDBC 映成 Boolean 后让 CAS 将状态3绑定为1。 -->
+    <select id="completedTargets" resultType="java.util.LinkedHashMap">
+        SELECT r.id,r.tenant_id tenantId,r.org_id orgId, CAST(r.sale_type AS SIGNED) saleType, r.sale_id saleId,
+        r.source_bill_id sourceBillId, CAST(r.source_bill_type AS SIGNED) sourceBillType, CAST(r.bill_status AS SIGNED)
+        billStatus, r.update_time updateTime FROM biz_sale_return_order r WHERE r.tenant_id=#{task.tenantId} AND
+        r.org_id=#{task.orgId} AND r.delete_flag=0 AND r.id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY r.id
+    </select>
+
+    <select id="pendingTargets" resultType="java.util.LinkedHashMap">
+        SELECT r.id,r.tenant_id tenantId,r.org_id orgId, CAST(r.sale_type AS SIGNED) saleType, r.sale_id saleId,
+        r.source_bill_id sourceBillId, CAST(r.source_bill_type AS SIGNED) sourceBillType, CAST(r.bill_status AS SIGNED)
+        billStatus, r.update_time updateTime FROM biz_sale_return_order r WHERE r.tenant_id=#{task.tenantId} AND
+        r.org_id=#{task.orgId} AND r.delete_flag=0 AND r.id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY r.id
+    </select>
+
+    <select id="transferTargets" resultType="java.util.LinkedHashMap">
+        SELECT o.order_id id,o.order_status billStatus,o.update_time updateTime FROM wms_transfer_out_order o WHERE
+        o.tenant_id=#{task.tenantId} AND o.org_id=#{task.orgId} AND o.delete_flag=0 AND o.order_id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY o.order_id
+    </select>
+
+    <select id="returnEntries" resultType="java.util.LinkedHashMap">
+        SELECT e.entry_id id,e.source_bill_id sourceBillId,CAST(e.bill_status AS SIGNED) billStatus,CAST(e.entry_type AS
+        SIGNED) entryType,e.bill_code billCode,e.create_by createBy,e.update_time updateTime,
+        e.wms_inbound_operation_id wmsInboundOperationId FROM wms_sale_return_entry
+        e WHERE e.tenant_id=#{task.tenantId} AND e.org_id=#{task.orgId} AND e.delete_flag=0 AND e.bill_status IN (1,2,3)
+        AND e.source_bill_id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY e.entry_id
+    </select>
+
+    <!-- 仅查询已确认需要换键的有界集合；提交历史包含软删除及全部状态，删除不能抹去冻结请求。 -->
+    <select id="returnAliasGuards" resultType="java.util.LinkedHashMap">
+        SELECT e.entry_id id,e.source_bill_id sourceBillId,CAST(e.bill_status AS SIGNED) billStatus,
+        e.wms_inbound_operation_id wmsInboundOperationId,CAST(EXISTS(SELECT 1 FROM wms_saga_instance s
+        WHERE s.tenant_id=e.tenant_id AND s.org_id=e.org_id AND s.business_type=116
+        AND s.business_id=e.entry_id AND s.business_event_type='SUBMIT') AS SIGNED) submitSagaExists
+        FROM wms_sale_return_entry e WHERE e.tenant_id=#{task.tenantId} AND e.org_id=#{task.orgId}
+        AND e.delete_flag=0 AND e.entry_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY e.entry_id
+    </select>
+
+    <select id="returnProducts" resultType="java.util.LinkedHashMap">
+        SELECT p.id,p.order_id orderId,p.sku_snapshot_id skuSnapshotId,p.spu_snapshot_id spuSnapshotId,spu.pd_id
+        pdId,ss.sku_pd_id skuPdId,CASE WHEN bad.sku_snapshot_id IS NOT NULL THEN 'SALE_RETURN_SNAPSHOT_SCOPE_CONFLICT'
+        WHEN ss.sku_snapshot_id IS NULL THEN 'SALE_RETURN_SKU_SNAPSHOT_MISSING'
+        WHEN spu.spu_snapshot_id IS NULL THEN 'SALE_RETURN_SPU_SNAPSHOT_MISSING' END identityIssue,
+        bad.tenant_id snapshotTenantId,bad.org_id snapshotOrgId,e.tenant_id expectedTenantId,e.org_id
+        expectedOrgId,p.order_num quantity,p.un_entry_count unEntryCount,p.arrival_count
+        arrivalCount,p.warehouse_entry_count warehouseEntryCount,p.qualified_num qualifiedNum,p.inspection_result
+        inspectionResult,e.warehouse_id warehouseId,p.source_sale_return_product_batch_id sourceBatchId,p.source_returnable_batch_key
+        batchKey,p.source_system_batch_no systemBatchNo,p.source_system_batch_type
+        systemBatchType,p.source_external_batch_no externalBatchNo,p.source_production_date
+        productionDate,p.source_expiry_date expiryDate,e.source_bill_id billId,CAST(e.bill_status AS SIGNED)
+        parentStatus,e.update_time parentUpdateTime FROM wms_sale_return_entry_product p JOIN wms_sale_return_entry e ON
+        e.entry_id=p.order_id AND e.tenant_id=p.tenant_id LEFT JOIN biz_product_sku_snapshot ss ON
+        ss.sku_snapshot_id=p.sku_snapshot_id AND ss.tenant_id=e.tenant_id AND ss.org_id=e.org_id LEFT JOIN
+        biz_product_spu_snapshot spu ON spu.spu_snapshot_id=p.spu_snapshot_id AND spu.tenant_id=e.tenant_id AND
+        spu.org_id=e.org_id LEFT JOIN biz_product_sku_snapshot bad ON bad.sku_snapshot_id=p.sku_snapshot_id AND
+        (NOT(bad.tenant_id &lt;=&gt; e.tenant_id) OR NOT(bad.org_id &lt;=&gt; e.org_id)) WHERE
+        e.tenant_id=#{task.tenantId} AND e.org_id=#{task.orgId} AND e.delete_flag=0 AND e.bill_status IN (1,2,3) AND
+        e.source_bill_id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY p.id
+    </select>
+
+    <select id="returnSkus" resultType="java.util.LinkedHashMap">
+        SELECT s.id,s.bill_id billId,s.sku_snapshot_id skuSnapshotId,s.returns_count quantity,ss.sku_pd_id skuPdId,CASE
+        WHEN bad.sku_snapshot_id IS NOT NULL THEN 'SALE_RETURN_SNAPSHOT_SCOPE_CONFLICT'
+        WHEN ss.sku_snapshot_id IS NULL THEN 'SALE_RETURN_SKU_SNAPSHOT_MISSING'
+        WHEN spu.spu_snapshot_id IS NULL THEN 'SALE_RETURN_SPU_SNAPSHOT_MISSING' END identityIssue,
+        bad.tenant_id snapshotTenantId,bad.org_id snapshotOrgId,s.tenant_id expectedTenantId,s.org_id
+        expectedOrgId,spu.pd_id pdId FROM biz_sale_return_product_sku s JOIN biz_sale_return_order r ON r.id=s.bill_id
+        AND r.tenant_id=s.tenant_id AND r.org_id=s.org_id LEFT JOIN biz_product_sku_snapshot ss ON
+        ss.sku_snapshot_id=s.sku_snapshot_id AND ss.tenant_id=s.tenant_id AND ss.org_id=s.org_id LEFT JOIN
+        biz_product_spu_snapshot spu ON spu.spu_snapshot_id=ss.spu_snapshot_id AND spu.tenant_id=s.tenant_id AND
+        spu.org_id=s.org_id LEFT JOIN biz_product_sku_snapshot bad ON bad.sku_snapshot_id=s.sku_snapshot_id AND
+        (NOT(bad.tenant_id &lt;=&gt; s.tenant_id) OR NOT(bad.org_id &lt;=&gt; s.org_id)) WHERE
+        r.tenant_id=#{task.tenantId} AND r.org_id=#{task.orgId} AND r.delete_flag=0 AND r.id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY s.id
+    </select>
+
+    <select id="returnBatches" resultType="java.util.LinkedHashMap">
+        SELECT b.id,b.bill_id billId,b.bill_product_sku_id skuRowId,b.returnable_batch_key batchKey,b.pd_id
+        pdId,b.sku_pd_id skuPdId,b.source_system_batch_no systemBatchNo,b.source_system_batch_type
+        systemBatchType,b.source_external_batch_no externalBatchNo,b.production_date productionDate,b.expiry_date
+        expiryDate,b.return_quantity quantity,b.version,CAST(r.bill_status AS SIGNED) parentStatus,r.update_time
+        parentUpdateTime FROM biz_sale_return_product_batch b JOIN biz_sale_return_order r ON r.id=b.bill_id AND
+        r.tenant_id=b.tenant_id AND r.org_id=b.org_id WHERE b.tenant_id=#{task.tenantId} AND b.org_id=#{task.orgId} AND
+        b.delete_flag=0 AND r.delete_flag=0 AND b.bill_id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY b.id
+    </select>
+
+    <select id="transferDetails" resultType="java.util.LinkedHashMap">
+        SELECT d.id,d.order_id orderId,d.line_key lineKey,d.pd_id pdId,d.sku_pd_id skuPdId,d.product_name
+        productName,d.warehouse_id warehouseId,d.position_id positionId,d.system_batch_no
+        systemBatchNo,d.system_batch_type systemBatchType,d.external_batch_no externalBatchNo,d.transfer_count
+        quantity,o.order_status parentStatus,o.update_time parentUpdateTime FROM wms_transfer_out_product_detail d JOIN
+        wms_transfer_out_order o ON o.order_id=d.order_id AND o.tenant_id=d.tenant_id AND o.org_id=d.org_id WHERE
+        d.tenant_id=#{task.tenantId} AND d.org_id=#{task.orgId} AND o.delete_flag=0 AND d.order_id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY d.id
+    </select>
+
+    <select id="transferDownstream" resultType="java.util.LinkedHashMap">
+        SELECT i.order_id id,i.source_order_id sourceOrderId,i.order_status billStatus,i.update_time updateTime FROM
+        wms_transfer_in_order i JOIN wms_transfer_out_order o ON o.order_id=i.source_order_id AND
+        o.tenant_id=i.tenant_id AND o.org_id=i.org_id WHERE i.tenant_id=#{task.tenantId} AND i.org_id=#{task.orgId} AND
+        i.delete_flag=0 AND o.delete_flag=0 AND i.source_order_id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY i.order_id
+    </select>
+
+    <select id="transferInboundDetails" resultType="java.util.LinkedHashMap">
+        SELECT d.id,d.order_id orderId,d.source_transfer_product_id sourceProductId,
+        d.source_transfer_detail_id sourceDetailId,d.source_line_key sourceLineKey,d.pd_id pdId,d.sku_pd_id skuPdId,
+        d.warehouse_id warehouseId,d.position_id positionId,d.source_system_batch_no systemBatchNo,
+        d.source_external_batch_no externalBatchNo,d.transfer_count quantity,d.update_time updateTime,
+        CAST(i.order_status AS SIGNED) parentStatus,i.update_time parentUpdateTime
+        FROM wms_transfer_in_product_detail d JOIN wms_transfer_in_order i ON i.order_id=d.order_id
+        AND i.tenant_id=d.tenant_id AND i.org_id=d.org_id
+        JOIN wms_transfer_out_order o ON o.order_id=i.source_order_id AND o.tenant_id=i.tenant_id AND o.org_id=i.org_id
+        WHERE d.tenant_id=#{task.tenantId} AND d.org_id=#{task.orgId} AND i.delete_flag=0 AND o.delete_flag=0
+        AND i.order_status=3 AND i.source_order_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY d.id
+    </select>
+
+    <select id="transferDrafts" resultType="java.util.LinkedHashMap">
+        SELECT d.id,d.order_id orderId,d.source_transfer_detail_id sourceDetailId,d.sku_pd_id skuPdId,d.transfer_count
+        quantity,d.update_time updateTime FROM wms_transfer_in_product_detail d JOIN wms_transfer_in_order i ON
+        i.order_id=d.order_id AND i.tenant_id=d.tenant_id AND i.org_id=d.org_id WHERE i.tenant_id=#{task.tenantId} AND
+        i.org_id=#{task.orgId} AND i.delete_flag=0 AND i.order_status=1 AND i.source_order_id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) ORDER BY d.id
+    </select>
+
+    <select id="returnClaims" resultType="java.util.LinkedHashMap">
+        SELECT r.id targetId,o.id claimBillId,b.id,b.returnable_batch_key batchKey,b.pd_id pdId,b.sku_pd_id skuPdId,
+        b.source_system_batch_no systemBatchNo,b.source_system_batch_type systemBatchType,
+        b.source_external_batch_no externalBatchNo,b.production_date productionDate,b.expiry_date expiryDate,
+        b.return_quantity quantity,b.version,CAST(o.bill_status AS SIGNED) parentStatus,o.update_time parentUpdateTime
+        FROM biz_sale_return_order r JOIN biz_sale_return_order o ON o.tenant_id=r.tenant_id AND o.org_id=r.org_id
+        AND o.sale_type=r.sale_type AND o.sale_id=r.sale_id AND o.id!=r.id AND o.bill_status=3 AND o.delete_flag=0
+        JOIN biz_sale_return_product_batch b ON b.bill_id=o.id AND b.tenant_id=o.tenant_id AND b.org_id=o.org_id AND
+        b.delete_flag=0
+        WHERE r.tenant_id=#{task.tenantId} AND r.org_id=#{task.orgId} AND r.delete_flag=0
+        AND r.id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        )
+        ORDER BY r.id,o.id,b.id LIMIT 10001
+    </select>
+
+    <select id="saleScopes" resultType="java.util.LinkedHashMap">
+        SELECT r.id targetId,CAST(r.sale_type AS SIGNED) businessBillType,r.sale_id businessBillId,p.id
+        businessLineId,spu.pd_id pdId,NULL skuPdId FROM biz_sale_return_order r JOIN biz_domestic_order_product p ON
+        p.order_id=r.sale_id AND p.tenant_id=r.tenant_id JOIN biz_product_spu_snapshot spu ON
+        spu.spu_snapshot_id=p.spu_snapshot_id AND spu.tenant_id=r.tenant_id AND spu.org_id=r.org_id WHERE
+        r.tenant_id=#{task.tenantId} AND r.org_id=#{task.orgId} AND r.delete_flag=0 AND r.sale_type=12 AND r.id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) UNION ALL SELECT r.id,CAST(r.sale_type AS SIGNED),r.sale_id,p.id,spu.pd_id,NULL FROM biz_sale_return_order r
+        JOIN biz_export_order_product p ON p.export_od_id=r.sale_id AND p.tenant_id=r.tenant_id JOIN
+        biz_product_spu_snapshot spu ON spu.spu_snapshot_id=p.spu_snapshot_id AND spu.tenant_id=r.tenant_id AND
+        spu.org_id=r.org_id WHERE r.tenant_id=#{task.tenantId} AND r.org_id=#{task.orgId} AND r.delete_flag=0 AND
+        r.sale_type=13 AND r.id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        ) UNION ALL SELECT r.id,40,a.id,p.id,p.pd_id,s.sku_pd_id FROM biz_sale_return_order r JOIN biz_after_sales_order
+        a ON a.source_bill_id=r.sale_id AND a.source_bill_type=r.sale_type AND a.tenant_id=r.tenant_id AND
+        a.org_id=r.org_id AND a.delete_flag=0 JOIN biz_after_sales_order_product_spu p ON p.bill_id=a.id AND
+        p.tenant_id=a.tenant_id AND p.org_id=a.org_id JOIN biz_after_sales_order_product_sku s ON
+        s.bill_product_spu_id=p.id AND s.bill_id=a.id AND s.tenant_id=a.tenant_id AND s.org_id=a.org_id WHERE
+        r.tenant_id=#{task.tenantId} AND r.org_id=#{task.orgId} AND r.delete_flag=0 AND
+        NOT(COALESCE(r.source_bill_type,0)=40 AND COALESCE(r.source_bill_id,0)=a.id) AND r.id IN (
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+            </when>
+            <otherwise>NULL</otherwise>
+        </choose>
+        )
+    </select>
+
+    <update id="updateBatches">
+        UPDATE biz_sale_return_product_batch b JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.before.id} id,#{r.before.billId} billId,#{r.before.parentStatus} parentStatus,#{r.before.parentUpdateTime}
+        parentUpdateTime,#{r.before.batchKey} old_batchKey,#{r.after.batchKey} new_batchKey,#{r.before.pdId}
+        old_pdId,#{r.after.pdId} new_pdId,#{r.before.skuPdId} old_skuPdId,#{r.after.skuPdId}
+        new_skuPdId,#{r.before.systemBatchNo} old_systemBatchNo,#{r.after.systemBatchNo}
+        new_systemBatchNo,#{r.before.systemBatchType} old_systemBatchType,#{r.after.systemBatchType}
+        new_systemBatchType,#{r.before.externalBatchNo} old_externalBatchNo,#{r.after.externalBatchNo}
+        new_externalBatchNo,#{r.before.quantity} old_quantity,#{r.after.quantity} new_quantity,#{r.before.version}
+        old_version,#{r.after.version} new_version,#{r.before.productionDate}
+        old_productionDate,#{r.after.productionDate} new_productionDate,#{r.before.expiryDate}
+        old_expiryDate,#{r.after.expiryDate} new_expiryDate</foreach>) x ON x.id=b.id JOIN biz_sale_return_order p ON
+        p.id=b.bill_id AND p.tenant_id=b.tenant_id AND p.org_id=b.org_id SET
+        b.returnable_batch_key=x.new_batchKey,b.pd_id=x.new_pdId,b.sku_pd_id=x.new_skuPdId,b.source_system_batch_no=x.new_systemBatchNo,b.source_system_batch_type=x.new_systemBatchType,b.source_external_batch_no=x.new_externalBatchNo,b.return_quantity=x.new_quantity,b.version=x.new_version,b.production_date=x.new_productionDate,b.expiry_date=x.new_expiryDate,b.update_by=#{task.createBy},b.update_time=NOW()
+        WHERE b.tenant_id=#{task.tenantId} AND b.org_id=#{task.orgId} AND p.delete_flag=0 AND p.bill_status &lt;=&gt;
+        x.parentStatus AND p.update_time &lt;=&gt; x.parentUpdateTime AND b.bill_id=x.billId AND b.delete_flag=0 AND
+        b.returnable_batch_key &lt;=&gt; x.old_batchKey AND b.pd_id &lt;=&gt; x.old_pdId AND b.sku_pd_id &lt;=&gt;
+        x.old_skuPdId AND b.source_system_batch_no &lt;=&gt; x.old_systemBatchNo AND b.source_system_batch_type &lt;=&gt;
+        x.old_systemBatchType AND b.source_external_batch_no &lt;=&gt; x.old_externalBatchNo AND b.return_quantity &lt;=&gt;
+        x.old_quantity AND b.version &lt;=&gt; x.old_version AND b.production_date &lt;=&gt; x.old_productionDate AND
+        b.expiry_date &lt;=&gt; x.old_expiryDate
+    </update>
+
+    <update id="updateProducts">
+        UPDATE wms_sale_return_entry_product b JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT
+        #{r.before.id} id,#{r.before.orderId} orderId,#{r.before.parentStatus} parentStatus,#{r.before.parentUpdateTime}
+        parentUpdateTime,#{r.before.sourceBatchId} old_sourceBatchId,#{r.after.sourceBatchId}
+        new_sourceBatchId,#{r.before.batchKey} old_batchKey,#{r.after.batchKey} new_batchKey,#{r.before.systemBatchNo}
+        old_systemBatchNo,#{r.after.systemBatchNo} new_systemBatchNo,#{r.before.systemBatchType}
+        old_systemBatchType,#{r.after.systemBatchType} new_systemBatchType,#{r.before.externalBatchNo}
+        old_externalBatchNo,#{r.after.externalBatchNo} new_externalBatchNo,#{r.before.productionDate}
+        old_productionDate,#{r.after.productionDate} new_productionDate,#{r.before.expiryDate}
+        old_expiryDate,#{r.after.expiryDate} new_expiryDate</foreach>) x ON x.id=b.id JOIN wms_sale_return_entry p ON
+        p.entry_id=b.order_id AND p.tenant_id=b.tenant_id SET
+        b.source_sale_return_product_batch_id=x.new_sourceBatchId,b.source_returnable_batch_key=x.new_batchKey,b.source_system_batch_no=x.new_systemBatchNo,b.source_system_batch_type=x.new_systemBatchType,b.source_external_batch_no=x.new_externalBatchNo,b.source_production_date=x.new_productionDate,b.source_expiry_date=x.new_expiryDate
+        WHERE b.tenant_id=#{task.tenantId} AND p.org_id=#{task.orgId} AND p.delete_flag=0 AND p.bill_status IN (1,2,3)
+        AND p.bill_status &lt;=&gt; x.parentStatus AND p.update_time &lt;=&gt; x.parentUpdateTime AND
+        b.order_id=x.orderId AND b.source_sale_return_product_batch_id &lt;=&gt; x.old_sourceBatchId AND
+        b.source_returnable_batch_key &lt;=&gt; x.old_batchKey AND b.source_system_batch_no &lt;=&gt;
+        x.old_systemBatchNo AND b.source_system_batch_type &lt;=&gt; x.old_systemBatchType AND
+        b.source_external_batch_no &lt;=&gt; x.old_externalBatchNo
+        AND b.source_production_date &lt;=&gt; x.old_productionDate AND b.source_expiry_date &lt;=&gt; x.old_expiryDate
+    </update>
+
+    <update id="updateTransfers">
+        UPDATE wms_transfer_out_product_detail b JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">
+        SELECT #{r.before.id} id,#{r.before.orderId} orderId,#{r.before.parentStatus}
+        parentStatus,#{r.before.parentUpdateTime} parentUpdateTime,#{r.before.lineKey} old_lineKey,#{r.after.lineKey}
+        new_lineKey,#{r.before.pdId} old_pdId,#{r.after.pdId} new_pdId,#{r.before.skuPdId}
+        old_skuPdId,#{r.after.skuPdId} new_skuPdId,#{r.before.warehouseId} old_warehouseId,#{r.after.warehouseId}
+        new_warehouseId,#{r.before.positionId} old_positionId,#{r.after.positionId}
+        new_positionId,#{r.before.systemBatchNo} old_systemBatchNo,#{r.after.systemBatchNo}
+        new_systemBatchNo,#{r.before.systemBatchType} old_systemBatchType,#{r.after.systemBatchType}
+        new_systemBatchType,#{r.before.externalBatchNo} old_externalBatchNo,#{r.after.externalBatchNo}
+        new_externalBatchNo,#{r.before.quantity} old_quantity,#{r.after.quantity} new_quantity</foreach>) x ON x.id=b.id
+        JOIN wms_transfer_out_order p ON p.order_id=b.order_id AND p.tenant_id=b.tenant_id AND p.org_id=b.org_id SET
+        b.line_key=x.new_lineKey,b.pd_id=x.new_pdId,b.sku_pd_id=x.new_skuPdId,b.warehouse_id=x.new_warehouseId,b.position_id=x.new_positionId,b.system_batch_no=x.new_systemBatchNo,b.system_batch_type=x.new_systemBatchType,b.external_batch_no=x.new_externalBatchNo,b.transfer_count=x.new_quantity,b.update_by=#{task.createBy},b.update_time=NOW()
+        WHERE b.tenant_id=#{task.tenantId} AND b.org_id=#{task.orgId} AND p.delete_flag=0 AND p.order_status &lt;=&gt;
+        x.parentStatus AND p.update_time &lt;=&gt; x.parentUpdateTime AND b.order_id=x.orderId AND b.line_key &lt;=&gt;
+        x.old_lineKey AND b.pd_id &lt;=&gt; x.old_pdId AND b.sku_pd_id &lt;=&gt; x.old_skuPdId AND b.warehouse_id &lt;=&gt;
+        x.old_warehouseId AND b.position_id &lt;=&gt; x.old_positionId AND b.system_batch_no &lt;=&gt;
+        x.old_systemBatchNo AND b.system_batch_type &lt;=&gt; x.old_systemBatchType AND b.external_batch_no &lt;=&gt;
+        x.old_externalBatchNo AND b.transfer_count &lt;=&gt; x.old_quantity
+    </update>
+
+    <update id="updateTransferInbounds">
+        UPDATE wms_transfer_in_product_detail d JOIN (
+        <foreach collection="rows" item="r" separator=" UNION ALL ">
+            SELECT #{r.before.id} id,#{r.before.orderId} orderId,#{r.before.sourceProductId} sourceProductId,
+            #{r.before.sourceDetailId} sourceDetailId,#{r.before.sourceLineKey} sourceLineKey,
+            #{r.before.pdId} pdId,#{r.before.skuPdId} skuPdId,#{r.before.warehouseId} warehouseId,
+            #{r.before.positionId} positionId,#{r.before.quantity} quantity,#{r.before.systemBatchNo} oldBatch,
+            #{r.after.systemBatchNo} newBatch,#{r.before.externalBatchNo} externalBatchNo,
+            #{r.before.updateTime} updateTime,#{r.before.parentStatus} parentStatus,#{r.before.parentUpdateTime}
+            parentUpdateTime
+        </foreach>) x ON x.id=d.id
+        JOIN wms_transfer_in_order p ON p.order_id=d.order_id AND p.tenant_id=d.tenant_id AND p.org_id=d.org_id
+        SET d.source_system_batch_no=x.newBatch
+        WHERE d.tenant_id=#{task.tenantId} AND d.org_id=#{task.orgId} AND p.delete_flag=0 AND p.order_status=3
+        AND p.order_status &lt;=&gt; x.parentStatus AND p.update_time &lt;=&gt; x.parentUpdateTime
+        AND d.order_id=x.orderId AND d.source_transfer_product_id &lt;=&gt; x.sourceProductId
+        AND d.source_transfer_detail_id &lt;=&gt; x.sourceDetailId AND d.source_line_key &lt;=&gt; x.sourceLineKey
+        AND d.pd_id &lt;=&gt; x.pdId AND d.sku_pd_id &lt;=&gt; x.skuPdId AND d.warehouse_id &lt;=&gt; x.warehouseId
+        AND d.position_id &lt;=&gt; x.positionId AND d.transfer_count &lt;=&gt; x.quantity
+        AND d.source_system_batch_no &lt;=&gt; x.oldBatch AND d.source_external_batch_no &lt;=&gt; x.externalBatchNo
+        AND d.update_time &lt;=&gt; x.updateTime
+    </update>
+
+    <insert id="insertBatches">
+        INSERT INTO biz_sale_return_product_batch
+        (id,bill_id,bill_product_sku_id,returnable_batch_key,pd_id,sku_pd_id,source_system_batch_no,source_system_batch_type,source_external_batch_no,return_quantity,production_date,expiry_date,tenant_id,org_id,create_by,create_time,update_by,update_time,delete_flag,version)
+        SELECT
+        x.id,x.billId,x.skuRowId,x.batchKey,x.pdId,x.skuPdId,x.systemBatchNo,x.systemBatchType,x.externalBatchNo,x.quantity,x.productionDate,x.expiryDate,#{task.tenantId},#{task.orgId},#{task.createBy},NOW(),#{task.createBy},NOW(),0,0
+        FROM (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT #{r.id} id,#{r.billId}
+        billId,#{r.skuRowId} skuRowId,#{r.batchKey} batchKey,#{r.pdId} pdId,#{r.skuPdId} skuPdId,#{r.systemBatchNo}
+        systemBatchNo,#{r.systemBatchType} systemBatchType,#{r.externalBatchNo} externalBatchNo,#{r.quantity}
+        quantity,#{r.productionDate} productionDate,#{r.expiryDate} expiryDate,#{r.parentStatus}
+        parentStatus,#{r.parentUpdateTime} parentUpdateTime</foreach>) x JOIN biz_sale_return_order p ON p.id=x.billId
+        WHERE p.tenant_id=#{task.tenantId} AND p.org_id=#{task.orgId} AND p.delete_flag=0 AND p.bill_status &lt;=&gt;
+        x.parentStatus AND p.update_time &lt;=&gt; x.parentUpdateTime
+    </insert>
+
+    <insert id="insertTransfers">
+        INSERT INTO wms_transfer_out_product_detail
+        (id,order_id,line_key,pd_id,sku_pd_id,product_name,warehouse_id,position_id,system_batch_no,system_batch_type,external_batch_no,transfer_count,tenant_id,org_id,create_by,create_time,update_by,update_time)
+        SELECT
+        x.id,x.orderId,x.lineKey,x.pdId,x.skuPdId,x.productName,x.warehouseId,x.positionId,x.systemBatchNo,x.systemBatchType,x.externalBatchNo,x.quantity,#{task.tenantId},#{task.orgId},#{task.createBy},NOW(),#{task.createBy},NOW()
+        FROM (<foreach collection="rows" item="r" separator=" UNION ALL ">SELECT #{r.id} id,#{r.orderId}
+        orderId,#{r.lineKey} lineKey,#{r.pdId} pdId,#{r.skuPdId} skuPdId,#{r.productName} productName,#{r.warehouseId}
+        warehouseId,#{r.positionId} positionId,#{r.systemBatchNo} systemBatchNo,#{r.systemBatchType}
+        systemBatchType,#{r.externalBatchNo} externalBatchNo,#{r.quantity} quantity,#{r.parentStatus}
+        parentStatus,#{r.parentUpdateTime} parentUpdateTime</foreach>) x JOIN wms_transfer_out_order p ON
+        p.order_id=x.orderId WHERE p.tenant_id=#{task.tenantId} AND p.org_id=#{task.orgId} AND p.delete_flag=0 AND
+        p.order_status &lt;=&gt; x.parentStatus AND p.update_time &lt;=&gt; x.parentUpdateTime
+    </insert>
+
+    <delete id="deleteDrafts">
+        DELETE d FROM wms_transfer_in_product_detail d JOIN wms_transfer_in_order p ON p.order_id=d.order_id AND
+        p.tenant_id=d.tenant_id AND p.org_id=d.org_id JOIN (<foreach collection="rows" item="r" separator=" UNION ALL ">
+        SELECT #{r.id} id,#{r.orderId} orderId,#{r.sourceDetailId} sourceDetailId,#{r.quantity} quantity,#{r.updateTime}
+        updateTime</foreach>) x ON x.id=d.id WHERE d.tenant_id=#{task.tenantId} AND d.org_id=#{task.orgId} AND
+        p.order_status=1 AND p.delete_flag=0 AND d.order_id=x.orderId AND d.source_transfer_detail_id &lt;=&gt;
+        x.sourceDetailId AND d.transfer_count &lt;=&gt; x.quantity AND d.update_time &lt;=&gt; x.updateTime
+    </delete>
+
+</mapper>

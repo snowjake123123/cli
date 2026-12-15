@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.marketing.exhibition.dao.MarketingExhibitionPlanMapper">
+
+    <select id="findPage" resultType="com.huake.erp.model.edm.vo.marketing.exhibition.resp.MarketingExhibitionPlanPageRespVo">
+        SELECT
+            mep.id,
+            mep.plan_code,
+            mep.plan_name,
+            mep.exhibition_id,
+            me.name AS exhibition_name,
+            mep.exhibition_session_id,
+            mes.session_name,
+            mep.exhibit_type_id,
+            mep.exhibit_type_name,
+            mep.plan_status,
+            mep.approval_status,
+            mep.owner_user_id,
+            mep.owner_user_name,
+            mep.owner_dept_id,
+            mep.owner_dept_name,
+            mep.departure_date,
+            mep.return_date,
+            mep.total_budget_amount,
+            mep.total_budget_currency,
+            COALESCE(staff.staff_count, 0) AS staff_count,
+            COALESCE(visit.visit_count, 0) AS visit_count,
+            mep.version
+        FROM marketing_exhibition_plan mep
+        LEFT JOIN marketing_exhibition me ON me.id = mep.exhibition_id AND me.delete_flag = 0
+        LEFT JOIN marketing_exhibition_session mes ON mes.id = mep.exhibition_session_id AND mes.delete_flag = 0
+        LEFT JOIN (
+            SELECT plan_id, COUNT(1) AS staff_count
+            FROM marketing_exhibition_plan_staff
+            WHERE delete_flag = 0
+            GROUP BY plan_id
+        ) staff ON staff.plan_id = mep.id
+        LEFT JOIN (
+            SELECT plan_id, COUNT(1) AS visit_count
+            FROM marketing_exhibition_visit_record
+            WHERE delete_flag = 0
+            GROUP BY plan_id
+        ) visit ON visit.plan_id = mep.id
+        <include refid="ownerFunnelSql"/>
+        <choose>
+            <when test="reqVo.isApp">
+                ORDER BY mep.departure_date DESC
+            </when>
+            <otherwise>
+                ORDER BY mep.create_time DESC, mep.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <sql id="ownerFunnelSql">
+        <where>
+            mep.delete_flag = 0
+            AND mep.org_id = #{reqVo.orgId}
+            <if test="reqVo.tenantId != null">
+                AND mep.tenant_id = #{reqVo.tenantId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND mep.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    mep.plan_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR mep.plan_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR me.name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.exhibitTypeIds != null and reqVo.exhibitTypeIds.size() != 0">
+                AND (mep.exhibit_type_id IN
+                <foreach collection="reqVo.exhibitTypeIds" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+                <if test="reqVo.exhibitTypeIds.contains(-99L)">
+                    OR mep.exhibit_type_id is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() != 0">
+                AND me.category_id IN
+                <foreach collection="reqVo.categoryIds" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.planStatuses != null and reqVo.planStatuses.size() != 0">
+                AND mep.plan_status IN
+                <foreach collection="reqVo.planStatuses" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.approvalStatuses != null and reqVo.approvalStatuses.size() != 0">
+                AND mep.approval_status IN
+                <foreach collection="reqVo.approvalStatuses" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.ownerUserIds != null and reqVo.ownerUserIds.size() != 0">
+                AND mep.owner_user_id IN
+                <foreach collection="reqVo.ownerUserIds" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.dateBegin != null and reqVo.dateType != null and reqVo.dateType.equals('RETURN')">
+                AND mep.return_date &gt;= #{reqVo.dateBegin}
+            </if>
+            <if test="reqVo.dateEnd != null and reqVo.dateType != null and reqVo.dateType.equals('RETURN')">
+                AND mep.return_date &lt;= #{reqVo.dateEnd}
+            </if>
+            <if test="reqVo.dateBegin != null and (reqVo.dateType == null or !reqVo.dateType.equals('RETURN'))">
+                AND mep.departure_date &gt;= #{reqVo.dateBegin}
+            </if>
+            <if test="reqVo.dateEnd != null and (reqVo.dateType == null or !reqVo.dateType.equals('RETURN'))">
+                AND mep.departure_date &lt;= #{reqVo.dateEnd}
+            </if>
+        </where>
+        <!-- 数据权限口径与 @DataScope 切面一致：负责人/创建人/参展人员命中授权范围集合即可见 -->
+        <!-- scopeUserIds 为 null 表示不过滤（管理员或最大权限）；空集合表示无权限 -->
+        <choose>
+            <when test="reqVo.params.scopeUserIds != null and reqVo.params.scopeUserIds.size() > 0">
+                AND ( mep.owner_user_id IN
+                <foreach collection="reqVo.params.scopeUserIds" item="scopeUserId" open="(" close=")" separator=",">
+                    #{scopeUserId}
+                </foreach>
+                OR mep.create_by IN
+                <foreach collection="reqVo.params.scopeUserIds" item="scopeUserId" open="(" close=")" separator=",">
+                    #{scopeUserId}
+                </foreach>
+                OR EXISTS (SELECT 1 FROM marketing_exhibition_plan_staff meps
+                           WHERE meps.plan_id = mep.id AND meps.delete_flag = 0 AND meps.user_id IN
+                <foreach collection="reqVo.params.scopeUserIds" item="scopeUserId" open="(" close=")" separator=",">
+                    #{scopeUserId}
+                </foreach>
+                ))
+            </when>
+            <when test="reqVo.params.scopeUserIds != null and reqVo.params.scopeUserIds.size() == 0">
+                AND false
+            </when>
+        </choose>
+    </sql>
+
+    <select id="ownerFunnel" resultType="com.huake.erp.model.base.vo.UserIdName">
+        select
+            distinct
+            mep.owner_user_id as userId,
+            mep.owner_user_name as realName
+        FROM marketing_exhibition_plan mep
+        <include refid="ownerFunnelSql"/>
+    </select>
+</mapper>

@@ -1,0 +1,143 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.report.CoWrTemplateMapper">
+
+    <!-- 模板分页查询：字段数量/必填数量按当前发布版本统计，派生字段（reportTypeName）由 Service 补齐 -->
+    <select id="page" resultType="com.huake.erp.co.vo.resp.report.CoWrTemplatePageRespVo">
+        select t.template_id,
+        t.template_name,
+        t.report_type,
+        t.status,
+        t.current_version,
+        t.create_name,
+        t.create_time,
+        (select count(1) from co_wr_template_field f
+        where f.template_id = t.template_id and f.delete_flag = 0
+        and f.version = (select max(f2.version) from co_wr_template_field f2
+        where f2.template_id = t.template_id and f2.delete_flag = 0)) as fieldCount,
+        (select count(1) from co_wr_template_field f
+        where f.template_id = t.template_id and f.delete_flag = 0
+        and f.required_flag = 1
+        and f.version = (select max(f2.version) from co_wr_template_field f2
+        where f2.template_id = t.template_id and f2.delete_flag = 0)) as requiredCount,
+        (select group_concat(f.field_label order by f.sort_no separator '、') from co_wr_template_field f
+        where f.template_id = t.template_id and f.delete_flag = 0
+        and f.required_flag = 1
+        and f.version = (select max(f2.version) from co_wr_template_field f2
+        where f2.template_id = t.template_id and f2.delete_flag = 0)) as requiredNames,
+        (select group_concat(s.target_name) from co_wr_template_scope s
+        where s.template_id = t.template_id and s.delete_flag = 0 and s.scope_type = 1) as deptNames,
+        (select group_concat(s.target_name) from co_wr_template_scope s
+        where s.template_id = t.template_id and s.delete_flag = 0 and s.scope_type = 2) as postNames,
+        (select group_concat(s.target_name) from co_wr_template_scope s
+        where s.template_id = t.template_id and s.delete_flag = 0 and s.scope_type = 3) as roleNames,
+        (select group_concat(s.target_name) from co_wr_template_scope s
+        where s.template_id = t.template_id and s.delete_flag = 0 and s.scope_type = 4) as userNames
+        from co_wr_template t
+        <where>
+            <include refid="filterWhere"/>
+        </where>
+        <choose>
+            <when test="reqVo.sortType != null and reqVo.sortType == 'asc'">
+                order by t.create_time asc
+            </when>
+            <otherwise>
+                order by t.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 创建人动态漏斗 -->
+    <select id="funnel" resultType="com.huake.erp.co.vo.resp.report.CoWrFunnelItemVo">
+        select
+        case when t.create_name is null or t.create_name = '' then '空' else t.create_name end as `name`,
+        case when t.create_name is null or t.create_name = '' then -99 else ifnull(t.create_by, -99) end as `value`
+        from co_wr_template t
+        <where>
+            <include refid="filterWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and (case when t.create_name is null or t.create_name = '' then '空' else t.create_name end) like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        group by `value`, `name`
+        order by
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                case when `value` in
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" close=")" separator=",">
+                    #{sortId}
+                </foreach>
+                then 1 else 10000 end,
+            </when>
+            <otherwise>
+            </otherwise>
+        </choose>
+        `name` asc
+    </select>
+
+    <!-- 模板列表筛选条件（分页与漏斗共用） -->
+    <sql id="filterWhere">
+        t.delete_flag = 0
+        <!-- 数据权限：由 @DataScope 切面按当前角色/菜单数据权限注入，口径与系统其他模块一致 -->
+        ${reqVo.params.dataScope}
+        <if test="reqVo.orgId != null">
+            and t.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.reportType != null">
+            and t.report_type = #{reqVo.reportType}
+        </if>
+        <if test="reqVo.reportTypes != null and reqVo.reportTypes.size() > 0">
+            and t.report_type in
+            <foreach collection="reqVo.reportTypes" item="rt" open="(" close=")" separator=",">
+                #{rt}
+            </foreach>
+        </if>
+        <if test="reqVo.status != null">
+            and t.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            and t.status in
+            <foreach collection="reqVo.statuses" item="st" open="(" close=")" separator=",">
+                #{st}
+            </foreach>
+        </if>
+        <if test="reqVo.createByIds != null and reqVo.createByIds.size() > 0">
+            and (t.create_by in
+            <foreach collection="reqVo.createByIds" item="cid" open="(" close=")" separator=",">
+                #{cid}
+            </foreach>
+            <if test="reqVo.createByIds.contains(-99L)">
+                or t.create_by is null or t.create_name is null or t.create_name = ''
+            </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (t.template_name like concat('%', #{reqVo.keyword}, '%')
+            or exists (select 1 from co_wr_template_scope ts
+            where ts.template_id = t.template_id and ts.delete_flag = 0
+            and ts.target_name like concat('%', #{reqVo.keyword}, '%')))
+        </if>
+    </sql>
+
+    <select id="selectEnabledTemplate" resultType="com.huake.erp.co.entity.report.CoWrTemplate">
+        select template_id, org_id, template_name, report_type, status, current_version, version, create_name,
+        create_by, create_time, update_by, update_time
+        from co_wr_template
+        where delete_flag = 0
+        and org_id = #{orgId}
+        and report_type = #{reportType}
+        and status = 1
+    </select>
+
+    <select id="countByTemplateName" resultType="java.lang.Long">
+        select count(1)
+        from co_wr_template
+        where delete_flag = 0
+        and org_id = #{orgId}
+        and report_type = #{reportType}
+        and template_name = #{templateName}
+        <if test="excludeTemplateId != null">
+            and template_id != #{excludeTemplateId}
+        </if>
+    </select>
+</mapper>

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysPostDeptMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysPostDept">
+        <result property="postId" column="post_id" jdbcType="BIGINT"/>
+        <result property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!--添加岗位-部门之间的关系-->
+    <insert id="insertPostDept">
+        insert into sys_post_dept (post_id, dept_id, org_id, tenant_id) values
+        <foreach item="item" index="index" collection="list" separator=",">
+            (#{item.postId}, #{item.deptId}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <!--刪除用户角色-->
+    <delete id="deletePostDept">
+        delete from sys_post_dept
+        <where>
+            <choose>
+                <when test="postIds != null and postIds.size > 0">
+                    post_id in
+                    <foreach collection="postIds" item="postId" open="(" separator="," close=")">
+                        #{postId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+
+    <!--根据用户id获取部门-->
+    <select id="getDeptByPostIds" resultType="com.huake.erp.user.entity.SysDept">
+        select distinct sd.dept_id as deptId, sd.dept_name as deptName
+        from sys_dept sd
+        inner join sys_post_dept spd on sd.dept_id = spd.dept_id
+        inner join sys_post sp on sp.post_id = spd.post_id and sp.delete_flag = 0
+        where sd.delete_flag = 0 and spd.post_id in
+        <foreach collection="postIds" item="postId" open="(" separator="," close=")">
+            #{postId}
+        </foreach>
+    </select>
+
+    <!--根据部门ids获取岗位-->
+    <select id="getDeptByDeptIds" resultType="com.huake.erp.user.entity.SysDept">
+        select distinct sd.dept_id as deptId, sd.dept_name as deptName
+        from sys_dept sd
+        inner join sys_post_dept spd on sd.dept_id = spd.dept_id
+        inner join sys_post sp on sp.post_id = spd.post_id and sp.delete_flag = 0
+        where sd.delete_flag = 0 and spd.dept_id in
+        <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+            #{deptId}
+        </foreach>
+    </select>
+
+    <select id="getPostByDeptIds" resultType="com.huake.erp.user.entity.SysPost">
+        SELECT
+            sp.post_id,
+            sp.post_status
+        FROM sys_post sp
+        INNER JOIN sys_post_dept spd ON spd.post_id = sp.post_id
+        WHERE sp.delete_flag = 0
+        AND spd.dept_id IN
+        <foreach collection="idList" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="getPostByDeptNoTenant" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT sp.post_id as id, sp.post_name as `value`
+        FROM sys_post sp
+                 INNER JOIN sys_post_dept spd ON spd.post_id = sp.post_id
+        WHERE sp.delete_flag = 0
+          AND spd.dept_id = #{deptId}
+    </select>
+</mapper>

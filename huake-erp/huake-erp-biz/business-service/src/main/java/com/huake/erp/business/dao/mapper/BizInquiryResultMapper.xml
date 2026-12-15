@@ -1,0 +1,688 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizInquiryResultMapper">
+
+    <select id="listBySaleInquiryIds" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        select bir.*, u.real_name as purPreparedName from biz_inquiry_result bir left join sys_user u on bir.pur_prepared_by = u.user_id
+        where bir.sale_inquiry_id in
+        <foreach item="id" index="index" collection="inquiryIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <!-- 查询销售询价单对应采购询价单内的所有产品对应的销售询价单 -->
+    <select id="querySaleInquiryResultBySaleInquiryId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT bir1.id,
+               bir1.sale_inquiry_id,
+               bir1.sale_inquiry_code,
+               bir1.pur_inquiry_id,
+               bir1.pur_inquiry_code,
+               bir1.pd_id,
+               bir1.pd_code,
+               bir1.pd_cn_name,
+               bir1.specs_cn_name,
+               bir1.pd_cn_model,
+               bir1.meter_unit_name,
+               bir1.sku_pd_id,
+               bir1.supplier_id,
+               bir1.supplier_code,
+               bir1.pd_number,
+               bir1.pd_remark,
+               bir1.pur_prepared_by,
+               bir1.sale_prepared_by,
+               bir1.sale_guidance_price,
+               bir1.pur_inquiry_product_spu_id,
+               bir1.sale_inquiry_product_id,
+               bir1.quotation_time,
+               bir1.tenant_id
+        FROM biz_inquiry_result bir1
+        WHERE bir1.pur_inquiry_id IN
+              (SELECT DISTINCT bir2.pur_inquiry_id
+               FROM biz_inquiry_result bir2
+               WHERE bir2.sale_inquiry_id = #{id})
+    </select>
+
+    <select id="querySkuInquiryResultBySaleInquiryId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT bir.*,
+               u.real_name AS purPreparedName
+        FROM biz_inquiry_result bir
+            LEFT JOIN sys_user u ON bir.pur_prepared_by = u.user_id
+        WHERE bir.sale_inquiry_id = #{saleInquiryId}
+    </select>
+
+    <select id="queryNoQuotedSpuProduct" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+            *
+        FROM biz_inquiry_result bir
+        WHERE bir.pur_inquiry_id = #{id}
+    </select>
+    <select id="listPermissionBySaleInquiryIds" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        select bir.*, u.real_name as purPreparedName from biz_inquiry_result bir left join sys_user u on bir.pur_prepared_by = u.user_id
+        where bir.sale_inquiry_id in
+        <foreach item="id" index="index" collection="reqVo.inquiryIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        and bir.source = 1
+          and bir.pur_inquiry_id is null
+          AND bir.is_delete = false
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            bir.pur_prepared_by in
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            or bir.pur_prepared_by is null
+            )
+        </if>
+    </select>
+
+    <select id="listSaleInquiryIdsByPurInquiryId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT bir1.id,
+               bir1.sale_inquiry_id,
+               bir1.sale_inquiry_code,
+               bir1.pur_inquiry_id,
+               bir1.pur_inquiry_code,
+               bir1.pd_id,
+               bir1.pd_code,
+               bir1.pd_cn_name,
+               bir1.specs_cn_name,
+               bir1.pd_cn_model,
+               bir1.meter_unit_name,
+               bir1.sku_pd_id,
+               bir1.supplier_id,
+               bir1.supplier_code,
+               bir1.pd_number,
+               bir1.pd_remark,
+               bir1.pur_prepared_by,
+               bir1.sale_prepared_by,
+               bir1.sale_guidance_price,
+               bir1.pur_inquiry_product_spu_id,
+               bir1.sale_inquiry_product_id,
+               bir1.quotation_time,
+               bir1.tenant_id
+        FROM biz_inquiry_result bir1
+        WHERE bir1.sale_inquiry_id IN
+              (SELECT DISTINCT
+                   bir2.sale_inquiry_id
+               FROM biz_inquiry_result bir2
+               WHERE bir2.pur_inquiry_id = #{id})
+    </select>
+
+    <select id="listSpuBySaleInquiryId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT id,
+               sale_inquiry_id,
+               sale_inquiry_code,
+               pur_inquiry_id,
+               pur_inquiry_code,
+               pd_id,
+               pd_code,
+               pd_cn_name,
+               specs_cn_name,
+               pd_cn_model,
+               meter_unit_name,
+               sku_pd_id,
+               supplier_id,
+               supplier_code,
+               pd_number,
+               pd_remark,
+               pur_prepared_by,
+               sale_prepared_by,
+               sale_guidance_price,
+               sale_inquiry_product_id,
+               pur_inquiry_product_spu_id,
+               quotation_time,
+               tenant_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_id = #{id}
+    </select>
+
+    <select id="listSpuByInquiryResultIds" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT id, sale_inquiry_id, sale_inquiry_code, pur_inquiry_id, pur_inquiry_code, pd_id, pd_code, pd_cn_name,
+        specs_cn_name, pd_cn_model, meter_unit_name, sku_pd_id, supplier_id, supplier_code, pd_number, pd_remark,
+        pur_prepared_by, sale_prepared_by, sale_guidance_price, sale_inquiry_product_id, pur_inquiry_product_spu_id,
+        sale_inquiry_is_completed, source, is_quotation, is_delete, quotation_time, tenant_id
+        FROM biz_inquiry_result
+        WHERE id IN
+        <foreach item="id" index="index" collection="inquiryResultIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND source = 1
+    </select>
+
+    <select id="listAllBySaleInquiryId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT id,
+               sale_inquiry_id,
+               sale_inquiry_code,
+               pur_inquiry_id,
+               pur_inquiry_code,
+               pd_id,
+               pd_code,
+               pd_cn_name,
+               specs_cn_name,
+               pd_cn_model,
+               meter_unit_name,
+               sku_pd_id,
+               supplier_id,
+               supplier_code,
+               pd_number,
+               pd_remark,
+               pur_prepared_by,
+               sale_prepared_by,
+               sale_guidance_price,
+               sale_inquiry_product_id,
+               pur_inquiry_product_spu_id,
+               quotation_time,
+               tenant_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_id = #{id}
+    </select>
+
+    <select id="querySpuInquiryResultByPurInquiryId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT id,
+               sale_inquiry_id,
+               sale_inquiry_code,
+               pur_inquiry_id,
+               pur_inquiry_code,
+               pd_id,
+               pd_code,
+               pd_cn_name,
+               specs_cn_name,
+               pd_cn_model,
+               meter_unit_name,
+               sku_pd_id,
+               supplier_id,
+               supplier_code,
+               pd_number,
+               pd_remark,
+               pur_prepared_by,
+               sale_prepared_by,
+               sale_guidance_price,
+               sale_inquiry_product_id,
+               pur_inquiry_product_spu_id,
+               quotation_time,
+               tenant_id
+        FROM biz_inquiry_result
+        WHERE pur_inquiry_id = #{id}
+    </select>
+    <select id="listExistPdCodeBySaleInquiryId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT id,
+               sale_inquiry_id,
+               sale_inquiry_code,
+               pur_inquiry_id,
+               pur_inquiry_code,
+               pd_id,
+               pd_code,
+               pd_cn_name,
+               specs_cn_name,
+               pd_cn_model,
+               meter_unit_name,
+               sku_pd_id,
+               supplier_id,
+               supplier_code,
+               pd_number,
+               pd_remark,
+               pur_prepared_by,
+               sale_prepared_by,
+               sale_guidance_price,
+               sale_inquiry_product_id,
+               pur_inquiry_product_spu_id,
+               quotation_time,
+               tenant_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_id = #{id}
+        and pd_id is not null
+        order by quotation_time DESC
+    </select>
+
+    <select id="listQuotedBySaleInquiryIdAndPdId" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT bir.*,
+               u.real_name AS purPreparedName
+        FROM biz_inquiry_result bir
+                 LEFT JOIN sys_user u ON bir.pur_prepared_by = u.user_id
+        WHERE bir.sale_inquiry_id = #{id}
+          AND bir.pd_id = #{pdId}
+    </select>
+
+    <select id="querySpuInquiryResultByPurInquiryIds"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+            *
+        FROM biz_inquiry_result bir
+        WHERE bir.pur_inquiry_id IN
+        <foreach item="id" index="index" collection="ids" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND bir.source = 1
+    </select>
+
+    <select id="querySpuInquiryResultBySaleInquiryIds"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+        id, sale_inquiry_id, sale_inquiry_code, pur_inquiry_id, pur_inquiry_code, pd_id, pd_code, pd_cn_name,
+        specs_cn_name, pd_cn_model, meter_unit_name, sku_pd_id, supplier_id, supplier_code, pd_number, pd_remark,
+        pur_prepared_by, sale_prepared_by, sale_guidance_price, sale_inquiry_product_id, pur_inquiry_product_spu_id,
+        sale_inquiry_is_completed, source, is_quotation, is_delete, quotation_time, tenant_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_id IN
+        <foreach item="id" index="index" collection="saleInquiryIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND source = 1
+    </select>
+
+    <select id="queryPurInquiryIdsBySaleInquiryId" resultType="java.lang.Long">
+        SELECT DISTINCT
+            pur_inquiry_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_id = #{id}
+        AND pur_inquiry_id IS NOT NULL
+    </select>
+
+    <select id="queryAllBySaleInquiryId"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT bir.id,
+               bir.sale_inquiry_id,
+               bir.sale_inquiry_code,
+               bir.pur_inquiry_id,
+               bir.pur_inquiry_code,
+               bir.pd_id,
+               bir.pd_code,
+               bir.pd_cn_name,
+               bir.specs_cn_name,
+               bir.pd_cn_model,
+               bir.meter_unit_name,
+               bir.sku_pd_id,
+               bir.supplier_id,
+               bir.supplier_code,
+               bir.pd_number,
+               bir.pd_remark,
+               bir.pur_prepared_by,
+               bir.sale_prepared_by,
+               bir.sale_guidance_price,
+               bir.sale_inquiry_product_id,
+               bir.pur_inquiry_product_spu_id,
+               bir.quotation_time,
+               bir.tenant_id,
+               su.real_name AS purPreparedName
+        FROM biz_inquiry_result bir
+        LEFT JOIN sys_user su ON bir.pur_prepared_by = su.user_id
+        WHERE bir.sale_inquiry_id = #{id}
+    </select>
+
+    <select id="queryNoFileSpuInquiryResultBySaleInquiryId"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT id,
+               sale_inquiry_id,
+               sale_inquiry_code,
+               pur_inquiry_id,
+               pur_inquiry_code,
+               pd_id,
+               pd_code,
+               pd_cn_name,
+               specs_cn_name,
+               pd_cn_model,
+               meter_unit_name,
+               sku_pd_id,
+               supplier_id,
+               supplier_code,
+               pd_number,
+               pd_remark,
+               pur_prepared_by,
+               sale_prepared_by,
+               sale_guidance_price,
+               sale_inquiry_product_id,
+               pur_inquiry_product_spu_id,
+               quotation_time,
+               tenant_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_id = #{id}
+          AND pd_id IS NULL
+    </select>
+
+    <select id="queryAllInquiryResultByPurInquiryId"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+            bir.id,
+            bir.sale_inquiry_id,
+            bir.sale_inquiry_code,
+            bir.pur_inquiry_id,
+            bir.pur_inquiry_code,
+            bir.pd_id,
+            bir.pd_code,
+            bir.pd_cn_name,
+            bir.specs_cn_name,
+            bir.pd_cn_model,
+            bir.meter_unit_name,
+            bir.sku_pd_id,
+            bir.supplier_id,
+            bir.supplier_code,
+            bir.pd_number,
+            bir.pd_remark,
+            bir.pur_prepared_by,
+            bir.sale_prepared_by,
+            bir.sale_guidance_price,
+            bir.pur_inquiry_product_spu_id,
+            bir.sale_inquiry_product_id,
+            bir.quotation_time,
+            bir.tenant_id,
+            su.real_name AS purPreparedName
+        FROM biz_inquiry_result bir
+                 LEFT JOIN sys_user su ON bir.pur_prepared_by = su.user_id
+        WHERE pur_inquiry_id = #{id}
+    </select>
+
+    <select id="queryAllInquiryResultBySaleInquiryIds"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+            bir.id,
+            bir.sale_inquiry_id,
+            bir.sale_inquiry_code,
+            bir.pur_inquiry_id,
+            bir.pur_inquiry_code,
+            bir.pd_id,
+            bir.pd_code,
+            bir.pd_cn_name,
+            bir.specs_cn_name,
+            bir.pd_cn_model,
+            bir.meter_unit_name,
+            bir.sku_pd_id,
+            bir.supplier_id,
+            bir.supplier_code,
+            bir.pd_number,
+            bir.pd_remark,
+            bir.pur_prepared_by,
+            bir.sale_prepared_by,
+            bir.sale_guidance_price,
+            bir.pur_inquiry_product_spu_id,
+            bir.sale_inquiry_is_completed,
+            bir.sale_inquiry_product_id,
+            bir.source,
+            bir.is_quotation,
+            bir.is_delete,
+            bir.quotation_time,
+            bir.tenant_id
+        FROM biz_inquiry_result bir
+        WHERE bir.sale_inquiry_id IN
+        <foreach item="id" index="index" collection="ids" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="querySpuInquiryResultByUniquePdObj"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+            *
+        FROM biz_inquiry_result
+        WHERE source = 1
+        AND pur_inquiry_id IS NULL
+        AND
+        (<foreach collection="needDelProducts" item="product" open="(" close=")" separator="OR">
+            pd_cn_name = #{product.pdCnName}
+            <if test="product.pdCnModel != null">
+                AND pd_cn_model = #{product.pdCnModel}
+            </if>
+            <if test="product.specsCnName != null">
+                AND specs_cn_name = #{product.specsCnName}
+            </if>
+        </foreach>)
+    </select>
+
+    <select id="queryNoQuotedSpuInquiryResultByPurInquiryId"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT bir.id,
+               bir.sale_inquiry_id,
+               bir.sale_inquiry_code,
+               bir.pur_inquiry_id,
+               bir.pur_inquiry_code,
+               bir.pd_id,
+               bir.pd_code,
+               bir.pd_cn_name,
+               bir.specs_cn_name,
+               bir.pd_cn_model,
+               bir.meter_unit_name,
+               bir.sku_pd_id,
+               bir.supplier_id,
+               bir.supplier_code,
+               bir.pd_number,
+               bir.pd_remark,
+               bir.pur_prepared_by,
+               bir.sale_prepared_by,
+               bir.sale_guidance_price,
+               bir.pur_inquiry_product_spu_id,
+               bir.sale_inquiry_product_id,
+               bir.quotation_time,
+               bir.tenant_id,
+               su.real_name AS salePreparedName
+        FROM biz_inquiry_result bir
+        LEFT JOIN sys_user su ON bir.sale_prepared_by = su.user_id
+        WHERE pur_inquiry_id = #{id}
+    </select>
+
+    <select id="queryNoFileInquiryResultByPurInquiryId"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT id,
+               sale_inquiry_id,
+               sale_inquiry_code,
+               pur_inquiry_id,
+               pur_inquiry_code,
+               pd_id,
+               pd_code,
+               pd_cn_name,
+               specs_cn_name,
+               pd_cn_model,
+               meter_unit_name,
+               sku_pd_id,
+               supplier_id,
+               supplier_code,
+               pd_number,
+               pd_remark,
+               pur_prepared_by,
+               sale_prepared_by,
+               sale_guidance_price,
+               sale_inquiry_product_id,
+               pur_inquiry_product_spu_id,
+               quotation_time,
+               tenant_id
+        FROM biz_inquiry_result
+        WHERE pur_inquiry_id = #{id}
+          AND pd_id IS NULL
+    </select>
+
+    <select id="queryAllInquiryResultByPurInquiryIds"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+            bir.id,
+            bir.sale_inquiry_id,
+            bir.sale_inquiry_code,
+            bir.pur_inquiry_id,
+            bir.pur_inquiry_code,
+            bir.pd_id,
+            bir.pd_code,
+            bir.pd_cn_name,
+            bir.specs_cn_name,
+            bir.pd_cn_model,
+            bir.meter_unit_name,
+            bir.sku_pd_id,
+            bir.supplier_id,
+            bir.supplier_code,
+            bir.pd_number,
+            bir.pd_remark,
+            bir.pur_prepared_by,
+            bir.sale_prepared_by,
+            bir.sale_guidance_price,
+            bir.pur_inquiry_product_spu_id,
+            bir.sale_inquiry_is_completed,
+            bir.sale_inquiry_product_id,
+            bir.source,
+            bir.is_quotation,
+            bir.is_delete,
+            bir.quotation_time,
+            bir.tenant_id
+        FROM biz_inquiry_result bir
+        WHERE bir.pur_inquiry_id IN
+        <foreach item="id" index="index" collection="ids" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND bir.source = 1
+    </select>
+
+    <select id="querySpuInquiryResultBySaleInquiryPdIds" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+        id, sale_inquiry_id, sale_inquiry_code, pur_inquiry_id, pur_inquiry_code, pd_id, pd_code, pd_cn_name,
+        specs_cn_name, pd_cn_model, meter_unit_name, sku_pd_id, supplier_id, supplier_code, pd_number, pd_remark,
+        pur_prepared_by, sale_prepared_by, sale_guidance_price, sale_inquiry_product_id, pur_inquiry_product_spu_id,
+        sale_inquiry_is_completed, source, is_quotation, is_delete, quotation_time, tenant_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_product_id IN
+        <foreach item="id" index="index" collection="deleteProductIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND source = 1
+    </select>
+
+    <select id="queryAllInquiryResultBySaleInquiryPdIds"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+        id, sale_inquiry_id, sale_inquiry_code, pur_inquiry_id, pur_inquiry_code, pd_id, pd_code, pd_cn_name,
+        specs_cn_name, pd_cn_model, meter_unit_name, sku_pd_id, supplier_id, supplier_code, pd_number, pd_remark,
+        pur_prepared_by, sale_prepared_by, sale_guidance_price, sale_inquiry_product_id, pur_inquiry_product_spu_id,
+        sale_inquiry_is_completed, source, is_quotation, is_delete, quotation_time, tenant_id
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_product_id IN
+        <foreach item="id" index="index" collection="updateInquiryProductIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="querySkuInquiryResultByPurInquiryProductIds"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+            *
+        FROM biz_inquiry_result
+        WHERE source = 5
+          AND pur_inquiry_product_spu_id IN
+        <foreach item="id" index="index" collection="purInquiryProductIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="queryAllByVerifySameProduct" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT DISTINCT
+            *
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_id = #{id}
+        AND
+        (<foreach collection="list" item="product" open="(" close=")" separator="OR">
+            <if test="product.pdCnName != null">
+                pd_cn_name = #{product.pdCnName}
+            </if>
+            <if test="product.pdCnName == null">
+                pd_cn_name IS NULL
+            </if>
+            <if test="product.pdCnModel != null">
+                AND pd_cn_model = #{product.pdCnModel}
+            </if>
+            <if test="product.pdCnModel == null">
+                AND pd_cn_model IS NULL
+            </if>
+            <if test="product.specsCnName != null">
+                AND specs_cn_name = #{product.specsCnName}
+            </if>
+            <if test="product.specsCnName == null">
+                AND specs_cn_name IS NULL
+            </if>
+        </foreach>)
+    </select>
+
+    <select id="queryAllByPurInquiryProductSpuIds" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT
+        *
+        FROM biz_inquiry_result
+        WHERE pur_inquiry_product_spu_id IN
+        <foreach item="id" index="index" collection="spuIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="queryNewestInquiryResultBySaleInquiryId"
+            resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT *
+        FROM (SELECT bir.*,
+                     su.real_name AS purPreparedName,
+                     ROW_NUMBER()    OVER (
+                         PARTITION BY bir.pd_id, bir.supplier_id
+                         ORDER BY bir.quotation_time DESC, bir.id DESC
+                         ) AS rn
+              FROM biz_inquiry_result bir
+                       LEFT JOIN sys_user su ON bir.pur_prepared_by = su.user_id
+              WHERE bir.sale_inquiry_id = #{id}) t
+        WHERE rn = 1
+    </select>
+
+    <select id="viewHistoryQuotation" resultType="com.huake.erp.business.entity.BizInquiryResult">
+        SELECT *
+        FROM biz_inquiry_result
+        WHERE sale_inquiry_product_id = #{id}
+          AND supplier_id = #{supplierId}
+          AND id != #{resultId}
+        ORDER BY quotation_time DESC, id DESC
+    </select>
+
+    <update id="resetInquiryProduct">
+        UPDATE biz_inquiry_result
+        SET pur_inquiry_id             = null,
+            pur_inquiry_code           = null,
+            pur_inquiry_product_spu_id = null,
+            pur_prepared_by            = null,
+            sale_guidance_price        = null,
+            is_quotation               = false
+        WHERE pur_inquiry_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+    <update id="updateSpuInquiryResultDelFlag">
+        UPDATE biz_inquiry_result
+        SET is_delete = true
+        WHERE pd_id IN
+        <foreach collection="delPdId" item="pdId" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+          AND sale_inquiry_id = #{id}
+          AND source = 1
+    </update>
+
+    <update id="updateSpuCompletedStatusBySaleInquiryId">
+        UPDATE biz_inquiry_result
+        SET sale_inquiry_is_completed = #{aFalse}
+        WHERE sale_inquiry_id = #{id}
+    </update>
+
+    <update id="updateBatchBySalePdId">
+        <foreach collection="updateData" item="item" separator=";">
+            UPDATE biz_inquiry_result
+            SET pd_cn_name = #{item.pdCnName},
+                specs_cn_name = #{item.specsCnName},
+                pd_cn_model = #{item.pdCnModel},
+                meter_unit_name = #{item.meterUnitName}
+            WHERE sale_inquiry_id = #{item.saleInquiryId}
+            AND sale_inquiry_product_id = #{item.saleInquiryProductId}
+        </foreach>
+    </update>
+
+    <delete id="deleteByPurInquiryIds">
+        DELETE
+        FROM biz_inquiry_result
+        WHERE pur_inquiry_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <delete id="deleteNoGeneratePurInquiryProduct">
+        DELETE FROM biz_inquiry_result
+               WHERE sale_inquiry_id = #{id}
+    </delete>
+</mapper>
+

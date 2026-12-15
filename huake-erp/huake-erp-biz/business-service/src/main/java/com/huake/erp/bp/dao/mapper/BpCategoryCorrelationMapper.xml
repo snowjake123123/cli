@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpCategoryCorrelationMapper">
+
+    <insert id="insertBatch" parameterType="java.util.List">
+        INSERT INTO bp_category_correlation
+        (id, category_id, obj_id, obj_type)
+        VALUES
+        <foreach collection="categoryCorrelationList" item="ccl" separator=",">
+            (#{ccl.id}, #{ccl.categoryId}, #{ccl.objId}, #{ccl.objType})
+        </foreach>
+    </insert>
+
+    <delete id="removeBatchIds">
+        DELETE FROM bp_category_correlation
+        WHERE obj_type = #{value}
+        AND obj_id IN
+        <foreach collection="ids" open="(" close=")" item="id" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <select id="findByObjId" resultType="com.huake.erp.bp.vo.resp.BpCategoryCorrelationRespVo">
+        select bcc.id           as id,
+               bcc.obj_id       as objId,
+               bcc.obj_type     as objType,
+               bcc.category_id  as categoryId,
+               bc.category_name as categoryName
+        from bp_category_correlation bcc
+                 join bp_category bc on bcc.category_id = bc.category_id and bc.delete_flag = 0
+        where bcc.obj_id = #{id}
+          and bcc.obj_type = #{objType}
+    </select>
+
+    <insert id="insertBatchIds">
+        <foreach collection="category.objIds" item="objId" index="idx" separator=";">
+            INSERT INTO bp_category_correlation
+            (id, obj_type, obj_id, category_id)
+            VALUES
+            <foreach collection="category.categoryIds" item="categoryId" separator=",">
+                (UUID_SHORT(), #{category.objType}, #{objId}, #{categoryId})
+            </foreach>
+        </foreach>
+    </insert>
+
+    <select id="queryCountByCategoryId" resultType="java.lang.Integer">
+        select
+        count(distinct bcc.obj_id)
+        from bp_category_correlation bcc
+        left join bp_dealings_company_base bdc
+        on bcc.obj_id = bdc.dealings_id
+        and bcc.obj_type = 2
+        and bdc.delete_flag = 0
+        left join bp_carrier_archives_base bca
+        on bcc.obj_id = bca.carrier_id
+        and bcc.obj_type = 1
+        and bca.delete_flag = 0
+        left join bp_supplier_archives_base bsa
+        on bcc.obj_id = bsa.supplier_id
+        and bcc.obj_type = 0
+        and bsa.delete_flag = 0
+        where bcc.category_id in
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        and (
+        bcc.obj_type = 0 and bsa.supplier_id is not null
+        or bcc.obj_type = 1 and bca.carrier_id is not null
+        or bcc.obj_type = 2 and bdc.dealings_id is not null
+        )
+    </select>
+    <select id="getCategoryIdByCategoryId" resultType="java.lang.Long">
+        select
+        distinct category_id
+        from bp_category_correlation
+        <where>
+            <if test="categoryIdList != null and categoryIdList.size() > 0">
+                and category_id in
+                <foreach collection="categoryIdList" item="categoryId" open="(" separator="," close=")">
+                    #{categoryId}
+                </foreach>
+            </if>
+            <if test="objType != null">
+                and obj_type = #{objType}
+            </if>
+        </where>
+        and (
+        bcc.obj_type = 0 and bsa.supplier_id is not null
+        or bcc.obj_type = 1 and bca.carrier_id is not null
+        or bcc.obj_type = 2 and bdc.dealings_id is not null
+        )
+    </select>
+    <select id="querySupplierCountByUngrouped" resultType="java.lang.Integer">
+        select count(1)
+        from bp_category_correlation bcc
+        INNER JOIN bp_supplier_archives_base bsab ON bcc.obj_id = bsab.supplier_id
+        INNER JOIN bp_charge_user bcu ON bcc.obj_id = bcu.obj_id
+        where bsab.delete_flag = 0
+        <if test="reqVo.id != null">
+            AND bcc.category_id = #{reqVo.id}
+        </if>
+        AND bsab.status = 0
+        ${reqVo.params.dataScope}
+    </select>
+
+    <select id="queryCarrierCountByUngrouped" resultType="java.lang.Integer">
+        select count(1)
+        from bp_category_correlation bcc
+        INNER JOIN bp_carrier_archives_base bcab ON bcc.obj_id = bcab.carrier_id
+        INNER JOIN bp_charge_user bcu ON bcc.obj_id = bcu.obj_id
+        where bcab.delete_flag = 0
+        <if test="reqVo.id != null">
+            AND bcc.category_id = #{reqVo.id}
+        </if>
+        AND bcab.status = 0
+        ${reqVo.params.dataScope}
+    </select>
+
+    <select id="queryDealingsCountByUngrouped" resultType="java.lang.Integer">
+        select count(1)
+        from bp_category_correlation bcc
+        INNER JOIN bp_dealings_company_base bdcb ON bcc.obj_id = bdcb.dealings_id
+        INNER JOIN bp_charge_user bcu ON bcc.obj_id = bcu.obj_id
+        where bdcb.delete_flag = 0
+        <if test="reqVo.id != null">
+            AND bcc.category_id = #{reqVo.id}
+        </if>
+        AND bdcb.status = 0
+        ${reqVo.params.dataScope}
+    </select>
+
+</mapper>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoPlanParticipantsMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoPlanParticipants">
+        <id column="id" property="id"/>
+        <result column="plan_id" property="planId"/>
+        <result column="user_id" property="userId"/>
+        <result column="type" property="type"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+    <insert id="saveBatchSql">
+        INSERT INTO co_plan_participants(id, plan_id, user_id, type, org_id, tenant_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id},#{item.planId},#{item.userId},#{item.type},#{item.orgId},#{item.tenantId})
+        </foreach>
+    </insert>
+    <delete id="deleteByPlanIds">
+        delete from co_plan_participants where plan_id in
+        <foreach collection="planIds" item="planId" open="(" separator="," close=")">
+            #{planId}
+        </foreach>
+        and org_id = #{orgId}
+    </delete>
+    <select id="selectListByPlanIds" resultType="com.huake.erp.co.entity.CoPlanParticipants">
+        SELECT part.*, user.real_name as userName
+        FROM co_plan_participants part left join sys_user user on part.user_id = user.user_id
+        <where>
+            part.plan_id in
+            <foreach collection="planIds" item="planId" open="(" separator="," close=")">
+                #{planId}
+            </foreach>
+            <choose>
+                <when test="type == 3">
+                    and part.type in (0,1,2)
+                </when>
+                <otherwise>
+                    and part.type = #{type}
+                </otherwise>
+            </choose>
+            and part.org_id = #{orgId}
+        </where>
+    </select>
+
+</mapper>

@@ -1,0 +1,725 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.BizSaleProfitStatisticMapper">
+
+    <select id="accessibleSaleInfoPage" resultType="com.huake.erp.business.vo.resp.report.BizSaleProfitStatisticSaleInfoResp">
+        SELECT * FROM (
+        <trim suffixOverrides="union all">
+            <!-- 内贸订单：orderType=12 -->
+            <if test="(req.saleTypes == null || req.saleTypes.size() == 0 || req.saleTypes.contains(12)) and (req.timeSearchType == 0 || (req.selectedDomesticOrderIds != null and req.selectedDomesticOrderIds.size() > 0))">
+                <!-- 封装子查询：将paymentStatus暴露为顶层字段，让HAVING可识别 -->
+                SELECT
+                t.*
+                FROM (
+                SELECT
+                bdob.order_id as salesOrderId,
+                bdob.order_code as salesOrderCode,
+                bdob.order_date,
+                12 as orderType,
+                bdob.currency_type,
+                bdob.total_product_amount as productAmount,
+                bdob.base_currency_total_product_amount as actualProductCurrencyAmount,
+                bdob.total_expenses_amount as feeAmount,
+                bdob.base_currency_total_expenses_amount as actualFeeCurrencyAmount,
+                bdob.total_order_amount as salesVolume,
+                bdob.base_currency_total_order_amount as actualStandardCurrencyAmount,
+                COALESCE(bdob.submit_date, bdob.create_time) as submit_date,
+                bdob.sale_department as department,
+                bdob.prepared_by as salesCreatorId,
+                bdob.prepared_name as salesCreatorName,
+                bdob.shipment_status,
+                bdob.receipt_status,
+                -- 定义顶层别名paymentStatus，HAVING可直接识别
+                IFNULL(s12.paymentStatus, 0) AS paymentStatus
+                FROM biz_domestic_order_base bdob
+                -- 左关联内贸单的结算单付款状态统计结果
+                LEFT JOIN (
+                -- 按内贸订单聚合：推导订单最终付款状态
+                SELECT
+                salesOrderId,
+                CASE
+                WHEN MIN(single_settlement_status) = 0 AND MAX(single_settlement_status) = 0 THEN 0
+                WHEN MIN(single_settlement_status) = 2 AND MAX(single_settlement_status) = 2 THEN 2
+                ELSE 1
+                END AS paymentStatus
+                FROM (
+                -- 按【内贸订单+结算单】分组：统计单个结算单的付款状态
+                SELECT
+                wsro.order_id AS salesOrderId,
+                wsro.settlement_id,
+                COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id) AS total_pay_bill,
+                SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END) AS finished_pay_bill,
+                CASE
+                WHEN (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id)) = 0
+                OR (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) = 0
+                THEN 0
+                WHEN (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) =
+                (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id))
+                THEN 2
+                ELSE 1
+                END AS single_settlement_status
+                FROM wms_settlement_relate_orders wsro
+                LEFT JOIN fms_apply_bill_relation_order fabro on fabro.relation_id = wsro.settlement_id AND fabro.bill_type = 26
+                LEFT JOIN fms_payment_apply_bill_base fpabb on fabro.bill_id = fpabb.bill_id AND source_bill_type = 24
+                LEFT JOIN fms_payment_relation_bill fprb on fprb.relation_id = fpabb.bill_id
+                LEFT JOIN fms_payment_bill_base fpbb on fpbb.bill_id = fprb.bill_id
+                LEFT JOIN fms_expense_apply_item feai on feai.source_bill_id = wsro.settlement_id and feai.source_bill_type = 24
+                LEFT JOIN fms_expense_apply fea on fea.apply_id = feai.apply_id AND fea.bill_type = 44
+                LEFT JOIN fms_payment_relation_bill fprb2 on fprb2.relation_id = fea.apply_id
+                LEFT JOIN fms_payment_bill_base fpbb2 on fpbb2.bill_id = fprb2.bill_id
+                WHERE wsro.order_type = 12
+                GROUP BY wsro.order_id, wsro.settlement_id
+                ) t12
+                GROUP BY salesOrderId
+                ) s12 ON bdob.order_id = s12.salesOrderId
+                <where>
+                    bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3)
+                    <if test="req.selectedDomesticOrderIds != null and req.selectedDomesticOrderIds.size() > 0">
+                        AND bdob.order_id IN
+                        <foreach collection="req.selectedDomesticOrderIds" item="id" open="(" close=")" separator=",">
+                            #{id}
+                        </foreach>
+                    </if>
+                    <if test="req.selectedDomesticOrderIds == null or req.selectedDomesticOrderIds.size() == 0">
+                        <if test="req.startTime != null">
+                            AND bdob.order_date &gt;= #{req.startTime}
+                        </if>
+                        <if test="req.endTime != null">
+                            AND bdob.order_date &lt;= #{req.endTime}
+                        </if>
+                    </if>
+                    <if test="req.orgId != null">
+                        AND bdob.org_id = #{req.orgId}
+                    </if>
+                    <if test="req.deptIds !=null and req.deptIds.size()>0">
+                        <foreach collection="req.deptIds" item="deptId" open="and bdob.sale_department_id in(" close=")" separator=",">
+                            #{deptId}
+                        </foreach>
+                    </if>
+                    <if test="req.creators !=null and req.creators.size()>0">
+                        <foreach collection="req.creators" item="creater" open="and bdob.prepared_by in(" close=")" separator=",">
+                            #{creater}
+                        </foreach>
+                    </if>
+                    <if test="req.shipmentStatus !=null and req.shipmentStatus.size()>0">
+                        <foreach collection="req.shipmentStatus" item="status" open="and bdob.shipment_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.receiptStatus !=null and req.receiptStatus.size()>0">
+                        <foreach collection="req.receiptStatus" item="status" open="and bdob.receipt_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.keyword != null and req.keyword != ''">
+                        AND bdob.order_code LIKE concat('%', #{req.keyword}, '%')
+                    </if>
+                </where>
+                ) t
+                -- HAVING直接过滤子查询顶层的paymentStatus别名，无任何语法问题
+                <if test="req.paymentStatus != null and req.paymentStatus.size() > 0">
+                    HAVING t.paymentStatus IN
+                    <foreach collection="req.paymentStatus" item="status" open="(" close=")" separator=",">
+                        #{status}
+                    </foreach>
+                </if>
+                UNION ALL
+            </if>
+
+            <!-- 外贸订单：orderType=13 -->
+            <if test="(req.saleTypes == null || req.saleTypes.size() == 0 || req.saleTypes.contains(13)) and (req.timeSearchType == 0 || (req.selectedExportOrderIds != null and req.selectedExportOrderIds.size() > 0))">
+                <!-- 封装子查询：将paymentStatus暴露为顶层字段，让HAVING可识别 -->
+                SELECT
+                t.*
+                FROM (
+                SELECT
+                beob.id as salesOrderId,
+                beob.code as salesOrderCode,
+                beob.document_date as order_date,
+                13 as orderType,
+                beob.currency_name as currency_type,
+                beob.total_product_amount as productAmount,
+                beob.base_currency_total_product_amount as actualProductCurrencyAmount,
+                beob.total_expenses_amount as feeAmount,
+                beob.base_currency_total_expenses_amount as actualFeeCurrencyAmount,
+                beob.total_order_amount as salesVolume,
+                beob.base_currency_order_amount as actualStandardCurrencyAmount,
+                COALESCE(beob.submit_date, beob.create_time) as submit_date,
+                beob.dept_name as department,
+                beob.prepared_by as salesCreatorId,
+                beob.prepared_name as salesCreatorName,
+                beob.shipment_status,
+                beob.receipt_status,
+                -- 定义顶层别名paymentStatus，HAVING可直接识别
+                IFNULL(s13.paymentStatus, 0) AS paymentStatus
+                FROM biz_export_order_base beob
+                -- 左关联外贸单的结算单付款状态统计结果
+                LEFT JOIN (
+                -- 按外贸订单聚合：推导订单最终付款状态
+                SELECT
+                salesOrderId,
+                CASE
+                WHEN MIN(single_settlement_status) = 0 AND MAX(single_settlement_status) = 0 THEN 0
+                WHEN MIN(single_settlement_status) = 2 AND MAX(single_settlement_status) = 2 THEN 2
+                ELSE 1
+                END AS paymentStatus
+                FROM (
+                -- 按【外贸订单+结算单】分组：统计单个结算单的付款状态
+                SELECT
+                wsro.order_id AS salesOrderId,
+                wsro.settlement_id,
+                COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id) AS total_pay_bill,
+                SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END) AS finished_pay_bill,
+                CASE
+                WHEN (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id)) = 0
+                OR (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) = 0
+                THEN 0
+                WHEN (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) =
+                (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id))
+                THEN 2
+                ELSE 1
+                END AS single_settlement_status
+                FROM wms_settlement_relate_orders wsro
+                LEFT JOIN fms_apply_bill_relation_order fabro on fabro.relation_id = wsro.settlement_id AND fabro.bill_type = 26
+                LEFT JOIN fms_payment_apply_bill_base fpabb on fabro.bill_id = fpabb.bill_id AND source_bill_type = 24
+                LEFT JOIN fms_payment_relation_bill fprb on fprb.relation_id = fpabb.bill_id
+                LEFT JOIN fms_payment_bill_base fpbb on fpbb.bill_id = fprb.bill_id
+                LEFT JOIN fms_expense_apply_item feai on feai.source_bill_id = wsro.settlement_id and feai.source_bill_type = 24
+                LEFT JOIN fms_expense_apply fea on fea.apply_id = feai.apply_id AND fea.bill_type = 44
+                LEFT JOIN fms_payment_relation_bill fprb2 on fprb2.relation_id = fea.apply_id
+                LEFT JOIN fms_payment_bill_base fpbb2 on fpbb2.bill_id = fprb2.bill_id
+                WHERE wsro.order_type = 13
+                GROUP BY wsro.order_id, wsro.settlement_id
+                ) t13
+                GROUP BY salesOrderId
+                ) s13 ON beob.id = s13.salesOrderId
+                <where>
+                    beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3)
+                    <if test="req.selectedExportOrderIds != null and req.selectedExportOrderIds.size() > 0">
+                        AND beob.id IN
+                        <foreach collection="req.selectedExportOrderIds" item="id" open="(" close=")" separator=",">
+                            #{id}
+                        </foreach>
+                    </if>
+                    <if test="req.selectedExportOrderIds == null or req.selectedExportOrderIds.size() == 0">
+                        <if test="req.startTime != null">
+                            AND beob.document_date &gt;= #{req.startTime}
+                        </if>
+                        <if test="req.endTime != null">
+                            AND beob.document_date &lt;= #{req.endTime}
+                        </if>
+                    </if>
+                    <if test="req.orgId != null">
+                        AND beob.org_id = #{req.orgId}
+                    </if>
+                    <if test="req.deptIds !=null and req.deptIds.size()>0">
+                        <foreach collection="req.deptIds" item="deptId" open="and beob.dept_id in(" close=")" separator=",">
+                            #{deptId}
+                        </foreach>
+                    </if>
+                    <if test="req.creators !=null and req.creators.size()>0">
+                        <foreach collection="req.creators" item="creater" open="and beob.prepared_by in(" close=")" separator=",">
+                            #{creater}
+                        </foreach>
+                    </if>
+                    <if test="req.shipmentStatus !=null and req.shipmentStatus.size()>0">
+                        <foreach collection="req.shipmentStatus" item="status" open="and beob.shipment_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.receiptStatus !=null and req.receiptStatus.size()>0">
+                        <foreach collection="req.receiptStatus" item="status" open="and beob.receipt_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.keyword != null and req.keyword != ''">
+                        AND beob.code LIKE concat('%', #{req.keyword}, '%')
+                    </if>
+                </where>
+                ) t
+                -- HAVING直接过滤子查询顶层的paymentStatus别名，无任何语法问题
+                <if test="req.paymentStatus != null and req.paymentStatus.size() > 0">
+                    HAVING t.paymentStatus IN
+                    <foreach collection="req.paymentStatus" item="status" open="(" close=")" separator=",">
+                        #{status}
+                    </foreach>
+                </if>
+            </if>
+        </trim>
+        ) res
+        WHERE 1 = 1
+        ${req.params.dataScope}
+        order by order_date desc, salesOrderId desc
+    </select>
+
+
+    <select id="accessibleSaleInfoList" resultType="com.huake.erp.business.vo.resp.report.BizSaleProfitStatisticSaleInfoResp">
+        SELECT * FROM (
+        <trim suffixOverrides="union all">
+            <!-- 内贸订单：orderType=12 -->
+            <if test="(req.saleTypes == null || req.saleTypes.size() == 0 || req.saleTypes.contains(12)) and (req.timeSearchType == 0 || (req.selectedDomesticOrderIds != null and req.selectedDomesticOrderIds.size() > 0))">
+                <!-- 封装子查询：将paymentStatus暴露为顶层字段，让HAVING可识别 -->
+                SELECT
+                t.*
+                FROM (
+                SELECT
+                bdob.order_id as salesOrderId,
+                bdob.order_code as salesOrderCode,
+                bdob.order_date,
+                12 as orderType,
+                bdob.currency_type,
+                bdob.total_product_amount as productAmount,
+                bdob.base_currency_total_product_amount as actualProductCurrencyAmount,
+                bdob.total_expenses_amount as feeAmount,
+                bdob.base_currency_total_expenses_amount as actualFeeCurrencyAmount,
+                bdob.total_order_amount as salesVolume,
+                bdob.base_currency_total_order_amount as actualStandardCurrencyAmount,
+                COALESCE(bdob.submit_date, bdob.create_time) as submit_date,
+                bdob.sale_department as department,
+                bdob.prepared_by as salesCreatorId,
+                bdob.prepared_name as salesCreatorName,
+                bdob.shipment_status,
+                bdob.receipt_status,
+                -- 定义顶层别名paymentStatus，HAVING可直接识别
+                IFNULL(s12.paymentStatus, 0) AS paymentStatus
+                FROM biz_domestic_order_base bdob
+                -- 左关联内贸单的结算单付款状态统计结果
+                LEFT JOIN (
+                -- 按内贸订单聚合：推导订单最终付款状态
+                SELECT
+                salesOrderId,
+                CASE
+                WHEN MIN(single_settlement_status) = 0 AND MAX(single_settlement_status) = 0 THEN 0
+                WHEN MIN(single_settlement_status) = 2 AND MAX(single_settlement_status) = 2 THEN 2
+                ELSE 1
+                END AS paymentStatus
+                FROM (
+                -- 按【内贸订单+结算单】分组：统计单个结算单的付款状态
+                SELECT
+                wsro.order_id AS salesOrderId,
+                wsro.settlement_id,
+                COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id) AS total_pay_bill,
+                SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END) AS finished_pay_bill,
+                CASE
+                WHEN (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id)) = 0
+                OR (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) = 0
+                THEN 0
+                WHEN (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) =
+                (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id))
+                THEN 2
+                ELSE 1
+                END AS single_settlement_status
+                FROM wms_settlement_relate_orders wsro
+                LEFT JOIN fms_apply_bill_relation_order fabro on fabro.relation_id = wsro.settlement_id AND fabro.bill_type = 26
+                LEFT JOIN fms_payment_apply_bill_base fpabb on fabro.bill_id = fpabb.bill_id AND source_bill_type = 24
+                LEFT JOIN fms_payment_relation_bill fprb on fprb.relation_id = fpabb.bill_id
+                LEFT JOIN fms_payment_bill_base fpbb on fpbb.bill_id = fprb.bill_id
+                LEFT JOIN fms_expense_apply_item feai on feai.source_bill_id = wsro.settlement_id and feai.source_bill_type = 24
+                LEFT JOIN fms_expense_apply fea on fea.apply_id = feai.apply_id AND fea.bill_type = 44
+                LEFT JOIN fms_payment_relation_bill fprb2 on fprb2.relation_id = fea.apply_id
+                LEFT JOIN fms_payment_bill_base fpbb2 on fpbb2.bill_id = fprb2.bill_id
+                WHERE wsro.order_type = 12
+                GROUP BY wsro.order_id, wsro.settlement_id
+                ) t12
+                GROUP BY salesOrderId
+                ) s12 ON bdob.order_id = s12.salesOrderId
+                <where>
+                    bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3)
+                    <if test="req.selectedDomesticOrderIds != null and req.selectedDomesticOrderIds.size() > 0">
+                        AND bdob.order_id IN
+                        <foreach collection="req.selectedDomesticOrderIds" item="id" open="(" close=")" separator=",">
+                            #{id}
+                        </foreach>
+                    </if>
+                    <if test="req.selectedDomesticOrderIds == null or req.selectedDomesticOrderIds.size() == 0">
+                        <if test="req.startTime != null">
+                            AND bdob.order_date &gt;= #{req.startTime}
+                        </if>
+                        <if test="req.endTime != null">
+                            AND bdob.order_date &lt;= #{req.endTime}
+                        </if>
+                    </if>
+                    <if test="req.orgId != null">
+                        AND bdob.org_id = #{req.orgId}
+                    </if>
+                    <if test="req.deptIds !=null and req.deptIds.size()>0">
+                        <foreach collection="req.deptIds" item="deptId" open="and bdob.sale_department_id in(" close=")" separator=",">
+                            #{deptId}
+                        </foreach>
+                    </if>
+                    <if test="req.creators !=null and req.creators.size()>0">
+                        <foreach collection="req.creators" item="creater" open="and bdob.prepared_by in(" close=")" separator=",">
+                            #{creater}
+                        </foreach>
+                    </if>
+                    <if test="req.shipmentStatus !=null and req.shipmentStatus.size()>0">
+                        <foreach collection="req.shipmentStatus" item="status" open="and bdob.shipment_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.receiptStatus !=null and req.receiptStatus.size()>0">
+                        <foreach collection="req.receiptStatus" item="status" open="and bdob.receipt_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.keyword != null and req.keyword != ''">
+                        AND bdob.order_code LIKE concat('%', #{req.keyword}, '%')
+                    </if>
+                </where>
+                ) t
+                -- HAVING直接过滤子查询顶层的paymentStatus别名，无任何语法问题
+                <if test="req.paymentStatus != null and req.paymentStatus.size() > 0">
+                    HAVING t.paymentStatus IN
+                    <foreach collection="req.paymentStatus" item="status" open="(" close=")" separator=",">
+                        #{status}
+                    </foreach>
+                </if>
+                UNION ALL
+            </if>
+
+            <!-- 外贸订单：orderType=13 -->
+            <if test="(req.saleTypes == null || req.saleTypes.size() == 0 || req.saleTypes.contains(13)) and (req.timeSearchType == 0 || (req.selectedExportOrderIds != null and req.selectedExportOrderIds.size() > 0))">
+                <!-- 封装子查询：将paymentStatus暴露为顶层字段，让HAVING可识别 -->
+                SELECT
+                t.*
+                FROM (
+                SELECT
+                beob.id as salesOrderId,
+                beob.code as salesOrderCode,
+                beob.document_date as order_date,
+                13 as orderType,
+                beob.currency_name as currency_type,
+                beob.total_product_amount as productAmount,
+                beob.base_currency_total_product_amount as actualProductCurrencyAmount,
+                beob.total_expenses_amount as feeAmount,
+                beob.base_currency_total_expenses_amount as actualFeeCurrencyAmount,
+                beob.total_order_amount as salesVolume,
+                beob.base_currency_order_amount as actualStandardCurrencyAmount,
+                COALESCE(beob.submit_date, beob.create_time) as submit_date,
+                beob.dept_name as department,
+                beob.prepared_by as salesCreatorId,
+                beob.prepared_name as salesCreatorName,
+                beob.shipment_status,
+                beob.receipt_status,
+                -- 定义顶层别名paymentStatus，HAVING可直接识别
+                IFNULL(s13.paymentStatus, 0) AS paymentStatus
+                FROM biz_export_order_base beob
+                -- 左关联外贸单的结算单付款状态统计结果
+                LEFT JOIN (
+                -- 按外贸订单聚合：推导订单最终付款状态
+                SELECT
+                salesOrderId,
+                CASE
+                WHEN MIN(single_settlement_status) = 0 AND MAX(single_settlement_status) = 0 THEN 0
+                WHEN MIN(single_settlement_status) = 2 AND MAX(single_settlement_status) = 2 THEN 2
+                ELSE 1
+                END AS paymentStatus
+                FROM (
+                -- 按【外贸订单+结算单】分组：统计单个结算单的付款状态
+                SELECT
+                wsro.order_id AS salesOrderId,
+                wsro.settlement_id,
+                COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id) AS total_pay_bill,
+                SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END) AS finished_pay_bill,
+                CASE
+                WHEN (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id)) = 0
+                OR (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) = 0
+                THEN 0
+                WHEN (SUM(CASE WHEN fpbb.bill_status = 3 THEN 1 ELSE 0 END) +
+                SUM(CASE WHEN fpbb2.bill_status = 3 THEN 1 ELSE 0 END)) =
+                (COUNT(fpbb.bill_id) + COUNT(fpbb2.bill_id))
+                THEN 2
+                ELSE 1
+                END AS single_settlement_status
+                FROM wms_settlement_relate_orders wsro
+                LEFT JOIN fms_apply_bill_relation_order fabro on fabro.relation_id = wsro.settlement_id AND fabro.bill_type = 26
+                LEFT JOIN fms_payment_apply_bill_base fpabb on fabro.bill_id = fpabb.bill_id AND source_bill_type = 24
+                LEFT JOIN fms_payment_relation_bill fprb on fprb.relation_id = fpabb.bill_id
+                LEFT JOIN fms_payment_bill_base fpbb on fpbb.bill_id = fprb.bill_id
+                LEFT JOIN fms_expense_apply_item feai on feai.source_bill_id = wsro.settlement_id and feai.source_bill_type = 24
+                LEFT JOIN fms_expense_apply fea on fea.apply_id = feai.apply_id AND fea.bill_type = 44
+                LEFT JOIN fms_payment_relation_bill fprb2 on fprb2.relation_id = fea.apply_id
+                LEFT JOIN fms_payment_bill_base fpbb2 on fpbb2.bill_id = fprb2.bill_id
+                WHERE wsro.order_type = 13
+                GROUP BY wsro.order_id, wsro.settlement_id
+                ) t13
+                GROUP BY salesOrderId
+                ) s13 ON beob.id = s13.salesOrderId
+                <where>
+                    beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3)
+                    <if test="req.selectedExportOrderIds != null and req.selectedExportOrderIds.size() > 0">
+                        AND beob.id IN
+                        <foreach collection="req.selectedExportOrderIds" item="id" open="(" close=")" separator=",">
+                            #{id}
+                        </foreach>
+                    </if>
+                    <if test="req.selectedExportOrderIds == null or req.selectedExportOrderIds.size() == 0">
+                        <if test="req.startTime != null">
+                            AND beob.document_date &gt;= #{req.startTime}
+                        </if>
+                        <if test="req.endTime != null">
+                            AND beob.document_date &lt;= #{req.endTime}
+                        </if>
+                    </if>
+                    <if test="req.orgId != null">
+                        AND beob.org_id = #{req.orgId}
+                    </if>
+                    <if test="req.deptIds !=null and req.deptIds.size()>0">
+                        <foreach collection="req.deptIds" item="deptId" open="and beob.dept_id in(" close=")" separator=",">
+                            #{deptId}
+                        </foreach>
+                    </if>
+                    <if test="req.creators !=null and req.creators.size()>0">
+                        <foreach collection="req.creators" item="creater" open="and beob.prepared_by in(" close=")" separator=",">
+                            #{creater}
+                        </foreach>
+                    </if>
+                    <if test="req.shipmentStatus !=null and req.shipmentStatus.size()>0">
+                        <foreach collection="req.shipmentStatus" item="status" open="and beob.shipment_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.receiptStatus !=null and req.receiptStatus.size()>0">
+                        <foreach collection="req.receiptStatus" item="status" open="and beob.receipt_status in(" close=")" separator=",">
+                            #{status}
+                        </foreach>
+                    </if>
+                    <if test="req.keyword != null and req.keyword != ''">
+                        AND beob.code LIKE concat('%', #{req.keyword}, '%')
+                    </if>
+                </where>
+                ) t
+                -- HAVING直接过滤子查询顶层的paymentStatus别名，无任何语法问题
+                <if test="req.paymentStatus != null and req.paymentStatus.size() > 0">
+                    HAVING t.paymentStatus IN
+                    <foreach collection="req.paymentStatus" item="status" open="(" close=")" separator=",">
+                        #{status}
+                    </foreach>
+                </if>
+            </if>
+        </trim>
+        ) res
+        WHERE 1 = 1
+        ${req.params.dataScope}
+        order by order_date desc, salesOrderId desc
+    </select>
+
+
+    <select id="accessibleSaleInfos" resultType="com.huake.erp.business.vo.resp.report.BizSaleProfitStatisticSaleInfoResp">
+        SELECT * FROM (
+        SELECT
+        bdob.order_id as salesOrderId,
+        bdob.order_code as salesOrderCode,
+        bdob.order_date,
+        12 as orderType,
+        bdob.currency_type,
+        bdob.total_product_amount as productAmount,
+        bdob.base_currency_total_product_amount as actualProductCurrencyAmount,
+        bdob.total_expenses_amount as feeAmount,
+        bdob.base_currency_total_expenses_amount as actualFeeCurrencyAmount,
+        bdob.total_order_amount as salesVolume,
+        bdob.base_currency_total_order_amount as actualStandardCurrencyAmount,
+        COALESCE(bdob.submit_date, bdob.create_time) as submit_date,
+        bdob.sale_department as department,
+        bdob.prepared_by as salesCreatorId,
+        bdob.prepared_name as salesCreatorName
+        FROM biz_domestic_order_base bdob
+        <where>
+            bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="req.selectedDomesticOrderIds != null and req.selectedDomesticOrderIds.size() > 0">
+                AND bdob.order_id IN
+                <foreach collection="req.selectedDomesticOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.selectedDomesticOrderIds == null or req.selectedDomesticOrderIds.size() == 0">
+                <if test="req.startTime != null">
+                    AND bdob.order_date &gt;= #{req.startTime}
+                </if>
+                <if test="req.endTime != null">
+                    AND bdob.order_date &lt;= #{req.endTime}
+                </if>
+            </if>
+            <if test="req.orgId != null">
+                AND bdob.org_id = #{req.orgId}
+            </if>
+        </where>
+
+        UNION ALL
+
+        SELECT
+        beob.id as salesOrderId,
+        beob.code as salesOrderCode,
+        beob.document_date as order_date,
+        13 as orderType,
+        beob.currency_name as currency_type,
+        beob.total_product_amount as productAmount,
+        beob.base_currency_total_product_amount as actualProductCurrencyAmount,
+        beob.total_expenses_amount as feeAmount,
+        beob.base_currency_total_expenses_amount as actualFeeCurrencyAmount,
+        beob.total_order_amount as salesVolume,
+        beob.base_currency_order_amount as actualStandardCurrencyAmount,
+        COALESCE(beob.submit_date, beob.create_time) as submit_date,
+        beob.dept_name as department,
+        beob.prepared_by as salesCreatorId,
+        beob.create_name as salesCreatorName
+        FROM biz_export_order_base beob
+        <where>
+            beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="req.selectedExportOrderIds != null and req.selectedExportOrderIds.size() > 0">
+                AND beob.id IN
+                <foreach collection="req.selectedExportOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.selectedExportOrderIds == null or req.selectedExportOrderIds.size() == 0">
+                <if test="req.startTime != null">
+                    AND beob.document_date &gt;= #{req.startTime}
+                </if>
+                <if test="req.endTime != null">
+                    AND beob.document_date &lt;= #{req.endTime}
+                </if>
+            </if>
+            <if test="req.orgId != null">
+                AND beob.org_id = #{req.orgId}
+            </if>
+        </where>
+        ) res
+        WHERE 1 = 1
+        ${req.params.dataScope}
+        order by order_date desc
+    </select>
+
+    <select id="selectCreatorsBySaleIds" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT * FROM (
+        SELECT
+        bdob.prepared_by as id,
+        bdob.prepared_name as value
+        FROM biz_domestic_order_base bdob
+        <where>
+            bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="req.selectedDomesticOrderIds != null and req.selectedDomesticOrderIds.size() > 0">
+                AND bdob.order_id IN
+                <foreach collection="req.selectedDomesticOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.selectedDomesticOrderIds == null or req.selectedDomesticOrderIds.size() == 0">
+                <if test="req.startTime != null">
+                    AND bdob.order_date &gt;= #{req.startTime}
+                </if>
+                <if test="req.endTime != null">
+                    AND bdob.order_date &lt;= #{req.endTime}
+                </if>
+            </if>
+            <if test="req.orgId != null">
+                AND bdob.org_id = #{req.orgId}
+            </if>
+        </where>
+
+        UNION ALL
+
+        SELECT
+        beob.prepared_by as id,
+        beob.prepared_name as value
+        FROM biz_export_order_base beob
+        <where>
+            beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="req.selectedExportOrderIds != null and req.selectedExportOrderIds.size() > 0">
+                AND beob.id IN
+                <foreach collection="req.selectedExportOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.selectedExportOrderIds == null or req.selectedExportOrderIds.size() == 0">
+                <if test="req.startTime != null">
+                    AND beob.document_date &gt;= #{req.startTime}
+                </if>
+                <if test="req.endTime != null">
+                    AND beob.document_date &lt;= #{req.endTime}
+                </if>
+            </if>
+            <if test="req.orgId != null">
+                AND beob.org_id = #{req.orgId}
+            </if>
+        </where>
+        ) res
+        WHERE 1=1
+        ${req.params.dataScope}
+
+    </select>
+
+    <select id="selectDeptBySaleIds" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT id, value FROM (
+        SELECT
+        bdob.sale_department_id as id,
+        bdob.sale_department as value,
+        bdob.create_by
+        FROM biz_domestic_order_base bdob
+        <where>
+            bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="req.selectedDomesticOrderIds != null and req.selectedDomesticOrderIds.size() > 0">
+                AND bdob.order_id IN
+                <foreach collection="req.selectedDomesticOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.selectedDomesticOrderIds == null or req.selectedDomesticOrderIds.size() == 0">
+                <if test="req.startTime != null">
+                    AND bdob.order_date &gt;= #{req.startTime}
+                </if>
+                <if test="req.endTime != null">
+                    AND bdob.order_date &lt;= #{req.endTime}
+                </if>
+            </if>
+            <if test="req.orgId != null">
+                AND bdob.org_id = #{req.orgId}
+            </if>
+        </where>
+
+        UNION ALL
+
+        SELECT
+        beob.dept_id as id,
+        beob.dept_name as value,
+        beob.create_by as create_by
+        FROM biz_export_order_base beob
+        <where>
+            beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="req.selectedExportOrderIds != null and req.selectedExportOrderIds.size() > 0">
+                AND beob.id IN
+                <foreach collection="req.selectedExportOrderIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.selectedExportOrderIds == null or req.selectedExportOrderIds.size() == 0">
+                <if test="req.startTime != null">
+                    AND beob.document_date &gt;= #{req.startTime}
+                </if>
+                <if test="req.endTime != null">
+                    AND beob.document_date &lt;= #{req.endTime}
+                </if>
+            </if>
+            <if test="req.orgId != null">
+                AND beob.org_id = #{req.orgId}
+            </if>
+        </where>
+        ) res
+        WHERE 1=1
+        ${req.params.dataScope}
+    </select>
+
+
+</mapper>
+

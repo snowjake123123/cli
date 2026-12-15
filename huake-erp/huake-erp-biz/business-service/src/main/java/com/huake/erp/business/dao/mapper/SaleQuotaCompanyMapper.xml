@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.SaleQuotaCompanyMapper">
+
+    <sql id="Base_Column_List">
+        id, org_id, `year`, total_base_quota, total_cost_quota, total_task_quota,
+        total_performance_quota, total_challenge_quota, unassigned_task_quota,total_performance_quota_default, total_challenge_quota_default,
+        unassigned_challenge_quota, last_year_order_total, last_year_receive_total,
+        version, create_by, create_time, update_by, update_time, delete_flag, tenant_id
+    </sql>
+
+    <select id="selectPage" resultType="com.huake.erp.business.entity.SaleQuotaCompany">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM sale_quota_company
+        WHERE delete_flag = 0
+        <if test="query.orgId != null">AND org_id = #{query.orgId}</if>
+        <if test="query.year != null">AND `year` = #{query.year}</if>
+        <if test="query.tenantId != null">AND tenant_id = #{query.tenantId}</if>
+    </select>
+    <select id="queryVersion" resultType="com.huake.erp.business.vo.resp.SaleQuotaVersionVo">
+        SELECT distinct
+        sqc.id,
+        sqc.version,
+        sqc.`year`,
+        sqc.update_by operate_by,
+        sqc.update_time operate_time,
+        su.real_name as operate_name
+        FROM sale_quota_company sqc
+        left join sys_user su on sqc.update_by = su.user_id
+        WHERE sqc.delete_flag = 0
+        <if test="year != null">
+            AND sqc.`year` = #{year}
+        </if>
+        <if test="orgId != null">
+            AND sqc.`org_id` = #{orgId}
+        </if>
+        order by sqc.version desc,sqc.update_time desc
+    </select>
+    <select id="year" resultType="java.lang.Integer">
+        SELECT distinct `year`
+        FROM sale_quota_company
+        WHERE delete_flag = 0
+        <if test="orgId != null">
+            AND `org_id` = #{orgId}
+        </if>
+        order by `year` desc,update_time desc
+    </select>
+    <select id="queryLatestPerYearCompanyQuotaList"
+            resultType="com.huake.erp.business.entity.SaleQuotaCompany">
+        SELECT sc.*
+        FROM sale_quota_company sc
+        INNER JOIN (
+        SELECT
+        year,
+        MAX(version) as max_version
+        FROM sale_quota_company
+        WHERE delete_flag = 0
+        <if test="orgId != null">
+            AND org_id = #{orgId}
+        </if>
+        GROUP BY
+        year
+        ) latest ON sc.`year` = latest.`year` AND sc.version = latest.max_version
+        WHERE sc.delete_flag = 0
+        <if test="orgId != null">
+            AND sc.org_id = #{orgId}
+        </if>
+        <if test="years != null and years.size() > 0">
+            <foreach item="year" collection="years" separator="," open="AND sc.`year` IN (" close=")">
+                #{year}
+            </foreach>
+        </if>
+        ORDER BY sc.`year` DESC
+    </select>
+    <select id="queryYears" resultType="java.lang.Integer">
+        SELECT distinct `year`
+        FROM sale_quota_emp
+        WHERE delete_flag = 0 and type = 1
+        <if test="orgId != null">
+            AND `org_id` = #{orgId}
+        </if>
+        order by `year` desc
+    </select>
+    <select id="selectMigrationLatest" resultType="com.huake.erp.business.entity.SaleQuotaCompany">
+        SELECT id, org_id, `year`, version
+        FROM sale_quota_company
+        WHERE delete_flag = 0
+          AND org_id = #{orgId}
+          AND `year` = #{year}
+        ORDER BY version DESC, update_time DESC
+        LIMIT 1
+    </select>
+</mapper>

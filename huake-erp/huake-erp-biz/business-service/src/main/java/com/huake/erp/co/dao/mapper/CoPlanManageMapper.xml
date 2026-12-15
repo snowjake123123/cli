@@ -1,0 +1,936 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoPlanManageMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoPlanManage">
+        <id column="plan_id" property="planId"/>
+        <result column="plan_code" property="planCode"/>
+        <result column="title" property="title"/>
+        <result column="content" property="content"/>
+        <result column="plan_level" property="planLevel"/>
+        <result column="priority_level_id" property="priorityLevelId"/>
+        <result column="state" property="state"/>
+        <result column="parent_plan_id" property="parentPlanId"/>
+        <result column="plan_begin_time" property="planBeginTime"/>
+        <result column="plan_end_time" property="planEndTime"/>
+        <result column="actual_start_time" property="actualStartTime"/>
+        <result column="actual_end_time" property="actualEndTime"/>
+        <result column="progress" property="progress"/>
+        <result column="cycle_type" property="cycleType"/>
+        <result column="cycle_time" property="cycleTime"/>
+        <result column="cycle_time_str" property="cycleTimeStr"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+    <sql id="Base_Column_List">
+        plan_id, plan_code, title, content, plan_level, priority_level_id, state, parent_plan_id, plan_begin_time,
+        plan_end_time, actual_start_time, actual_end_time, progress, cycle_type, cycle_time, cycle_time_str, create_by,
+        create_time, update_by, update_time, org_id, tenant_id
+    </sql>
+    <sql id="allPermissionSql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            plan.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or exists (
+            select 1 from co_plan_participants pp
+            <where>
+                pp.plan_id = plan.plan_id and pp.type in (0,1,2)
+                and pp.user_id in
+                <foreach collection="reqVo.userIdsPermission" item="objId" open="(" separator="," close=")">
+                    #{objId}
+                </foreach>
+            </where>
+            )
+            )
+        </if>
+    </sql>
+
+    <sql id="MyAllPermissionSql">
+        and (
+        plan.create_by = #{reqVo.currentUserId}
+        or exists (
+        select 1 from co_plan_participants pp
+        <where>
+            pp.plan_id = plan.plan_id and pp.type in (0,1,2)
+            and pp.user_id = #{reqVo.currentUserId}
+        </where>
+        )
+        )
+    </sql>
+    <sql id="tab_permission_sql">
+        <if test="reqVo.tab != null">
+            <choose>
+                <!-- 0: 我的权限 -->
+                <when test="reqVo.tab == 0">
+                    <include refid="my_permission_sql"/>
+                </when>
+                <!-- 1: 团队权限 -->
+                <otherwise>
+                    <include refid="team_permission_sql"/>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+    <sql id="team_permission_sql">
+        <if test="reqVo.category != null">
+            <choose>
+                <when test="reqVo.category == 0">
+                    <include refid="allPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 5">
+                    and plan.state = 5
+                    <include refid="allPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 6">
+                    and plan.state = 6
+                    <include refid="allPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 7">
+                    and plan.state = 7
+                    <include refid="allPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 9">
+                    and plan.state = 9
+                    <include refid="allPermissionSql"/>
+                </when>
+            </choose>
+        </if>
+    </sql>
+    <sql id="my_permission_sql">
+        <if test="reqVo.category != null">
+            <choose>
+                <when test="reqVo.category == 0">
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 1">
+                    and part.user_id = #{reqVo.currentUserId} and part.type = 2
+                </when>
+                <when test="reqVo.category == 2">
+                    and part.user_id = #{reqVo.currentUserId} and part.type = 0
+                </when>
+                <when test="reqVo.category == 3">
+                    and plan.create_by = #{reqVo.currentUserId}
+                </when>
+                <when test="reqVo.category == 4">
+                    and part.user_id = #{reqVo.currentUserId} and part.type = 1
+                </when>
+                <when test="reqVo.category == 5">
+                    and plan.state = 5
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 6">
+                    and plan.state = 6
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 7">
+                    and plan.state = 7
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 8">
+                    and plan.state = 8
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+                <when test="reqVo.category == 9">
+                    and plan.state = 9
+                    <include refid="MyAllPermissionSql"/>
+                </when>
+            </choose>
+        </if>
+    </sql>
+    <sql id="cycle_type_gt_sql">
+        <if test="reqVo.cycleType != null">
+            and plan.cycle_type &gt;= #{reqVo.cycleType}
+        </if>
+    </sql>
+    <sql id="cycle_type_lt_sql">
+        <if test="reqVo.cycleType != null">
+            and plan.cycle_type &lt;= #{reqVo.cycleType}
+        </if>
+    </sql>
+    <sql id="plan_type_sql">
+        <if test="reqVo.planType != null">
+            <choose>
+            <!-- 0: 计划类型，0：月度，1：季度，5：年度,无值就是全部 -->
+                <when test="reqVo.planType == 0 or reqVo.planType == 5">
+                and plan.cycle_type = #{reqVo.planType}
+                </when>
+                <otherwise>
+                    and plan.cycle_type in (1,2,3,4)
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+    <sql id="screenSql">
+        <include refid="tab_permission_sql"/>
+        <include refid="plan_type_sql"/>
+        <if test="reqVo.planId != null">
+            AND plan.plan_id = #{reqVo.planId}
+        </if>
+        <if test="reqVo.orgId != null">
+            AND plan.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.planLevels != null and reqVo.planLevels.size() > 0">
+            and plan.plan_level in
+            <foreach collection="reqVo.planLevels" item="planLevel" open="(" separator="," close=")">
+                #{planLevel}
+            </foreach>
+        </if>
+        <if test="reqVo.states != null and reqVo.states.size() > 0">
+            and plan.state in
+            <foreach collection="reqVo.states" item="state" open="(" separator="," close=")">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.cycleTypes != null and reqVo.cycleTypes.size() > 0">
+            and plan.cycle_type in
+            <foreach collection="reqVo.cycleTypes" item="cycleType" open="(" separator="," close=")">
+                #{cycleType}
+            </foreach>
+        </if>
+        <if test="reqVo.priorityLevelIds != null and reqVo.priorityLevelIds.size() > 0">
+            <choose>
+                <when test="reqVo.priorityLevelIds.contains(null)">
+                    AND (plan.priority_level_id IS NULL
+                    <trim prefix="OR">
+                        <foreach collection="reqVo.priorityLevelIds" item="levelId" separator="OR">
+                            <if test="levelId != null">
+                                plan.priority_level_id = #{levelId}
+                            </if>
+                        </foreach>
+                    </trim>
+                    )
+                </when>
+                <otherwise>
+                    AND plan.priority_level_id IN
+                    <foreach collection="reqVo.priorityLevelIds" item="levelId" open="(" separator="," close=")">
+                        #{levelId}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="reqVo.mainIds != null and reqVo.mainIds.size() > 0">
+            and p.type = 2
+            and p.user_id in
+            <foreach collection="reqVo.mainIds" item="mainId" open="(" separator="," close=")">
+                #{mainId}
+            </foreach>
+        </if>
+        <choose>
+            <when test="reqVo.joinIdsContainNull != null">
+                AND (NOT EXISTS (
+                SELECT 1
+                FROM co_plan_participants pp
+                WHERE
+                pp.plan_id = p.plan_id
+                AND pp.type = 0)
+                <if test="reqVo.joinIds != null and reqVo.joinIds.size() > 0">
+                    or (p.type = 0 and p.user_id in
+                    <foreach collection="reqVo.joinIds" item="joinId" open="(" separator="," close=")">
+                        #{joinId}
+                    </foreach>)
+                </if>
+                )
+            </when>
+            <otherwise>
+                <if test="reqVo.joinIds != null and reqVo.joinIds.size() > 0">
+                    AND (p.type = 0 and p.user_id in
+                    <foreach collection="reqVo.joinIds" item="joinId" open="(" separator="," close=")">
+                        #{joinId}
+                    </foreach>
+                    )
+                </if>
+            </otherwise>
+        </choose>
+        <choose>
+            <when test="reqVo.remindIdsContainNull != null">
+                AND (NOT EXISTS (
+                SELECT 1
+                FROM co_plan_participants pp
+                WHERE
+                pp.plan_id = p.plan_id
+                AND pp.type = 1)
+                <if test="reqVo.remindIds != null and reqVo.remindIds.size() > 0">
+                    or (p.type = 1 and p.user_id in
+                    <foreach collection="reqVo.remindIds" item="remindId" open="(" separator="," close=")">
+                        #{remindId}
+                    </foreach>)
+                </if>
+                )
+            </when>
+            <otherwise>
+                <if test="reqVo.remindIds != null and reqVo.remindIds.size() > 0">
+                    AND (p.type = 1 and p.user_id in
+                    <foreach collection="reqVo.remindIds" item="remindId" open="(" separator="," close=")">
+                        #{remindId}
+                    </foreach>
+                    )
+                </if>
+            </otherwise>
+        </choose>
+        <if test="reqVo.createBys != null and reqVo.createBys.size() > 0">
+            and plan.create_by in
+            <foreach collection="reqVo.createBys" item="createBy" open="(" separator="," close=")">
+                #{createBy}
+            </foreach>
+        </if>
+        <if test="reqVo.dateType != null">
+            <choose>
+                <when test="reqVo.dateType == 0">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="create_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 1">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="plan_begin_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 2">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="plan_end_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 3">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="expected_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 4">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="actual_start_time"/>
+                    </include>
+                </when>
+                <otherwise>
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="actual_end_time"/>
+                    </include>
+                </otherwise>
+            </choose>
+        </if>
+        and plan.delete_flag = 0
+    </sql>
+
+    <sql id="Start_End_Time_Rang">
+        <if test="reqVo.startTime != null">
+            and plan.${dateField} >= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            and plan.${dateField} <![CDATA[ <= ]]> #{reqVo.endTime}
+        </if>
+    </sql>
+
+    <sql id="keywordSql">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (plan.title like concat('%', #{reqVo.keyword}, '%')
+            or plan.plan_code like concat('%',#{reqVo.keyword},'%')
+            or (user.real_name like concat('%',#{reqVo.keyword},'%') and p.type in (0,2)))
+        </if>
+    </sql>
+
+    <sql id="plan_page_sorts">
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                order by
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        plan.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'planBeginTime'">
+                        plan.plan_begin_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'planEndTime'">
+                        plan.plan_end_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'actualStartTime'">
+                        plan.actual_start_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'actualEndTime'">
+                        plan.actual_end_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by plan.state asc, plan.create_time desc
+            </otherwise>
+        </choose>
+    </sql>
+    <select id="page" resultType="com.huake.erp.co.vo.resp.plan.CoPlanManagePageRespVo">
+        select distinct plan.*, u.real_name as create_name
+        from co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        LEFT JOIN co_plan_participants p ON plan.plan_id = p.plan_id
+        left join sys_user user on p.user_id = user.user_id
+        inner join sys_user u on plan.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <include refid="keywordSql"/>
+            <include refid="plan_page_sorts"/>
+        </where>
+    </select>
+
+    <!--校验是否有计划的查看权限-->
+    <select id="checkPlanAccess" resultType="java.lang.Boolean">
+        select COUNT(*) > 0
+        from co_plan_manage plan
+        <where>
+            plan.delete_flag = 0 and plan.plan_id = #{reqVo.planId}
+            <include refid="allPermissionSql"/>
+        </where>
+    </select>
+
+
+    <select id="cooperatePlanPage" resultType="com.huake.erp.co.vo.resp.plan.CoPlanManagePageRespVo">
+        select plan.* from co_plan_manage plan
+        inner join co_collaborative_office office on plan.plan_id = office.correlation_to_id
+        <where>
+            <if test="reqVo.id != null">
+                office.correlation_id = #{reqVo.id}
+            </if>
+        </where>
+    </select>
+    <!-- 关联候选弹窗专用关键字：仅按弹窗列表所需字段检索——标题/编号/负责人姓名（type 2 负责人），不含参与人姓名（弹窗列表仅展示负责人列；主列表 keywordSql 含参与人） -->
+    <sql id="unrelatedKeywordSql">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (plan.title like concat('%', #{reqVo.keyword}, '%')
+            or plan.plan_code like concat('%',#{reqVo.keyword},'%')
+            or (user.real_name like concat('%',#{reqVo.keyword},'%') and p.type = 2))
+        </if>
+    </sql>
+
+    <select id="unrelatedPage" resultType="com.huake.erp.co.vo.resp.plan.CoPlanManagePageRespVo">
+        select distinct plan.*, u.real_name as create_name
+        from co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        LEFT JOIN co_plan_participants p ON plan.plan_id = p.plan_id
+        left join sys_user user on p.user_id = user.user_id
+        left join sys_user u on plan.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <if test="reqVo.excludePlanIds != null and reqVo.excludePlanIds.size() > 0">
+                and plan.plan_id not in
+                <foreach collection="reqVo.excludePlanIds" item="planId" open="(" separator="," close=")">
+                    #{planId}
+                </foreach>
+            </if>
+            <!-- 关键字仅按弹窗列表所需字段：标题/编号/负责人姓名（type 2 负责人），不含参与人 -->
+            <include refid="unrelatedKeywordSql"/>
+            <include refid="plan_page_sorts"/>
+        </where>
+    </select>
+    <select id="relatedList" resultType="com.huake.erp.co.vo.resp.plan.CoPlanManagePageRespVo">
+        select distinct plan.*, u.real_name as create_name
+        from co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        LEFT JOIN co_plan_participants p ON plan.plan_id = p.plan_id
+        left join sys_user user on p.user_id = user.user_id
+        left join sys_user u on plan.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+            <if test="reqVo.planIds != null and reqVo.planIds.size() > 0">
+                and plan.plan_id in
+                <foreach collection="reqVo.planIds" item="planId" open="(" separator="," close=")">
+                    #{planId}
+                </foreach>
+            </if>
+            <include refid="plan_page_sorts"/>
+        </where>
+    </select>
+    <select id="countAllPermission" resultType="java.lang.Long">
+        select count(distinct plan.plan_id)
+        from co_plan_manage plan
+        right join co_plan_participants part on plan.plan_id = part.plan_id
+        <where>
+            plan.delete_flag = 0
+            and plan.org_id = #{reqVo.orgId}
+            and part.org_id = #{reqVo.orgId}
+            <include refid="tab_permission_sql"/>
+            <if test="reqVo.states != null and reqVo.states.size() > 0">
+                and plan.state in
+                <foreach collection="reqVo.states" item="state" open="(" separator="," close=")">
+                    #{state}
+                </foreach>
+            </if>
+            <include refid="plan_type_sql"/>
+        </where>
+    </select>
+    <sql id="SELECT_PARENT_SELF_PLAN_LIST">
+        with recursive region_parent_self as (select plan_id,
+                                                     parent_plan_id
+                                              from co_plan_manage
+                                              where plan_id = ${planIdField}
+                                                and delete_flag = 0
+                                                and org_id = ${orgIdField}
+                                              union all
+                                              select plan.plan_id,
+                                                     plan.parent_plan_id
+                                              from co_plan_manage plan
+                                                       inner join region_parent_self r
+                                                                  on plan.plan_id = r.parent_plan_id and
+                                                                     plan.delete_flag = 0 and org_id = ${orgIdField})
+    </sql>
+
+    <sql id="SELECT_PARENT_PLAN_LIST">
+        with recursive region_parent as (select plan_id,
+                                                parent_plan_id
+                                         from co_plan_manage
+                                         where parent_plan_id = ${planIdField}
+                                           and delete_flag = 0
+                                           and org_id = ${orgIdField}
+                                         union all
+                                         select plan.plan_id,
+                                                plan.parent_plan_id
+                                         from co_plan_manage plan
+                                                  inner join region_parent r on plan.plan_id = r.parent_plan_id and
+                                                                                plan.delete_flag = 0 and
+                                                                                org_id = ${orgIdField})
+    </sql>
+
+    <sql id="SELECT_SUB_PLAN_LIST">
+        with recursive region_sub as (select plan_id,
+                                             parent_plan_id
+                                      from co_plan_manage
+                                      where parent_plan_id = ${planIdField}
+                                        and delete_flag = 0
+                                        and org_id = ${orgIdField}
+                                      union all
+                                      select plan.plan_id,
+                                             plan.parent_plan_id
+                                      from co_plan_manage plan
+                                               inner join region_sub r on plan.parent_plan_id = r.plan_id and
+                                                                          plan.delete_flag = 0 and
+                                                                          org_id = ${orgIdField})
+    </sql>
+
+    <sql id="SELECT_SUB_SELF_PLAN_LIST">
+        with recursive region_sub_self as (
+            select plan_id, parent_plan_id
+           from co_plan_manage
+           where plan_id = #{reqVo.planId}
+             and delete_flag = 0
+             and org_id = #{reqVo.orgId}
+           union all
+           select plan.plan_id,
+                  plan.parent_plan_id
+           from co_plan_manage plan
+        inner join region_sub_self r on plan.parent_plan_id = r.plan_id
+        and plan.delete_flag = 0 and org_id = #{reqVo.orgId})
+    </sql>
+
+    <sql id="NO_WITH_SUB_PLAN_LIST">
+        region_sub as (
+            select plan_id, parent_plan_id
+            from co_plan_manage
+            where parent_plan_id = ${planIdField} and delete_flag = 0 and org_id = ${orgIdField}
+        union all
+        select plan.plan_id, plan.parent_plan_id
+        from co_plan_manage plan inner join region_sub r on plan.parent_plan_id = r.plan_id
+        and plan.delete_flag = 0 and org_id = ${orgIdField}
+        )
+    </sql>
+    <select id="subPlanPage" resultType="com.huake.erp.co.vo.resp.plan.CoPlanManagePageRespVo">
+        <include refid="SELECT_PARENT_SELF_PLAN_LIST">
+            <property name="planIdField" value="#{reqVo.planId}"/>
+            <property name="orgIdField" value="#{reqVo.orgId}"/>
+        </include>
+        ,
+        <include refid="NO_WITH_SUB_PLAN_LIST">
+            <property name="planIdField" value="#{reqVo.planId}"/>
+            <property name="orgIdField" value="#{reqVo.orgId}"/>
+        </include>
+        select distinct plan.plan_id, plan.plan_code, plan.title, plan.state, plan.priority_level_id
+        from co_plan_manage plan left join co_plan_participants part on plan.plan_id = part.plan_id
+        <where>
+            plan.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (plan.title like concat('%', #{reqVo.keyword}, '%') or
+                plan.plan_code like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            and plan.org_id = #{reqVo.orgId}
+            and part.org_id = #{reqVo.orgId}
+            and not exists (select 1 from region_parent_self r where r.plan_id = plan.plan_id)
+            and not exists (select 1 from region_sub r where r.plan_id = plan.plan_id)
+            <include refid="tab_permission_sql"/>
+            <include refid="cycle_type_lt_sql"/>
+            <if test="reqVo.states != null and reqVo.states.size() > 0">
+                and plan.state in
+                <foreach collection="reqVo.states" item="state" open="(" separator="," close=")">
+                    #{state}
+                </foreach>
+            </if>
+        </where>
+        order by plan.create_time desc
+    </select>
+    <select id="selectFirstSubPlan" resultType="com.huake.erp.co.vo.resp.plan.CoPlanManagePageRespVo">
+        select distinct plan.plan_id, plan.plan_code, plan.title, plan.state, plan.priority_level_id, progress
+        from co_plan_manage plan
+        left join co_plan_participants p on plan.plan_id = p.plan_id
+        <where>
+            plan.delete_flag = 0
+            and plan.parent_plan_id = #{reqVo.planId}
+            <if test="reqVo.mainIds != null and reqVo.mainIds.size() > 0">
+                and p.type = 2
+                and p.user_id in
+                <foreach collection="reqVo.mainIds" item="mainId" open="(" separator="," close=")">
+                    #{mainId}
+                </foreach>
+            </if>
+            <if test="reqVo.states != null and reqVo.states.size() > 0">
+                and plan.state in
+                <foreach collection="reqVo.states" item="state" open="(" separator="," close=")">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.priorityLevelIds != null and reqVo.priorityLevelIds.size() > 0">
+                <choose>
+                    <when test="reqVo.priorityLevelIds.contains(null)">
+                        AND (plan.priority_level_id IS NULL
+                        <trim prefix="OR">
+                            <foreach collection="reqVo.priorityLevelIds" item="levelId" separator="OR">
+                                <if test="levelId != null">
+                                    plan.priority_level_id = #{levelId}
+                                </if>
+                            </foreach>
+                        </trim>
+                        )
+                    </when>
+                    <otherwise>
+                        AND plan.priority_level_id IN
+                        <foreach collection="reqVo.priorityLevelIds" item="levelId" open="(" separator="," close=")">
+                            #{levelId}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            and plan.org_id = #{reqVo.orgId}
+        </where>
+    </select>
+
+    <select id="selectFirstSubPlanMainFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct part.user_id as id, user.real_name as value
+        from
+        co_plan_participants part
+        left join co_plan_manage plan on plan.plan_id = part.plan_id
+        left join sys_user user ON part.user_id = user.user_id
+        <where>
+            plan.delete_flag = 0
+            and plan.parent_plan_id = #{reqVo.planId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (title like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            and part.type = 2
+            and plan.org_id = #{reqVo.orgId}
+        </where>
+    </select>
+
+    <select id="selectFirstSubPlanCount" resultType="java.lang.Long">
+        select count(1)
+        from co_plan_manage
+        <where>
+            delete_flag = 0
+            and parent_plan_id = #{planId}
+        </where>
+    </select>
+
+    <select id="existSubPlanByParentPlanId" resultType="java.lang.Long">
+        select parent_plan_id
+        from co_plan_manage
+        <where>
+            delete_flag = 0
+            <if test="planIds != null and planIds.size() > 0">
+                and parent_plan_id in
+                <foreach collection="planIds" item="plan_id" open="(" separator="," close=")">
+                    #{plan_id}
+                </foreach>
+            </if>
+            and org_id = #{orgId}
+        </where>
+        GROUP BY parent_plan_id
+        HAVING count(plan_id) > 0
+    </select>
+
+    <select id="parentPlanPage" resultType="com.huake.erp.co.vo.resp.plan.CoPlanManagePageRespVo">
+        <include refid="SELECT_SUB_SELF_PLAN_LIST"/>
+        select distinct plan.plan_id, plan.plan_code, plan.title, plan.state, plan.priority_level_id
+        from co_plan_manage plan left join co_plan_participants part on plan.plan_id = part.plan_id
+        <where>
+            plan.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and plan.title like concat('%', #{reqVo.keyword}, '%')
+            </if>
+            and plan.org_id = #{reqVo.orgId}
+            and part.org_id = #{reqVo.orgId}
+            and not exists (select 1 from region_sub_self r where r.plan_id = plan.plan_id)
+            <include refid="tab_permission_sql"/>
+            <include refid="cycle_type_gt_sql"/>
+            <if test="reqVo.states != null and reqVo.states.size() > 0">
+                and plan.state in
+                <foreach collection="reqVo.states" item="state" open="(" separator="," close=")">
+                    #{state}
+                </foreach>
+            </if>
+        </where>
+        order by plan.create_time desc
+    </select>
+    <select id="checkParentPlan" resultType="java.lang.Long">
+        <include refid="SELECT_SUB_PLAN_LIST">
+            <property name="planIdField" value="#{planId}"/>
+            <property name="orgIdField" value="#{orgId}"/>
+        </include>
+        select count(1) from region_sub r where r.plan_id = #{parentId}
+    </select>
+    <select id="checkSubPlan" resultType="java.lang.Long">
+        <include refid="SELECT_PARENT_PLAN_LIST">
+            <property name="planIdField" value="#{planId}"/>
+            <property name="orgIdField" value="#{orgId}"/>
+        </include>
+        select count(1) from region_parent r where r.plan_id = #{subId}
+    </select>
+    <select id="getSubPlanMains" resultType="com.huake.erp.co.entity.CoPlanParticipants">
+        select p.plan_id, p.user_id, p.type
+        from co_plan_participants p left join co_plan_manage plan on plan.plan_id = p.plan_id
+        <where>
+            plan.delete_flag = 0
+            and plan.parent_plan_id = #{planId}
+            and p.type = 2
+            and plan.source = 1
+            and plan.org_id = #{orgId}
+        </where>
+    </select>
+
+    <select id="planParticipantFunnel" resultType="com.huake.erp.co.entity.CoPlanParticipants">
+        select p.type, p.user_id, user.real_name as userName
+        from co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        LEFT JOIN co_plan_participants p ON plan.plan_id = p.plan_id
+        LEFT JOIN sys_user user ON p.user_id = user.user_id
+        <where>
+            <include refid="screenSql"/>
+        </where>
+        GROUP BY p.type, p.user_id
+    </select>
+
+    <select id="planCreateByFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct plan.create_by as id, u.real_name as value
+        from co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        LEFT JOIN co_plan_participants p ON plan.plan_id = p.plan_id
+        LEFT JOIN sys_user user ON p.user_id = user.user_id
+        left join sys_user u on plan.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+        </where>
+    </select>
+
+    <sql id="SUB_PLAN_BATCH_LIST">
+        with recursive region_temp as (
+        select
+        plan_id,
+        parent_plan_id
+        from co_plan_manage
+        where
+        plan_id in
+        <foreach collection="planIds" item="planId" open="(" separator="," close=")">
+            #{planId}
+        </foreach>
+        and delete_flag = 0
+        and org_id = #{orgId}
+        union all
+        select
+        plan.plan_id,
+        plan.parent_plan_id
+        from co_plan_manage plan
+        inner join region_temp r on plan.parent_plan_id = r.plan_id and plan.delete_flag = 0 and org_id = #{orgId})
+    </sql>
+
+    <select id="getPlanAndSubByPlanIds" resultType="com.huake.erp.co.entity.CoPlanManage">
+        <include refid="SUB_PLAN_BATCH_LIST"/>
+        select * from co_plan_manage where plan_id in (select r.plan_id from region_temp r)
+    </select>
+
+    <delete id="deleteAllSubPlans">
+        <include refid="SUB_PLAN_BATCH_LIST"/>
+        UPDATE co_plan_manage set delete_flag = 1 where plan_id in (select r.plan_id from region_temp r)
+    </delete>
+
+    <delete id="deleteAllSubPlanParticipant">
+        <include refid="SUB_PLAN_BATCH_LIST"/>
+        delete from co_plan_participants where plan_id in (select r.plan_id from region_temp r)
+    </delete>
+
+    <update id="updateSubPlanParentIds">
+        <include refid="SUB_PLAN_BATCH_LIST"/>
+        UPDATE co_plan_manage set parent_plan_id = null where plan_id in (select r.plan_id from region_temp r)
+    </update>
+
+    <update id="removePlanDatas">
+        UPDATE co_plan_manage set delete_flag = 1 where plan_id in
+        <foreach collection="planIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <select id="selectAllSubPlanCount" resultType="java.lang.Long">
+        <include refid="SELECT_SUB_PLAN_LIST">
+            <property name="planIdField" value="#{planId}"/>
+            <property name="orgIdField" value="#{orgId}"/>
+        </include>
+        select ifnull(count(r.plan_id), 0) from region_sub r
+    </select>
+
+    <select id="workHourPlanStatistics" resultType="com.huake.erp.co.vo.resp.work.CoWorkHourPageRespVo">
+        select
+        distinct plan.plan_id as id, plan.title as title,'计划' as type, remindPart.remind_name as remindNameStr,
+        remindMan.remind_name as managerNameStr,plan.estimated_work_hour as estimatedWorkHour,
+        plan.actual_work_hour as actualWorkHour, plan.create_by as createBy, plan.create_time as createTime,
+        plan.parent_plan_id as parentId,plan.category_id as categoryId, plan.type_id as jumpType
+        from co_plan_manage plan
+        LEFT join (
+        SELECT part.plan_id,part.user_id as remind_id,us2.real_name as remind_name FROM co_plan_participants part
+        left join sys_user us2 on part.user_id = us2.user_id
+        ) remind on plan.plan_id = remind.plan_id
+        LEFT join (
+        SELECT part.plan_id,GROUP_CONCAT(us2.real_name) as remind_name FROM co_plan_participants part
+        left join sys_user us2 on part.user_id = us2.user_id
+        <where>
+            part.user_type = 2
+        </where>
+        GROUP BY part.plan_id
+        ) remindMan on plan.plan_id = remindMan.plan_id
+        LEFT join (
+        SELECT part.plan_id,GROUP_CONCAT(us2.real_name) as remind_name FROM co_plan_participants part
+        left join sys_user us2 on part.user_id = us2.user_id
+        <where>
+            part.user_type = 1
+        </where>
+        GROUP BY part.plan_id
+        ) remindPart on plan.plan_id = remindPart.plan_id
+        <where>
+            plan.delete_flag = 0 and plan.is_draft = 0
+            <if test="req.beginTime != null">
+                and (plan.begin_time >= #{req.beginTime} or plan.actual_start_time >= #{req.beginTime})
+            </if>
+            <if test="req.endTime != null">
+                and (plan.end_time <![CDATA[ <= ]]> #{req.endTime} or plan.actual_end_time <![CDATA[ <= ]]>
+                #{req.endTime})
+            </if>
+            <if test="req.keyword != null and req.keyword != '' ">
+                and (plan.title like concat('%', #{req.keyword},'%') or
+                remind.remind_name like concat('%', #{req.keyword},'%'))
+            </if>
+        </where>
+        order by plan.create_time desc
+    </select>
+
+    <select id="pageWorkHour" resultType="com.huake.erp.co.vo.resp.work.CoWorkHourManagerPageRespVo">
+        SELECT co.remindId, co.managerNameStr as name ,sum(co.estimatedWorkHour) as estimatedWorkHourTotal,
+        sum(co.actualWorkHour) as actualWorkHourTotal, GROUP_CONCAT(co.id) as idList
+        FROM ( select
+        distinct plan.plan_id as id, remindMan.remind_id as remindId, remindMan.remind_name as managerNameStr,
+        plan.estimated_work_hour as estimatedWorkHour,plan.actual_work_hour as actualWorkHour
+        from co_plan_manage plan
+        inner join (
+        SELECT part.plan_id,part.user_id as remind_id,us2.real_name as remind_name FROM co_plan_participants part
+        left join sys_user us2 on part.user_id = us2.user_id
+        <where>
+            part.user_type = 1
+        </where>
+        ) remindMan on plan.plan_id = remindMan.plan_id
+        <where>
+            plan.delete_flag = 0 and plan.is_draft = 0
+            <if test="req.beginTime != null">
+                and (plan.begin_time >= #{req.beginTime} or plan.actual_start_time >= #{req.beginTime})
+            </if>
+            <if test="req.endTime != null">
+                and (plan.end_time <![CDATA[ <= ]]> #{req.endTime} or plan.actual_end_time <![CDATA[ <= ]]>
+                #{req.endTime})
+            </if>
+            <if test="req.keyword != null and req.keyword != '' ">
+                and remindMan.remind_name like concat('%', #{req.keyword},'%')
+            </if>
+        </where>
+        union all
+        select
+        distinct plan.plan_id as id, remindMan.remind_id as remindId, remindMan.remind_name as managerNameStr,
+        plan.estimated_work_hour as estimatedWorkHour, plan.actual_work_hour as actualWorkHour
+        from co_plan_manage plan
+        inner join (
+        SELECT part.plan_id, us2.user_id as remind_id,us2.real_name as remind_name FROM co_plan_participants part
+        inner join sys_user us2 on part.remind_user_id = us2.user_id
+        <where>
+            part.is_manager = 1
+        </where>
+        union all
+        SELECT part.plan_id, us2.user_id as remind_id, us2.real_name as remind_name FROM co_plan_participants part
+        inner join sys_user_post up ON up.post_id = part.user_post_id
+        inner join sys_user us2 on up.user_id = us2.user_id
+        <where>
+            part.is_manager = 1
+        </where>
+        ) remindMan on plan.plan_id = remindMan.plan_id
+        <where>
+            plan.delete_flag = 0
+            <if test="req.beginTime != null">
+                and (plan.begin_time >= #{req.beginTime} or plan.actual_start_time >= #{req.beginTime})
+            </if>
+            <if test="req.endTime != null">
+                and (plan.end_time <![CDATA[ <= ]]> #{req.endTime} or plan.actual_end_time <![CDATA[ <= ]]>
+                #{req.endTime})
+            </if>
+            <if test="req.keyword != null and req.keyword != '' ">
+                and remindMan.remind_name like concat('%', #{req.keyword},'%')
+            </if>
+        </where>
+        ) co
+        GROUP BY co.remindId,co.managerNameStr
+    </select>
+    <select id="coWorkItem" resultType="com.huake.erp.co.vo.resp.work.CoWorkItemPageRespVo">
+        select
+        distinct plan.plan_id as id, plan.title as title,
+        plan.state as state,plan.actual_work_hour as actualWorkHourTotal
+        from co_plan_manage plan
+        <where>
+            plan_id in
+            <foreach collection="req.ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            <if test="req.keyword != null and req.keyword != '' ">
+                and plan.title like concat('%', #{req.keyword},'%')
+            </if>
+        </where>
+
+        union all
+
+        select
+        distinct plan.plan_id as id, plan.title as title,
+        plan.state as state, plan.actual_work_hour as actualWorkHourTotal
+        from co_plan_manage plan
+        <where>
+            plan_id in
+            <foreach collection="req.ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            <if test="req.keyword != null and req.keyword != '' ">
+                and plan.title like concat('%', #{req.keyword},'%')
+            </if>
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        LEFT JOIN co_plan_participants p ON plan.plan_id = p.plan_id
+        left join sys_user user on p.user_id = user.user_id
+        inner join sys_user u on plan.create_by = u.user_id
+        <where>
+            <include refid="screenSql"/>
+        </where>
+    </select>
+</mapper>

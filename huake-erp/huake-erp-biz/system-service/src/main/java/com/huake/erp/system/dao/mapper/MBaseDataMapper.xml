@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.MBaseDataMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.buildin.MBaseData">
+        <!--@Table sys_BaseData-->
+        <id property="baseDataId" column="base_data_id" jdbcType="BIGINT"/>
+        <result property="baseDataCode" column="base_data_code" jdbcType="VARCHAR"/>
+        <result property="cnName" column="cn_name" jdbcType="VARCHAR"/>
+        <result property="enName" column="en_name" jdbcType="VARCHAR"/>
+        <result property="currencySymbol" column="currency_symbol" jdbcType="VARCHAR"/>
+        <result property="taxRate" column="tax_rate" jdbcType="DECIMAL"/>
+        <result property="taxRateDetail" column="tax_rate_detail" jdbcType="VARCHAR"/>
+        <result property="airLine" column="air_line" jdbcType="VARCHAR"/>
+        <result property="baseDataType" column="base_data_type" jdbcType="VARCHAR"/>
+        <result property="status" column="status" jdbcType="INTEGER"/>
+        <result property="countryId" column="country_id" jdbcType="BIGINT"/>
+        <result property="countryName" column="country_name" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="abbreviation" column="abbreviation" jdbcType="VARCHAR"/>
+        <result property="useBill" column="use_bill" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <sql id="selectBuildInVo">
+        select sbd.base_data_id,
+               sbd.base_data_code,
+               sbd.en_name,
+               sbd.cn_name,
+               sbd.currency_symbol,
+               sbd.tax_rate,
+               IFNULL((select concat((0 + CAST(sbd.tax_rate as char)), '%')), null) as tax_rate_detail,
+               sbd.country_id,
+               sbd.country_name,
+               sbd.air_line,
+               sbd.base_data_type,
+               sbd.status,
+               sbd.delete_flag,
+               sbd.create_by,
+               sbd.create_time,
+               sbd.update_by,
+               sbd.update_time,
+               null                                                                 as tenant_id,
+               '系统预置'                                                           as real_name,
+               1                                                                    as is_build_in,
+               sbd.abbreviation,
+               sbd.use_bill
+        from m_base_data sbd
+    </sql>
+    <!--查询单个-->
+    <select id="getBaseDataById" resultMap="BaseResultMap">
+        <include refid="selectBuildInVo"/>
+        <where>
+            and sbd.id = #{id}
+            and sbd.delete_flag = 0
+        </where>
+    </select>
+    <!--查询列表-->
+    <select id="getBaseDataList" resultMap="BaseResultMap">
+        <include refid="selectBuildInVo"/>
+        <where>
+            sbd.base_data_type = #{baseData.baseDataType}
+            and sbd.delete_flag = 0
+            <if test="baseData.baseDataType.equals('Port') and baseData.keyword != null and baseData.keyword !=''">
+                and (sbd.base_data_code like concat('%',#{baseData.keyword},'%')
+                or sbd.cn_name like concat('%',#{baseData.keyword},'%')
+                or sbd.en_name like concat('%',#{baseData.keyword},'%')
+                or sbd.country_name like concat('%',#{baseData.keyword},'%')
+                or sbd.air_line like concat('%',#{baseData.keyword},'%'))
+            </if>
+            <if test="baseData.status != null">
+                and sbd.status= #{baseData.status}
+            </if>
+            <if test="baseData.countryId != null">
+                and sbd.country_id= #{baseData.countryId}
+            </if>
+        </where>
+        order by sbd.status, sbd.update_time desc, sbd.sort desc
+    </select>
+
+    <select id="getPageBaseDataForOrder" resultMap="BaseResultMap">
+        <include refid="selectBuildInVo"/>
+        <where>
+            sbd.base_data_type = #{baseData.baseDataType}
+            and sbd.delete_flag = 0
+            <if test="baseData.baseDataType.equals('Port') and baseData.keyword != null and baseData.keyword !=''">
+                and (sbd.cn_name like concat('%',#{baseData.keyword},'%')
+                or sbd.en_name like concat('%',#{baseData.keyword},'%'))
+            </if>
+        </where>
+        order by sbd.status, sbd.sort desc
+    </select>
+    <!--查询单个-->
+    <select id="getBaseDataByIds" resultMap="BaseResultMap">
+        <include refid="selectBuildInVo"/>
+        <where>
+            sbd.delete_flag = 0
+            <if test="baseDataIds != null and baseDataIds.size() >0 ">
+                and sbd.base_data_id in
+                <foreach collection="baseDataIds" item="baseDataId" open="(" separator="," close=")">
+                    #{baseDataId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="selectBuildInInformation" resultMap="BaseResultMap">
+        select * from (select
+        base_data_id,
+        base_data_code,
+        en_name, cn_name,
+        currency_symbol,
+        tax_rate,
+        air_line,
+        base_data_type,
+        IFNULL((select sbidr.is_enabled
+        from sys_build_in_data_relate sbidr
+        where base_data_id = sbidr.data_id and sbidr.data_type = 0
+        and sbidr.tenant_id = #{req.tenantId}), 0) as status,
+        is_build_in,
+        country_id,
+        abbreviation,
+        use_bill
+        from m_base_data
+        where delete_flag = 0) as mbd
+        <where>
+            <if test="req.baseDataType != null and req.baseDataType != ''">
+                and mbd.base_data_type = #{req.baseDataType}
+            </if>
+            <if test="req.status != null">
+                and mbd.status = #{req.status}
+            </if>
+        </where>
+
+    </select>
+</mapper>
+

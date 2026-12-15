@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationEcommerceRepairScopeMapper">
+    <select id="selectPageMappings" resultType="com.huake.erp.wms.migration.model.MigrationEcommerceAnchorRow">
+        SELECT o.order_id AS orderId,o.order_code AS orderCode,o.order_type AS orderType,o.org_id AS orgId,o.tenant_id
+        AS tenantId,p.id AS productLineId,s.id AS skuLineId,snap.sku_pd_id AS skuPdId,b.bill_id AS eckBillId,k.id AS
+        eckSkuLineId
+        FROM (SELECT s1.id FROM biz_ecommerce_order_product_sku s1 JOIN biz_ecommerce_order_base o1 ON
+        o1.order_id=s1.order_id AND o1.tenant_id=s1.tenant_id LEFT JOIN biz_product_sku_snapshot snap1 ON
+        snap1.sku_snapshot_id=s1.sku_snapshot_id AND snap1.tenant_id=o1.tenant_id AND snap1.org_id=o1.org_id
+        WHERE o1.tenant_id=#{q.tenantId} AND o1.org_id=#{q.orgId} AND o1.delete_flag=0 AND o1.order_type IN(135,136) AND
+        s1.id&gt;#{q.cursorId}
+        <if test="q.skuPdIds != null and !q.skuPdIds.isEmpty()">AND snap1.sku_pd_id IN
+            <foreach collection="q.skuPdIds" item="v" open="(" separator="," close=")">#{v}</foreach>
+        </if>
+        <if test="q.billIds != null and !q.billIds.isEmpty()">AND o1.order_id IN
+            <foreach collection="q.billIds" item="v" open="(" separator="," close=")">#{v}</foreach>
+        </if>
+        ORDER BY s1.id LIMIT 100) candidates
+        JOIN biz_ecommerce_order_product_sku s ON s.id=candidates.id
+        JOIN biz_ecommerce_order_base o ON o.order_id=s.order_id AND o.tenant_id=s.tenant_id
+        LEFT JOIN biz_ecommerce_order_product p ON p.order_id=o.order_id AND p.spu_snapshot_id=s.spu_snapshot_id AND
+        p.tenant_id=o.tenant_id
+        LEFT JOIN biz_product_sku_snapshot snap ON snap.sku_snapshot_id=s.sku_snapshot_id AND snap.tenant_id=o.tenant_id
+        AND snap.org_id=o.org_id
+        LEFT JOIN biz_ecommerce_outbound_base b ON b.source_bill_id=o.order_id AND b.source_bill_type=o.order_type AND
+        b.tenant_id=o.tenant_id AND b.org_id=o.org_id AND b.delete_flag=0
+        LEFT JOIN biz_ecommerce_outbound_product_sku k ON k.outbound_id=b.bill_id AND
+        k.sku_snapshot_id=s.sku_snapshot_id AND k.tenant_id=b.tenant_id
+        WHERE o.tenant_id=#{q.tenantId} AND o.org_id=#{q.orgId} AND o.delete_flag=0 ORDER BY s.id,b.bill_id,k.id
+    </select>
+    <select id="selectAllocationOrigins" resultType="java.util.LinkedHashMap">
+        SELECT x.allocationId,x.freezeId,f.relation_id legacyRelationId,f.inv_id legacyInvId,f.ibd_id
+        legacyIbdId,f.operate_count freezeQty,
+        CAST(f.is_enabled AS UNSIGNED) freezeEnabled,f.operate_time freezeAt,f.tenant_id tenantId,ro.org_id orgId,
+        ro.order_id orderId,ro.order_type orderType,ro.order_code orderCode,o.delete_flag orderDeleted,
+        o.order_status orderStatus,o.flow_status flowStatus,p.id productLineId,s.id skuLineId,s.sku_quantity
+        skuQuantity,
+        snap.sku_pd_id skuPdId,b.bill_id eckBillId,b.bill_status eckStatus,b.flow_status eckFlowStatus,k.id
+        eckSkuLineId,
+        k.sku_quantity eckQuantity,
+        (SELECT COALESCE(SUM(r.operate_count),0) FROM wms_inv_rls_record r WHERE r.frz_id=f.frz_id AND
+        r.tenant_id=f.tenant_id) releaseQty,
+        <!-- 空聚合在相关标量子查询外兜底，避免优化器将无匹配行返回为SQL NULL。 -->
+        COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('id',bd.bind_id,'qty',bd.operate_count,'enabled',CAST(bd.is_enabled
+        AS UNSIGNED),
+        'invId',bd.inv_id,'relationId',bd.relation_id,'orderId',br.order_id,'orderType',br.order_type,'orgId',br.org_id))
+        FROM wms_inv_bd_record bd
+        LEFT JOIN wms_inv_relation_order br ON br.relation_id=bd.relation_id AND br.tenant_id=bd.tenant_id AND
+        br.org_id=#{q.orgId}
+        WHERE bd.frz_id=f.frz_id AND bd.tenant_id=f.tenant_id),JSON_ARRAY()) bindings,
+        COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('id',ob.obd_id,'qty',ob.operate_count,'status',ob.record_status,
+        'invId',ob.inv_id,'ibdId',ob.ibd_id,'relationId',ob.relation_id,'orderId',orr.order_id,'orderType',orr.order_type,'orgId',orr.org_id))
+        FROM wms_inv_obd_record ob
+        LEFT JOIN wms_inv_relation_order orr ON orr.relation_id=ob.relation_id AND orr.tenant_id=ob.tenant_id AND
+        orr.org_id=#{q.orgId}
+        WHERE ob.frz_id=f.frz_id AND ob.tenant_id=f.tenant_id),JSON_ARRAY()) outbounds
+        FROM (<foreach collection="origins" item="v" separator=" UNION ALL ">
+        SELECT #{v.allocationId} allocationId,#{v.freezeId} freezeId,#{v.orderId} orderId,#{v.skuPdId} skuPdId</foreach>)
+        x
+        LEFT JOIN wms_inv_frz_record f ON f.frz_id=x.freezeId AND f.tenant_id=#{q.tenantId}
+        LEFT JOIN wms_inv_relation_order ro ON ro.relation_id=f.relation_id AND ro.tenant_id=f.tenant_id AND
+        ro.org_id=#{q.orgId}
+        LEFT JOIN biz_ecommerce_order_base o ON o.order_id=ro.order_id AND o.tenant_id=ro.tenant_id AND
+        o.org_id=ro.org_id
+        AND o.order_id=x.orderId AND o.order_type IN(135,136)
+        LEFT JOIN biz_ecommerce_order_product_sku s ON s.order_id=o.order_id AND s.tenant_id=o.tenant_id
+        LEFT JOIN biz_product_sku_snapshot snap ON snap.sku_snapshot_id=s.sku_snapshot_id AND snap.tenant_id=o.tenant_id
+        AND snap.org_id=o.org_id AND snap.sku_pd_id=x.skuPdId
+        LEFT JOIN biz_ecommerce_order_product p ON p.order_id=o.order_id AND p.tenant_id=o.tenant_id AND
+        p.spu_snapshot_id=s.spu_snapshot_id
+        LEFT JOIN biz_ecommerce_outbound_base b ON b.source_bill_id=o.order_id AND b.source_bill_type=o.order_type
+        AND b.tenant_id=o.tenant_id AND b.org_id=o.org_id AND b.delete_flag=0
+        LEFT JOIN biz_ecommerce_outbound_product_sku k ON k.outbound_id=b.bill_id AND k.tenant_id=b.tenant_id
+        AND k.sku_snapshot_id=s.sku_snapshot_id
+        WHERE snap.sku_pd_id IS NOT NULL OR o.order_id IS NULL
+        ORDER BY x.allocationId,s.id,b.bill_id,k.id
+    </select>
+</mapper>

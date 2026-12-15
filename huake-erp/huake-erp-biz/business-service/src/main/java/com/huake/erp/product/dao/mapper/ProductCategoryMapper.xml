@@ -1,0 +1,381 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.ProductCategoryMapper">
+
+    <resultMap id="PageResultMap" type="com.huake.erp.product.vo.resp.ProductCategoryVo">
+        <id property="categoryId" column="category_id" jdbcType="INTEGER"/>
+        <result property="categoryCode" column="category_code" jdbcType="VARCHAR"/>
+        <result property="categoryCnName" column="category_cn_name" jdbcType="BIGINT"/>
+        <result property="categoryEnName" column="category_en_name" jdbcType="INTEGER"/>
+        <result property="parentId" column="parent_id" jdbcType="VARCHAR"/>
+        <result property="parentName" column="parent_name" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="VARCHAR"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="DATE"/>
+    </resultMap>
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.ProductCategory">
+        <id property="categoryId" column="category_id" jdbcType="INTEGER"/>
+        <result property="categoryCnName" column="category_cn_name" jdbcType="BIGINT"/>
+        <result property="categoryEnName" column="category_en_name" jdbcType="INTEGER"/>
+        <result property="parentId" column="parent_id" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="sort" column="sort" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap id="ProductCategoryResultMap" type="com.huake.erp.product.vo.resp.ProductPageRespVo">
+        <id property="pdId" column="pd_id"/>
+        <collection property="categorys" ofType="com.huake.erp.product.entity.ProductCategory" javaType="list">
+            <id property="categoryId" column="category_id" jdbcType="INTEGER"/>
+            <result property="categoryCnName" column="category_cn_name" jdbcType="BIGINT"/>
+            <result property="categoryEnName" column="category_en_name" jdbcType="INTEGER"/>
+        </collection>
+    </resultMap>
+
+
+    <!--查询产品分类子类信息列表-->
+    <select id="getSubclassProductCategory" resultMap="PageResultMap">
+        WITH RECURSIVE temp_region AS (
+            SELECT
+                pc.category_id,
+                pc.category_code,
+                pc.category_cn_name,
+                pc.category_en_name,
+                pc.parent_id,
+                pc.remarks,
+                pc.create_by,
+                pc.create_time,
+                pc.sort
+            FROM pd_category pc
+            WHERE pc.parent_id = #{categoryId}
+              AND pc.org_id = #{orgId}
+              AND pc.delete_flag = 0
+              AND pc.is_init = false
+            UNION ALL
+            SELECT
+                child.category_id,
+                child.category_code,
+                child.category_cn_name,
+                child.category_en_name,
+                child.parent_id,
+                child.remarks,
+                child.create_by,
+                child.create_time,
+                child.sort
+            FROM pd_category child
+                     INNER JOIN temp_region ct ON child.parent_id = ct.category_id
+            WHERE child.org_id = #{orgId}
+              AND child.delete_flag = 0
+              AND child.is_init = false
+        )
+        SELECT
+        ct.category_id,
+        ct.category_code,
+        ct.category_cn_name,
+        ct.category_en_name,
+        ct.parent_id,
+        CASE
+        WHEN ct.parent_id = 0 THEN '产品目录'
+        ELSE p.category_cn_name
+        END AS parent_name,
+        ct.remarks,
+        ct.create_by,
+        su.real_name AS create_name,
+        ct.create_time,
+        ct.sort
+        FROM temp_region ct
+        LEFT JOIN pd_category p ON ct.parent_id = p.category_id
+        LEFT JOIN sys_user su ON ct.create_by = su.user_id
+        <where>
+            ct.category_id != #{categoryId}
+            <if test="authIds != null and authIds.size() > 0">
+                AND ct.category_id IN
+                <foreach collection="authIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+
+            <if test="userIds != null and userIds.size() > 0">
+                AND ct.create_by IN
+                <foreach collection="userIds" item="uid" open="(" separator="," close=")">
+                    #{uid}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY ct.create_time DESC
+    </select>
+
+    <select id="getSubclassProductCategoryList" resultMap="PageResultMap">
+        SELECT
+        *
+        FROM (SELECT pc.category_id,
+                     pc.category_code,
+                     pc.category_cn_name,
+                     pc.category_en_name,
+                     pc.parent_id,
+                     CASE
+                         WHEN pc.parent_id = 0 THEN '产品目录'
+                         ELSE (SELECT category_cn_name
+                               FROM pd_category
+                               WHERE category_id = #{categoryId}
+                                 AND org_id = #{orgId})
+                         END as parent_name,
+                     pc.remarks,
+                     pc.create_by,
+                     su.real_name as create_name,
+                     pc.create_time,
+                     pc.sort
+              FROM pd_category pc
+                       LEFT JOIN sys_user su on pc.create_by = su.user_id
+              WHERE pc.parent_id = #{categoryId}
+                AND pc.org_id = #{orgId}
+                AND pc.delete_flag = 0
+                AND pc.is_init = false
+                <if test="userIds != null and userIds.size() > 0">
+                    AND pc.create_by IN
+                    <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+                        #{id}
+                    </foreach>
+                </if>
+              group by pc.create_by
+             ) t
+        <where>
+            <if test="authIds != null and authIds.size() > 0">
+                AND t.category_id IN
+                <foreach collection="authIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY t.create_time DESC
+    </select>
+
+    <select id="getParentAndSonByCategoryId" resultMap="BaseResultMap">
+        with recursive region_temp as (select *
+                                       from pd_category
+                                       where category_id = #{categoryId}
+                                         and delete_flag = 0
+                                         and tenant_id = #{tenantId}
+                                       union all
+                                       select t.*
+                                       from pd_category t
+                                                inner join region_temp
+                                                           on region_temp.category_id = t.parent_id and t.delete_flag = 0)
+        select *
+        from region_temp
+    </select>
+
+
+    <select id="getCategoryDetailById" resultMap="PageResultMap">
+        SELECT pc.category_id,
+               pc.category_code,
+               pc.category_cn_name,
+               pc.category_en_name,
+               pc.parent_id,
+               pc.remarks,
+               pc.create_by,
+               su.real_name         as create_name,
+               pc.create_time,
+               pcp.category_cn_name as parent_name
+        FROM pd_category pc
+                 LEFT JOIN pd_category pcp ON pcp.category_id = pc.parent_id
+                 LEFT JOIN sys_user su ON pc.create_by = su.user_id
+        WHERE pc.category_id = #{id}
+          AND pc.org_id = #{orgId};
+    </select>
+
+
+    <select id="getCategoryByPdIds" resultMap="ProductCategoryResultMap">
+        select
+        bc.pd_id,
+        c.category_id, c.category_cn_name, c.category_en_name
+        from
+        pd_base_category bc
+        left join
+        pd_category c on bc.category_id = c.category_id and c.delete_flag = 0
+        <where>
+            <if test="pdIds != null and pdIds.size() > 0">
+                and bc.pd_id in
+                <foreach collection="pdIds" item="pdId" separator="," open="(" close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+        </where>
+
+    </select>
+
+    <select id="judgmentLevel" resultType="java.lang.Integer">
+        SELECT count(*)
+        FROM (SELECT @r AS _id,
+                     (SELECT @r := parent_id
+              FROM pd_category
+              WHERE category_id = _id) AS parent_id
+            FROM
+                (SELECT @r := #{parentId}) vars
+           , pd_category
+            ) T1
+            JOIN pd_category T2
+        ON T1._id = T2.category_id;
+    </select>
+
+    <select id="selectSubset" resultType="java.lang.Long">
+        with recursive p as
+                           (select t1.category_id, t1.tenant_id
+                            from pd_category t1
+                            WHERE t1.category_id = #{parentId}
+                              AND tenant_id = #{tenantId}
+                            union all
+                            select t2.category_id, t2.tenant_id
+                            from pd_category t2
+                                     inner join p on t2.parent_id = p.category_id AND t2.tenant_id = #{tenantId})
+        select category_id
+        from p
+        Where tenant_id = #{tenantId}
+    </select>
+
+    <select id="judgmentSubsetLevel" resultType="java.lang.Integer">
+        select max(temp.lev)
+        from (with recursive region_temp as
+                                 (select 1 as lev, parent_id, category_id, tenant_id
+                                  from pd_category pic
+                                  WHERE category_id = #{categoryId}
+                                  union all
+                                  select lev + 1, pic.parent_id, pic.category_id, pic.tenant_id
+                                  from pd_category pic
+                                           inner join region_temp p on pic.parent_id = p.category_id)
+              select *
+              from region_temp) temp
+    </select>
+
+    <select id="getMaxSortByParentId" resultType="java.lang.Integer">
+        select
+        max(sort)
+        from
+        pd_category
+        <where>
+            org_id = #{orgId}
+            and parent_id = #{parentId}
+            and is_init = false
+        </where>
+    </select>
+
+    <select id="selectCategoryByName" resultMap="BaseResultMap">
+        select category_id, category_cn_name from pd_category
+        <where>
+            <if test="categoryName != null and categoryName != ''">
+                category_cn_name = #{categoryName}
+            </if>
+        </where>
+    </select>
+
+    <sql id="category_full_field">
+        category_id
+        ,
+            category_code,
+            category_cn_name,
+            category_en_name,
+            parent_id,
+            remarks,
+            create_by,
+            create_time,
+            update_by,
+            update_time,
+            delete_flag,
+            tenant_id,
+            org_id,
+            sort,
+            is_init AS initData
+    </sql>
+
+    <!-- 获取可见的产品分类 -->
+    <select id="selectVisibleCategories" resultType="com.huake.erp.product.entity.ProductCategory">
+        WITH RECURSIVE visible_categories AS (
+        SELECT category_id, parent_id
+        FROM pd_category
+        WHERE delete_flag = 0
+        AND org_id = #{orgId}
+        <if test="categoryIds != null and categoryIds.size() > 0">
+            AND category_id IN
+            <foreach collection="categoryIds" item="categoryId" separator="," open="(" close=")">
+                #{categoryId}
+            </foreach>
+        </if>
+        UNION ALL
+        SELECT pc.category_id, pc.parent_id
+        FROM pd_category pc
+        INNER JOIN visible_categories vc ON pc.category_id = vc.parent_id
+        AND pc.org_id = #{orgId}
+        )
+        SELECT
+        <include refid="category_full_field"/>
+        FROM pd_category
+        WHERE category_id IN (SELECT category_id FROM visible_categories)
+        ORDER BY parent_id, sort
+    </select>
+    <select id="leafCategoryHandleByCategoryIds" resultType="java.lang.Long">
+        WITH pc as (
+        SELECT * from pd_category
+        WHERE delete_flag =0
+        <choose>
+            <when test="userCategoryIds != null and userCategoryIds.size()>0">
+                <foreach collection="userCategoryIds" item="categoryId" open="and category_id in(" separator=","
+                         close=")">
+                    #{categoryId}
+                </foreach>
+            </when>
+            <otherwise>
+                and false
+            </otherwise>
+        </choose>
+        )
+        SELECT * from pc pc2
+        where not EXISTS (
+        SELECT 1 from pc where pc.parent_id = pc2.category_id
+        )
+    </select>
+    <resultMap id="treeMap" type="com.huake.erp.model.base.model.node.TreeNode">
+        <id column="id" property="id"/>
+        <result column="parent_id" property="parentId"/>
+        <result column="title" property="title"/>
+        <result column="type" property="type"/>
+        <result column="itemCount" property="itemCount"/>
+    </resultMap>
+    <select id="categoryTree" resultMap="treeMap">
+        select category_id as id,category_cn_name as title,parent_id
+        from pd_category
+        <where>
+            <if test="userCategoryIds != null and userCategoryIds.size() > 0">
+                and category_id in
+                <foreach collection="userCategoryIds" item="categoryId" separator="," open="(" close=")">
+                    #{categoryId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="getUnUsedCategoryNums" resultType="java.lang.Integer">
+        SELECT COUNT(*) AS total FROM pd_base_category pbc
+        LEFT JOIN pd_info_spu pib on pib.pd_id = pbc.pd_id
+        <where>
+            pib.delete_flag = 0
+            <if test="categoryIds != null and categoryIds.size()>0">
+                and category_id in
+                <foreach collection="categoryIds" item="categoryId" separator="," open="(" close=")">
+                    #{categoryId}
+                </foreach>
+            </if>
+
+        </where>
+    </select>
+
+    <select id="getSubCategories" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT pc.category_id as id,
+               pc.category_cn_name as value
+        FROM pd_category pc
+        WHERE pc.parent_id = #{categoryId}
+          and delete_flag = 0
+          and org_id = #{orgId}
+        order by sort asc
+    </select>
+</mapper>

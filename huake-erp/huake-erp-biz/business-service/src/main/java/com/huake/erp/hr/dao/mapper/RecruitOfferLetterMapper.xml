@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.RecruitOfferLetterMapper">
+    <select id="findList" resultType="com.huake.erp.hr.vo.resp.recruit.RecruitOfferLetterPageVo">
+        SELECT
+        rol.id,
+        rol.code,
+        rol.status,
+        rol.send_time,
+        rol.post_id,
+        rol.post_name,
+        rol.name,
+        rol.gender,
+        rol.birth_date,
+        rol.education,
+        rol.talent_id,
+        rol.talent_code,
+        rol.create_by,
+        us.real_name AS create_name,
+        rol.create_time
+        FROM recruit_offer_letter rol
+        LEFT JOIN sys_user us on us.user_id = rol.create_by
+        <where>
+            <include refid="base_sql" />
+        </where>
+        ORDER BY
+        <if test="reqVo.sortField != null and reqVo.sortField != ''">
+            ${reqVo.sortField} ${reqVo.sortMark},
+        </if>
+        rol.status
+    </select>
+    <select id="listPostCategory" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT rol.post_id        AS id,
+               rol.post_name      AS value,
+               count(rol.post_id) AS code
+        FROM recruit_offer_letter rol
+        WHERE rol.delete_flag = 0
+          AND rol.org_id = #{orgId}
+            ${paramVo.params.dataScope}
+        GROUP BY rol.post_id
+    </select>
+    <select id="listDeptCategory" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT rol.dept_id        AS id,
+               rol.dept_name      AS value,
+               count(rol.dept_id) AS code
+        FROM recruit_offer_letter rol
+        WHERE rol.delete_flag = 0
+          AND rol.org_id = #{orgId}
+            ${paramVo.params.dataScope}
+        GROUP BY rol.dept_id
+    </select>
+    <select id="postFunnel" resultType="java.lang.String">
+        SELECT
+            DISTINCT rol.post_name
+        FROM recruit_offer_letter rol
+        <where>
+            <include refid="base_sql" />
+        </where>
+    </select>
+
+    <sql id="base_sql">
+        rol.org_id = #{reqVo.orgId}
+        ${reqVo.params.dataScope}
+        <if test="reqVo.startTime != null">
+            AND rol.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.startTime != null">
+            AND rol.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.deptId != null">
+            AND rol.dept_id = #{reqVo.deptId}
+        </if>
+        <if test="reqVo.postId != null">
+            AND rol.post_id = #{reqVo.postId}
+        </if>
+        <if test="reqVo.genders != null and reqVo.genders.size() > 0">
+            AND rol.gender IN
+            <foreach collection="reqVo.genders" item="gender" open="(" close=")" separator=",">
+                #{gender}
+            </foreach>
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND rol.status IN
+            <foreach collection="reqVo.statuses" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.postNames != null and reqVo.postNames.size() > 0">
+            AND rol.post_name IN
+            <foreach collection="reqVo.postNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        <if test="reqVo.educations != null and reqVo.educations.size() > 0">
+            AND (
+                rol.education IN
+                <foreach collection="reqVo.educations" item="edu" open="(" close=")" separator=",">
+                    #{edu}
+                </foreach>
+                <if test="reqVo.educations.contains(0)">
+                    OR rol.education IS NULL
+                </if>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (rol.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rol.name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        and rol.delete_flag = 0
+    </sql>
+
+    <select id="getSendOfferListForOnboard" resultType="com.huake.erp.hr.vo.resp.RecruitOfferLetterForOnboardVo">
+        SELECT t.name,
+               t.phone,
+               t.email,
+               t.id_number,
+               t.dept_id,
+               t.dept_name,
+               t.post_id,
+               t.post_name
+        FROM (
+                 SELECT rol.name,
+                        rol.phone,
+                        rol.email,
+                        rtf.id_number,
+                        rol.dept_id,
+                        rol.dept_name,
+                        rol.post_id,
+                        rol.post_name,
+                        rol.talent_id,
+                        -- 按 talent_id 分组，send_time 倒序，生成行号
+                        ROW_NUMBER() OVER (
+                            PARTITION BY IF(rol.talent_id IS NULL, UUID(), rol.talent_id)
+                            ORDER BY rol.send_time DESC
+                            ) AS rn
+                 FROM recruit_offer_letter rol
+                          LEFT JOIN recruit_talent_file rtf ON rtf.id = rol.talent_id
+                          LEFT JOIN sys_user us ON us.user_id = rol.create_by
+                 WHERE rol.status = 1 AND rol.org_id = #{orgId}
+                <if test="keyword != null and keyword != ''">
+                    AND rol.name LIKE concat('%', #{keyword}, '%')
+                </if>
+             ) t
+        -- 只保留每组 send_time 最新的那一条
+        WHERE t.rn = 1
+           OR t.talent_id IS NULL;
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM recruit_offer_letter rol
+        <where>
+            rol.id = #{reqVo.orderId}
+            and rol.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and rol.delete_flag = 0
+        </where>
+    </select>
+</mapper>

@@ -1,0 +1,672 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailSendInfoMapper">
+
+
+    <!--物理删除单封邮件-->
+    <delete id="physicsDeleteMailSendInfo">
+        delete from mail_info
+        <where>
+            <if test="mailIds != null and mailIds.size() > 0 ">
+                mail_id in
+                <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+                    #{mailId}
+                </foreach>
+            </if>
+        </where>
+    </delete>
+
+
+    <!--发件箱邮件-->
+    <sql id="receiveMailSimpleVo">
+        select distinct mri.mail_id,
+        mri.folder_id,
+        case mri.folder_type when 2 then 2 else 1 end as mail_type,
+        mri.is_deal,
+        mri.is_recycle,
+        mri.is_deprecated,
+        mri.send_status,
+        mri.mass_send_single_show,
+        mri.account_id,
+        mri.subject,
+        mri.from_person,
+        mri.from_address,
+        mri.receive_address,
+        mri.cc_address,
+        mri.bcc_address,
+        mri.replay_to,
+        <!-- 有效时间：收件取实际接收时间，与邮箱列表排序口径一致 -->
+        COALESCE(mri.received_date, mri.send_date) as send_date,
+        mri.priority,
+        case mri.folder_type when 2 then 1 else IF(mri.is_seen, 1, 0) end as is_seen,
+        mri.is_receipt_sign,
+        mri.red_flag,
+        mri.has_attachment,
+        false as is_draft,
+        false as is_timed,
+        mri.remarks,
+        0 as dispense_type
+        from mail_info mri
+    </sql>
+
+    <!--发件箱线索邮件-->
+    <sql id="receiveClueMailSimpleVo">
+        select distinct clue.mail_id,
+        mri.folder_id,
+        1 as mail_type,
+        clue.is_deal,
+        false as is_recycle,
+        false as is_deprecated,
+        null send_status,
+        false as mass_send_single_show,
+        clue.account_id,
+        mri.subject,
+        mri.from_person,
+        clue.from_address,
+        mri.receive_address,
+        mri.cc_address,
+        mri.bcc_address,
+        mri.replay_to,
+        clue.send_date,
+        mri.priority,
+        clue.is_seen,
+        mri.is_receipt_sign,
+        clue.red_flag,
+        mri.has_attachment,
+        false as is_draft,
+        false as is_timed,
+        clue.remarks,
+        3 as dispense_type
+        from mail_receive_clue clue
+        left join mail_info mri on clue.source_mail_id = mri.mail_id
+
+    </sql>
+
+    <!--发件箱分发邮件-->
+    <sql id="receiveDispenseMailSimpleVo">
+        select distinct mrd.dispense_id as mail_id,
+        mri.folder_id,
+        1 as mail_type,
+        mrd.is_deal,
+        false as is_recycle,
+        false as is_deprecated,
+        null send_status,
+        false as mass_send_single_show,
+        mrd.dispense_account_id as account_id,
+        mri.subject,
+        mri.from_person,
+        mrd.from_address,
+        mri.receive_address,
+        mri.cc_address,
+        mri.bcc_address,
+        mri.replay_to,
+        <!-- 分发分支优先取源邮件实际接收时间，保持时间线一致 -->
+        COALESCE(mri.received_date, mrd.send_date) as send_date,
+        mri.priority,
+        mrd.is_seen,
+        mri.is_receipt_sign,
+        mrd.red_flag,
+        mri.has_attachment,
+        false as is_draft,
+        false as is_timed,
+        mrd.remarks,
+        1 as dispense_type
+        from mail_receive_dispense mrd
+        left join mail_info mri on mrd.source_mail_id = mri.mail_id
+
+    </sql>
+
+
+    <!--更新邮件发送状态-->
+    <update id="updateMailSendStatus">
+        update mail_info
+        set message_id  = #{record.messageId},
+            send_status = #{record.sendStatus},
+            is_draft    = #{record.isDraft},
+            uid         = #{record.uid},
+            unique_key  = #{record.uniqueKey},
+            folder_id   = #{record.folderId},
+            folder_type = #{record.folderType},
+            send_date   = #{record.sendDate},
+            mail_size   = #{record.mailSize}
+        where mail_id = #{record.mailId}
+    </update>
+
+
+    <!--只更新邮件发送状态-->
+    <update id="onlyUpdateMailSendStatus">
+        update mail_info
+        set send_status = #{sendStatus}
+        where mail_id in
+        <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+            #{mailId}
+        </foreach>
+    </update>
+
+
+    <!--更新邮件发送状态和messageId-->
+    <update id="updateMailSendMessage">
+        update mail_info
+        set message_id  = #{record.messageId},
+            send_status = #{record.sendStatus},
+            is_draft    = #{record.isDraft},
+            send_date   = #{record.sendDate},
+            mass_send_single_show = #{record.massSendSingleShow},
+            related_message_ids   = #{record.relatedMessageIds}
+        where mail_id = #{record.mailId}
+    </update>
+
+
+    <update id="updateBatchUniqueKey">
+        <foreach collection="records" item="record" separator=";">
+            update mail_info set `unique_key` = #{record.uniqueKey} where mail_id = #{record.mailId}
+        </foreach>
+    </update>
+
+    <update id="updateMailSendUid">
+        <foreach collection="records" item="record" separator=";">
+            update mail_info
+            set `uid` = #{record.uid},
+            `unique_key` = #{record.uniqueKey},
+            mail_size = #{record.mailSize}
+            where mail_id = #{record.mailId}
+        </foreach>
+    </update>
+
+
+    <update id="updateMailFolderId">
+        <foreach collection="list" item="item" separator=";">
+            update mail_info
+            set folder_id = #{item.sendFolderId}
+            where account_id = #{item.accountId}
+        </foreach>
+    </update>
+
+
+    <!-- 正文搜索已移除，因正文可能存储在OSS -->
+    <sql id="receiveContentSql">
+        <if test="condition.keyword != null and condition.keyword != '' ">
+            and (
+            mri.subject like concat('%',#{condition.keyword},'%')
+            or mri.from_address like concat('%',#{condition.keyword},'%')
+            or mri.receive_address like concat('%',#{condition.keyword},'%')
+            or mri.cc_address like concat('%',#{condition.keyword},'%')
+            )
+        </if>
+    </sql>
+
+    <sql id="receiveDateSql">
+        <!-- 时间筛选使用有效时间，与列表展示/排序保持同一口径 -->
+        <choose>
+            <when test="condition.startTime != null and condition.startTime != null">
+                AND COALESCE(mri.received_date, mri.send_date) between #{condition.startTime} and #{condition.endTime}
+            </when>
+            <otherwise>
+                <if test="condition.startTime != null">
+                    AND COALESCE(mri.received_date, mri.send_date) <![CDATA[ >= ]]> #{condition.startTime}
+                </if>
+                <if test="condition.endTime != null">
+                    AND COALESCE(mri.received_date, mri.send_date) <![CDATA[ <= ]]> #{condition.endTime}
+                </if>
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!--重要邮件-->
+    <select id="getImportantlyPage" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultVOMap">
+        select * from (
+        <if test="condition.accountIds != null and condition.accountIds.size > 0 ">
+            <include refid="deprecated_sql"/>
+            union all
+        </if>
+        <include refid="receiveClueMailSimpleVo"/>
+        <where>
+            mri.delete_flag = 0 and mri.org_id = #{condition.orgId}
+            <if test="condition.userId != null">
+                and clue.account_id = #{condition.userId}
+            </if>
+            <if test="condition.isDeal != null">
+                and clue.is_deal = #{condition.isDeal}
+            </if>
+            <if test="condition.isRedFlag != null">
+                and clue.red_flag = #{condition.isRedFlag}
+            </if>
+            <if test="condition.isSeen != null">
+                and clue.is_seen = #{condition.isSeen}
+            </if>
+            <if test="condition.fromAddress != null and condition.fromAddress != ''">
+                and clue.from_address = #{condition.fromAddress}
+            </if>
+            <if test="condition.receiveAddress != null and condition.receiveAddress != ''">
+                and exists (select 1 from mail_contacts mrc where mrc.mail_id = clue.mail_id
+                and mrc.contact_address = #{condition.receiveAddress})
+            </if>
+            <if test="condition.remarksStatus == 1">
+                and (clue.remarks is null or trim(clue.remarks) = '')
+            </if>
+            <if test="condition.remarksStatus == 2">
+                and clue.remarks is not null and trim(clue.remarks) != ''
+            </if>
+            <if test="condition.remarksContent != null and condition.remarksContent != ''">
+                and clue.remarks like concat('%', #{condition.remarksContent}, '%')
+            </if>
+            <choose>
+                <when test="condition.startTime != null and condition.startTime != null">
+                    AND clue.send_date between #{condition.startTime} and #{condition.endTime}
+                </when>
+                <otherwise>
+                    <if test="condition.startTime != null">
+                        AND clue.send_date <![CDATA[ >= ]]> #{condition.startTime}
+                    </if>
+                    <if test="condition.endTime != null">
+                        AND clue.send_date <![CDATA[ <= ]]> #{condition.endTime}
+                    </if>
+                </otherwise>
+            </choose>
+            <!-- 关键字搜索 (正文搜索已移除，因正文可能存储在OSS) -->
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                mri.subject like concat('%',#{condition.keyword},'%')
+                or clue.from_address like concat('%',#{condition.keyword},'%')
+                or mri.receive_address like concat('%',#{condition.keyword},'%')
+                or mri.cc_address like concat('%',#{condition.keyword},'%')
+                or clue.dispense_person like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+        </where>
+        <if test="condition.accountIds != null and condition.accountIds.size > 0 ">
+            union all
+            <include refid="receiveDispenseMailSimpleVo"/>
+            <where>
+                mri.delete_flag = 0 and mri.org_id = #{condition.orgId}
+                <if test="condition.accountId != null">
+                    and mrd.dispense_account_id = #{condition.accountId}
+                </if>
+                <if test="condition.accountIds != null and condition.accountIds.size > 0 ">
+                    and mrd.dispense_account_id in
+                    <foreach collection="condition.accountIds" item="accountId" separator="," open="(" close=")">
+                        #{accountId}
+                    </foreach>
+                </if>
+                <if test="condition.isDeal != null">
+                    and mrd.is_deal = #{condition.isDeal}
+                </if>
+                <if test="condition.isRedFlag != null">
+                    and mrd.red_flag = #{condition.isRedFlag}
+                </if>
+                <if test="condition.isSeen != null">
+                    and mrd.is_seen = #{condition.isSeen}
+                </if>
+                <if test="condition.fromAddress != null and condition.fromAddress != ''">
+                    and mrd.from_address = #{condition.fromAddress}
+                </if>
+                <if test="condition.receiveAddress != null and condition.receiveAddress != ''">
+                    and exists (select 1 from mail_contacts mrc where mrc.mail_id = mri.mail_id
+                    and mrc.contact_address = #{condition.receiveAddress})
+                </if>
+                <if test="condition.remarksStatus == 1">
+                    and (mrd.remarks is null or trim(mrd.remarks) = '')
+                </if>
+                <if test="condition.remarksStatus == 2">
+                    and mrd.remarks is not null and trim(mrd.remarks) != ''
+                </if>
+                <if test="condition.remarksContent != null and condition.remarksContent != ''">
+                    and mrd.remarks like concat('%', #{condition.remarksContent}, '%')
+                </if>
+                <choose>
+                    <when test="condition.startTime != null and condition.startTime != null">
+                        AND mrd.send_date between #{condition.startTime} and #{condition.endTime}
+                    </when>
+                    <otherwise>
+                        <if test="condition.startTime != null">
+                            AND mrd.send_date <![CDATA[ >= ]]> #{condition.startTime}
+                        </if>
+                        <if test="condition.endTime != null">
+                            AND mrd.send_date <![CDATA[ <= ]]> #{condition.endTime}
+                        </if>
+                    </otherwise>
+                </choose>
+                <!-- 关键字搜索 (正文搜索已移除，因正文可能存储在OSS) -->
+                <if test="condition.keyword != null and condition.keyword != '' ">
+                    and (
+                    mri.subject like concat('%',#{condition.keyword},'%')
+                    or mrd.from_address like concat('%',#{condition.keyword},'%')
+                    or mri.receive_address like concat('%',#{condition.keyword},'%')
+                    or mri.cc_address like concat('%',#{condition.keyword},'%')
+                    or mrd.dispense_person like concat('%',#{condition.keyword},'%')
+                    or mrd.source_person like concat('%',#{condition.keyword},'%')
+                    )
+                </if>
+            </where>
+        </if>
+        ) temp
+        order by temp.red_flag desc, temp.send_date desc
+    </select>
+
+    <sql id="deprecated_sql">
+        <include refid="receiveMailSimpleVo"/>
+        <where>
+            mri.delete_flag = 0 and mri.org_id = #{condition.orgId} and mri.delete_flag = 0
+            <if test="condition.deprecatedOrRedFlag != null and condition.deprecatedOrRedFlag == 1">
+                and mri.is_deprecated = 1
+            </if>
+            <if test="condition.deprecatedOrRedFlag != null and condition.deprecatedOrRedFlag == 2">
+                and mri.is_deprecated = 0 and mri.red_flag = true
+            </if>
+            <if test="condition.accountId != null">
+                and mri.account_id = #{condition.accountId}
+            </if>
+            <if test="condition.accountIds != null and condition.accountIds.size > 0 ">
+                and mri.account_id in
+                <foreach collection="condition.accountIds" item="accountId" separator="," open="(" close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="condition.isRecycle != null">
+                and mri.is_recycle = #{condition.isRecycle}
+            </if>
+            <if test="condition.isDeal != null">
+                and mri.is_deal = #{condition.isDeal}
+            </if>
+            <if test="condition.isRedFlag != null">
+                and mri.red_flag = #{condition.isRedFlag}
+            </if>
+            <if test="condition.isSeen != null">
+                and mri.is_seen = #{condition.isSeen}
+            </if>
+            <if test="condition.isDispense != null">
+                and (mri.is_dispense = #{condition.isDispense} or mri.is_be_dispense = #{condition.isDispense})
+            </if>
+            <if test="condition.fromAddress != null and condition.fromAddress != ''">
+                and mri.from_address = #{condition.fromAddress}
+            </if>
+            <if test="condition.receiveAddress != null and condition.receiveAddress != ''">
+                and exists (select 1 from mail_contacts mrc where mrc.mail_id = mri.mail_id
+                and mrc.contact_address = #{condition.receiveAddress})
+            </if>
+            <if test="condition.remarksStatus == 1">
+                and (mri.remarks is null or trim(mri.remarks) = '')
+            </if>
+            <if test="condition.remarksStatus == 2">
+                and mri.remarks is not null and trim(mri.remarks) != ''
+            </if>
+            <if test="condition.remarksContent != null and condition.remarksContent != ''">
+                and mri.remarks like concat('%', #{condition.remarksContent}, '%')
+            </if>
+            <include refid="receiveDateSql"/>
+            <include refid="receiveContentSql"/>
+        </where>
+    </sql>
+
+
+    <!--已删除邮件-->
+    <select id="getDeprecatedPage" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultVOMap">
+        <include refid="deprecated_sql"/>
+        <!-- 排序使用有效时间输出别名，与 select 保持同一口径 -->
+        order by mri.red_flag desc, send_date desc
+    </select>
+
+
+    <!--回收站邮件分页查询 包含收件和发件-->
+    <select id="getRecyclePage" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultVOMap">
+        select * from (
+        <include refid="receiveMailSimpleVo"/>
+        <where>
+            mri.delete_flag = 0 and mri.delete_flag = 0 and mri.is_deprecated = 1 and mri.is_recycle = 1 and mri.org_id
+            = #{condition.orgId}
+            <if test="condition.accountIds != null and condition.accountIds.size() > 0 ">
+                and mri.account_id in
+                <foreach collection="condition.accountIds" item="accountId" separator="," open="(" close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="condition.isDeal != null">
+                and mri.is_deal = #{condition.isDeal}
+            </if>
+            <if test="condition.isRedFlag != null">
+                and mri.red_flag = #{condition.isRedFlag}
+            </if>
+            <if test="condition.isSeen != null">
+                and mri.is_seen = #{condition.isSeen}
+            </if>
+            <if test="condition.isDispense != null">
+                and (mri.is_dispense = #{condition.isDispense} or mri.is_be_dispense = #{condition.isDispense})
+            </if>
+            <if test="condition.fromAddress != null and condition.fromAddress != ''">
+                and mri.from_address = #{condition.fromAddress}
+            </if>
+            <if test="condition.receiveAddress != null and condition.receiveAddress != ''">
+                and exists (select 1 from mail_contacts mrc where mrc.mail_id = mri.mail_id
+                and mrc.contact_address = #{condition.receiveAddress})
+            </if>
+            <if test="condition.remarksStatus == 1">
+                and (mri.remarks is null or trim(mri.remarks) = '')
+            </if>
+            <if test="condition.remarksStatus == 2">
+                and mri.remarks is not null and trim(mri.remarks) != ''
+            </if>
+            <if test="condition.remarksContent != null and condition.remarksContent != ''">
+                and mri.remarks like concat('%', #{condition.remarksContent}, '%')
+            </if>
+            <include refid="receiveDateSql"/>
+            <include refid="receiveContentSql"/>
+        </where>
+        ) temp
+        order by temp.red_flag desc, temp.send_date desc
+    </select>
+
+
+    <sql id="column">
+        select msi.mail_id,
+               msi.account_id,
+               msi.message_id,
+               msi.uid,
+               msi.unique_key,
+               msi.subject,
+               msi.from_person,
+               msi.from_address,
+               msi.receive_address,
+               msi.cc_address,
+               msi.bcc_address,
+               msi.ip_address,
+               msi.send_date,
+               msi.replay_to,
+               msi.mail_size,
+               msi.priority,
+               msi.is_seen,
+               msi.has_read,
+               msi.is_recycle,
+               msi.is_deal,
+               msi.send_status,
+               msi.is_deprecated,
+               msi.remarks,
+               msi.red_flag,
+               msi.is_receipt_sign,
+               msi.has_attachment,
+               msi.is_draft,
+               msi.is_timed,
+               msi.delete_flag,
+               msi.create_by,
+               msi.create_time,
+               msi.update_by,
+               msi.update_time,
+               msi.org_id,
+               msi.tenant_id
+        from mail_info msi
+    </sql>
+
+
+    <!--查询某段时间内某账号的所有未删除的邮件-->
+    <select id="selectSendMailsByDate" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultMap">
+        <include refid="column"/>
+        <where>
+            msi.delete_flag = 0
+            <if test="accountId != null ">
+                and msi.account_id = #{accountId}
+            </if>
+            <if test="startDate != null">
+                AND msi.send_date <![CDATA[ >= ]]> #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND msi.send_date <![CDATA[ <= ]]> #{endDate}
+            </if>
+        </where>
+    </select>
+
+
+    <select id="selectUniqueKeyIsNullMails" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultMap">
+        SELECT *
+        FROM mail_info
+        WHERE account_id = #{accountId}
+          and (unique_key is null or unique_key = '')
+        ORDER BY mail_id DESC
+    </select>
+
+    <!--发件数量统计-->
+    <select id="sendMailCount" resultType="com.huake.erp.mail.api.vo.SendMailCountVo">
+        select account.user_id, count(*) sendMailNumber
+        from mail_info mail, mail_account account
+        <where>
+            mail.account_id = account.account_id and account.delete_flag = 0
+            and account.org_id = #{reqDto.orgId}
+            <if test="reqDto.dataScope != null and reqDto.dataScope != ''">
+                ${reqDto.dataScope}
+            </if>
+            <if test="reqDto.startDate != null">
+                and mail.send_date &gt;= #{reqDto.startDate}
+            </if>
+            <if test="reqDto.endDate != null">
+                and mail.send_date &lt;= #{reqDto.endDate}
+            </if>
+            and mail.is_deprecated = false
+            and mail.is_recycle = false
+            and mail.is_draft = false
+            and mail.delete_flag = 0
+            and mail.folder_type in (2)
+        </where>
+        group by account.user_id
+    </select>
+
+    <!--查询邮件信息-->
+    <select id="selectMailInfo" resultType="com.huake.erp.mail.api.vo.SelectMailInfoVo">
+        SELECT DISTINCT mail.create_by as userId,
+        contacts.contact_address as email
+        FROM mail_info mail
+        INNER JOIN mail_contacts contacts ON mail.mail_id = contacts.mail_id
+        INNER JOIN mail_account account ON mail.account_id = account.account_id
+        <where>
+            account.org_id = #{reqDto.orgId}
+            <if test="reqDto.dataScope != null and reqDto.dataScope != ''">
+                ${reqDto.dataScope}
+            </if>
+            <if test="reqDto.startDate != null">
+                and mail.send_date &gt;= #{reqDto.startDate}
+            </if>
+            <if test="reqDto.endDate != null">
+                and mail.send_date &lt;= #{reqDto.endDate}
+            </if>
+            AND mail.delete_flag = 0
+            AND mail.is_deprecated = FALSE
+            AND mail.is_recycle = FALSE
+            AND mail.is_draft = FALSE
+        </where>
+    </select>
+
+    <!--发件数量统计 (供应链报表)-->
+    <select id="countBySendNum" resultType="com.huake.erp.mail.api.vo.CountBySendNumVo">
+        SELECT
+        ma.user_id AS id,
+        count(distinct msi.mail_id) AS `value`
+        FROM mail_info msi
+        INNER JOIN mail_account ma ON msi.account_id = ma.account_id
+        <where>
+            msi.delete_flag = 0
+            AND msi.is_recycle = FALSE
+            AND msi.is_deprecated = FALSE
+            AND msi.org_id = #{reqDto.orgId}
+            <if test="reqDto.startDate != null">
+                AND msi.create_time &gt;= #{reqDto.startDate}
+            </if>
+            <if test="reqDto.endDate != null">
+                AND msi.create_time &lt;= #{reqDto.endDate}
+            </if>
+            <if test="reqDto.userIds != null and reqDto.userIds.size() > 0">
+                AND ma.user_id IN
+                <foreach collection="reqDto.userIds" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY ma.user_id
+    </select>
+
+    <!-- 发件总数统计 (供应链报表) -->
+    <select id="totalBySend" resultType="java.lang.Long">
+        SELECT
+        count(DISTINCT msi.mail_id) AS `value`
+        FROM mail_info msi
+        INNER JOIN mail_account ma ON msi.account_id = ma.account_id
+        <where>
+            msi.delete_flag = 0
+            AND msi.is_recycle = FALSE
+            AND msi.is_deprecated = FALSE
+            AND msi.org_id = #{reqDto.orgId}
+            AND msi.create_time BETWEEN #{reqDto.startDate} AND #{reqDto.endDate}
+            <if test="reqDto.userIds != null and reqDto.userIds.size() > 0">
+                AND ma.user_id IN
+                <foreach collection="reqDto.userIds" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!--根据账号ID和消息ID查询发件箱邮件-->
+    <select id="getMailsByAccountAndMessageId" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultMap">
+        SELECT *
+        FROM mail_info
+        WHERE account_id = #{accountId}
+          and message_id = #{messageId}
+    </select>
+
+    <!--根据账号ID和消息ID列表批量查询邮件ID（仅查询mailId字段）-->
+    <select id="getMailIdsByAccountAndMessageIds" resultType="java.lang.Long">
+        SELECT mail_id
+        FROM mail_info
+        WHERE account_id = #{accountId}
+          AND message_id IN
+        <foreach collection="messageIds" item="messageId" open="(" close=")" separator=",">
+            #{messageId}
+        </foreach>
+    </select>
+
+    <!--根据发件人地址和发送日期查询发件箱邮件-->
+    <select id="getMailsByFromAndSendDate" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultMap">
+        SELECT *
+        FROM mail_info
+        WHERE account_id = #{accountId}
+          and from_address = #{fromAddress}
+          and send_date = #{sendDate}
+    </select>
+
+    <select id="getMailsLikeSubjectAndReceiveAddr" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultMap">
+        SELECT *
+        FROM mail_info
+        WHERE account_id = #{accountId}
+          and subject like CONCAT('%', #{subject}, '')
+          and receive_address like CONCAT('%', #{fromAddress}, '%')
+        order by send_date desc
+    </select>
+
+    <!--查询某账号下所有群发单显主记录（含messageId与related_message_ids），用于发件箱同步关联去重-->
+    <select id="getMassSingleShowMails" resultMap="com.huake.erp.mail.dao.MailInfoMapper.BaseResultMap">
+        SELECT mail_id, account_id, message_id, related_message_ids
+        FROM mail_info
+        WHERE account_id = #{accountId}
+          AND mass_send_single_show = 1
+          AND delete_flag = 0
+    </select>
+
+
+</mapper>
+

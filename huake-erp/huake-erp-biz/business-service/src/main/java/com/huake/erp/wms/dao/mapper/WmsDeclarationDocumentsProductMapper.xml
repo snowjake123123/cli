@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsDeclarationDocumentsProductMapper">
+
+
+    <select id="getAllProducts" resultType="com.huake.erp.wms.entity.WmsDeclarationDocumentsProduct">
+        SELECT * FROM wms_declaration_documents_product;
+    </select>
+
+    <update id="updateProductSnapshot">
+        <foreach collection="products" item="item" index="index" separator=";">
+            update wms_declaration_documents_product set spu_snapshot_id = #{item.spuSnapshotId}
+            where id = #{item.id}
+        </foreach>
+    </update>
+
+    <select id="getProductsByDocumentIds" resultType="com.huake.erp.wms.entity.WmsDeclarationDocumentsProduct">
+        SELECT id,
+        document_id,
+        package_snapshot_id,
+        bpss.spu_snapshot_id,
+        source_sales_order_id,
+        source_sales_order_code,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        unit_price,
+        sale_num,
+        wddp.meter_unit_name sale_meter_unit_name,
+        order_num,
+        IFNULL(wddp.meter_unit_name, bpss.meter_unit_name) meter_unit_name,
+        bpss.meter_unit_symbol,
+        currency_name,
+        order_amount,
+        customs_cn_name,
+        customs_code,
+        origin_country_id,
+        origin_country,
+        goods_source,
+        remark,
+        product_merged_status,
+        bpps.package_count,
+        bpps.package_modes,
+        bpps.package_unit,
+        bp.package_en_modes
+        FROM wms_declaration_documents_product wddp
+        LEFT JOIN biz_product_spu_snapshot bpss on wddp.spu_snapshot_id = bpss.spu_snapshot_id
+        LEFT JOIN biz_product_pack_snapshot bpps on wddp.package_snapshot_id = bpps.pd_package_snapshot_id
+        left join pd_package bp ON bp.package_id = bpps.pd_package_id
+        WHERE wddp.document_id IN
+        <foreach collection="documentIds" item="documentId" open="(" separator="," close=")">
+            #{documentId}
+        </foreach>
+        <if test="productMergedStatus != null">
+            AND wddp.product_merged_status = #{productMergedStatus}
+        </if>
+    </select>
+
+    <select id="getDocumentProductsWithSaleOrderId" resultType="com.huake.erp.wms.entity.WmsDeclarationDocumentsProduct">
+        SELECT *
+        FROM wms_declaration_documents_product wddp
+        where wddp.source_sales_order_id = #{exportSaleId}
+    </select>
+
+</mapper>

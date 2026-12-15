@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsAccountReconciliationMapper">
+
+    <select id="listAccountReconciliation"
+            resultType="com.huake.erp.fms.vo.resp.FmsAccountReconciliationPageVo">
+        select *
+        from
+        (
+        SELECT bpob.order_id AS purchaseId,
+        bpob.order_code AS purchaseCode,
+        bpob.order_date AS purchaseDate,
+        bpob.purchase_type AS purchaseType,
+        bpob.order_status AS purchaseStatus,
+        3 AS orderType,
+        bpob.supplier_name AS supplierName,
+        bpob.contact_name AS contactName,
+        bpob.total_order_amount AS purchaseAmount,
+        bpob.base_currency_amount AS purchaseBaseCurrencyAmount,
+        bpot.delivery_date AS deliveryDate,
+        bpob.prepared_name AS createName,
+        web.entry_id AS entryId,
+        web.bill_code AS entrycode,
+        web.entry_date AS entryDate,
+        bpob.entry_status AS entryStatus,
+        web.warehouse_name AS warehouseName,
+        fpbb.bill_id AS paymentId,
+        fpbb.bill_code AS paymentCode,
+        fpbb.payment_time AS paymentTime,
+        fpbb.create_name AS paymentByName,
+        fpbb.actually_amount AS actuallyAmount,
+        fpbb.base_currency_actually_amount AS actuallyBaseCurrencyAmount,
+        fpbb.payable_amount AS payableAmount,
+        fii.invoice_id AS invoiceId,
+        fii.invoice_code AS invoiceCode,
+        fii.bill_date AS invoiceDate,
+        fii.invoiced_amount AS receiptAmount,
+        fii.un_invoiced_amount AS pendingAmount,
+        bpop.payment_date AS dueDate,
+        bpob.update_time AS updateTime
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_trade bpot ON bpob.order_id = bpot.purchase_id
+        LEFT JOIN wms_entry_base web ON bpob.order_id = web.source_bill_id
+        LEFT JOIN fms_apply_bill_relation_order fabro ON bpob.order_id = fabro.relation_id
+        <!--
+          fpbb.source_bill_id 是"源单id逗号拼接"的多值串，用 LIKE 做包含匹配既走不了索引
+          （fpbb 全表扫描 9958 行 x 每个驱动行，冷态 10.8s），多值场景还会匹配不上；
+          改用单值列 source_id 走表上现成的 idx_source_id 索引（冷态 0.1s，结果集一致）。
+          注意：不要改回 LIKE source_bill_id。
+        -->
+        LEFT JOIN fms_payment_bill_base fpbb ON fabro.bill_id = fpbb.source_id
+        LEFT JOIN fms_input_invoice fii ON bpob.order_id = fii.rel_order_id AND fii.delete_flag = 0 AND fii.rel_order_type = 3
+        LEFT JOIN biz_purchase_order_payment bpop ON bpob.order_id = bpop.purchase_id
+        WHERE bpob.delete_flag = 0
+        AND bpob.order_status != 5
+        AND bpob.org_id = #{reqVo.orgId}
+        <if test="reqVo.entryStatus != null and reqVo.entryStatus == 0">
+            AND bpob.entry_status = 0
+        </if>
+        <if test="reqVo.entryStatus != null and reqVo.entryStatus == 1">
+            AND bpob.entry_status IN (1, 2)
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bpob.order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bpob.contact_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR fpbb.create_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bpob.create_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bpob.supplier_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.purchaseTypes != null and reqVo.purchaseTypes.size() > 0">
+            AND bpob.purchase_type IN
+            <foreach collection="reqVo.purchaseTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.purchaseStatus != null and reqVo.purchaseStatus.size() != 0">
+            AND bpob.order_status IN
+            <foreach collection="reqVo.purchaseStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.startTime != null">
+            AND bpob.order_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bpob.order_date &lt;= #{reqVo.endTime}
+        </if>
+        ) a
+        ORDER BY
+        <if test="reqVo.sortMark == 1">
+            a.purchaseDate,
+        </if>
+        <if test="reqVo.sortMark == 0">
+            a.purchaseDate DESC,
+        </if>
+        a.updateTime DESC
+
+    </select>
+</mapper>

@@ -1,0 +1,363 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.security.dao.SecurityUserInfoMapper">
+
+
+    <resultMap id="SecurityUserIncludeRoleInfoMap" type="com.huake.erp.security.model.SecurityUserInfo">
+        <id property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="userNo" column="user_no" jdbcType="VARCHAR"/>
+        <result property="username" column="username" jdbcType="VARCHAR"/>
+        <result property="userCode" column="user_code" jdbcType="VARCHAR"/>
+        <result property="userEnName" column="user_en_name" jdbcType="VARCHAR"/>
+        <result property="realName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="userEmail" column="user_email" jdbcType="VARCHAR"/>
+        <result property="accountEmail" column="account_email" jdbcType="VARCHAR"/>
+        <result property="accountPhone" column="account_phone" jdbcType="VARCHAR"/>
+        <result property="phoneNumber" column="phone_number" jdbcType="VARCHAR"/>
+        <result property="idCardNumber" column="id_card_number" jdbcType="VARCHAR"/>
+        <result property="idCardSex" column="id_card_sex" jdbcType="INTEGER"/>
+        <result property="birthdayDate" column="birthday_date" jdbcType="INTEGER"/>
+        <result property="calendarType" column="calendar_type" jdbcType="INTEGER"/>
+        <result property="userAvatar" column="user_avatar" jdbcType="BIGINT"/>
+        <result property="password" column="password" jdbcType="VARCHAR"/>
+        <result property="accountSource" column="account_source" jdbcType="INTEGER"/>
+        <result property="isDefaultPwd" column="is_default_pwd" jdbcType="BOOLEAN"/>
+        <result property="isDefaultOrg" column="is_default_org" jdbcType="BOOLEAN"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="userStatus" column="user_status" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="tenantStatus" column="tenant_status" jdbcType="INTEGER"/>
+        <result property="expirationTime" column="expirationTime" jdbcType="DATE"/>
+        <result property="pvId" column="pv_id" jdbcType="VARCHAR"/>
+        <result property="softwareVersion" column="software_version" jdbcType="VARCHAR"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="tenantAccount" column="tenant_account" jdbcType="VARCHAR"/>
+        <result property="tenantUserCount" column="tenant_user_count" jdbcType="INTEGER"/>
+        <result property="tenantName" column="tenant_name" jdbcType="VARCHAR"/>
+        <result property="lang" column="lang" jdbcType="VARCHAR"/>
+        <collection property="roleList" ofType="com.huake.erp.user.vo.resp.CurrUserRoleRespVo">
+            <id property="roleId" column="role_id" jdbcType="BIGINT"/>
+            <result property="roleName" column="role_name" jdbcType="VARCHAR"/>
+            <result property="roleCode" column="role_code" jdbcType="VARCHAR"/>
+            <result property="roleType" column="role_type" jdbcType="INTEGER"/>
+            <result property="orgId" column="role_org_id" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+
+    <resultMap id="OrgListMapper" type="com.huake.erp.user.vo.resp.CurrUserOrgRespVo">
+        <!--@Table sys_organization-->
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="orgName" column="org_name" jdbcType="VARCHAR"/>
+        <result property="orgCode" column="org_code" jdbcType="VARCHAR"/>
+    </resultMap>
+
+
+    <resultMap id="menuListMapper" type="com.huake.erp.user.vo.resp.CurrUserMenuRespVo">
+        <id property="menuId" column="menu_id" jdbcType="BIGINT"/>
+        <result property="menuName" column="menu_name" jdbcType="VARCHAR"/>
+        <result property="menuType" column="menu_type" jdbcType="INTEGER"/>
+        <result property="permission" column="permission" jdbcType="VARCHAR"/>
+    </resultMap>
+
+
+    <update id="setUserDefaultOrg">
+        update sys_user
+        set is_default_org = case when org_id = #{orgId} then true else false end
+        where user_id = #{userId}
+          and tenant_id = #{tenantId}
+    </update>
+
+
+    <!--登录通过account获取到userId 根据userId查询用户信息-->
+    <select id="findUserByUserId" resultMap="SecurityUserIncludeRoleInfoMap">
+        select
+        su.user_id,
+        su.user_no,
+        su.user_code,
+        su.real_name,
+        su.user_en_name,
+        su.phone_number,
+        su.user_email,
+        su.net_type,
+        su.user_status,
+        sa.calendar_type,
+        su.delete_flag,
+        su.remarks,
+        su.create_by,
+        su.create_time,
+        su.update_by,
+        su.update_time,
+        su.tenant_id,
+        su.account_id,
+        sa.account_password as password,
+        sa.account_phone as username,
+        sa.is_default_pwd,
+        su.org_id,
+        su.is_default_org,
+        sa.account_email,
+        sa.account_phone,
+        sa.electronic_signature,
+        sa.id_card_sex,
+        sa.account_avatar_id as user_avatar,
+        sa.birthday_date,
+        sa.calendar_type,
+        sa.id_card_number,
+        sa.account_source,
+        sr.role_id,
+        sr.role_name,
+        CONCAT('ROLE_', sr.role_code) as role_code,
+        sr.org_id as role_org_id,
+        sr.role_type,
+        ste.expiration_time expirationTime,
+        ste.pv_id,
+        ste.software_version,
+        ste.user_count as tenant_user_count,
+        t.is_enabled tenant_status,
+        t.tenant_account,
+        t.tenant_name,
+        t.admin_name,
+        sa.lang
+        from sys_user su
+        inner join sys_account sa on su.account_id = sa.account_id
+        inner join sys_user_role sur on su.user_id = sur.user_id
+        inner join sys_role sr on sr.role_id = sur.role_id AND sr.role_status = 0 and sr.org_id = su.org_id
+        inner join sys_tenant t on t.tenant_id = su.tenant_id
+        inner join sys_tenant_expansion ste on t.tenant_id = ste.tenant_id
+        <where>
+            su.user_id = #{userId}
+        </where>
+    </select>
+
+
+    <select id="findOrgByUserId" resultMap="OrgListMapper">
+        select
+        so.org_id,
+        so.org_name,
+        so.org_code
+        from sys_organization so
+        inner join sys_user su on so.org_id = su.org_id
+        <where>
+            su.user_id = #{userId}
+            and so.delete_flag = 0
+            and so.is_enabled = 0
+        </where>
+    </select>
+
+    <!--获取用户菜单 包含用户角色的菜单和用户自定义授权菜单-->
+    <select id="queryUserMenuByUserId" resultMap="menuListMapper">
+        select distinct m.* from (
+        select
+        <include refid="menu_colum"/>,
+            sr.tenant_id
+        from sys_menu sm
+        inner join sys_role_menu srm on sm.menu_id = srm.menu_id
+        inner join sys_role sr on sr.role_id = srm.role_id
+        inner join sys_user_role sur on sr.role_id = sur.role_id
+        where sm.delete_flag = 0 and sur.user_id = #{userId}
+        <if test="orgId !=null">
+            and sr.org_id = #{orgId}
+        </if>
+        union all
+        select
+        <include refid="menu_colum"/>,
+            t.tenant_id
+        from sys_menu sm
+        inner join sys_user_menu t on t.menu_id = sm.menu_id
+        where sm.delete_flag = 0 and t.user_id = #{userId}
+        <if test="orgId !=null">
+            and t.org_id = #{orgId}
+        </if>
+        ) as m
+        inner join sys_tenant_expansion ste on ste.tenant_id = m.tenant_id
+        WHERE (
+          EXISTS (
+            SELECT 1
+            FROM sys_pv_menu spm
+            WHERE spm.pv_id = ste.pv_id
+              AND spm.menu_id = m.menu_id
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM sys_tenant_menu stm
+            WHERE stm.tenant_id = m.tenant_id
+              AND stm.menu_id = m.menu_id
+          )
+        )
+    </select>
+
+
+    <sql id="menu_colum">
+        sm
+        .
+        menu_id
+        ,
+        sm.menu_name,
+        sm.parent_id,
+        sm.parent_ids,
+        sm.btn_flag,
+        sm.menu_type,
+        sm.order_num,
+        sm.request_path,
+        sm.is_frame,
+        sm.is_hidden,
+        sm.delete_flag,
+        sm.permission,
+        sm.remarks,
+        sm.create_by,
+        sm.create_time,
+        sm.update_by,
+        sm.is_dynamic_data_scope,
+        sm.update_time
+    </sql>
+
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.user.vo.resp.CurrUserPostRespVo">
+        <id property="postId" column="post_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="postName" column="post_name" jdbcType="VARCHAR"/>
+        <collection property="deptList" ofType="com.huake.erp.user.vo.resp.CurrUserDeptRespVo">
+            <result column="dept_id" property="deptId"/>
+            <result column="dept_name" property="deptName"/>
+            <result column="dept_code" property="deptCode"/>
+            <result column="dept_org_id" property="orgId" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+    <!--查询用户岗位-->
+    <select id="findUserPost" resultMap="BaseResultVOMap">
+        select p.post_id,
+               p.post_name,
+               p.org_id,
+               sd.dept_id,
+               sd.dept_name,
+               sd.dept_code,
+               sd.org_id as dept_org_id
+        from sys_post p
+                 left join sys_post_dept pp on pp.post_id = p.post_id
+                 left join sys_dept sd on sd.dept_id = pp.dept_id and p.org_id = #{orgId}
+                 left join sys_user_post sup on sup.post_id = p.post_id
+        where p.delete_flag = 0
+          and sup.user_id = #{userId}
+          and p.org_id = #{orgId}
+          and sd.delete_flag = 0
+          and sd.org_id = #{orgId}
+    </select>
+
+    <!--查询用户岗位-->
+    <select id="findUserRole" resultType="com.huake.erp.user.entity.SysRole">
+        select r.role_id as roleId, r.role_name as roleName, r.org_id as orgId
+        from sys_role r
+                 inner join sys_user_role sur on sur.role_id = r.role_id
+        where r.delete_flag = 0
+          and sur.user_id = #{userId}
+          and r.org_id = #{orgId}
+    </select>
+
+
+    <!--查询用户部门-->
+    <select id="findUserDept" resultType="com.huake.erp.user.vo.resp.CurrUserDeptRespVo">
+        select sd.*
+        from sys_user_dept sud
+                 inner join sys_dept sd on sud.dept_id = sd.dept_id and sd.delete_flag = 0 and sd.org_id = #{orgId}
+                 inner join sys_user su on su.user_id = sud.user_id and su.delete_flag = 0
+        where sud.user_id = #{userId}
+    </select>
+
+
+    <!--查询有效的用户信息-->
+    <select id="getSecurityUserByUserIds" resultMap="SecurityUserIncludeRoleInfoMap">
+        select su.user_id,
+        su.user_no,
+        su.user_code,
+        su.real_name,
+        su.user_en_name,
+        su.user_email,
+        su.phone_number,
+        su.net_type,
+        su.user_status,
+        su.delete_flag,
+        su.remarks,
+        su.create_by,
+        su.create_time,
+        su.update_by,
+        su.update_time,
+        su.tenant_id,
+        su.is_default_org,
+        t.is_enabled tenant_status,
+        ste.expiration_time expirationTime,
+        so.org_id,
+        so.org_name
+        from sys_user su
+        left join sys_user_role sur on su.user_id = sur.user_id
+        left join sys_tenant t on t.tenant_id = su.tenant_id
+        left join sys_tenant_expansion ste on t.tenant_id = ste.tenant_id
+        inner join sys_organization so on su.org_id = so.org_id
+        <where>
+            su.delete_flag = 0 and su.user_status = 0 and t.is_enabled = 0
+            and su.user_id in
+            <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </where>
+    </select>
+
+
+    <select id="checkUserOrgStatus" resultType="java.lang.Boolean">
+        select count(1) > 0
+        from sys_user su
+        WHERE su.user_id = #{userId}
+          and su.org_id = #{orgId}
+          and su.delete_flag = 0
+          and su.user_status = 0
+          and su.user_status = 0
+    </select>
+    <select id="getAppointMenuPermissionList" resultType="com.huake.erp.user.vo.resp.CurrUserMenuRespVo">
+        WITH recursive m AS (
+        SELECT
+        *
+        FROM
+        sys_menu
+        <where>
+            <choose>
+                <when test="permissionPrefixList !=null and permissionPrefixList.size()>0">
+                    <foreach collection="permissionPrefixList" item="permissionPrefix" separator="or" close=")"
+                             open="and (">
+                        permission like concat(#{permissionPrefix},'%')
+                    </foreach>
+                </when>
+                <otherwise>
+                    1!=1
+                </otherwise>
+            </choose>
+        </where>
+        UNION
+        SELECT
+        m2.*
+        FROM
+        sys_menu m2
+        INNER JOIN m ON m2.menu_id =m.parent_id
+        ) SELECT distinct
+        m.*
+        FROM
+        m
+        <where>
+            <choose>
+                <when test="ignorePermissions !=null and ignorePermissions.size() > 0">
+                    <foreach collection="ignorePermissions" item="ignorePermission" separator="," close=")"
+                             open="permission not in (">
+                        #{ignorePermission}
+                    </foreach>
+                </when>
+            </choose>
+        </where>
+    </select>
+
+
+</mapper>

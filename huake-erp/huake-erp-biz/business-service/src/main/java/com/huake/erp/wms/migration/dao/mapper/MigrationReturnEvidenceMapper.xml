@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationReturnEvidenceMapper">
+
+    <select id="selectSaleReturnSplitEvidence"
+            resultType="com.huake.erp.wms.migration.model.SaleReturnSplitEvidence">
+        <!-- 先按退货入库 IBD 的 SPU+SKU 精确归并产品行，禁止按 SPU 汇总串入其他 SKU。 -->
+        WITH return_product AS (
+        SELECT product.tenant_id,
+        product.order_id,
+        spu.pd_id,
+        sku.sku_pd_id,
+        MIN(product.id) AS inbound_product_id
+        FROM wms_sale_return_entry_product product
+        INNER JOIN biz_product_spu_snapshot spu
+        ON spu.spu_snapshot_id = product.spu_snapshot_id
+        INNER JOIN biz_product_sku_snapshot sku
+        ON sku.sku_snapshot_id = product.sku_snapshot_id
+        AND sku.spu_snapshot_id = spu.spu_snapshot_id
+        GROUP BY product.tenant_id, product.order_id, spu.pd_id, sku.sku_pd_id
+        ), return_scope AS (
+        SELECT DISTINCT
+        return_ibd.ibd_id AS return_ibd_id,
+        entry.entry_id AS bill_id,
+        COALESCE(product.inbound_product_id, entry.entry_id) AS inbound_product_id,
+        COALESCE(product.inbound_product_id, entry.entry_id) AS bill_product_sku_id,
+        return_ibd.tenant_id,
+        return_inventory.org_id,
+        return_inventory.pd_id,
+        return_inventory.sku_pd_id,
+        COALESCE(bill.sale_type, after_sales.source_bill_type) AS sale_type,
+        COALESCE(bill.sale_id, after_sales.source_bill_id) AS sale_id,
+        after_sales.id AS after_sales_id
+        FROM wms_inv_ibd_record return_ibd
+        INNER JOIN wms_inv_relation_order return_relation
+        ON return_relation.relation_id = return_ibd.relation_id
+        AND return_relation.tenant_id = return_ibd.tenant_id
+        AND return_relation.order_type = 116
+        INNER JOIN wms_sale_return_entry entry
+        ON entry.entry_id = return_relation.order_id
+        AND entry.tenant_id = return_ibd.tenant_id
+        AND entry.org_id = return_relation.org_id
+        INNER JOIN wms_inv_base return_inventory
+        ON return_inventory.inv_id = return_ibd.inv_id
+        AND return_inventory.tenant_id = return_ibd.tenant_id
+        AND return_inventory.org_id = return_relation.org_id
+        LEFT JOIN return_product product
+        ON product.order_id = entry.entry_id
+        AND product.tenant_id = return_ibd.tenant_id
+        AND product.pd_id = return_inventory.pd_id
+        AND product.sku_pd_id = return_inventory.sku_pd_id
+        INNER JOIN biz_sale_return_order bill
+        ON bill.id = entry.source_bill_id
+        AND bill.tenant_id = return_ibd.tenant_id
+        AND bill.org_id = return_relation.org_id
+        AND bill.delete_flag = 0
+        LEFT JOIN biz_after_sales_order after_sales
+        ON bill.source_bill_type = 40
+        AND after_sales.id = bill.source_bill_id
+        AND after_sales.tenant_id = bill.tenant_id
+        AND after_sales.org_id = bill.org_id
+        AND after_sales.delete_flag = 0
+        WHERE entry.entry_id IN
+        <foreach collection="billIds" item="billId" open="(" close=")" separator=",">
+            #{billId}
+        </foreach>
+        ), outbound_candidates AS (
+        <!-- 售后退货仍必须包含原销售订单的先出库事实。 -->
+        SELECT scope.bill_id, scope.return_ibd_id, scope.inbound_product_id,
+        outbound_bill.bill_id AS outbound_bill_id
+        FROM return_scope scope
+        INNER JOIN wms_outbound_delivery_base outbound_bill
+        ON outbound_bill.tenant_id = scope.tenant_id
+        AND outbound_bill.org_id = scope.org_id
+        AND outbound_bill.order_id = scope.sale_id
+        AND outbound_bill.delete_flag = 0
+        WHERE scope.sale_id IS NOT NULL
+
+        UNION
+
+        SELECT scope.bill_id, scope.return_ibd_id, scope.inbound_product_id,
+        outbound_bill.bill_id AS outbound_bill_id
+        FROM return_scope scope
+        INNER JOIN wms_outbound_delivery_base outbound_bill
+        ON outbound_bill.tenant_id = scope.tenant_id
+        AND outbound_bill.org_id = scope.org_id
+        AND outbound_bill.delete_flag = 0
+        INNER JOIN wms_outbound_delivery_product sale_product
+        ON sale_product.bill_id = outbound_bill.bill_id
+        AND sale_product.sale_order_id = scope.sale_id
+        INNER JOIN wms_outbound_delivery_product_sku sale_product_sku
+        ON sale_product_sku.outbound_delivery_product_id = sale_product.outbound_delivery_product_id
+        INNER JOIN biz_product_spu_snapshot sale_spu
+        ON sale_spu.spu_snapshot_id = sale_product.spu_snapshot_id
+        AND sale_spu.pd_id = scope.pd_id
+        INNER JOIN biz_product_sku_snapshot sale_sku
+        ON sale_sku.sku_snapshot_id = sale_product_sku.sku_snapshot_id
+        AND sale_sku.sku_pd_id = scope.sku_pd_id
+        WHERE scope.sale_id IS NOT NULL
+
+
+        UNION
+
+        SELECT scope.bill_id, scope.return_ibd_id, scope.inbound_product_id,
+        outbound_bill.bill_id AS outbound_bill_id
+        FROM return_scope scope
+        INNER JOIN wms_packing_base packing
+        ON packing.tenant_id = scope.tenant_id
+        AND packing.org_id = scope.org_id
+        AND packing.after_sales_order_id = scope.after_sales_id
+        INNER JOIN wms_outbound_delivery_base outbound_bill
+        ON outbound_bill.tenant_id = scope.tenant_id
+        AND outbound_bill.org_id = scope.org_id
+        AND outbound_bill.source_bill_type = 19
+        AND outbound_bill.source_bill_id = packing.packing_id
+        AND outbound_bill.delete_flag = 0
+        WHERE scope.after_sales_id IS NOT NULL
+
+        UNION
+
+        SELECT scope.bill_id, scope.return_ibd_id, scope.inbound_product_id,
+        outbound_bill.bill_id AS outbound_bill_id
+        FROM return_scope scope
+        INNER JOIN wms_invoice_base invoice
+        ON invoice.tenant_id = scope.tenant_id
+        AND invoice.org_id = scope.org_id
+        AND invoice.source_order_type = 40
+        AND invoice.source_order_id = scope.after_sales_id
+        INNER JOIN wms_outbound_delivery_base outbound_bill
+        ON outbound_bill.tenant_id = scope.tenant_id
+        AND outbound_bill.org_id = scope.org_id
+        AND outbound_bill.source_bill_type = 18
+        AND outbound_bill.source_bill_id = invoice.invoice_id
+        AND outbound_bill.delete_flag = 0
+        WHERE scope.after_sales_id IS NOT NULL
+        )
+        SELECT DISTINCT scope.bill_id,
+        scope.inbound_product_id,
+        scope.bill_product_sku_id,
+        CONCAT('OBD:', obd.obd_id, ':IBD:', obd.ibd_id) AS returnable_batch_key,
+        9 AS source_outbound_bill_type,
+        outbound_bill.bill_id AS source_outbound_bill_id,
+        obd.obd_id AS source_outbound_line_id,
+        obd.ibd_id AS source_inbound_line_id,
+        inventory.pd_id,
+        inventory.sku_pd_id,
+        obd.operate_count AS outbound_quantity,
+        obd.operate_time AS outbound_at,
+        scope.tenant_id,
+        scope.org_id,
+        scope.sale_type,
+        scope.sale_id
+        FROM return_scope scope
+        INNER JOIN outbound_candidates candidate
+        ON candidate.bill_id = scope.bill_id
+        AND candidate.return_ibd_id = scope.return_ibd_id
+        AND candidate.inbound_product_id = scope.inbound_product_id
+        INNER JOIN wms_outbound_delivery_base outbound_bill
+        ON outbound_bill.bill_id = candidate.outbound_bill_id
+        AND outbound_bill.tenant_id = scope.tenant_id
+        AND outbound_bill.org_id = scope.org_id
+        INNER JOIN wms_inv_relation_order relation_order
+        ON relation_order.order_type = 9
+        AND relation_order.order_id = outbound_bill.bill_id
+        AND relation_order.tenant_id = scope.tenant_id
+        AND relation_order.org_id = scope.org_id
+        INNER JOIN wms_inv_obd_record obd
+        ON obd.relation_id = relation_order.relation_id
+        AND obd.tenant_id = scope.tenant_id
+        AND obd.record_status &lt;&gt; 2
+        AND obd.rush_back_time IS NULL
+        INNER JOIN wms_inv_base inventory
+        ON inventory.inv_id = obd.inv_id
+        AND inventory.tenant_id = obd.tenant_id
+        AND inventory.org_id = relation_order.org_id
+        AND inventory.pd_id = scope.pd_id
+        AND inventory.sku_pd_id = scope.sku_pd_id
+        ORDER BY scope.bill_id, scope.inbound_product_id, outbound_at, source_outbound_line_id
+    </select>
+
+    <select id="selectMaterialReturnSplitEvidence"
+            resultType="com.huake.erp.wms.migration.model.MaterialReturnSplitEvidence">
+        SELECT evidence.bill_id,
+        evidence.inbound_product_id,
+        evidence.source_material_line_id,
+        evidence.source_outbound_bill_type,
+        evidence.source_outbound_bill_id,
+        evidence.source_outbound_line_id,
+        evidence.source_inbound_line_id,
+        evidence.pd_id,
+        evidence.sku_pd_id,
+        evidence.warehouse_id,
+        evidence.position_id,
+        evidence.outbound_quantity,
+        evidence.outbound_at
+        FROM (
+        SELECT entry.entry_id AS bill_id,
+        product.id AS inbound_product_id,
+        production_material.material_id AS source_material_line_id,
+        relation_order.order_type AS source_outbound_bill_type,
+        relation_order.order_id AS source_outbound_bill_id,
+        outbound.obd_id AS source_outbound_line_id,
+        outbound.ibd_id AS source_inbound_line_id,
+        product_spu.pd_id,
+        product_sku.sku_pd_id,
+        inventory.warehouse_id,
+        inventory.position_id,
+        outbound.operate_count AS outbound_quantity,
+        outbound.operate_time AS outbound_at
+        FROM pm_production_return_entry entry
+        INNER JOIN pm_production_return_entry_product product
+        ON product.order_id = entry.entry_id
+        AND product.tenant_id = entry.tenant_id
+        INNER JOIN biz_product_spu_snapshot product_spu
+        ON product_spu.spu_snapshot_id = product.spu_snapshot_id
+        INNER JOIN biz_product_sku_snapshot product_sku
+        ON product_sku.sku_snapshot_id = product.sku_snapshot_id
+        AND product_sku.spu_snapshot_id = product_spu.spu_snapshot_id
+        INNER JOIN biz_production_material production_material
+        ON production_material.material_id = product.source_material_line_id
+        AND production_material.order_id = entry.source_bill_id
+        INNER JOIN pm_production_requisition_material material
+        ON material.requisition_id IS NOT NULL
+        AND material.production_material_id = production_material.material_id
+        INNER JOIN pm_production_requisition requisition
+        ON requisition.requisition_id = material.requisition_id
+        AND requisition.source_order_id = entry.source_bill_id
+        AND requisition.tenant_id = entry.tenant_id
+        AND requisition.org_id = entry.org_id
+        INNER JOIN biz_product_sku_snapshot material_sku
+        ON material_sku.sku_snapshot_id = production_material.sku_snapshot_id
+        AND material_sku.sku_pd_id = product_sku.sku_pd_id
+        INNER JOIN wms_inv_relation_order relation_order
+        ON relation_order.order_type = 109
+        AND relation_order.order_id = requisition.requisition_id
+        AND relation_order.tenant_id = entry.tenant_id
+        AND relation_order.org_id = entry.org_id
+        INNER JOIN wms_inv_obd_record outbound
+        ON outbound.relation_id = relation_order.relation_id
+        AND outbound.tenant_id = entry.tenant_id
+        AND outbound.record_status &lt;&gt; 2
+        AND outbound.rush_back_time IS NULL
+        INNER JOIN wms_inv_base inventory
+        ON inventory.inv_id = outbound.inv_id
+        AND inventory.tenant_id = entry.tenant_id
+        AND inventory.org_id = entry.org_id
+        AND inventory.pd_id = product_spu.pd_id
+        AND inventory.sku_pd_id = product_sku.sku_pd_id
+        WHERE entry.source_bill_type = 7
+        AND entry.entry_id IN
+        <foreach collection="billIds" item="billId" open="(" close=")" separator=",">
+            #{billId}
+        </foreach>
+
+        UNION ALL
+
+        SELECT entry.entry_id AS bill_id,
+        product.id AS inbound_product_id,
+        source_material.material_id AS source_material_line_id,
+        relation_order.order_type AS source_outbound_bill_type,
+        relation_order.order_id AS source_outbound_bill_id,
+        outbound.obd_id AS source_outbound_line_id,
+        outbound.ibd_id AS source_inbound_line_id,
+        product_spu.pd_id,
+        product_sku.sku_pd_id,
+        inventory.warehouse_id,
+        inventory.position_id,
+        outbound.operate_count AS outbound_quantity,
+        outbound.operate_time AS outbound_at
+        FROM pm_production_return_entry entry
+        INNER JOIN pm_production_return_entry_product product
+        ON product.order_id = entry.entry_id
+        AND product.tenant_id = entry.tenant_id
+        INNER JOIN biz_product_spu_snapshot product_spu
+        ON product_spu.spu_snapshot_id = product.spu_snapshot_id
+        INNER JOIN biz_product_sku_snapshot product_sku
+        ON product_sku.sku_snapshot_id = product.sku_snapshot_id
+        AND product_sku.spu_snapshot_id = product_spu.spu_snapshot_id
+        INNER JOIN pm_outsourcing_order_material source_material
+        ON source_material.material_id = product.source_material_line_id
+        AND source_material.order_id = entry.source_bill_id
+        INNER JOIN pm_outsourcing_issue_material material
+        ON material.issue_id IS NOT NULL
+        AND material.outsourcing_material_id = source_material.material_id
+        INNER JOIN pm_outsourcing_issue issue_bill
+        ON issue_bill.issue_id = material.issue_id
+        AND issue_bill.source_order_id = entry.source_bill_id
+        AND issue_bill.tenant_id = entry.tenant_id
+        AND issue_bill.org_id = entry.org_id
+        INNER JOIN biz_product_sku_snapshot material_sku
+        ON material_sku.sku_snapshot_id = source_material.sku_snapshot_id
+        AND material_sku.sku_pd_id = product_sku.sku_pd_id
+        INNER JOIN wms_inv_relation_order relation_order
+        ON relation_order.order_type = 113
+        AND relation_order.order_id = issue_bill.issue_id
+        AND relation_order.tenant_id = entry.tenant_id
+        AND relation_order.org_id = entry.org_id
+        INNER JOIN wms_inv_obd_record outbound
+        ON outbound.relation_id = relation_order.relation_id
+        AND outbound.tenant_id = entry.tenant_id
+        AND outbound.record_status &lt;&gt; 2
+        AND outbound.rush_back_time IS NULL
+        INNER JOIN wms_inv_base inventory
+        ON inventory.inv_id = outbound.inv_id
+        AND inventory.tenant_id = entry.tenant_id
+        AND inventory.org_id = entry.org_id
+        AND inventory.pd_id = product_spu.pd_id
+        AND inventory.sku_pd_id = product_sku.sku_pd_id
+        WHERE entry.source_bill_type = 112
+        AND entry.entry_id IN
+        <foreach collection="billIds" item="billId" open="(" close=")" separator=",">
+            #{billId}
+        </foreach>
+        ) evidence
+        ORDER BY evidence.bill_id, evidence.inbound_product_id, evidence.source_outbound_line_id
+    </select>
+</mapper>
+
+

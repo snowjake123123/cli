@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmContactRecordMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.entity.CrmContactRecord">
+        <id column="record_id" property="recordId"/>
+        <result column="customer_id" property="customerId"/>
+        <result column="record_theme" property="recordTheme"/>
+        <result column="contact_id" property="contactId"/>
+        <result column="contact_name" property="contactName"/>
+        <result column="contact_type" property="contactType"/>
+        <result column="contact_type_name" property="contactTypeName"/>
+        <result column="contact_num" property="contactNum"/>
+        <result column="follow_up_mode_id" property="followUpModeId"/>
+        <result column="follow_up_mode_name" property="followUpModeName"/>
+        <result column="has_attachment" property="hasAttachment"/>
+        <result column="is_into" property="isInto"/>
+        <result column="red_flag" property="redFlag"/>
+        <result column="start_time" property="startTime"/>
+        <result column="end_time" property="endTime"/>
+        <result column="content" property="content"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <resultMap id="RespVo" type="com.huake.erp.crm.vo.resp.CrmContactRecordRespVo" extends="BaseResultMap">
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        record_id
+        , customer_id, record_theme, contact_id, contact_name, contact_type, contact_type_name, contact_num, follow_up_mode_id, follow_up_mode_name, is_into, start_time,
+        end_time, content, delete_flag, create_by, create_name, create_time, update_by, update_time, tenant_id, has_attachment
+    </sql>
+    <select id="getDetailByRecordId" resultMap="RespVo">
+        select
+            record.record_id , record.customer_id, record.record_theme, record.contact_id, record.contact_type, record.contact_type_name, record.contact_num, record.follow_up_mode_id, record.follow_up_mode_name, record.is_into, record.red_flag, record.start_time,
+            record.end_time, record.content, record.delete_flag, record.create_by, record.create_name, record.create_time, record.update_by, record.update_time, record.tenant_id, record.has_attachment
+            , ifnull(contact.contact_name, record.contact_name) as contact_name
+        from
+        crm_contact_record record
+        left join sys_contact contact on record.contact_id = contact.contact_id
+        <where>
+            record.record_id = #{recordId} and record.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getRecordByUserIds" resultType="com.huake.erp.crm.vo.resp.CrmUserContactRecordVo">
+        select
+        us.user_id, record.follow_up_mode_id, base.deal_status, base.customer_id
+        FROM
+        crm_contact_record record, crm_customer_base base, crm_charge_user us
+        <where>
+            record.customer_id = us.customer_id and record.customer_id = base.customer_id
+            <if test="condition.orgId != null">
+                and base.org_id = #{condition.orgId}
+            </if>
+            <if test="userIds != null and userIds.size() > 0">
+                and us.user_id in
+                <foreach collection="userIds" open="(" close=")" item="userId" separator=",">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="condition.dealStatus != null and condition.dealStatus != ''">
+                and base.deal_status = #{condition.dealStatus}
+            </if>
+            <if test="condition.startDate != null">
+                and base.create_time  <![CDATA[ >= ]]> #{condition.startDate}
+            </if>
+            <if test="condition.endDate != null ">
+                and base.create_time  <![CDATA[ <= ]]> #{condition.endDate}
+            </if>
+            and record.delete_flag = 0 and us.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getRecordByContactIds" resultMap="BaseResultMap">
+        select * from crm_contact_record
+        <where>
+            <if test="customerId != null">
+                and customer_id = #{customerId}
+            </if>
+            <if test="contactIds != null and contactIds.size() > 0">
+                and contact_id in
+                <foreach collection="contactIds" item="contactId" open="(" separator="," close=")">
+                    #{contactId}
+                </foreach>
+            </if>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <update id="updateForMigration">
+        UPDATE crm_contact_record record
+        join sys_contact contact on contact.contact_id = #{targetContactId}
+        SET record.customer_id = #{targetCustomerId},
+        record.contact_id = #{targetContactId},
+        record.contact_name = contact.contact_name
+        WHERE record.customer_id = #{sourceCustomerId}
+        <if test="sourceContactId != null">
+            AND record.contact_id = #{sourceContactId}
+        </if>
+        AND record.create_time &gt;= #{startTime}
+        AND record.create_time &lt;= #{endTime}
+        AND record.delete_flag = 0
+    </update>
+
+    <!-- 迁移预计数量统计（非精确值） -->
+    <select id="countForMigration" resultType="int">
+        SELECT COUNT(1)
+        FROM crm_contact_record
+        WHERE customer_id = #{sourceCustomerId}
+        <if test="sourceContactId != null">
+            AND contact_id = #{sourceContactId}
+        </if>
+          AND create_time &gt;= #{startTime}
+          AND create_time &lt;= #{endTime}
+          AND delete_flag = 0
+    </select>
+</mapper>

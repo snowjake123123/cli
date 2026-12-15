@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeOnboardMapper">
+
+
+
+    <!-- 列表查询 -->
+    <select id="getEmployeeOnboardPage" resultType="com.huake.erp.hr.vo.resp.HrEmployeeOnboardPageRespVo">
+        SELECT heob.id,
+            heob.onboard_code,
+            heob.bill_date,
+            heob.create_by,
+            heob.create_name,
+            heob.flow_status,
+            heob.onboard_status,
+            heob.employee_name,
+            heob.dept_name,
+            heob.post_name,
+            heob.onboard_time
+        FROM hr_employee_onboard_base heob
+        <where>
+            delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND heob.org_id = #{reqVo.orgId}
+            </if>
+
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time >= #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date >= #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time &lt;= #{reqVo.endDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date &lt;= #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( heob.onboard_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR heob.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.onboardStatus != null and reqVo.onboardStatus.size() > 0">
+                AND heob.onboard_status IN
+                <foreach collection="reqVo.onboardStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.processStatus != null and reqVo.processStatus.size() > 0">
+                AND heob.flow_status IN
+                <foreach collection="reqVo.processStatus" item="state" open="(" close=")" separator=",">
+                    #{state}
+                </foreach>
+            </if>
+            <if test="reqVo.creators != null and reqVo.creators.size() > 0">
+                AND heob.create_by IN
+                <foreach collection="reqVo.creators" item="creator" open="(" close=")" separator=",">
+                    #{creator}
+                </foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND (heob.dept_id IN
+                <foreach collection="reqVo.deptIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="reqVo.deptIds.contains(-99L)">
+                    OR heob.dept_id is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.postIds != null and reqVo.postIds.size() > 0">
+                AND (heob.post_id IN
+                <foreach collection="reqVo.postIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="reqVo.postIds.contains(-99L)">
+                    OR heob.post_id is null
+                </if>
+                )
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and !reqVo.sorts.isEmpty()">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    ${sort.sortKey} ${sort.sortValue}
+                </foreach>
+                , heob.id desc
+            </when>
+            <otherwise>
+                ORDER BY heob.bill_date desc, heob.id desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getCreatorFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT heob.create_by as id,
+                su.real_name as value
+        FROM hr_employee_onboard_base heob
+        LEFT JOIN sys_user su on heob.create_by = su.user_id
+        <where>
+            heob.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND heob.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time >= #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date >= #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time &lt;= #{reqVo.endDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date &lt;= #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( heob.onboard_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR heob.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN heob.create_by is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN heob.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when su.real_name is null then 9999 else 10000 end,
+        heob.bill_date desc, heob.id desc
+    </select>
+
+    <select id="getDeptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT IFNULL(heob.dept_id, -99) as  id,
+        sd.dept_name as value
+        FROM hr_employee_onboard_base heob
+        LEFT JOIN sys_dept sd on heob.dept_id = sd.dept_id
+        <where>
+            heob.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND heob.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time >= #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date >= #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time &lt;= #{reqVo.endDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date &lt;= #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( heob.onboard_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR heob.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN heob.dept_id is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN heob.dept_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when sd.dept_name is null then 9999 else 10000 end,
+        heob.bill_date desc, heob.id desc
+    </select>
+
+    <select id="getPostFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT IFNULL(heob.post_id, -99) as id,
+        sp.post_name as value
+        FROM hr_employee_onboard_base heob
+        LEFT JOIN sys_post sp on heob.post_id = sp.post_id
+        <where>
+            heob.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND heob.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 动态日期筛选：根据 selectDateType 判断使用哪个字段 -->
+            <if test="reqVo.startDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time >= #{reqVo.startDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date >= #{reqVo.startDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.endDate != null">
+                <choose>
+                    <when test="reqVo.selectDateType == 1">
+                        AND heob.onboard_time &lt;= #{reqVo.endDate}
+                    </when>
+                    <otherwise>
+                        AND heob.bill_date &lt;= #{reqVo.endDate}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND ( heob.onboard_code LIKE concat('%', #{reqVo.keyword}, '%')
+                OR heob.employee_name LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sp.post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                <if test="id.toString() == '-99'">
+                    WHEN heob.post_id is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN heob.post_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when sp.post_name is null then 9999 else 10000 end,
+        heob.bill_date desc, heob.id desc
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_employee_onboard_base heob
+        <where>
+            heob.id = #{reqVo.orderId}
+            and heob.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and heob.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

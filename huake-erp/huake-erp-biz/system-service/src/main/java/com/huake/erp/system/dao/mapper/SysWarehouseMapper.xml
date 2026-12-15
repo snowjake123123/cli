@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysWarehouseMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysWarehouse">
+        <id column="warehouse_id" jdbcType="BIGINT" property="warehouseId"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result column="warehouse_name" jdbcType="VARCHAR" property="warehouseName"/>
+        <result column="warehouse_code" jdbcType="VARCHAR" property="warehouseCode"/>
+        <result column="warehouse_status" jdbcType="INTEGER" property="warehouseStatus"/>
+        <result column="warehouse_type" jdbcType="INTEGER" property="warehouseType"/>
+        <result column="dept_id" jdbcType="BIGINT" property="deptId"/>
+        <result column="warehouse_leader" jdbcType="BIGINT" property="warehouseLeader"/>
+        <result column="is_show" jdbcType="BIT" property="isShow"/>
+        <result column="position_management" jdbcType="INTEGER" property="positionManagement"/>
+        <result column="delete_flag" jdbcType="INTEGER" property="deleteFlag"/>
+        <result column="create_by" jdbcType="BIGINT" property="createBy"/>
+        <result column="create_time" jdbcType="TIMESTAMP" property="createTime"/>
+        <result column="update_by" jdbcType="BIGINT" property="updateBy"/>
+        <result column="update_time" jdbcType="TIMESTAMP" property="updateTime"/>
+    </resultMap>
+
+    <select id="findList" resultType="com.huake.erp.model.system.vo.resp.SysWarehousePageVo">
+        SELECT
+        sw.warehouse_id as warehouseId,
+        sw.warehouse_name as warehouseName,
+        sw.warehouse_code as warehouseCode,
+        sw.warehouse_status as warehouseStatus,
+        sw.warehouse_type as warehouseType,
+        sw.dept_id as deptId,
+        sd.dept_name as deptName,
+        sw.warehouse_leader as warehouseLeader,
+        su.real_name as warehouseLeaderName,
+        sw.position_management as positionManagement,
+        sw.remarks as remarks,
+        sw.create_by as createBy,
+        IFNULL((select u.real_name from sys_user u where u.user_id = sw.create_by),null) as createName,
+        sw.create_time as createTime,
+        sw.update_by as updateBy,
+        IFNULL((select u.real_name from sys_user u where u.user_id = sw.update_by),null) as updateName,
+        sw.update_time as updateTime
+        FROM sys_warehouse sw
+        LEFT JOIN sys_user su ON su.user_id = sw.warehouse_leader
+        LEFT JOIN sys_dept sd ON sd.dept_id = sw.dept_id
+        <where>
+            <if test="warehouse.orgId != null">
+                and sw.org_id = #{warehouse.orgId}
+            </if>
+            <if test="warehouse.positionManagement != null">
+                and sw.position_management = #{warehouse.positionManagement}
+            </if>
+            <if test="warehouse.warehouseStatus != null and warehouse.warehouseStatus != ''">
+                and sw.warehouse_status = #{warehouse.warehouseStatus}
+            </if>
+
+            <if test="warehouse.keyword != null and warehouse.keyword != ''">
+                AND ( sw.warehouse_code LIKE concat('%', #{warehouse.keyword}, '%')
+                OR sw.warehouse_name LIKE concat('%', #{warehouse.keyword}, '%')
+                OR find_in_set(sw.warehouse_leader,(SELECT group_concat(u.user_id) FROM sys_user u WHERE u.real_name
+                LIKE
+                concat('%', #{warehouse.keyword}, '%'))))
+            </if>
+            and sw.is_show = 1
+            and sw.delete_flag = 0
+        </where>
+        order by sw.warehouse_id desc
+    </select>
+
+    <select id="findById" resultType="com.huake.erp.model.system.vo.resp.SysWarehousePageVo">
+        SELECT sw.warehouse_id as warehouseId,
+        sw.warehouse_name as warehouseName,
+        sw.warehouse_code as warehouseCode,
+        sw.warehouse_status as warehouseStatus,
+        sw.warehouse_type as warehouseType,
+        sw.dept_id as deptId,
+        sd.dept_name as deptName,
+        sw.warehouse_leader as warehouseLeader,
+        su.real_name as warehouseLeaderName,
+        sw.position_management as positionManagement,
+        sw.remarks as remarks,
+        sw.create_by as createBy,
+        IFNULL((select u.real_name from sys_user u where u.user_id = sw.create_by), null) as createName,
+        sw.create_time as createTime,
+        sw.update_by as updateBy,
+        IFNULL((select u.real_name from sys_user u where u.user_id = sw.update_by), null) as updateName,
+        sw.update_time as updateTime
+        FROM sys_warehouse sw
+        LEFT JOIN sys_user su ON su.user_id = sw.warehouse_leader
+        LEFT JOIN sys_dept sd ON sd.dept_id = sw.dept_id
+        <where>
+            sw.warehouse_id = #{warehouseId}
+            AND sw.org_id = #{orgId}
+            AND sw.delete_flag = 0
+        </where>
+
+    </select>
+
+    <select id="findByIds" resultType="com.huake.erp.model.system.entity.SysWarehouse">
+        SELECT sw.*
+        FROM sys_warehouse sw
+        <where>
+            AND sw.warehouse_id IN
+            <foreach collection="whsIdList" item="whsId" open="(" close=")" separator=",">
+                #{whsId}
+            </foreach>
+            AND sw.delete_flag = 0
+            AND sw.warehouse_status = 0
+        </where>
+    </select>
+
+    <select id="findByNames" resultType="com.huake.erp.model.system.entity.SysWarehouse">
+        SELECT sw.*
+        FROM sys_warehouse sw
+        <where>
+            and sw.org_id = #{orgId}
+            AND sw.warehouse_name IN
+            <foreach collection="nameList" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+            AND sw.delete_flag = 0
+            AND sw.warehouse_status = 0
+            AND sw.is_show
+        </where>
+    </select>
+
+    <select id="selectListBySysWarehouseSelVo" resultMap="BaseResultMap">
+        select
+        warehouse_id, warehouse_name, position_management, warehouse_status
+        from
+        sys_warehouse
+        <where>
+            <if test="warehouseId != null">
+                and warehouse_id = #{warehouseId}
+            </if>
+            <if test="warehouseStatus != null">
+                and warehouse_status = #{warehouseStatus}
+            </if>
+            <if test="positionManagement != null">
+                and position_management = #{positionManagement}
+            </if>
+            and delete_flag = 0
+            and is_show
+        </where>
+    </select>
+    <select id="selectExistsInitWarehouse" resultType="java.lang.Long">
+        select
+        distinct org_id
+        from
+        sys_warehouse
+        <where>
+            warehouse_type in (4)
+            and delete_flag = 0
+            and is_show
+        </where>
+    </select>
+
+    <update id="enableOrDisable">
+        update sys_warehouse set warehouse_status = #{warehouseStatus}
+        <where>
+            <choose>
+                <when test="idList != null and idList.size > 0">
+                    warehouse_id in
+                    <foreach collection="idList" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 != 1
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
+    <select id="selectIsCheck" resultType="java.lang.Long">
+        select COUNT(0)
+        from wms_inventory_check_base
+        where inventory_type = 1
+          and check_state in (1, 2)
+          and org_id = #{orgId}
+          and warehouse_id = #{warehouseId}
+    </select>
+    <select id="findByCodes" resultType="java.lang.String">
+        select warehouse_code
+        from sys_warehouse
+        <where>
+            org_id = #{orgId}
+        </where>
+    </select>
+</mapper>

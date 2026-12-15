@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeFileDeptPostMapper">
+    <insert id="insertOne">
+        INSERT INTO hr_employee_file_dept_post
+        (id, employee_id, dept_id, post_id, direct_manager_id, sub_manager_id, is_main, org_id, tenant_id)
+        VALUES (#{id}, #{employeeId}, #{deptId}, #{postId}, #{directManagerId}, #{subManagerId}, #{isMain}, #{orgId}, #{tenantId})
+    </insert>
+    <update id="updateOne">
+        UPDATE hr_employee_file_dept_post
+        <set>
+            <if test="employeeId != null">
+                employee_id = #{employeeId},
+            </if>
+            <if test="deptId != null">
+                dept_id = #{deptId},
+            </if>
+            <if test="postId != null">
+                post_id = #{postId},
+            </if>
+            <if test="directManagerId != null">
+                direct_manager_id = #{directManagerId},
+            </if>
+            <if test="subManagerId != null">
+                sub_manager_id = #{subManagerId},
+            </if>
+            <if test="isMain != null">
+                is_main = #{isMain},
+            </if>
+            <if test="orgId != null">
+                org_id = #{orgId},
+            </if>
+            <if test="tenantId != null">
+                tenant_id = #{tenantId},
+            </if>
+        </set>
+        WHERE id = #{id}
+    </update>
+    <update id="updateBatchMain">
+        UPDATE hr_employee_file_dept_post set is_main = 0
+        where employee_id IN
+        <foreach collection="employeeIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+
+    <select id="getDeptPostListByEmployeeId" resultType="com.huake.erp.hr.vo.resp.HrEmployeeFileDeptPostRespVo" >
+        SELECT hefdp.*,
+               sd.dept_name,
+               sp.post_name,
+               hfb.employee_name  as direct_manager_name,
+               hfb2.employee_name as sub_manager_name
+        FROM hr_employee_file_dept_post hefdp
+                 LEFT JOIN sys_dept sd ON sd.dept_id = hefdp.dept_id
+                 LEFT JOIN sys_post sp ON sp.post_id = hefdp.post_id
+                 LEFT JOIN hr_employee_file_base hfb ON hfb.id = hefdp.direct_manager_id
+                 LEFT JOIN hr_employee_file_base hfb2 ON hfb2.id = hefdp.sub_manager_id
+        WHERE employee_id = #{employeeId}
+        ORDER BY hefdp.id;
+    </select>
+
+    <select id="selectDeptPostByMain" resultType="com.huake.erp.hr.entity.HrEmployeeFileDeptPost">
+        SELECT *
+        FROM hr_employee_file_dept_post
+        <where>
+            employee_id = #{employeeId}
+            <if test="isMain != null">
+                AND is_main = #{isMain}
+            </if>
+        </where>
+    </select>
+
+    <!-- 按员工id集合批量查询部门岗位关联行（员工部门回填专用；该表历史数据 tenant_id 不全，忽略租户过滤，入参已限当前组织员工集合） -->
+    <select id="selectByEmployeeIds" resultType="com.huake.erp.hr.entity.HrEmployeeFileDeptPost">
+        SELECT *
+        FROM hr_employee_file_dept_post
+        WHERE employee_id IN
+        <foreach collection="employeeIds" item="employeeId" open="(" close=")" separator=",">
+            #{employeeId}
+        </foreach>
+    </select>
+
+    <!-- 查询以指定员工ID作为直属主管或分属主管的所有员工IDs -->
+    <select id="selectManagedEmployeeIds" resultType="java.lang.Long">
+        SELECT DISTINCT hefdp.employee_id
+        FROM hr_employee_file_dept_post hefdp
+        WHERE (hefdp.direct_manager_id = #{managerEmployeeId}
+            OR hefdp.sub_manager_id = #{managerEmployeeId})
+          AND hefdp.org_id = #{orgId}
+    </select>
+
+    <!-- 查询指定部门IDs下的所有员工IDs -->
+    <select id="selectEmployeeIdsByDeptIds" resultType="java.lang.Long">
+        SELECT DISTINCT hefdp.employee_id
+        FROM hr_employee_file_dept_post hefdp
+        WHERE hefdp.org_id = #{orgId}
+          AND hefdp.dept_id IN
+        <foreach collection="deptIds" item="deptId" open="(" close=")" separator=",">
+            #{deptId}
+        </foreach>
+    </select>
+
+    <!--查以指定员工ID作为分管主管的所有下属的employeeIds-->
+    <select id="getScopeAsChargeLeaderWithSub" resultType="java.lang.Long">
+        with recursive temp AS (SELECT employee_id
+                                FROM hr_employee_file_dept_post
+                                WHERE org_id = #{orgId}
+                                  AND sub_manager_id = #{managerEmployeeId}
+                                UNION ALL
+                                SELECT hefdp.employee_id
+                                FROM hr_employee_file_dept_post hefdp
+                                         JOIN temp c ON hefdp.sub_manager_id = c.employee_id
+                                    AND org_id = #{orgId})
+        SELECT DISTINCT employee_id
+        FROM temp
+    </select>
+
+    <!--查以指定员工ID作为直属主管的所有下属的employeeIds-->
+    <select id="getScopeAsDirectionLeaderWithSub" resultType="java.lang.Long">
+        with recursive temp AS (SELECT employee_id
+                                FROM hr_employee_file_dept_post
+                                WHERE org_id = #{orgId}
+                                  AND direct_manager_id = #{managerEmployeeId}
+                                UNION ALL
+                                SELECT hefdp.employee_id
+                                FROM hr_employee_file_dept_post hefdp
+                                         JOIN temp c ON hefdp.direct_manager_id = c.employee_id
+                                    AND org_id = #{orgId})
+        SELECT DISTINCT employee_id
+        FROM temp
+    </select>
+
+    <!--查以指定员工ID作为直属主管+分管主管All的所有下属的employeeIds-->
+    <select id="getScopeAsLeaderWithSub" resultType="java.lang.Long">
+        with recursive temp AS (SELECT employee_id
+                                FROM hr_employee_file_dept_post
+                                WHERE org_id = #{orgId}
+                                  AND (direct_manager_id = #{managerEmployeeId} OR sub_manager_id = #{managerEmployeeId})
+                                UNION ALL
+                                SELECT hefdp.employee_id
+                                FROM hr_employee_file_dept_post hefdp
+                                         JOIN temp c
+                                              ON (hefdp.direct_manager_id = c.employee_id OR hefdp.sub_manager_id = c.employee_id)
+                                                  AND org_id = #{orgId})
+        SELECT DISTINCT employee_id
+        FROM temp
+    </select>
+
+</mapper>

@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailReceiveDispenseMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailReceiveDispense">
+        <!--@Table mail_receive_dispense-->
+        <result property="dispenseId" column="dispense_id" jdbcType="BIGINT"/>
+        <result property="dispenseType" column="dispense_type" jdbcType="INTEGER"/>
+        <result property="dispenseMode" column="dispense_mode" jdbcType="INTEGER"/>
+        <result property="dispenseAccountId" column="dispense_account_id" jdbcType="BIGINT"/>
+        <result property="dispensePerson" column="dispense_person" jdbcType="VARCHAR"/>
+        <result property="sourceMailId" column="source_mail_id" jdbcType="BIGINT"/>
+        <result property="sourcePersonId" column="source_person_id" jdbcType="BIGINT"/>
+        <result property="sourcePerson" column="source_person" jdbcType="VARCHAR"/>
+        <result property="isSeen" column="is_seen" jdbcType="BOOLEAN"/>
+        <result property="seenTime" column="seen_time" jdbcType="TIMESTAMP"/>
+        <result property="isDeal" column="is_deal" jdbcType="BOOLEAN"/>
+        <result property="isReplay" column="is_replay" jdbcType="BOOLEAN"/>
+        <result property="sendDate" column="send_date" jdbcType="TIMESTAMP"/>
+        <result property="redFlag" column="red_flag" jdbcType="BOOLEAN"/>
+        <result property="receiveAddress" column="receive_address" jdbcType="VARCHAR"/>
+        <result property="fromAddress" column="from_address" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+    </resultMap>
+
+
+    <!--物理删除邮件信息-->
+    <delete id="physicsMailsByDispenseIds">
+        delete from mail_receive_dispense where dispense_id in
+        <foreach collection="dispenseIds" item="mailId" separator="," open="(" close=")">
+            #{mailId}
+        </foreach>
+    </delete>
+
+
+    <sql id="allColumn">
+        select mrd.dispense_id,
+               mrd.dispense_type,
+               mrd.dispense_mode,
+               mrd.dispense_account_id,
+               mrd.dispense_person,
+               mrd.source_mail_id,
+               mrd.source_person_id,
+               mrd.source_person,
+               mrd.remarks,
+               mrd.delete_flag,
+               mrd.create_by,
+               mrd.create_time,
+               mrd.update_by,
+               mrd.update_time,
+               mrd.org_id,
+               mrd.tenant_id,
+               mrd.is_seen,
+               mrd.seen_time,
+               mrd.is_deal,
+               mrd.send_date,
+               mrd.red_flag,
+               mrd.receive_address,
+               mrd.from_address
+        from mail_receive_dispense mrd
+    </sql>
+
+    <!--根据邮件ID获取邮件派发详情-->
+    <select id="getMailByDispenseIds" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            dispense_id in
+            <foreach collection="dispenseIds" item="dispenseId" separator="," open="(" close=")">
+                #{dispenseId}
+            </foreach>
+        </where>
+    </select>
+
+    <!--根据源邮件ID查询分发邮件id-->
+    <select id="getMailsBySourceMailIds" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            source_mail_id in
+            <foreach collection="sourceMailIds" item="sourceMailId" separator="," open="(" close=")">
+                #{sourceMailId}
+            </foreach>
+            <if test="dispenseType != null">
+                and dispense_type = #{dispenseType}
+            </if>
+        </where>
+    </select>
+
+
+    <!--分发记录查询-->
+    <select id="getAuthDispenseRecord" resultType="com.huake.erp.mail.vo.receive.MailDispenseRecordVo">
+        select mrd.dispense_id,
+        mrd.dispense_account_id,
+        mrd.dispense_person,
+        mrd.dispense_type,
+        mrd.delete_flag as dispense_status,
+        mrd.source_mail_id,
+        mri.subject as source_mail_subject,
+        mri.from_address as source_from_address,
+        mrd.source_person_id,
+        mrd.source_person,
+        mrd.create_time as dispense_date,
+        mrd.send_date as sendDate,
+        ma.account_no as source_account,
+        <choose>
+            <!-- 1. 当前登录用户没有分管邮箱的话 只能查看不能操作 -->
+            <when test="condition.myAccountIds == null or condition.myAccountIds.size() == 0">
+                3 as record_type
+            </when>
+            <!-- 2. 有分管邮箱 → 正常判断 1/2 -->
+            <otherwise>
+                CASE
+                    WHEN mrd.dispense_account_id IN
+                        <foreach collection="condition.myAccountIds" item="uid" open="(" separator="," close=")">
+                            #{uid}
+                        </foreach>
+                    THEN 1
+                    when mrd.source_person_id = #{condition.currentUserId} then 2
+                ELSE 3
+                END AS record_type
+            </otherwise>
+        </choose>
+        from mail_receive_dispense mrd
+        left join mail_info mri on mri.mail_id = mrd.source_mail_id
+        left join mail_account ma on ma.account_id = mrd.dispense_account_id
+        left join ${erp_db}.sys_user su on su.user_id = ma.user_id
+        left join ${erp_db}.sys_user su2 on su2.user_id = mrd.source_person_id
+        <where>
+            <if test="condition.startTime != null">
+                AND mrd.create_time <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND mrd.create_time <![CDATA[ <= ]]> #{condition.endTime}
+            </if>
+            <trim prefix="and (" suffix=")" prefixOverrides="or ">
+                <if test="condition.accountIds != null and condition.accountIds.size > 0">
+                    mrd.dispense_account_id in
+                    <foreach collection="condition.accountIds" item="accountId" separator="," open="(" close=")">
+                        #{accountId}
+                    </foreach>
+                </if>
+                <if test="condition.sourcePersonIds != null and condition.sourcePersonIds.size > 0">
+                    or mrd.source_person_id in
+                    <foreach collection="condition.sourcePersonIds" item="sourcePersonId" separator="," open="(" close=")">
+                        #{sourcePersonId}
+                    </foreach>
+                </if>
+            </trim>
+            <if test="condition.sourcePersons != null and condition.sourcePersons.size > 0">
+                and mrd.source_person in
+                <foreach collection="condition.sourcePersons" item="sourcePerson" separator="," open="(" close=")">
+                    #{sourcePerson}
+                </foreach>
+            </if>
+            <if test="condition.dispensePersons != null and condition.dispensePersons.size > 0">
+                and mrd.dispense_person in
+                <foreach collection="condition.dispensePersons" item="dispensePerson" separator="," open="(" close=")">
+                    #{dispensePerson}
+                </foreach>
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (
+                mrd.source_person like concat('%',#{condition.keyword},'%')
+                or mrd.dispense_person like concat('%', #{condition.keyword}, '%')
+                or mri.subject like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+
+        <choose>
+            <when test="condition.sorts != null and condition.sorts.size > 0">
+                order by
+                <foreach collection="condition.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'sendDate'.toString()">
+                        <!-- 排序使用有效时间：收件取源邮件实际接收时间 -->
+                        COALESCE(mri.received_date, mri.send_date) ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'dispenseDate'.toString()">
+                        mrd.create_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by mrd.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <!--查询邮件分发记录-->
+    <select id="getDispenseRecord" resultType="com.huake.erp.mail.vo.receive.MailDispenseAccountVo">
+        select distinct
+        mrd.dispense_account_id,
+        mrd.dispense_person
+        from mail_receive_dispense mrd
+        <where>
+            delete_flag = 0 and source_mail_id = #{sourceMailId}
+            <if test="dispenseType != null">
+                and dispense_type = #{dispenseType}
+            </if>
+        </where>
+    </select>
+
+    <!--查询管辖范围内的邮件分发记录的被分发人-->
+    <select id="getAuthDispensePerson" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct
+        mrd.dispense_person as `value`
+        from mail_receive_dispense mrd
+        left join mail_info mri on mri.mail_id = mrd.source_mail_id
+        left join mail_account ma on ma.account_id = mrd.dispense_account_id
+        left join ${erp_db}.sys_user su on su.user_id = ma.user_id
+        <where>
+            mrd.delete_flag = 0
+            <trim prefix="and (" suffix=")" prefixOverrides="or ">
+                <if test="condition.accountIds != null and condition.accountIds.size > 0">
+                    mrd.dispense_account_id in
+                    <foreach collection="condition.accountIds" item="accountId" separator="," open="(" close=")">
+                        #{accountId}
+                    </foreach>
+                </if>
+                <if test="condition.sourcePersonIds != null and condition.sourcePersonIds.size > 0">
+                    or mrd.source_person_id in
+                    <foreach collection="condition.sourcePersonIds" item="sourcePersonId" separator="," open="(" close=")">
+                        #{sourcePersonId}
+                    </foreach>
+                </if>
+            </trim>
+
+            <if test="condition.startTime != null">
+                AND mrd.create_time <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND mrd.create_time <![CDATA[ <= ]]> #{condition.endTime}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (
+                mrd.source_person like concat('%',#{condition.keyword},'%')
+                or mrd.dispense_person like concat('%', #{condition.keyword}, '%')
+                or mri.subject like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+    </select>
+
+
+    <!--查询管辖范围内的邮件分发记录的分发人-->
+    <select id="getAuthSourcePerson" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct
+        mrd.source_person as `value`
+        from mail_receive_dispense mrd
+        left join mail_info mri on mri.mail_id = mrd.source_mail_id
+        left join ${erp_db}.sys_user su on su.user_id = mrd.source_person_id
+        <where>
+            mrd.delete_flag = 0 and mrd.dispense_account_id in
+            <foreach collection="condition.accountIds" item="accountId" separator="," open="(" close=")">
+                #{accountId}
+            </foreach>
+            <if test="condition.startTime != null">
+                AND mrd.create_time <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND mrd.create_time <![CDATA[ <= ]]> #{condition.endTime}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (
+                mrd.source_person like concat('%',#{condition.keyword},'%')
+                or mrd.dispense_person like concat('%', #{condition.keyword}, '%')
+                or mri.subject like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <!-- 根据分发记录ID查询邮件信息 -->
+    <select id="query4MailsByDispenseIds" resultType="com.huake.erp.mail.entity.MailInfo">
+        select
+            mrd.dispense_id as mailId,
+            mri.subject as subject, mrd.is_deal as isDeal, mrd.dispense_account_id as accountId,
+            mrd.send_date as sendDate,
+            mri.from_address as fromAddress,
+            mri.replay_to as replayTo,
+            1 as dispenseType
+        from mail_receive_dispense mrd
+        left join mail_info mri on mri.mail_id = mrd.source_mail_id
+        where mrd.delete_flag = 0 and mri.delete_flag = 0
+          and mrd.dispense_id in
+        <foreach collection="dispenseIds" item="dispenseId" separator="," open="(" close=")">
+            #{dispenseId}
+        </foreach>
+    </select>
+
+    <select id="selectReferencedMailIds" resultType="java.lang.Long">
+        SELECT DISTINCT mrd.source_mail_id
+        FROM mail_receive_dispense mrd
+                 INNER JOIN mail_info mi ON mrd.source_mail_id = mi.mail_id
+        WHERE mi.account_id = #{accountId}
+          AND mrd.delete_flag = 0
+    </select>
+
+    <delete id="deleteByAccountId">
+        delete
+        from mail_receive_dispense
+        where dispense_account_id = #{accountId}
+    </delete>
+
+</mapper>
+

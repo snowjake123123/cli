@@ -1,0 +1,1026 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizDomesticOrderBaseMapper">
+
+    <resultMap id="baseResult" type="com.huake.erp.business.vo.resp.BizDomesticOrderBasePageVo">
+        <id column="order_id" property="orderId" jdbcType="BIGINT"/>
+        <result column="order_date" property="orderDate" jdbcType="DATE"/>
+        <result column="create_time" property="createTime" jdbcType="DATE"/>
+        <result column="order_code" property="orderCode" jdbcType="VARCHAR"/>
+        <result column="order_status" property="orderStatus" jdbcType="INTEGER"/>
+        <result column="sale_type" property="saleType" jdbcType="INTEGER"/>
+        <result column="flow_status" property="processStatus" jdbcType="INTEGER"/>
+        <result column="customer_id" property="customerId" jdbcType="BIGINT"/>
+        <result column="original_customer_id" property="originalCustomerId" jdbcType="BIGINT"/>
+        <result column="customer_code" property="customerCode" jdbcType="VARCHAR"/>
+        <result column="customer_name" property="customerName" jdbcType="VARCHAR"/>
+        <result column="customer_country_name" property="customerCountryName" jdbcType="VARCHAR"/>
+        <result column="customer_city" property="customerCity" jdbcType="VARCHAR"/>
+        <result column="sale_department" property="saleDepartment" jdbcType="VARCHAR"/>
+        <result column="prepared_name" property="preparedName" jdbcType="VARCHAR"/>
+        <result column="create_name" property="createName" jdbcType="VARCHAR"/>
+        <result column="create_by" property="createBy" jdbcType="BIGINT"/>
+        <result column="prepared_by" property="preparedBy" jdbcType="BIGINT"/>
+        <result column="cooperation_name" property="cooperationName" jdbcType="VARCHAR"/>
+        <result column="cooperation_by" property="cooperationBy" jdbcType="BIGINT"/>
+        <result column="follower_id" property="followerId" jdbcType="BIGINT"/>
+        <result column="total_order_amount" property="totalOrderAmount" jdbcType="DECIMAL"/>
+        <result column="base_currency_total_order_amount" property="baseCurrencyTotalOrderAmount" jdbcType="DECIMAL"/>
+        <result column="currency_type" property="currencyType" jdbcType="VARCHAR"/>
+        <result column="delivery_date" property="deliveryDate" jdbcType="DATE"/>
+        <result column="approval_status" property="approvalStatus" jdbcType="INTEGER"/>
+        <result column="receipt_status" property="receiptStatus" jdbcType="INTEGER"/>
+        <result column="warehousing_status" property="warehousingStatus" jdbcType="INTEGER"/>
+        <result column="shipment_status" property="shipmentStatus" jdbcType="INTEGER"/>
+        <result column="invoiced_status" property="invoicedStatus" jdbcType="INTEGER"/>
+        <result column="remark" property="remark" jdbcType="VARCHAR"/>
+        <result column="is_factory_direct" property="isFactoryDirect" jdbcType="BOOLEAN"/>
+    </resultMap>
+
+
+    <resultMap id="historyPriceMap" type="com.huake.erp.business.vo.resp.BizDomesticOrderHistoryPriceRespVo">
+        <result column="order_code" property="orderCode" jdbcType="VARCHAR"/>
+        <result column="order_date" property="orderDate" jdbcType="DATE"/>
+        <result column="pd_cn_name" property="pdCnName" jdbcType="VARCHAR"/>
+        <result column="count" property="count" jdbcType="INTEGER"/>
+        <result column="unit_price" property="unitPrice" jdbcType="DECIMAL"/>
+        <result column="order_amount" property="orderAmount" jdbcType="DECIMAL"/>
+    </resultMap>
+
+    <resultMap id="ownerPageResult" type="com.huake.erp.business.vo.resp.BizSaleOrderOwnerPageRespVo"
+               extends="baseResult">
+        <result column="currency_name" property="currencyName"/>
+        <result column="customer_id" property="customerId" jdbcType="BIGINT"/>
+        <result column="invoicing_frozen_amount" property="invoicingFrozenAmount"/>
+        <result column="receipt_amount" property="receiptAmount"/>
+        <result column="invoicing_amount" property="invoicingAmount"/>
+    </resultMap>
+
+    <!-- 内销订单分页-漏斗【部门】 -->
+    <select id="listDept" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        <include refid="base_funnel_dept" />
+    </select>
+
+    <select id="saleFunnelDept" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        <include refid="base_funnel_dept" />
+    </select>
+
+    <!-- 根据客户ID、起始时间、单据类型获取本位币总额累加值 -->
+    <select id="sumBaseCurrencyOrderAmount" resultType="java.math.BigDecimal">
+        SELECT SUM(`base_currency_total_order_amount`) FROM `biz_domestic_order_base`
+        <where>
+            `delete_flag` = 0 AND `order_date` BETWEEN #{beginDate} AND #{endDate} AND `order_status` IN
+            <foreach collection="orderStatus" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+            AND `customer_id` IN
+            <foreach collection="customerIds" item="customerId" open="(" close=")" separator=",">
+                #{customerId}
+            </foreach>
+        </where>
+    </select>
+
+    <sql id="base_sql_sel">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ( bdob.order_code like concat('%', #{reqVo.keyword}, '%')
+            OR bdob.customer_name like concat('%', #{reqVo.keyword}, '%')
+            or ccb.customer_short_name like concat('%', #{reqVo.keyword}, '%')
+            or bdob.customer_order_number like concat('%', #{reqVo.keyword}, '%')
+            OR bdob.customer_city like concat('%', #{reqVo.keyword}, '%')
+            OR bdob.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            OR su.real_name like concat('%', #{reqVo.keyword}, '%')
+            OR su1.real_name like concat('%', #{reqVo.keyword}, '%')
+            OR bpss.pd_code like concat('%', #{reqVo.keyword}, '%')
+            OR bpss.pd_cn_name like concat('%', #{reqVo.keyword}, '%')
+            OR bpss.pd_cn_model like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.appKeyword != null and reqVo.appKeyword != ''">
+            and (
+                bdob.order_code like concat('%', #{reqVo.appKeyword}, '%')
+                OR bpss.pd_cn_name like concat('%', #{reqVo.appKeyword}, '%')
+                OR bdob.customer_name like concat('%', #{reqVo.appKeyword}, '%')
+                OR bdob.prepared_name like concat('%', #{reqVo.appKeyword}, '%')
+            )
+        </if>
+        <if test="reqVo.orgId != null">
+            AND bdob.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.searchCriteria != null">
+            <if test="reqVo.searchCriteria.orderDate != null">
+                AND bdob.order_date = #{reqVo.searchCriteria.orderDate}
+            </if>
+            <if test="reqVo.searchCriteria.orderCode != null">
+                AND bdob.order_code like concat('%', #{reqVo.searchCriteria.orderCode}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.customerName != null">
+                AND bdob.customer_name like concat('%', #{reqVo.searchCriteria.customerName}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.customerCity != null">
+                AND bdob.customer_city like concat('%', #{reqVo.searchCriteria.customerCity}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.saleDepartment != null">
+                AND bdob.sale_department like concat('%', #{reqVo.searchCriteria.saleDepartment}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.preparedName != null">
+                AND bdob.prepared_name like concat('%', #{reqVo.searchCriteria.preparedName}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.deptId != null and reqVo.searchCriteria.deptId != ''">
+                and bdob.sale_department_id like concat('%', #{reqVo.searchCriteria.deptId}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.preparedId != null and reqVo.searchCriteria.preparedId != ''">
+                and bdob.prepared_by like concat('%', #{reqVo.searchCriteria.preparedId}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.currencyType != null">
+                AND bdob.currency_type like concat('%', #{reqVo.searchCriteria.currencyType}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.deliveryDate != null">
+                AND bdob.delivery_date = #{reqVo.searchCriteria.deliveryDate}
+            </if>
+            <if test="reqVo.searchCriteria.productCode != null">
+                AND bpss.pd_code like concat('%', #{reqVo.searchCriteria.productCode}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.productCnName != null">
+                AND bpss.pd_cn_name like concat('%', #{reqVo.searchCriteria.productCnName}, '%')
+            </if>
+            <if test="reqVo.searchCriteria.productCnMode != null">
+                AND bpss.pd_cn_model = #{reqVo.searchCriteria.productCnMode}
+            </if>
+        </if>
+        <if test="reqVo.orderTimeStart != null">
+            AND bdob.order_date >= #{reqVo.orderTimeStart}
+        </if>
+        <if test="reqVo.orderTimeEnd != null">
+            AND bdob.order_date <![CDATA[ <= ]]> #{reqVo.orderTimeEnd}
+        </if>
+        <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope}
+        </if>
+        <include refid="permission"/>
+    </sql>
+    <!--分页查询内销订单列表-->
+    <select id="findList" resultMap="baseResult">
+        SELECT bdob.order_id, bdob.order_date, bdob.order_code, bdob.order_status, bdob.sale_type,
+        bdob.flow_status, bdob.customer_id, bdob.original_customer_id, bdob.customer_user_id,
+        bdob.customer_code,bdob.customer_name, bdob.customer_city, bdob.sale_department, bdob.prepared_name,
+        bdob.prepared_by, bdob.submit_date, bdob.submit_date_rate,
+        bdob.total_order_amount, bdob.currency_type, bdob.delivery_date, bdob.remark, bdob.receipt_status,
+        bdob.warehousing_status, bdob.shipment_status, bdob.invoiced_status, bdob.base_currency_total_order_amount,
+        bdob.is_factory_direct,bdob.create_time,su1.real_name AS create_name,
+        su.real_name AS cooperation_name,bdob.create_by,
+        bdob.cooperation_by,
+        bdob.follower_id,
+        pra.todo_user AS todo_user, bdob.version
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        LEFT JOIN (
+        SELECT form_id, GROUP_CONCAT(user_name SEPARATOR ',') AS todo_user
+        FROM pcs_ru_assignee
+        WHERE approve_result = 0
+        GROUP BY form_id
+        ) pra ON pra.form_id = bdob.order_id
+        <where>bdob.delete_flag = 0
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+                AND bdob.order_status in
+                <foreach collection="reqVo.orderStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() != 0">
+                AND bdob.prepared_by in
+                <foreach collection="reqVo.preparedByList" item="prepared" index="index" open="(" close=")"
+                         separator=",">
+                    #{prepared}
+                </foreach>
+            </if>
+            <if test="reqVo.createIds != null and reqVo.createIds.size() != 0">
+                AND bdob.create_by in
+                <foreach collection="reqVo.createIds" item="creator" index="index" open="(" close=")" separator=",">
+                    #{creator}
+                </foreach>
+            </if>
+            <if test="reqVo.followerIds != null and reqVo.followerIds.size() != 0">
+                AND (bdob.follower_id in
+                <foreach collection="reqVo.followerIds" item="followerId" index="index" open="(" close=")"
+                         separator=",">
+                    #{followerId}
+                </foreach>
+                <if test="reqVo.followerIds.contains(-99L)">
+                    OR bdob.follower_id is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.cooperationIds != null and reqVo.cooperationIds.size() != 0">
+                AND bdob.cooperation_by in
+                <foreach collection="reqVo.cooperationIds" item="cooperationId" index="index" open="(" close=")"
+                         separator=",">
+                    #{cooperationId}
+                </foreach>
+            </if>
+            <if test="reqVo.chargeUserIdList != null and reqVo.chargeUserIdList.size() != 0">
+                AND (ccu.user_id in
+                <foreach collection="reqVo.chargeUserIdList" item="chargeUserId" index="index" open="(" close=")"
+                         separator=",">
+                    #{chargeUserId}
+                </foreach>
+                <if test="reqVo.nullChargeUser != null and reqVo.nullChargeUser == true">
+                    or ccu.user_id is null or bdob.customer_id is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() != 0">
+                AND (
+                    bdob.sale_department_id in
+                    <foreach collection="reqVo.deptIds" item="deptId" index="index" open="(" close=")" separator=",">
+                        #{deptId}
+                    </foreach>
+                    <if test="reqVo.deptIds.contains(-99L)">
+                        or bdob.sale_department_id is null
+                    </if>
+                )
+            </if>
+            <if test="reqVo.processStatus != null and reqVo.processStatus.size() != 0">
+                AND bdob.flow_status in
+                <foreach collection="reqVo.processStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.receiptStatuses != null and reqVo.receiptStatuses.size() != 0">
+                AND bdob.receipt_status in
+                <foreach collection="reqVo.receiptStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.warehousingStatuses != null and reqVo.warehousingStatuses.size() != 0">
+                AND bdob.warehousing_status in
+                <foreach collection="reqVo.warehousingStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.shipmentStatuses != null and reqVo.shipmentStatuses.size() != 0">
+                AND bdob.shipment_status in
+                <foreach collection="reqVo.shipmentStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.invoicedStatuses != null and reqVo.invoicedStatuses.size() != 0">
+                AND bdob.invoiced_status in
+                <foreach collection="reqVo.invoicedStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.tab != null and reqVo.tab == 1">
+                AND (bdob.order_status = 1 OR bdob.order_status = 2)
+            </if>
+            <if test="reqVo.tab != null and reqVo.tab == 3">
+                AND (bdob.order_status = 3 OR bdob.order_status = 4)
+            </if>
+            <include refid="base_sql_sel"/>
+        </where>
+        GROUP BY bdob.order_id
+        <if test="reqVo.giftTypes != null and reqVo.giftTypes.size() > 0">
+            HAVING
+            CASE
+                WHEN
+                    -- 存在至少一个“纯赠品”商品（count=0 且 giveaway_count > 0）
+                    MAX((bdop.count = 0 OR bdop.count IS NULL) AND bdop.giveaway_count IS NOT NULL AND bdop.giveaway_count > 0) = 1 AND
+                    -- 不存在任何 count > 0 的商品（即：没有销售商品）
+                    MAX(IFNULL(bdop.count > 0, 0)) = 0 THEN 0
+                WHEN
+                    -- 存在正常销售商品（count > 0 且 giveaway_count 为 NULL 或 0）
+                    (MAX(bdop.count > 0 AND (bdop.giveaway_count IS NULL OR bdop.giveaway_count = 0)) = 1
+                    -- 且存在纯赠品商品（count=0 且 giveaway_count > 0）
+                    AND MAX((bdop.count = 0 OR bdop.count IS NULL) AND bdop.giveaway_count IS NOT NULL AND bdop.giveaway_count > 0)) = 1
+                    -- 存在“买X送Y”混合商品（count > 0 且 giveaway_count > 0）
+                    OR MAX(bdop.count > 0 AND bdop.giveaway_count IS NOT NULL AND bdop.giveaway_count > 0) = 1 THEN 1
+                WHEN
+                    -- 存在正常销售商品（非赠品）
+                    MAX(bdop.count > 0 AND (bdop.giveaway_count IS NULL OR bdop.giveaway_count = 0)) = 1
+                    AND
+                    -- 没有“销售+赠送”混合商品（关键！）
+                    MAX(bdop.count > 0 AND bdop.giveaway_count IS NOT NULL AND bdop.giveaway_count > 0) = 0
+                    AND
+                    -- 没有“纯赠品”商品（count=0 且 giveaway>0）
+                    MAX((bdop.count = 0 OR bdop.count IS NULL) AND bdop.giveaway_count IS NOT NULL AND bdop.giveaway_count > 0) = 0 THEN 2
+            ELSE -1
+            END IN
+            <foreach collection="reqVo.giftTypes" item="type" open="(" separator="," close=")">
+                #{type}
+            </foreach>
+        </if>
+        ORDER BY
+        CASE WHEN bdob.order_status = 8 THEN 0 ELSE 1 END,
+        <if test="reqVo.deliveryDateSortMark == null and reqVo.orderDateSortMark == 1">
+            bdob.order_date,
+        </if>
+        <if test="reqVo.deliveryDateSortMark == null and reqVo.orderDateSortMark == 0">
+            bdob.order_date DESC,
+        </if>
+        <if test="reqVo.orderDateSortMark == null and reqVo.deliveryDateSortMark == 1">
+            bdob.delivery_date,
+        </if>
+        <if test="reqVo.orderDateSortMark == null and reqVo.deliveryDateSortMark == 0">
+            bdob.delivery_date DESC,
+        </if>
+        <if test="reqVo.baseCurrencyTotalOrderAmountMark != null and reqVo.baseCurrencyTotalOrderAmountMark == 1">
+            bdob.base_currency_total_order_amount,
+        </if>
+        <if test="reqVo.baseCurrencyTotalOrderAmountMark != null and reqVo.baseCurrencyTotalOrderAmountMark == 0">
+            bdob.base_currency_total_order_amount DESC,
+        </if>
+
+        <if test="reqVo.createTimeSortMark != null and reqVo.createTimeSortMark == 1">
+            bdob.create_time ,
+        </if>
+        <if test="reqVo.createTimeSortMark != null and reqVo.createTimeSortMark == 0">
+            bdob.create_time DESC ,
+        </if>
+        bdob.order_status ASC,
+        bdob.update_time DESC,
+        bdob.order_id DESC
+    </select>
+
+    <sql id="permission">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+                ccu.user_id in
+                <foreach collection="reqVo.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+                or
+                bdob.prepared_by in
+                <foreach collection="reqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                or
+                (
+                bdob.create_by in
+                <foreach collection="reqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                and bdob.create_by != -1
+                )
+                <if test="reqVo.userId != null">
+                    or bdob.cooperation_by = #{reqVo.userId}
+                </if>
+                or
+                bdob.follower_id in
+                <foreach collection="reqVo.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            )
+        </if>
+    </sql>
+
+    <select id="findAllListNum" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        SELECT bdob.order_id,
+        bdob.base_currency_total_order_amount as order_currency_amount
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        <where>bdob.delete_flag = 0
+            <if test="reqVo.searchCriteria != null">
+                <if test="reqVo.searchCriteria.orderDate != null">
+                    AND bdob.order_date = #{reqVo.searchCriteria.orderDate}
+                </if>
+                <if test="reqVo.searchCriteria.orderCode != null">
+                    AND bdob.order_code like concat('%', #{reqVo.searchCriteria.orderCode}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.customerName != null">
+                    AND bdob.customer_name like concat('%', #{reqVo.searchCriteria.customerName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.customerCity != null">
+                    AND bdob.customer_city like concat('%', #{reqVo.searchCriteria.customerCity}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.saleDepartment != null">
+                    AND bdob.sale_department like concat('%', #{reqVo.searchCriteria.saleDepartment}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.preparedName != null">
+                    AND bdob.prepared_name like concat('%', #{reqVo.searchCriteria.preparedName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.currencyType != null">
+                    AND bdob.currency_type like concat('%', #{reqVo.searchCriteria.currencyType}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.deliveryDate != null">
+                    AND bdob.delivery_date = #{reqVo.searchCriteria.deliveryDate}
+                </if>
+                <if test="reqVo.searchCriteria.productCode != null">
+                    AND bpss.pd_code like concat('%', #{reqVo.searchCriteria.productCode}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.deptId != null and reqVo.searchCriteria.deptId != ''">
+                    and bdob.sale_department_id like concat('%', #{reqVo.searchCriteria.deptId}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.preparedId != null and reqVo.searchCriteria.preparedId != ''">
+                    and bdob.prepared_by like concat('%', #{reqVo.searchCriteria.preparedId}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.productCnName != null">
+                    AND bpss.pd_cn_name like concat('%', #{reqVo.searchCriteria.productCnName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.productCnMode != null">
+                    AND bpss.pd_cn_model = #{reqVo.searchCriteria.productCnMode}
+                </if>
+            </if>
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+                AND bdob.order_status in
+                <foreach collection="reqVo.orderStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() != 0">
+                AND bdob.prepared_by in
+                <foreach collection="reqVo.preparedByList" item="creator" index="index" open="(" close=")" separator=",">
+                    #{creator}
+                </foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() != 0">
+                AND (bdob.sale_department_id in
+                <foreach collection="reqVo.deptIds" item="deptId" index="index" open="(" close=")" separator=",">
+                    #{deptId}
+                </foreach>
+                <if test="reqVo.deptIds.contains(-99L)">
+                    or bdob.sale_department_id is null
+                </if>)
+            </if>
+            <if test="reqVo.processStatus != null and reqVo.processStatus.size() != 0">
+                AND bdob.flow_status in
+                <foreach collection="reqVo.processStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.receiptStatuses != null and reqVo.receiptStatuses.size() != 0">
+                AND bdob.receipt_status in
+                <foreach collection="reqVo.receiptStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.warehousingStatuses != null and reqVo.warehousingStatuses.size() != 0">
+                AND bdob.warehousing_status in
+                <foreach collection="reqVo.warehousingStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.shipmentStatuses != null and reqVo.shipmentStatuses.size() != 0">
+                AND bdob.shipment_status in
+                <foreach collection="reqVo.shipmentStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.invoicedStatuses != null and reqVo.invoicedStatuses.size() != 0">
+                AND bdob.invoiced_status in
+                <foreach collection="reqVo.invoicedStatuses" item="status" index="index" open="(" close=")"
+                         separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <include refid="base_sql_sel"/>
+        </where>
+        GROUP BY order_id;
+    </select>
+
+    <select id="findProductNumsByOrderIds" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        select
+        bdob.order_id,
+        COALESCE(SUM(count), CAST(0 AS DECIMAL(30, 6))) + COALESCE(SUM(giveaway_count), CAST(0 AS DECIMAL(30, 6))) as
+        product_count
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        where bdob.order_id in
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        GROUP BY order_id;
+    </select>
+
+
+    <select id="creators" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT distinct bdob.create_by user_id, su1.real_name real_name
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdob.delete_flag = 0
+            <include refid="base_sql_sel"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su1.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY bdob.create_by
+        ORDER BY bdob.create_by
+    </select>
+    <select id="prepared" resultType="com.huake.erp.user.entity.SysUser">
+        <include refid="base_funnel_prepared" />
+    </select>
+
+    <select id="saleFunnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        <include refid="base_funnel_prepared" />
+    </select>
+
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT distinct IFNULL(bdob.follower_id, -99) user_id,suf.real_name
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        LEFT JOIN sys_user suf ON bdob.follower_id = suf.user_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdob.delete_flag = 0
+            <include refid="base_sql_sel"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND suf.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY bdob.follower_id
+        ORDER BY bdob.follower_id
+    </select>
+    <select id="cooperation" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT distinct bdob.cooperation_by user_id,su.real_name
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdob.delete_flag = 0
+            <include refid="base_sql_sel"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY bdob.cooperation_by
+        ORDER BY bdob.cooperation_by
+    </select>
+    <select id="chargeUser" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT distinct ifnull(ccu.user_id,-99) user_id, ifnull(su3.real_name, '空') real_name
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        LEFT JOIN sys_user su3 ON ccu.user_id = su3.user_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdob.delete_flag = 0
+            <include refid="base_sql_sel"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su3.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY ccu.user_id
+        ORDER BY ccu.user_id
+    </select>
+
+    <select id="getHistoryProductPrice" resultMap="historyPriceMap">
+        SELECT
+        bdob.order_code, bdob.order_date, bpss.pd_cn_name, bdop.count, bdop.unit_price, bdop.order_amount
+        from biz_domestic_order_product bdop
+        LEFT JOIN biz_domestic_order_base bdob ON bdop.order_id = bdob.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdob.delete_flag = 0 AND bpss.pd_id = #{id} and bdob.flow_status in (1,6)
+        </where>
+        ORDER BY bdob.update_time DESC
+    </select>
+
+    <!-- 退款申请单选单 -->
+    <select id="choiceBill" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT order_id AS billId,
+        order_code AS billCode,
+        12 AS billType,
+        customer_id AS commonId,
+        customer_name AS commonName,
+        currency_type AS currencyName,
+        total_order_amount AS amount,
+        receipt_amount AS receiptAmount,
+        prepared_name AS preparedName,
+        prepared_by AS preparedBy
+        FROM biz_domestic_order_base
+        WHERE delete_flag = 0
+        AND receipt_amount &gt; 0
+        AND org_id = #{orgId}
+        <if test="keyword != null and keyword != ''">
+            AND order_code LIKE concat('%', #{keyword}, '%')
+        </if>
+    </select>
+
+    <select id="choiceBillOtherReceipt" resultType="com.huake.erp.fms.vo.resp.FmsOtherReceiptChoiceBillRespVo">
+        SELECT DISTINCT
+            bdob.order_id AS orderId,
+            bdob.order_code AS orderCode,
+            12 AS orderType,
+            bdob.customer_id AS commonId,
+            bdob.customer_name AS commonName,
+            bdob.currency_type_id AS currencyId,
+            bdob.currency_type AS currencyName,
+            bdob.total_order_amount AS amount,
+            bdob.prepared_by AS preparedBy,
+            bdob.prepared_name AS preparedName,
+            bdob.cooperation_by AS cooperationBy,
+            su.real_name AS cooperationName
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON su.user_id = bdob.cooperation_by
+        <where>
+            bdob.order_status IN
+            <foreach collection="reqVO.billStatusList" item="billStatus" index="index" open="(" close=")" separator=",">
+                #{billStatus}
+            </foreach>
+            AND bdob.delete_flag = 0
+            AND bdob.org_id = #{reqVO.orgId}
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (
+                bdob.order_code LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bdob.customer_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bdob.prepared_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR su.real_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                )
+            </if>
+            <!-- 数据范围过滤 -->
+            <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+                and (
+                ccu.user_id in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+                or
+                bdob.prepared_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                or
+                (
+                bdob.create_by in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                and bdob.create_by != -1
+                )
+                <if test="reqVO.currentUserId != null">
+                    or bdob.cooperation_by = #{reqVO.userId}
+                </if>
+                or
+                bdob.follower_id in
+                <foreach collection="reqVO.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                )
+            </if>
+        </where>
+        order by bdob.create_time DESC,bdob.order_id DESC
+    </select>
+
+    <!-- 即将过期订单查询 -->
+    <select id="expirationReminder" resultType="com.huake.erp.business.entity.BizDomesticOrderBase">
+        SELECT order_id,
+               order_code,
+               validity_period,
+               create_by,
+               prepared_by,
+               org_id,
+               tenant_id
+        FROM biz_domestic_order_base
+        WHERE order_status = 1
+          AND delete_flag = 0
+          AND validity_period BETWEEN now() AND date_format(date_add(now(), INTERVAL 3 DAY), '%Y-%m-%d 00:00:00')
+    </select>
+    <!-- 过期订单查询 -->
+    <select id="expirationOrders" resultType="com.huake.erp.business.entity.BizDomesticOrderBase">
+        SELECT order_id,
+               order_code,
+               validity_period,
+               create_by,
+               org_id,
+               tenant_id
+        FROM biz_domestic_order_base
+        WHERE order_status = 1
+          AND flow_status = 4
+          AND delete_flag = 0
+          AND validity_period &lt; date_format(now(), '%Y-%m-%d 00:00:00')
+    </select>
+    <update id="expirationCancel">
+        update biz_domestic_order_base
+        set order_status = 5
+        <where>
+            <choose>
+                <when test="ids != null and ids.size() > 0">
+                    order_id in
+                    <foreach collection="ids" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </when>
+                <otherwise>
+                    false
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+    <update id="updateInvoicingInfos" parameterType="com.huake.erp.business.entity.BizDomesticOrderBase">
+        <foreach collection="list" item="item" index="index" separator=";">
+            <if test="item.invoicingFrozenAmount != null or item.invoicingAmount != null or item.invoicingStatus != null">
+                update biz_domestic_order_base
+                set
+                <if test="item.invoicingFrozenAmount != null">
+                    invoicing_frozen_amount = #{item.invoicingFrozenAmount}
+                </if>
+                <if test="item.invoicingFrozenAmount != null and (item.invoicingAmount != null or item.invoicingStatus != null)">
+                    ,
+                </if>
+                <if test="item.invoicingAmount != null">
+                    invoicing_amount = #{item.invoicingAmount}
+                </if>
+                <if test="item.invoicingAmount != null and item.invoicingStatus != null">
+                    ,
+                </if>
+                <if test="item.invoicingStatus != null">
+                    invoicing_status = #{item.invoicingStatus}
+                </if>
+                where order_id = #{item.orderId}
+            </if>
+        </foreach>
+    </update>
+
+    <update id="updateInvoicedInfos" parameterType="com.huake.erp.business.entity.BizDomesticOrderBase">
+        <foreach collection="list" item="item" index="index" separator=";">
+            <if test="item.invoicedFrozenAmount != null or item.invoicedAmount != null or item.invoicedStatus != null">
+                update biz_domestic_order_base
+                set
+                <if test="item.invoicedFrozenAmount != null">
+                    invoiced_frozen_amount = #{item.invoicedFrozenAmount}
+                </if>
+                <if test="item.invoicedFrozenAmount != null and (item.invoicedAmount != null or item.invoicedStatus != null)">
+                    ,
+                </if>
+                <if test="item.invoicedAmount != null">
+                    invoiced_amount = #{item.invoicedAmount}
+                </if>
+                <if test="item.invoicedAmount != null and item.invoicedStatus != null">
+                    ,
+                </if>
+                <if test="item.invoicedStatus != null">
+                    invoiced_status = #{item.invoicedStatus}
+                </if>
+                where order_id = #{item.orderId}
+            </if>
+        </foreach>
+    </update>
+
+    <update id="updateReceiptInfos" parameterType="com.huake.erp.business.entity.BizDomesticOrderBase">
+        <foreach collection="list" item="item" index="index" separator=";">
+            update biz_domestic_order_base
+            set
+            <if test="item.deliveryDate != null">
+                delivery_date = #{item.deliveryDate},
+            </if>
+            receipt_status = #{item.receiptStatus},
+            receipt_amount = #{item.receiptAmount}
+            where order_id = #{item.orderId}
+        </foreach>
+    </update>
+    <select id="queryProductByCustomer" resultType="java.lang.Long">
+        SELECT distinct bpss.pd_id
+        FROM biz_domestic_order_product pro
+        INNER JOIN biz_domestic_order_base base ON base.order_id = pro.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = pro.spu_snapshot_id
+        <where>
+            base.delete_flag = 0
+            and base.customer_id = #{customerId}
+            <if test="orderId != null">
+                AND base.order_id != #{orderId}
+            </if>
+        </where>
+    </select>
+
+    <update id="clearSubmitDate">
+        update biz_domestic_order_base
+        set submit_date = null, submit_date_rate = null
+        where order_id = #{orderId}
+    </update>
+
+    <select id="selectTotalAmountByCustomerId" resultType="java.math.BigDecimal">
+        SELECT SUM(o.amount)
+        FROM (SELECT IFNUll(SUM(base_currency_total_order_amount), 0) AS amount
+              FROM biz_domestic_order_base
+              WHERE customer_id = #{customerId}
+                AND order_status IN (2, 3)
+                AND flow_status in (1, 6)
+              UNION ALL
+              SELECT IFNUll(SUM(base_currency_order_amount), 0) AS amount
+              FROM biz_export_order_base
+              WHERE customer_id = #{customerId}
+                AND document_status IN (2, 3)
+                AND flow_state in (1, 6)) o
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        <where>
+            <if test="reqVo.orderId != null">
+                AND bdob.order_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND bdob.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+            and bdob.delete_flag = 0
+        </where>
+    </select>
+
+    <!-- 付款申请选单：内销订单直接数据权限条件（WHERE 过滤与脱敏标记列共用） -->
+    <sql id="payment_apply_direct_permission">
+        (
+        bdob.create_by in
+        <foreach collection="reqVO.userIdsPermission" open="(" close=")" separator="," item="userId">
+            #{userId}
+        </foreach>
+        and bdob.create_by != -1
+        )
+        or
+        bdob.prepared_by in
+        <foreach collection="reqVO.userIdsPermission" open="(" close=")" separator="," item="userId">
+            #{userId}
+        </foreach>
+        or
+        EXISTS (
+        SELECT 1 FROM crm_charge_user pccu
+        WHERE pccu.customer_id = bdob.customer_id
+        AND pccu.delete_flag = 0
+        AND pccu.user_id in
+        <foreach collection="reqVO.userIdsPermission" open="(" close=")" separator="," item="userId">
+            #{userId}
+        </foreach>
+        )
+        <if test="reqVO.currentUserId != null">
+            or bdob.cooperation_by = #{reqVO.currentUserId}
+        </if>
+        or
+        bdob.follower_id in
+        <foreach collection="reqVO.userIdsPermission" open="(" close=")" separator="," item="userId">
+            #{userId}
+        </foreach>
+    </sql>
+
+    <select id="choiceBillForPaymentApply" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT
+        bdob.order_id AS billId,
+        bdob.order_code AS billCode,
+        12 AS billType,
+        bdob.order_status AS billStatus,
+        bdob.customer_id AS commonId,
+        bdob.customer_name AS commonName,
+        <!-- 不在直接权限范围（经采购订单链路可见）时为1，Java侧据此脱敏客户名称 -->
+        <if test="reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0">
+            CASE WHEN (
+            <include refid="payment_apply_direct_permission"/>
+            ) THEN 0 ELSE 1 END AS customerNameMasked,
+        </if>
+        bdob.currency_type_id AS currencyId,
+        bdob.currency_type AS currencyName,
+        bdob.total_order_amount AS amount,
+        bdob.prepared_by AS preparedBy,
+        bdob.prepared_name AS preparedName,
+        bdob.cooperation_by AS cooperationBy,
+        su.real_name AS cooperationName,
+        bdob.order_id AS saleOrderId,
+        bdob.order_code AS saleOrderCode,
+        12 AS saleOrderType
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN sys_user su ON su.user_id = bdob.cooperation_by
+        <where>
+            bdob.order_status IN (2, 3, 4, -2)
+            AND bdob.delete_flag = 0
+            AND bdob.org_id = #{reqVO.orgId}
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (
+                bdob.order_code LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bdob.customer_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR bdob.prepared_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                OR su.real_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                )
+            </if>
+            <if test="(reqVO.userIdsPermission != null and reqVO.userIdsPermission.size() > 0)">
+                and (
+                <include refid="payment_apply_direct_permission"/>
+                <!-- 权限范围内采购订单关联的内销订单也可见 -->
+                <if test="reqVO.purchaseSourceSaleOrderIds != null and reqVO.purchaseSourceSaleOrderIds.size() > 0">
+                    or
+                    bdob.order_id in
+                    <foreach collection="reqVO.purchaseSourceSaleOrderIds" open="(" close=")" separator="," item="saleOrderId">
+                        #{saleOrderId}
+                    </foreach>
+                </if>
+                )
+            </if>
+        </where>
+        order by bdob.create_time DESC, bdob.order_id DESC
+    </select>
+    <select id="querySaleFollower" resultType="com.huake.erp.business.vo.resp.BizSaleFollowerRespVo">
+        SELECT
+        bdob.order_id sale_id,
+        bdob.follower_id,
+        su.real_name follower_name
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN sys_user su ON su.user_id = bdob.follower_id
+        <where>
+            bdob.delete_flag = 0
+            <if test="saleIds != null and saleIds.size() > 0">
+                AND bdob.order_id IN
+                <foreach collection="saleIds" open="(" close=")" separator="," item="saleId">
+                    #{saleId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!--制单人漏斗公共方法 (数据权限不同，有的只有制单人，有的则存在制单人、协作人、创建人等权限)-->
+    <sql id="base_funnel_prepared">
+        SELECT distinct bdob.prepared_by user_id,IF(bdob.prepared_by = -1, '空', ifnull(su3.real_name,
+        bdob.prepared_name)) realName
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        LEFT JOIN sys_user su3 ON bdob.prepared_by = su3.user_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        <where>
+            bdob.delete_flag = 0
+            <include refid="base_sql_sel"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su3.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY bdob.prepared_by
+        ORDER BY bdob.prepared_by
+    </sql>
+
+    <sql id="base_funnel_dept">
+        SELECT
+        DISTINCT ifnull(bdob.`sale_department_id`, -99) dept_id, ifnull(sd.`dept_name`,'空') dept_name
+        FROM
+        `biz_domestic_order_base` bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join crm_customer_base ccb on bdob.customer_id = ccb.customer_id and ccb.delete_flag = 0
+        LEFT JOIN crm_charge_user ccu ON bdob.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        LEFT JOIN sys_user su ON bdob.cooperation_by = su.user_id
+        LEFT JOIN sys_user su1 ON bdob.create_by = su1.user_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        left join sys_dept sd on bdob.sale_department_id = sd.dept_id
+        <where>
+            bdob.delete_flag = 0
+            <include refid="base_sql_sel"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY bdob.`sale_department_id`
+    </sql>
+
+
+    <select id="selectExecuteOrdersByOrgForRecalc" resultType="com.huake.erp.business.entity.BizDomesticOrderBase">
+        SELECT order_id, org_id, tenant_id, order_status, shipment_status, receipt_status, invoiced_status
+        FROM biz_domestic_order_base
+        WHERE org_id = #{orgId}
+          AND delete_flag = 0
+          AND order_status = 2
+          AND order_id &gt; #{lastId}
+        ORDER BY order_id
+        LIMIT #{limit}
+    </select>
+    <update id="batchUpdateInvoiceStatus">
+        <if test="idList != null and idList.size() > 0">
+            UPDATE biz_domestic_order_base
+            SET invoiced_status = #{invoicedStatus}
+            WHERE order_id IN
+            <foreach collection="idList" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+    </update>
+</mapper>

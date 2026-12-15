@@ -1,0 +1,452 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysCodeRuleBillMapper">
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.system.entity.SysCodeRuleBill">
+        <id property="billId" column="bill_id" jdbcType="BIGINT"/>
+        <result property="moduleId" column="module_id" jdbcType="BIGINT"/>
+        <result property="sysBillId" column="sys_bill_id" jdbcType="BIGINT"/>
+        <result property="isBuildIn" column="is_build_in" jdbcType="BOOLEAN"/>
+        <result property="billName" column="bill_name" jdbcType="VARCHAR"/>
+        <result property="billKey" column="bill_key" jdbcType="VARCHAR"/>
+        <result property="codePreview" column="code_preview" jdbcType="VARCHAR"/>
+        <result property="codeUniqueKey" column="code_unique_key" jdbcType="VARCHAR"/>
+        <result property="remark" column="remark" jdbcType="VARCHAR"/>
+        <result property="isEnabled" column="is_enabled" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="codeRuleAndSegmentMap" type="com.huake.erp.model.system.entity.SysCodeRuleBill" extends="BaseResultMap">
+        <collection property="segmentList" ofType="com.huake.erp.model.system.entity.SysCodeRuleSegment">
+            <id property="segmentId" column="segment_id" jdbcType="BIGINT"/>
+            <result property="billId" column="segment_bill_id" jdbcType="BIGINT"/>
+            <result property="segmentOrder" column="segment_order" jdbcType="INTEGER"/>
+            <result property="segmentType" column="segment_type" jdbcType="INTEGER"/>
+            <result property="segmentValue" column="segment_value" jdbcType="VARCHAR"/>
+            <result property="segmentLevel" column="segment_level" jdbcType="INTEGER"/>
+            <result property="resetCycle" column="reset_cycle" jdbcType="INTEGER"/>
+            <result property="segmentSeparator" column="segment_separator" jdbcType="VARCHAR"/>
+            <result property="uniqueSegmentKey" column="unique_segment_key" jdbcType="VARCHAR"/>
+            <result property="tenantId" column="segment_tenant_id" jdbcType="BIGINT"/>
+            <result property="orgId" column="segment_org_id" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+    <sql id="bill_segment_sql">
+        SELECT bill.bill_id,
+               bill.module_id,
+               bill.sys_bill_id,
+               bill.bill_name,
+               bill.bill_key,
+               bill.code_preview,
+               bill.code_unique_key,
+               bill.remark,
+               bill.is_build_in,
+               bill.is_enabled,
+               bill.delete_flag,
+               bill.create_by,
+               bill.create_time,
+               bill.update_by,
+               bill.update_time,
+               bill.org_id,
+               bill.tenant_id,
+
+               segment.segment_id,
+               segment.bill_id   as segment_bill_id,
+               segment.segment_order,
+               segment.segment_type,
+               segment.segment_value,
+               segment.segment_level,
+               segment.reset_cycle,
+               segment.segment_separator,
+               segment.unique_segment_key,
+               segment.org_id    as segment_org_id,
+               segment.tenant_id as segment_tenant_id
+        FROM sys_code_rule_bill bill
+                 LEFT JOIN sys_code_rule_segment segment ON bill.bill_id = segment.bill_id
+    </sql>
+
+    <sql id="bill_segment_where">
+        <where>
+            bill.module_id = #{reqVo.moduleId} AND bill.delete_flag = 0 AND bill.org_id = #{reqVo.orgId}
+            <if test="reqVo.isEnabledList != null and reqVo.isEnabledList.size() > 0">
+                <foreach collection="reqVo.isEnabledList" item="isEnabled" separator="," open="AND bill.is_enabled IN (" close=")">
+                    #{isEnabled}
+                </foreach>
+            </if>
+            <if test="reqVo.sysBillIds != null and reqVo.sysBillIds.size() > 0">
+                <foreach collection="reqVo.sysBillIds" item="sysBillId" separator="," open="AND bill.sys_bill_id IN (" close=")">
+                    #{sysBillId}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != '' ">
+                AND (bill.bill_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR bill.code_preview LIKE CONCAT('%', #{reqVo.keyword} ,'%'))
+            </if>
+        </where>
+    </sql>
+
+    <sql id="m_bill_segment_sql">
+        SELECT m_bill.bill_id,
+               m_bill.module_id,
+               m_bill.sys_bill_id,
+               m_bill.bill_name,
+               m_bill.bill_key,
+               m_bill.code_preview,
+               m_bill.code_unique_key,
+               m_bill.remark,
+               m_bill.is_build_in,
+               IF(sbidr.is_enabled is null, 0, sbidr.is_enabled) as is_enabled,
+               m_bill.delete_flag,
+               m_bill.create_by,
+               m_bill.create_time,
+               m_bill.update_by,
+               m_bill.update_time,
+               #{reqVo.orgId}                                    as org_id,
+               #{reqVo.tenantId}                                 as tenant_id,
+               m_segment.segment_id,
+               m_segment.bill_id                                 as segment_bill_id,
+               m_segment.segment_order,
+               m_segment.segment_type,
+               m_segment.segment_value,
+               m_segment.segment_level,
+               m_segment.reset_cycle,
+               m_segment.segment_separator,
+               m_segment.unique_segment_key,
+               #{reqVo.orgId}                                    as segment_org_id,
+               #{reqVo.tenantId}                                 as segment_tenant_id
+        FROM m_code_rule_bill m_bill
+                 LEFT JOIN m_code_rule_segment m_segment ON m_bill.bill_id = m_segment.bill_id
+                 left join sys_build_in_data_relate sbidr on m_bill.bill_id = sbidr.data_id and sbidr.org_id = #{reqVo.orgId} and sbidr.data_type = 4
+    </sql>
+    <sql id="m_bill_segment_where">
+        <where>
+            m_bill.module_id = #{reqVo.moduleId} AND m_bill.delete_flag = 0
+            <if test="reqVo.isEnabledList != null and reqVo.isEnabledList.size() > 0">
+                <choose>
+                    <when test="reqVo.isEnabledList.size() == 2 and reqVo.isEnabledList.contains(0) and reqVo.isEnabledList.contains(1)">
+
+                    </when>
+                    <when test="reqVo.isEnabledList.contains(0)">
+                        AND (sbidr.is_enabled = 0 or sbidr.is_enabled is null)
+                    </when>
+                    <when test="reqVo.isEnabledList.contains(1)">
+                        AND sbidr.is_enabled = 1
+                    </when>
+                    <otherwise>
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.sysBillIds != null and reqVo.sysBillIds.size() > 0">
+                <foreach collection="reqVo.sysBillIds" item="sysBillId" separator="," open="AND m_bill.sys_bill_id IN (" close=")">
+                    #{sysBillId}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != '' ">
+                AND (m_bill.bill_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR m_bill.code_preview LIKE CONCAT('%', #{reqVo.keyword} ,'%'))
+            </if>
+        </where>
+    </sql>
+
+    <!--查询列表-->
+    <select id="codeRuleList" resultMap="codeRuleAndSegmentMap">
+        select * from (
+        <include refid="bill_segment_sql"/>
+        <include refid="bill_segment_where"/>
+        union all
+        <include refid="m_bill_segment_sql"/>
+        <include refid="m_bill_segment_where"/>
+        ) t
+        group by t.bill_id
+        order by t.sys_bill_id, t.bill_id desc
+    </select>
+
+    <!--查询列表主表数据（用于分页）-->
+    <select id="codeRuleListMain" resultType="com.huake.erp.model.system.entity.SysCodeRuleBill">
+        select *,srb.bill_code from (
+        SELECT bill.bill_id,
+        bill.module_id,
+        bill.sys_bill_id,
+        bill.bill_name,
+        bill.bill_key,
+        bill.code_preview,
+        bill.code_unique_key,
+        bill.remark,
+        bill.is_build_in,
+        bill.is_enabled,
+        bill.delete_flag,
+        bill.create_by,
+        bill.create_time,
+        bill.update_by,
+        bill.update_time,
+        bill.org_id,
+        bill.tenant_id
+        FROM sys_code_rule_bill bill
+        <include refid="bill_segment_where"/>
+        union all
+        SELECT m_bill.bill_id,
+        m_bill.module_id,
+        m_bill.sys_bill_id,
+        m_bill.bill_name,
+        m_bill.bill_key,
+        m_bill.code_preview,
+        m_bill.code_unique_key,
+        m_bill.remark,
+        m_bill.is_build_in,
+        IF(sbidr.is_enabled is null, 0, sbidr.is_enabled) as is_enabled,
+        m_bill.delete_flag,
+        m_bill.create_by,
+        m_bill.create_time,
+        m_bill.update_by,
+        m_bill.update_time,
+        #{reqVo.orgId} as org_id,
+        #{reqVo.tenantId} as tenant_id
+        FROM m_code_rule_bill m_bill
+        left join sys_build_in_data_relate sbidr on m_bill.bill_id = sbidr.data_id and sbidr.org_id = #{reqVo.orgId} and
+        sbidr.data_type = 4
+        <include refid="m_bill_segment_where"/>
+        ) t
+        INNER JOIN sys_rule_bill srb ON srb.id = t.sys_bill_id
+        INNER JOIN sys_menu sm ON sm.menu_id = srb.menu_id
+        INNER JOIN (
+        select menu_id from sys_pv_menu spm where spm.pv_id = #{reqVo.pvId}
+        union select menu_id from sys_tenant_menu smt where smt.tenant_id = #{reqVo.tenantId}) m on sm.menu_id =
+        m.menu_id
+        <where>
+            <if test="reqVo.isBuildIn != null">
+                <if test="reqVo.isBuildIn == 1">
+                    AND t.is_build_in = 1
+                </if>
+                <if test="reqVo.isBuildIn == 0">
+                    AND t.is_build_in = 0
+                </if>
+            </if>
+        </where>
+        order by t.sys_bill_id, t.bill_id desc
+    </select>
+
+    <!--根据billId列表查询分段数据-->
+    <select id="selectSegmentsByBillIds" resultType="com.huake.erp.model.system.entity.SysCodeRuleSegment">
+        select * from (
+        SELECT segment.segment_id,
+        segment.bill_id,
+        segment.segment_order,
+        segment.segment_type,
+        segment.segment_value,
+        segment.segment_level,
+        segment.reset_cycle,
+        segment.segment_separator,
+        segment.unique_segment_key,
+        segment.org_id,
+        segment.tenant_id
+        FROM sys_code_rule_segment segment
+        WHERE segment.bill_id IN
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+        union all
+        SELECT m_segment.segment_id,
+        m_segment.bill_id,
+        m_segment.segment_order,
+        m_segment.segment_type,
+        m_segment.segment_value,
+        m_segment.segment_level,
+        m_segment.reset_cycle,
+        m_segment.segment_separator,
+        m_segment.unique_segment_key,
+        #{orgId} as org_id,
+        #{tenantId} as tenant_id
+        FROM m_code_rule_segment m_segment
+        WHERE m_segment.bill_id IN
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+        ) t
+        order by t.bill_id, t.segment_order
+    </select>
+
+    <select id="selectBuildInCodeRuleBill" resultMap="codeRuleAndSegmentMap">
+        <include refid="m_bill_segment_sql"/>
+        <include refid="m_bill_segment_where"/>
+    </select>
+
+    <select id="getDetail" resultMap="codeRuleAndSegmentMap">
+        SELECT bill.*, segment.*
+        FROM sys_code_rule_bill bill
+                 LEFT JOIN sys_code_rule_segment segment ON bill.bill_id = segment.bill_id
+        WHERE bill.bill_id = #{billId}
+          AND bill.org_id = #{orgId}
+    </select>
+
+    <!-- 获取编码最大值 -->
+    <select id="getMaxCode" resultType="java.lang.String" statementType="STATEMENT">
+        SELECT
+        category_code
+        FROM ${tableName}
+        WHERE category_id = (SELECT
+        MAX(t.category_id)
+        FROM ${tableName} t
+        WHERE t.org_id = ${orgId}
+        AND t.delete_flag = 0
+        <if test="objType != null">
+            AND t.obj_type = ${objType}
+        </if>)
+    </select>
+
+    <select id="selectEnableRuleBillWithOrgId" resultMap="codeRuleAndSegmentMap">
+        <include refid="bill_segment_sql"/>
+        where bill.sys_bill_id = #{sysBillId}
+        and bill.is_enabled = 0
+        and bill.org_id = #{orgId}
+        union all
+        <include refid="m_bill_segment_sql"/>
+        where m_bill.sys_bill_id = #{sysBillId}
+        and (sbidr.is_enabled is null or sbidr.is_enabled = 0)
+    </select>
+
+
+    <select id="getBillCodeSetWithBillType" resultType="java.lang.String">
+        SELECT distinct ${codeColumnName}
+        from ${tableName}
+        where org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and ${typeColumnName} = #{billType}
+    </select>
+
+    <select id="getBillCodeSet" resultType="java.lang.String">
+        SELECT distinct ${codeColumnName}
+        from ${tableName}
+        where org_id = #{orgId}
+          and tenant_id = #{tenantId}
+    </select>
+
+
+    <!--校验单据编码是否存在-->
+    <select id="validCodeRepeatWithBillType" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from ${tableName}
+        where ${codeColumnName} = #{billCode}
+          and org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and ${typeColumnName} = #{billType}
+    </select>
+
+    <!--校验单据编码是否存在-->
+    <select id="validCodeRepeat" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from ${tableName}
+        where ${codeColumnName} = #{billCode}
+          and org_id = #{orgId}
+          and tenant_id = #{tenantId}
+    </select>
+
+    <!--批量校验单据编码是否存在-->
+    <select id="batchValidCodeRepeatWithBillType" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from ${tableName}
+        where ${codeColumnName} in
+        <foreach collection="billCodes" item="billCode" separator="," open="(" close=")">
+            #{billCode}
+        </foreach>
+        and org_id = #{orgId} and tenant_id = #{tenantId}
+        and ${typeColumnName} = #{billType}
+    </select>
+
+    <!--批量校验单据编码是否存在-->
+    <select id="batchValidCodeRepeat" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from ${tableName}
+        where ${codeColumnName} in
+        <foreach collection="billCodes" item="billCode" separator="," open="(" close=")">
+            #{billCode}
+        </foreach>
+        and org_id = #{orgId}
+        and tenant_id = #{tenantId}
+    </select>
+
+
+    <select id="getEnableCodeRuleCount" resultType="java.lang.Integer">
+        select count(*) from (
+        <include refid="bill_segment_sql"/>
+        union all
+        <include refid="m_bill_segment_sql"/>) temp
+        where temp.org_id = #{reqVo.orgId}
+        and temp.is_enabled = 0
+        and temp.delete_flag = 0
+        <if test="reqVo.sysBillIds != null and reqVo.sysBillIds.size() > 0">
+            <foreach collection="reqVo.sysBillIds" item="sysBillId" separator="," open=" and temp.sys_bill_id IN (" close=")">
+                #{sysBillId}
+            </foreach>
+        </if>
+        <if test="reqVo.nonBillIds != null and reqVo.nonBillIds.size() > 0">
+            <foreach collection="reqVo.nonBillIds" item="billId" separator="," open=" and temp.bill_id NOT IN (" close=")">
+                #{billId}
+            </foreach>
+        </if>
+    </select>
+
+    <update id="updateEnableCodeRule">
+        update sys_code_rule_bill
+        <choose>
+            <when test="billId != null">
+                set is_enabled = case when bill_id = #{billId} then 0 else 1 end
+            </when>
+            <otherwise>
+                set is_enabled = #{isEnabled}
+            </otherwise>
+        </choose>
+        where org_id = #{orgId}
+        and sys_bill_id = #{sysBillId}
+    </update>
+
+
+    <select id="checkUniqueKey" resultType="java.lang.Integer">
+        select count(*) from (
+        <include refid="bill_segment_sql"/>
+        union all
+        <include refid="m_bill_segment_sql"/>) temp
+        where temp.org_id = #{reqVo.orgId}
+        and temp.delete_flag = 0
+        and temp.code_unique_key = #{reqVo.codeUniqueKey}
+        <if test="reqVo.sysBillIds != null and reqVo.sysBillIds.size() > 0">
+            <foreach collection="reqVo.sysBillIds" item="sysBillId" separator="," open=" and temp.sys_bill_id IN (" close=")">
+                #{sysBillId}
+            </foreach>
+        </if>
+        <if test="reqVo.nonBillIds != null and reqVo.nonBillIds.size() > 0">
+            <foreach collection="reqVo.nonBillIds" item="billId" separator="," open=" and temp.bill_id NOT IN (" close=")">
+                #{billId}
+            </foreach>
+        </if>
+    </select>
+
+
+    <select id="getAllCodeRule" resultMap="codeRuleAndSegmentMap">
+        select * from (
+        <include refid="bill_segment_sql"/>
+        where bill.delete_flag = 0
+        ) t
+    </select>
+
+    <select id="getAllBuildInCodeRule" resultMap="codeRuleAndSegmentMap">
+        select * from (
+        <include refid="m_bill_segment_sql"/>
+        where m_bill.delete_flag = 0
+        ) t
+    </select>
+
+    <update id="setUniqueSegmentKey">
+        <foreach collection="records" item="record" separator=";">
+            update sys_code_rule_segment
+            set unique_segment_key = #{record.uniqueSegmentKey}
+            where segment_id = #{record.segmentId}
+        </foreach>
+    </update>
+
+</mapper>

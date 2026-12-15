@@ -1,0 +1,737 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizInventoryReminderOrderMapper">
+
+    <resultMap id="baseResult" type="com.huake.erp.business.entity.BizInventoryReminderOrder">
+        <id column="notice_id" property="noticeId" jdbcType="BIGINT"/>
+        <result column="order_code" property="orderCode" jdbcType="VARCHAR"/>
+        <result column="order_time" property="orderTime" jdbcType="TIMESTAMP"/>
+        <result column="order_status" property="orderStatus" jdbcType="INTEGER"/>
+        <result column="order_freeze_status" property="orderFreezeStatus" jdbcType="BIT"/>
+        <result column="expect_arrival_time" property="expectArrivalTime" jdbcType="TIMESTAMP"/>
+        <result column="carrier_id" property="carrierId" jdbcType="BIGINT"/>
+        <result column="carrier_name" property="carrierName" jdbcType="VARCHAR"/>
+        <result column="transport_mode" property="transportMode" jdbcType="VARCHAR"/>
+        <result column="logistics_num" property="logisticsNum" jdbcType="VARCHAR"/>
+        <result column="recipient_id" property="recipientId" jdbcType="VARCHAR"/>
+        <result column="recipient_name" property="recipientName" jdbcType="VARCHAR"/>
+        <result column="source_order_id" property="sourceOrderId" jdbcType="BIGINT"/>
+        <result column="source_order_code" property="sourceOrderCode" jdbcType="VARCHAR"/>
+        <result column="purchase_type_name" property="purchaseTypeName" jdbcType="VARCHAR"/>
+        <result column="source_prepared_by" property="sourcePreparedBy" jdbcType="BIGINT"/>
+        <result column="source_prepared_name" property="sourcePreparedName" jdbcType="VARCHAR"/>
+        <result column="supplier_id" property="supplierId" jdbcType="BIGINT"/>
+        <result column="supplier_name" property="supplierName" jdbcType="VARCHAR"/>
+        <result column="remark" property="remark" jdbcType="VARCHAR"/>
+        <result column="delete_flag" property="deleteFlag" jdbcType="INTEGER"/>
+        <result column="create_by" property="createBy" jdbcType="BIGINT"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="update_by" property="updateBy" jdbcType="BIGINT"/>
+        <result column="update_time" property="updateTime" jdbcType="TIMESTAMP"/>
+        <result column="org_id" property="orgId" jdbcType="BIGINT"/>
+        <result column="tenant_id" property="tenantId" jdbcType="BIGINT"/>
+    </resultMap>
+    <sql id="permission_sql">
+        <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+            and (
+            (brno.create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            and brno.create_by != -1
+            )
+            or
+            brno.prepared_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            or
+            bpuc.user_id in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            <if test="reqVo.userId != null">
+                or brno.cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+    </sql>
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.BizInventoryReminderOrderPageRespVo">
+        SELECT
+        brno.notice_id,
+        brno.order_code,
+        brno.order_time,
+        brno.order_status,
+        brno.order_freeze_status,
+        brno.expect_arrival_time,
+        brno.carrier_id,
+        brno.carrier_name,
+        brno.transport_mode,
+        brno.logistics_num,
+        brno.source_order_id,
+        brno.source_order_code,
+        brno.purchase_type_name,
+        brno.purchase_type,
+        brno.source_prepared_by,
+        brno.source_prepared_name,
+        brno.supplier_id,
+        brno.supplier_name,
+        brno.remark,
+        brno.delete_flag,
+        brno.create_by,
+        su.real_name AS create_name,
+        brno.create_time,
+        brno.update_by,
+        brno.update_time,
+        brno.org_id,
+        brno.tenant_id,
+        brno.prepared_by,
+        brno.cooperation_by,
+        brno.prepared_name,
+        su1.real_name AS cooperation_name,
+        brno.follower_id,
+        suf.real_name AS follower_name
+        FROM
+        biz_inventory_reminder_order brno
+        LEFT JOIN biz_inventory_reminder_recipient brnr ON brno.notice_id = brnr.notice_id AND brnr.delete_flag = 0
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        LEFT JOIN sys_user su ON brno.create_by = su.user_id
+        LEFT JOIN sys_user su1 ON brno.cooperation_by = su1.user_id
+        LEFT JOIN sys_user suf ON brno.follower_id = suf.user_id
+        <where>
+            brno.delete_flag = 0
+            <if test="reqVo.tab != null">
+                AND brno.order_status = #{reqVo.tab}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND brno.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.purchaseTypeName != null and reqVo.purchaseTypeName.size() > 0">
+                AND brno.purchase_type_name in
+                <foreach collection="reqVo.purchaseTypeName" item="purchaseTypeName" index="index" open="(" close=")"
+                         separator=",">
+                    #{purchaseTypeName}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                brno.carrier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.order_code LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.source_prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su1.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                or
+                brno.logistics_num LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <if test="reqVo.statusList != null and reqVo.statusList.size() != 0">
+                AND brno.order_status in
+                <foreach collection="reqVo.statusList" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.creatorIds != null and reqVo.creatorIds.size() != 0">
+                AND brno.create_by in
+                <foreach collection="reqVo.creatorIds" item="creatorId" index="index" open="(" close=")" separator=",">
+                    #{creatorId}
+                </foreach>
+            </if>
+            <if test="reqVo.preparedList != null and reqVo.preparedList.size() != 0">
+                AND brno.prepared_by in
+                <foreach collection="reqVo.preparedList" item="prepared" index="index" open="(" close=")" separator=",">
+                    #{prepared}
+                </foreach>
+            </if>
+            <if test="reqVo.cooperationList != null and reqVo.cooperationList.size() != 0">
+                AND brno.cooperation_by in
+                <foreach collection="reqVo.cooperationList" item="cooperation" index="index" open="(" close=")"
+                         separator=",">
+                    #{cooperation}
+                </foreach>
+            </if>
+            <if test="reqVo.followerIds != null and reqVo.followerIds.size() != 0">
+                AND (brno.follower_id in
+                <foreach collection="reqVo.followerIds" item="followerId" index="index" open="(" close=")"
+                         separator=",">
+                    #{followerId}
+                </foreach>
+                <if test="reqVo.followerIds.contains(-99L)">
+                    OR brno.follower_id is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.chargeUserIdList != null and reqVo.chargeUserIdList.size() >0">
+                AND (bpuc.user_id in
+                <foreach collection="reqVo.chargeUserIdList" item="chargeUserId" index="index" open="(" close=")"
+                         separator=",">
+                    #{chargeUserId}
+                </foreach>
+                <if test="reqVo.nullChargeUser != null and reqVo.nullChargeUser == true">
+                    or bpuc.user_id is null
+                </if>
+                )
+            </if>
+            <if test="reqVo.recipientIds!= null and reqVo.recipientIds.size() > 0">
+                <choose>
+                    <!-- 判断列表中是否包含空 null -->
+                    <when test="reqVo.recipientIds.contains(-2L)">
+                        <!-- 包含null时，添加额外的条件查询空值 -->
+                        and (brnr.recipient_id in
+                        <foreach collection="reqVo.recipientIds" item="recipientId" open="(" separator="," close=")">
+                            #{recipientId}
+                        </foreach>
+                        or brnr.recipient_id is null)
+                    </when>
+                    <otherwise>
+                        and brnr.recipient_id in
+                        <foreach collection="reqVo.recipientIds" item="recipientId" open="(" separator="," close=")">
+                            #{recipientId}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="reqVo.carrierIds != null and reqVo.carrierIds.size() > 0">
+                <if test="!(reqVo.carrierIds.contains(0L) and reqVo.carrierIds.contains(1L) and reqVo.carrierIds.contains(2L))">
+                    and (
+
+                    <if test="reqVo.carrierIds.contains(0L)">
+                        ( brno.carrier_id != 0 and brno.carrier_id is not null )
+                        <if test="reqVo.carrierIds.contains(1L) or reqVo.carrierIds.contains(2L)">or</if>
+                    </if>
+
+                    <if test="reqVo.carrierIds.contains(1L)">
+                        brno.carrier_id = 0
+                        <if test="reqVo.carrierIds.contains(2L)">or</if>
+                    </if>
+
+                    <if test="reqVo.carrierIds.contains(2L)">
+                        ( brno.carrier_name is null or brno.carrier_name = '' )
+                    </if>
+                    )
+                </if>
+            </if>
+            <if test="reqVo.createTimeStart != null">
+                AND brno.order_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                AND brno.order_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <include refid="permission_sql"/>
+        </where>
+        GROUP BY brno.notice_id
+        ORDER BY
+        <if test="reqVo.expectArrivalTimeSortMark == null and reqVo.orderDateSortMark == 1">
+            brno.order_time,
+        </if>
+        <if test="reqVo.expectArrivalTimeSortMark == null and reqVo.orderDateSortMark == 0">
+            brno.order_time DESC,
+        </if>
+        <if test="reqVo.orderDateSortMark == null and reqVo.expectArrivalTimeSortMark == 1">
+            brno.expect_arrival_time,
+        </if>
+        <if test="reqVo.orderDateSortMark == null and reqVo.expectArrivalTimeSortMark == 0">
+            brno.expect_arrival_time DESC,
+        </if>
+        <if test="reqVo.createTimeSort == 1">
+            brno.create_time,
+        </if>
+        <if test="reqVo.createTimeSort == 0">
+            brno.create_time DESC,
+        </if>
+        brno.order_status, brno.update_time desc, brno.create_time
+    </select>
+
+    <select id="supplierChargeUser" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT ifnull(bpuc.user_id,-99) userId, ifnull(su2.real_name, '空') as real_name
+        FROM biz_inventory_reminder_order brno
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        LEFT JOIN sys_user su ON brno.create_by = su.user_id
+        LEFT JOIN sys_user su1 ON brno.cooperation_by = su1.user_id
+        LEFT JOIN sys_user su2 ON bpuc.user_id = su2.user_id
+        <where>brno.delete_flag = 0
+            <if test="reqVo.createTimeStart != null">
+                AND brno.order_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                AND brno.order_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                brno.carrier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.order_code LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.source_prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su1.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <if test="reqVo.orgId != null">
+                AND brno.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+        </where>
+        GROUP BY bpuc.user_id
+        ORDER BY bpuc.user_id
+    </select>
+    <select id="selectCreators" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT brno.create_by userId, su.real_name realName
+        FROM biz_inventory_reminder_order brno
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        LEFT JOIN sys_user su ON brno.create_by = su.user_id
+        LEFT JOIN sys_user su1 ON brno.cooperation_by = su1.user_id
+        <where>brno.delete_flag = 0
+            <if test="reqVo.createTimeStart != null">
+                AND brno.order_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                AND brno.order_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                brno.carrier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.order_code LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.source_prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su1.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <if test="reqVo.orgId != null">
+                AND brno.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+        </where>
+        GROUP BY brno.create_by
+        ORDER BY brno.create_by
+    </select>
+    <select id="selectPrepare" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT brno.prepared_by userId, IF(brno.prepared_by = -1, '空', ifnull(su2.real_name,
+        brno.prepared_name))realName
+        FROM biz_inventory_reminder_order brno
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        LEFT JOIN sys_user su ON brno.create_by = su.user_id
+        LEFT JOIN sys_user su1 ON brno.cooperation_by = su1.user_id
+        LEFT JOIN sys_user su2 ON brno.prepared_by = su2.user_id
+        <where>brno.delete_flag = 0
+            <if test="reqVo.createTimeStart != null">
+                AND brno.order_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                AND brno.order_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                brno.carrier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.order_code LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.source_prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su1.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <if test="reqVo.orgId != null">
+                AND brno.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+        </where>
+        GROUP BY brno.prepared_by
+        ORDER BY brno.prepared_by
+    </select>
+    <select id="selectCooperation" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT brno.cooperation_by userId, ifnull(su1.real_name,'空') realName
+        FROM biz_inventory_reminder_order brno
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        LEFT JOIN sys_user su ON brno.create_by = su.user_id
+        LEFT JOIN sys_user su1 ON brno.cooperation_by = su1.user_id
+        <where>brno.delete_flag = 0
+            <if test="reqVo.createTimeStart != null">
+                AND brno.order_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                AND brno.order_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                brno.carrier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.order_code LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.source_prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su1.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <if test="reqVo.orgId != null">
+                AND brno.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+        </where>
+        GROUP BY brno.cooperation_by
+        ORDER BY brno.cooperation_by
+    </select>
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(brno.follower_id, -99) userId, suf.real_name realName
+        FROM biz_inventory_reminder_order brno
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        LEFT JOIN sys_user su ON brno.create_by = su.user_id
+        LEFT JOIN sys_user su1 ON brno.cooperation_by = su1.user_id
+        LEFT JOIN sys_user suf ON brno.follower_id = suf.user_id
+        <where>brno.delete_flag = 0
+            <if test="reqVo.createTimeStart != null">
+                AND brno.order_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                AND brno.order_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                brno.carrier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.order_code LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.source_prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su1.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <if test="reqVo.orgId != null">
+                AND brno.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND suf.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY brno.follower_id
+        ORDER BY brno.follower_id
+    </select>
+
+    <select id="selectRecipients" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT CASE
+        WHEN
+        brnr.recipient_id IS NULL THEN
+        - 2
+        ELSE brnr.recipient_id
+        END AS userId,
+        CASE
+        WHEN brnr.recipient_name IS NULL THEN
+        '空'
+        ELSE brnr.recipient_name
+        END AS realName
+        FROM biz_inventory_reminder_order brno
+        LEFT JOIN biz_inventory_reminder_recipient brnr ON brno.notice_id = brnr.notice_id
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        LEFT JOIN sys_user su ON brno.create_by = su.user_id
+        LEFT JOIN sys_user su1 ON brno.cooperation_by = su1.user_id
+        <where>
+            <if test="reqVo.createTimeStart != null">
+                AND brno.order_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                AND brno.order_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND
+                (
+                brno.carrier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.order_code LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.source_prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.prepared_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                su1.real_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                OR
+                brno.supplier_name LIKE CONCAT('%',#{reqVo.keyword},'%')
+                )
+            </if>
+            <include refid="permission_sql"/>
+        </where>
+        GROUP BY brnr.recipient_id
+        ORDER BY brnr.recipient_id
+    </select>
+
+    <select id="physicalDelete">
+        DELETE FROM biz_receipt_notice_order
+        WHERE source_order_id
+        <foreach collection="purchaseOrderIds" item="id" index="index" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <insert id="batchInsertOrUpdate" parameterType="java.util.List">
+        INSERT INTO biz_inventory_reminder_order (
+        notice_id,
+        order_code,
+        order_time,
+        order_status,
+        order_freeze_status,
+        expect_arrival_time,
+        carrier_id,
+        carrier_name,
+        transport_mode,
+        logistics_num,
+        recipient_id,
+        recipient_name,
+        source_order_id,
+        source_order_code,
+        purchase_type_name,
+        purchase_type,
+        source_prepared_by,
+        source_prepared_name,
+        supplier_id,
+        supplier_name,
+        remark,
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        org_id,
+        tenant_id,
+        prepared_by,
+        prepared_name,
+        cooperation_by,
+        follower_id
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.noticeId},
+            #{item.orderCode},
+            #{item.orderTime},
+            #{item.orderStatus},
+            #{item.orderFreezeStatus},
+            #{item.expectArrivalTime},
+            #{item.carrierId},
+            #{item.carrierName},
+            #{item.transportMode},
+            #{item.logisticsNum},
+            #{item.recipientId},
+            #{item.recipientName},
+            #{item.sourceOrderId},
+            #{item.sourceOrderCode},
+            #{item.purchaseTypeName},
+            #{item.purchaseType},
+            #{item.sourcePreparedBy},
+            #{item.sourcePreparedName},
+            #{item.supplierId},
+            #{item.supplierName},
+            #{item.remark},
+            #{item.deleteFlag},
+            #{item.createBy},
+            #{item.createTime},
+            #{item.updateBy},
+            #{item.updateTime},
+            #{item.orgId},
+            #{item.tenantId},
+            #{item.preparedBy},
+            #{item.preparedName},
+            #{item.cooperationBy},
+            #{item.followerId}
+            )
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+        order_code = VALUES(order_code),
+        order_time = VALUES(order_time),
+        order_status = VALUES(order_status),
+        order_freeze_status = VALUES(order_freeze_status),
+        expect_arrival_time = VALUES(expect_arrival_time),
+        carrier_id = VALUES(carrier_id),
+        carrier_name = VALUES(carrier_name),
+        transport_mode = VALUES(transport_mode),
+        logistics_num = VALUES(logistics_num),
+        recipient_id = VALUES(recipient_id),
+        recipient_name = VALUES(recipient_name),
+        source_order_id = VALUES(source_order_id),
+        source_order_code = VALUES(source_order_code),
+        purchase_type_name = VALUES(purchase_type_name),
+        source_prepared_by = VALUES(source_prepared_by),
+        source_prepared_name = VALUES(source_prepared_name),
+        supplier_id = VALUES(supplier_id),
+        supplier_name = VALUES(supplier_name),
+        remark = VALUES(remark),
+        delete_flag = VALUES(delete_flag),
+        update_by = VALUES(update_by),
+        update_time = VALUES(update_time),
+        org_id = VALUES(org_id),
+        tenant_id = VALUES(tenant_id),
+        prepared_by = VALUES(prepared_by),
+        prepared_name = VALUES(prepared_name),
+        cooperation_by = VALUES(cooperation_by)
+    </insert>
+
+    <select id="receiptNoticeProductList" resultType="com.huake.erp.business.entity.BizInventoryReminderProduct">
+        SELECT rnp.receipt_product_id,
+        rnp.notice_id,
+        rnp.pd_id,
+        rnp.pd_code,
+        rnp.sku_pd_id,
+        rnp.sku_pd_code,
+        rnp.replenish_specs,
+        rnp.pd_cn_name,
+        rnp.pd_en_name,
+        rnp.pd_cn_model,
+        rnp.pd_en_model,
+        rnp.specs_cn_name,
+        rnp.specs_en_name,
+        rnp.purchase_num,
+        rnp.meter_unit_name,
+        rnp.expect_num,
+        rnp.tenant_id,
+        rnp.sale_id,
+        rnp.sale_code,
+        rnp.sale_type,
+        rnp.sale_create_name
+        FROM biz_receipt_notice_product rnp
+        WHERE notice_id
+        <foreach collection="noticeIds" item="id" index="index" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="receiptNoticeOrderList" resultType="com.huake.erp.business.entity.BizInventoryReminderOrder">
+        SELECT brno.notice_id,
+               brno.order_code,
+               brno.order_time,
+               brno.order_status,
+               brno.order_freeze_status,
+               brno.expect_arrival_time,
+               brno.carrier_id,
+               brno.carrier_name,
+               brno.transport_mode,
+               brno.logistics_num,
+               brno.recipient_id,
+               brno.recipient_name,
+               brno.source_order_id,
+               brno.source_order_code,
+               brno.purchase_type_name,
+               brno.source_prepared_by,
+               brno.source_prepared_name,
+               brno.supplier_id,
+               brno.supplier_name,
+               brno.remark,
+               brno.delete_flag,
+               brno.create_by,
+               brno.create_time,
+               brno.update_by,
+               brno.update_time,
+               brno.org_id,
+               brno.tenant_id
+        FROM biz_receipt_notice_order brno
+                 LEFT JOIN biz_inventory_reminder_order biro ON biro.notice_id = brno.notice_id
+        WHERE brno.is_factory_direct = FALSE
+          AND biro.notice_id IS null
+    </select>
+
+    <select id="purchaseOrderProductsList" resultType="com.huake.erp.business.entity.BizPurchaseOrderProduct">
+        SELECT
+        id,
+        purchase_id,
+        pd_id,
+        pd_code,
+        sku_pd_id,
+        sku_pd_code,
+        pd_cn_name,
+        pd_en_name,
+        pd_cn_model,
+        pd_en_model,
+        specs_cn_name,
+        specs_en_name,
+        brand_id,
+        brand_name_cn,
+        brand_name_en,
+        replenish_specs,
+        sale_num,
+        purchase_num,
+        giveaway_num,
+        meter_unit_name,
+        unit_price,
+        order_price,
+        value_added_tax,
+        base_currency_tax_amount,
+        base_currency_product_amount,
+        factory_id,
+        delivery_cycle,
+        crm_delivery_date,
+        actual_in_storage,
+        tenant_id
+        FROM
+        biz_purchase_order_product where purchase_id in
+        <foreach collection="sourceOrderIds" item="id" index="index" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from biz_inventory_reminder_order brno
+        LEFT JOIN bp_charge_user bpuc ON brno.supplier_id = bpuc.obj_id AND bpuc.obj_type=0
+        <where>
+            <if test="reqVo.orderId != null">
+                AND brno.notice_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND brno.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            and brno.delete_flag = 0
+        </where>
+    </select>
+
+    <!-- 更新wms_order_trace表中order_type从6变更为10 -->
+    <update id="synOrderTrace">
+        UPDATE wms_order_trace wot SET wot.order_type = 10 WHERE wot.order_type = 6 and wot.order_id in
+        <foreach collection="noticeIds" item="id" index="index" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </update>
+</mapper>

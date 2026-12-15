@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsReconciliationStatisticsMapper">
+    <select id="queryObdSaleIds" resultType="java.lang.Long">
+        SELECT
+        wodp.sale_order_id AS sale_id
+        FROM
+        wms_outbound_delivery_base odb
+        INNER JOIN wms_outbound_delivery_product wodp ON odb.bill_id = wodp.bill_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        LEFT JOIN biz_production_order_base eb ON wodp.sale_order_id = eb.sale_id AND eb.flow_status IN (1,6)
+        LEFT JOIN biz_purchase_order_base bpob ON wodp.sale_order_id = bpob.sale_order_id AND bpob.flow_state IN (1,6)
+        <where>
+            odb.org_id = #{reqVo.orgId}
+            AND odb.bill_status = 3
+            AND wodp.sale_order_type IN (12,13)
+            <if test="reqVo.startTime != null">
+                AND odb.actual_shipping_date &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND odb.actual_shipping_date &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword !=''">
+                AND (
+                eb.order_code like concat('%',#{reqVo.keyword},'%')
+                or bpob.order_code like concat('%',#{reqVo.keyword},'%')
+                or odb.bill_code like concat('%',#{reqVo.keyword},'%')
+                or wodp.sale_order_code like concat('%',#{reqVo.keyword},'%')
+                or bpss.pd_code like concat('%',#{reqVo.keyword},'%')
+                )
+            </if>
+        </where>
+        GROUP BY wodp.sale_order_id
+        ORDER BY odb.actual_shipping_date DESC
+    </select>
+
+    <resultMap id="saleInfos" type="com.huake.erp.fms.vo.resp.FmsOutboundReconciliationStatisticsPageVo">
+        <id column="sale_id" property="saleId"/>
+        <result column="sale_code" property="saleCode"/>
+        <result column="sale_type" property="saleType"/>
+        <result column="sale_type_str" property="saleTypeStr"/>
+        <result column="sale_foreign_amount" property="saleForeignAmount"/>
+        <result column="sale_rmb_amount" property="saleRmbAmount"/>
+        <result column="sale_manager" property="saleManager"/>
+        <result column="currency_name" property="currencyName"/>
+        <collection property="pdInfos"
+                    ofType="com.huake.erp.fms.vo.resp.FmsOutboundReconciliationStatisticsPageVo$FmsSalePdListVo"
+                    resultMap="pdInfoList"
+                    column="sale_id,pd_id">
+        </collection>
+    </resultMap>
+    <resultMap id="pdInfoList"
+
+               type="com.huake.erp.fms.vo.resp.FmsOutboundReconciliationStatisticsPageVo$FmsSalePdListVo">
+        <id column="group_sale_pd" property="groupSalePd"/>
+        <result column="sale_id" property="saleId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="sku_pd_id" property="skuPdId"/>
+        <result column="pd_code" property="pdCode"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="pd_count" property="pdCount"/>
+        <result column="pd_unit_price" property="pdUnitPrice"/>
+        <collection property="supplyInfos"
+                    ofType="com.huake.erp.fms.vo.resp.FmsOutboundReconciliationStatisticsPageVo$FmsSupplyInfoVo"
+                    resultMap="supplyInfos"
+                    column="sale_id,pd_id">
+        </collection>
+        <collection property="outboundInfos"
+                    ofType="com.huake.erp.fms.vo.resp.FmsOutboundReconciliationStatisticsPageVo$FmsOutboundOrderInfoVo"
+                    resultMap="outboundInfos"
+                    column="sale_id,pd_id">
+        </collection>
+    </resultMap>
+    <resultMap id="supplyInfos"
+               type="com.huake.erp.fms.vo.resp.FmsOutboundReconciliationStatisticsPageVo$FmsSupplyInfoVo">
+        <id column="supply_id" property="supplyId"/>
+        <result column="sale_id" property="saleId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="supply_code" property="supplyCode"/>
+        <result column="supply_type" property="supplyType"/>
+        <result column="supply_type_str" property="supplyTypeStr"/>
+        <result column="supply_count" property="supplyCount"/>
+        <result column="supply_unit_price" property="supplyUnitPrice"/>
+        <result column="supply_amount" property="supplyAmount"/>
+    </resultMap>
+    <resultMap id="outboundInfos"
+               type="com.huake.erp.fms.vo.resp.FmsOutboundReconciliationStatisticsPageVo$FmsOutboundOrderInfoVo">
+        <id column="outbound_id" property="outboundId"/>
+        <result column="sale_id" property="saleId"/>
+        <result column="pd_id" property="pdId"/>
+        <result column="outbound_code" property="outboundCode"/>
+        <result column="outbound_count" property="outboundCount"/>
+        <result column="outbound_unit_price" property="outboundUnitPrice"/>
+        <result column="outbound_amount" property="outboundCost"/>
+        <result column="shipping_date" property="shippingDate"/>
+    </resultMap>
+    <select id="querySaleInfos"
+            resultMap="saleInfos">
+        select
+        a.sale_id,
+        a.sale_code,
+        a.sale_type,
+        a.sale_type_str,
+        sale_foreign_amount,
+        sale_rmb_amount,
+        currency_name,
+        sale_manager,
+        pd_id,
+        pd_code,
+        pd_cn_name,
+        pd_count,
+        IFNULL((sale_rmb_pd_amount / NULLIF((pd_count), 0)), 0) as pd_unit_price
+        from
+        (
+        select
+        beob.id sale_id,
+        beob.code sale_code,
+        13 sale_type,
+        '出口订单' sale_type_str,
+        beob.total_order_amount sale_foreign_amount,
+        beob.base_currency_order_amount sale_rmb_amount,
+        beop.base_currency_order_amount sale_rmb_pd_amount,
+        beob.currency_name,
+        beob.create_name sale_manager,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        IFNULL(beop.giveaway_count,0)+ifnull(beop.quantity,0) as pd_count
+        from biz_export_order_base beob
+        left join biz_export_order_product beop on beop.export_od_id = beob.id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        union all
+        select
+        bdob.order_id sale_id,
+        bdob.order_code sale_code,
+        12 sale_type,
+        '内销订单' sale_type_str,
+        bdob.total_order_amount sale_foreign_amount,
+        bdob.base_currency_total_order_amount sale_rmb_amount,
+        bdop.base_currency_product_amount sale_rmb_pd_amount,
+        bdob.currency_type currency_name,
+        bdob.prepared_name sale_manager,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        IFNULL(bdop.count,0)+IFNULL(bdop.giveaway_count,0) as pd_count
+        from biz_domestic_order_base bdob
+        left join biz_domestic_order_product bdop on bdop.order_id = bdob.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        )
+        as a
+        where a.sale_id in
+        <foreach collection="saleIds" item="saleId" separator="," open="(" close=")">
+            #{saleId}
+        </foreach>
+        group by a.sale_id,a.pd_id
+        order by CASE
+        <foreach collection="saleIds" item="saleId" index="index">
+            WHEN a.sale_id = #{saleId} THEN #{index}
+        </foreach>
+        END
+    </select>
+
+
+    <select id="querySupplyInfoBySaleIds" resultMap="pdInfoList">
+        select
+        CONCAT(a.sale_id,a.pd_id) group_sale_pd,
+        a.sale_id,
+        a.pd_id,
+        a.sku_pd_id,
+        a.supply_id,
+        a.supply_code,
+        a.supply_type,
+        a.supply_type_str,
+        a.supply_count,
+        a.supply_amount,
+        IFNULL(a.supply_amount/NULLIF(a.supply_count,0),0) supply_unit_price
+        from
+        (
+        SELECT
+        bpob.sale_order_id sale_id,
+        bpss.pd_id,
+        bpsk.sku_pd_id,
+        bpob.order_id supply_id,
+        bpob.order_code supply_code,
+        3 supply_type,
+        '采购' supply_type_str,
+        ifnull(bpop.purchase_num,0) supply_count,
+        bpop.base_currency_product_amount supply_amount
+        FROM
+        biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_product bpop ON bpob.order_id = bpop.purchase_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id
+        WHERE
+        bpob.org_id = #{orgId}
+        and bpob.flow_state IN ( 1, 6 )
+        and bpob.order_status != 5
+        AND bpob.is_sub_bill IS FALSE
+        AND (
+        bpob.sale_order_id IN
+        <foreach collection="saleIds" item="saleId" separator="," open="(" close=")">
+            #{saleId}
+        </foreach>
+        OR EXISTS (
+        SELECT
+        1
+        FROM
+        biz_purchase_order_base bpob2
+        WHERE
+        bpob2.source_order_id IN
+        <foreach collection="saleIds" item="saleId" separator="," open="(" close=")">
+            #{saleId}
+        </foreach>
+        AND bpob2.master_order_id = bpob.order_id
+        and bpob2.order_status != 5
+        )
+        )
+        union all
+        select
+        bpob.sale_id sale_id,
+        bpss.pd_id,
+        bpsk.sku_pd_id,
+        bpob.id supply_id,
+        bpob.order_code supply_code,
+        7 supply_type,
+        '生产' supply_type_str,
+        bpop.production_num supply_count,
+        ifnull(bpop.base_currency_product_amount,0) supply_amount
+        from
+        biz_production_order_base bpob
+        left join biz_production_order_product bpop on bpob.id = bpop.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id
+        where
+        bpob.org_id = #{orgId}
+        and bpob.flow_status in (1,6)
+        and bpob.order_status != 5
+        and bpob.sale_id in
+        <foreach collection="saleIds" item="saleId" separator="," open="(" close=")">
+            #{saleId}
+        </foreach>
+        union all
+        select
+        poo.sale_id sale_id,
+        bpss.pd_id,
+        bpsk.sku_pd_id,
+        poo.order_id supply_id,
+        poo.bill_code supply_code,
+        112 supply_type,
+        '委外' supply_type_str,
+        ifnull(poop.sale_num,0) supply_count,
+        ifnull(poop.warehouse_cost,0) supply_amount
+        from pm_outsourcing_order poo
+        left join pm_outsourcing_order_product poop on poo.order_id = poop.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = poop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = poop.sku_snapshot_id
+        where poo.org_id = #{orgId}
+        and poo.flow_status in (1,6)
+        and poo.bill_status != 5
+        and poo.sale_id in
+        <foreach collection="saleIds" item="saleId" separator="," open="(" close=")">
+            #{saleId}
+        </foreach>) as a
+    </select>
+    <select id="queryOutboundInfoBySaleIds"
+            resultMap="pdInfoList">
+        select *
+        from (select
+        CONCAT(wodp.sale_order_id,bpss.pd_id) group_sale_pd,
+        wodp.sale_order_id sale_id,
+        bpss.pd_id,
+        wodb.bill_id outbound_id,
+        wodb.bill_code outbound_code,
+        wodp.send_num outbound_count,
+        -- 所有标品 SKU 按普通出库数量加权的保存单价（赠品出库数量取新列 giveaway_quantity，
+        -- 与 BizSaleOrderMapper 出库明细同口径；旧列 giveaway_outbound_count 已随赠品出库改造下线）
+        round(sum(ifnull(wodps.outbound_unit_price,0) *
+        (ifnull(wodps.send_num,0)-ifnull(wodps.giveaway_quantity,0))) /
+        NULLIF(sum(ifnull(wodps.send_num,0)-ifnull(wodps.giveaway_quantity,0)),0),7)
+        outbound_unit_price,
+        -- 所有标品sku出库金额+赠品金额
+        sum(ifnull(wodps.outbound_cost,0)+ifnull(wodps.giveaway_outbound_cost,0)) outbound_amount,
+        wodb.actual_shipping_date shipping_date
+        from
+        wms_outbound_delivery_base wodb
+        left join wms_outbound_delivery_product wodp on wodb.bill_id = wodp.bill_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        left join wms_outbound_delivery_product_sku wodps on wodps.outbound_delivery_product_id =
+        wodp.outbound_delivery_product_id
+        where wodb.bill_status =3
+        and wodp.sale_order_id in
+        <foreach collection="saleIds" item="saleId" separator="," open="(" close=")">
+            #{saleId}
+        </foreach>
+        group by wodp.sale_order_id,wodb.bill_id,bpss.pd_id) a
+        order by a.shipping_date desc
+    </select>
+</mapper>

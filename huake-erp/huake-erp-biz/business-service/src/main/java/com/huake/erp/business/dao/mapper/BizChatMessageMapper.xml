@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizChatMessageMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.BizChatMessage">
+        <!--@Table biz_chat_message-->
+        <result property="messageId" column="message_id" jdbcType="INTEGER"/>
+        <result property="userId" column="user_id" jdbcType="INTEGER"/>
+        <result property="groupId" column="group_id" jdbcType="INTEGER"/>
+        <result property="content" column="content" jdbcType="VARCHAR"/>
+        <result property="relatedId" column="related_id" jdbcType="BIGINT"/>
+        <result property="messageType" column="message_type" jdbcType="INTEGER"/>
+        <result property="directMember" column="direct_member" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="messageStatus" column="message_status" jdbcType="INTEGER"/>
+        <result property="recalledAt" column="recalled_at" jdbcType="TIMESTAMP"/>
+        <result property="recalledBy" column="recalled_by" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!--voMap-->
+    <resultMap id="BaseResultVoMap" type="com.huake.erp.business.vo.resp.BizChatMessageVo">
+        <!--@Table biz_chat_message-->
+        <result property="messageId" column="message_id" jdbcType="INTEGER"/>
+        <result property="quotedUserId" column="quoted_user_id" jdbcType="BIGINT"/>
+        <result property="quotedMessageId" column="quoted_message_id" jdbcType="BIGINT"/>
+        <result property="userId" column="user_id" jdbcType="INTEGER"/>
+        <result property="userName" column="user_name" jdbcType="VARCHAR"/>
+        <result property="userAvatar" column="user_avatar" jdbcType="VARCHAR"/>
+        <result property="groupId" column="group_id" jdbcType="INTEGER"/>
+        <result property="content" column="content" jdbcType="VARCHAR"/>
+        <result property="relatedId" column="related_id" jdbcType="BIGINT"/>
+        <result property="messageType" column="message_type" jdbcType="INTEGER"/>
+        <result property="directMember" column="direct_member" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="messageStatus" column="message_status" jdbcType="INTEGER"/>
+        <result property="recalledAt" column="recalled_at" jdbcType="TIMESTAMP"/>
+        <result property="recalledBy" column="recalled_by" jdbcType="BIGINT"/>
+        <result property="quotedContent" column="quoted_content" jdbcType="VARCHAR"/>
+        <result property="quotedOriginUserId" column="quoted_origin_user_id" jdbcType="BIGINT"/>
+        <result property="quotedCreateTime" column="quoted_create_time" jdbcType="TIMESTAMP"/>
+        <result property="quotedMessageType" column="quoted_message_type" jdbcType="INTEGER"/>
+        <result property="quotedRelatedId" column="quoted_related_id" jdbcType="BIGINT"/>
+        <result property="quotedMessageStatus" column="quoted_message_status" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <!--查询列表-->
+    <select id="getList" resultMap="BaseResultVoMap">
+        SELECT bcm.message_id,
+               bcm.quoted_user_id,
+               bcm.quoted_message_id,
+               bcm.user_id,
+               bcm.group_id,
+               bcm.related_id,
+               bcg.bill_id,
+               bcg.bill_type,
+               bcm.content,
+               bcm.related_id,
+               bcm.message_type,
+               bcm.direct_member,
+               bcm.create_time,
+               bcm.delete_flag,
+               bcm.tenant_id,
+               bcm.org_id,
+               bcm.message_status,
+               bcm.recalled_at,
+               bcm.recalled_by,
+               quoted_bcm.content      AS quoted_content,
+               quoted_bcm.user_id      AS quoted_origin_user_id,
+               quoted_bcm.create_time  AS quoted_create_time,
+               quoted_bcm.message_type AS quoted_message_type,
+               quoted_bcm.related_id     AS quoted_related_id,
+               quoted_bcm.message_status AS quoted_message_status
+        FROM biz_chat_message bcm
+                 LEFT JOIN biz_chat_message quoted_bcm ON bcm.quoted_message_id = quoted_bcm.message_id
+                 LEFT JOIN biz_chat_group bcg ON  bcm.group_id = bcg.group_id
+        WHERE bcg.bill_id = #{billId}
+          AND (
+            (bcm.delete_flag = 0 AND COALESCE(bcm.message_status, 0) = 0)
+                OR
+            (#{includeRecalled} = TRUE AND bcm.delete_flag = 1 AND bcm.message_status = 1)
+            )
+          AND bcg.delete_flag = 0
+        ORDER BY bcm.create_time
+    </select>
+
+    <select id="selectIncludingRecalled" resultMap="BaseResultMap">
+        SELECT message_id,
+               user_id,
+               group_id,
+               content,
+               related_id,
+               message_type,
+               direct_member,
+               org_id,
+               message_status,
+               recalled_at,
+               recalled_by,
+               create_time,
+               delete_flag,
+               tenant_id
+        FROM biz_chat_message
+        WHERE message_id = #{messageId}
+    </select>
+
+    <update id="recallMessage">
+        UPDATE biz_chat_message
+        SET message_status = 1,
+            recalled_at    = NOW(),
+            recalled_by    = #{recalledBy},
+            delete_flag    = 1
+        WHERE message_id = #{messageId}
+          AND delete_flag = 0
+          AND COALESCE(message_status, 0) = 0
+    </update>
+
+
+</mapper>
+

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.InventoryRepairReconcileMapper">
+    <select id="selectAuditStats" resultType="com.huake.erp.wms.migration.model.InventoryRepairReconcileAudit">
+        SELECT i.task_id, i.step,
+        SUM(i.target_id &gt; 0) objectCount,
+        SUM(i.target_id &gt; 0 AND i.status = 1) repairedCount,
+        SUM(i.target_id &gt; 0 AND i.status = 2) skippedCount,
+        SUM(i.target_id &gt; 0 AND i.status IN (3, 4)) blockedCount,
+        SUM(i.target_id &gt; 0 AND i.status = 4) failedCount,
+        SUM(i.target_id &gt; 0 AND i.status = 6) readyCount,
+        SUM(CASE WHEN NOT (i.tenant_id &lt;=&gt; t.tenant_id) OR NOT (i.org_id &lt;=&gt; t.org_id)
+        OR i.target_id IS NULL OR i.step IS NULL OR i.status IS NULL OR i.updated_rows IS NULL OR i.updated_rows &lt; 0
+        OR (i.target_id &gt; 0 AND (i.status NOT IN (1, 2, 3, 4, 6)
+        OR (t.mode = 0 AND (i.status = 1 OR i.updated_rows != 0))
+        OR (t.mode = 1 AND i.status = 6)))
+        OR (i.target_id = 0 AND (i.step != 0 OR i.status != 0 OR i.updated_rows != 0
+        OR i.reason_code IS NULL OR i.reason_code != 'REPAIR_OPERATOR_CLOSED'
+        OR COALESCE(JSON_VALID(p.before_payload), 0) = 0 OR COALESCE(JSON_VALID(p.after_payload), 0) = 0
+        OR COALESCE(i.evidence_digest REGEXP '^[a-f0-9]{64}$', FALSE) = FALSE))
+        OR (i.target_id &lt; 0 AND (i.status != 0 OR i.reason_code IS NULL
+        OR i.reason_code != 'REPAIR_PAGE_SUMMARY' OR i.updated_rows != 0
+        OR COALESCE(JSON_VALID(p.after_payload), 0) = 0))
+        OR (i.target_id &lt; 0 AND CASE WHEN JSON_VALID(p.after_payload) THEN
+        COALESCE(JSON_TYPE(JSON_EXTRACT(p.after_payload, '$.objectCount')), 'NULL')
+        NOT IN ('INTEGER', 'UNSIGNED INTEGER')
+        OR COALESCE(JSON_TYPE(JSON_EXTRACT(p.after_payload, '$.blockedObjectCount')), 'NULL')
+        NOT IN ('INTEGER', 'UNSIGNED INTEGER')
+        OR COALESCE(JSON_TYPE(JSON_EXTRACT(p.after_payload, '$.failedObjectCount')), 'NULL')
+        NOT IN ('INTEGER', 'UNSIGNED INTEGER')
+        OR JSON_EXTRACT(p.after_payload, '$.objectCount') &lt; 0
+        OR JSON_EXTRACT(p.after_payload, '$.objectCount') &gt; 100
+        OR JSON_EXTRACT(p.after_payload, '$.blockedObjectCount') &lt; 0
+        OR JSON_EXTRACT(p.after_payload, '$.failedObjectCount') &lt; 0
+        ELSE TRUE END)
+        THEN 1 ELSE 0 END) invalidCount,
+        COALESCE(SUM(CASE WHEN i.target_id &gt; 0 THEN i.updated_rows ELSE 0 END), 0) updatedRows,
+        MAX(CASE WHEN i.target_id &gt; 0 THEN i.target_id ELSE 0 END) maxTargetId,
+        SUM(i.target_id &lt; 0 AND i.status = 0 AND i.reason_code = 'REPAIR_PAGE_SUMMARY') pageCount,
+        COALESCE(SUM(CASE WHEN i.target_id &lt; 0 AND JSON_VALID(p.after_payload)
+        THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(p.after_payload, '$.objectCount')) AS UNSIGNED) ELSE 0 END), 0)
+        summaryObjectCount,
+        COALESCE(SUM(CASE WHEN i.target_id &lt; 0 AND JSON_VALID(p.after_payload)
+        THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(p.after_payload, '$.blockedObjectCount')) AS UNSIGNED) ELSE 0 END), 0)
+        summaryBlockedCount,
+        COALESCE(SUM(CASE WHEN i.target_id &lt; 0 AND JSON_VALID(p.after_payload)
+        THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(p.after_payload, '$.failedObjectCount')) AS UNSIGNED) ELSE 0 END), 0)
+        summaryFailedCount,
+        CAST(SUM(CRC32(CONCAT_WS('|', i.id, i.step, i.target_id, i.status, i.updated_rows,
+        i.reason_code, i.evidence_digest))) AS CHAR) checksumSum
+        FROM wms_inventory_repair_task t
+        JOIN wms_inventory_repair_item i ON i.task_id = t.id AND i.delete_flag = 0
+        <!-- 仅页及管理记录使用载荷；按同一主键延迟读取，避免普通对象大JSON被连带加载。 -->
+        LEFT JOIN wms_inventory_repair_item p
+        ON p.id = CASE WHEN i.target_id &lt;= 0 THEN i.id ELSE NULL END
+        WHERE t.delete_flag = 0 AND t.id IN
+        <foreach collection="taskIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        <!-- 负步骤为原页核对管理审计，不计入业务对象、页摘要与游标；损坏或错身份记录仍进入核对拒绝。 -->
+        AND NOT COALESCE((i.step &lt; 0 AND i.target_id &lt; 0 AND i.status = 0 AND i.updated_rows = 0
+        AND i.reason_code = 'REPAIR_RECONCILIATION_AUDIT'
+        AND i.tenant_id = t.tenant_id AND i.org_id = t.org_id
+        AND JSON_VALID(p.before_payload) = 1 AND JSON_VALID(p.after_payload) = 1
+        AND i.evidence_digest REGEXP '^[a-f0-9]{64}$'), FALSE)
+        <!-- 合法管理证明不参与自身业务摘要；损坏记录仍保留为invalid。 -->
+        AND NOT COALESCE((i.step = 0 AND i.target_id = 0 AND i.status = 0 AND i.updated_rows = 0
+        AND i.reason_code = 'REPAIR_OPERATOR_CLOSED'
+        AND i.tenant_id = t.tenant_id AND i.org_id = t.org_id
+        AND JSON_VALID(p.before_payload) = 1 AND JSON_VALID(p.after_payload) = 1
+        AND i.evidence_digest REGEXP '^[a-f0-9]{64}$'), FALSE)
+        <!-- 停止屏障不参与业务统计；形态或身份损坏仍进入invalid拒绝收尾。 -->
+        AND NOT COALESCE((i.step = -2147483648 AND i.target_id = 0 AND i.status = 0 AND i.updated_rows = 0
+        AND i.reason_code = 'REPAIR_STOP_REQUESTED'
+        AND i.tenant_id = t.tenant_id AND i.org_id = t.org_id AND i.create_by = t.create_by
+        AND JSON_VALID(p.before_payload) = 1 AND JSON_VALID(p.after_payload) = 1
+        AND i.evidence_digest REGEXP '^[a-f0-9]{64}$'), FALSE)
+        <!-- 成本职责移交只追加根管理审计；内容由CostFlowService独立验真，损坏记录仍按invalid拒绝。 -->
+        AND NOT COALESCE((i.step = 0 AND i.target_id = -2 AND i.status = 0 AND i.updated_rows = 0
+        AND i.reason_code = 'REPAIR_COST_STAGES_HANDED_OFF' AND t.repair_type = 0
+        AND i.tenant_id = t.tenant_id AND i.org_id = t.org_id AND i.create_by = t.create_by
+        AND JSON_VALID(p.before_payload) = 1 AND JSON_VALID(p.after_payload) = 1
+        AND i.evidence_digest REGEXP '^[a-f0-9]{64}$'), FALSE)
+        GROUP BY i.task_id, i.step
+        ORDER BY i.task_id, i.step
+    </select>
+    <select id="selectClosureProofs" resultType="com.huake.erp.wms.migration.entity.InventoryRepairItem">
+        SELECT id, tenant_id, org_id, create_by, update_by, create_time, update_time, delete_flag,
+        task_id, step, target_id, status, before_payload, after_payload, evidence_digest, reason_code, updated_rows
+        FROM wms_inventory_repair_item
+        WHERE delete_flag = 0 AND step = 0 AND target_id = 0 AND task_id IN
+        <foreach collection="rootIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY task_id, id
+    </select>
+    <select id="selectClosureTasks" resultType="com.huake.erp.wms.migration.entity.InventoryRepairTask">
+        SELECT t.id, t.tenant_id, t.org_id, t.create_by, t.update_by, t.create_time, t.update_time, t.delete_flag, t.repair_type, t.mode, t.request_key, t.request_digest, t.scope_payload, t.precheck_task_id, t.status, t.current_step, t.cursor_id, t.scanned_count, t.repaired_count, t.skipped_count, t.blocked_count, t.heartbeat_at, t.started_at, t.finished_at, t.error_code
+        FROM wms_inventory_repair_task t
+        WHERE t.delete_flag = 0 AND (
+        <foreach collection="rootIds" item="id" separator=" OR ">
+            (t.id = #{id} OR t.request_key LIKE CONCAT('global-', #{id}, '-%'))
+        </foreach>
+        )
+        ORDER BY t.id
+        LIMIT 20001
+    </select>
+    <update id="closeTasks">
+        UPDATE wms_inventory_repair_task
+        SET status = 4, error_code = 'REPAIR_OPERATOR_CLOSED', finished_at = NOW(), heartbeat_at = NOW(),
+        update_time = NOW(), update_by = #{operatorId}
+        WHERE delete_flag = 0 AND status IN (0, 1, 5) AND (
+        <foreach collection="tasks" item="t" separator=" OR ">
+            (id = #{t.id} AND tenant_id = #{t.tenantId} AND org_id = #{t.orgId} AND create_by = #{t.createBy}
+            AND repair_type = #{t.repairType} AND mode = #{t.mode} AND request_key = #{t.requestKey}
+            AND request_digest &lt;=&gt; #{t.requestDigest} AND scope_payload &lt;=&gt; CAST(#{t.scopePayload} AS JSON)
+            AND precheck_task_id &lt;=&gt; #{t.precheckTaskId} AND status = #{t.status}
+            AND current_step = #{t.currentStep} AND cursor_id = #{t.cursorId}
+            AND scanned_count = #{t.scannedCount} AND repaired_count = #{t.repairedCount}
+            AND skipped_count = #{t.skippedCount} AND blocked_count = #{t.blockedCount}
+            AND heartbeat_at &lt;=&gt; #{t.heartbeatAt} AND error_code &lt;=&gt; #{t.errorCode}
+            AND finished_at &lt;=&gt; #{t.finishedAt} AND update_time &lt;=&gt; #{t.updateTime})
+        </foreach>
+        )
+    </update>
+</mapper>

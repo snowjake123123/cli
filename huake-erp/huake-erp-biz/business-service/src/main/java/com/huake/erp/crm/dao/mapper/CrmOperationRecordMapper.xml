@@ -1,0 +1,367 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmOperationRecordMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.entity.CrmOperationRecord">
+        <id column="id" property="id"/>
+        <result column="customer_id" property="customerId"/>
+        <result column="customer_code" property="customerCode"/>
+        <result column="user_id" property="userId"/>
+        <result column="user_name" property="userName"/>
+        <result column="type_value" property="typeValue"/>
+        <result column="type" property="type"/>
+        <result column="reason" property="reason"/>
+        <result column="operation_time" property="operationTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        id , customer_id, customer_code, user_id, user_name, `type`, type_value, reason, operation_time, org_id, tenant_id
+    </sql>
+
+    <sql id="private_scope_sql">
+        and exists (
+            select 1
+            from crm_customer_base base
+            <where>
+                base.customer_id = record.customer_id
+                and base.org_id = #{record.orgId}
+                and base.delete_flag = 0
+                and base.recycle_type = 0
+                and base.customer_status = 0
+                <if test="record.newCustomerDate != null">
+                    and base.create_time &gt;= #{record.newCustomerDate}
+                </if>
+                <if test="record.range != null and record.range == 5">
+                    and base.trace_status_name = '重点客户'
+                </if>
+                <choose>
+                    <when test="record.customerType != null and record.customerType == 1">
+                        and exists(
+                        select 1
+                        from crm_charge_user us
+                        <where>
+                            us.customer_id = base.customer_id
+                            and us.org_id = #{record.orgId}
+                            and us.user_id = #{record.userId}
+                            and us.delete_flag = 0
+                            <if test="record.range != null and record.range == 2">
+                                and us.is_followed_up = true
+                            </if>
+                        </where>
+                        )
+                    </when>
+                    <otherwise>
+                        and exists(
+                        select 1
+                        from crm_charge_user us
+                        <where>
+                            us.customer_id = base.customer_id
+                            and us.org_id = #{record.orgId}
+                            <if test="record.params.dataScope != null and record.params.dataScope != ''">
+                                ${record.params.dataScope}
+                            </if>
+                            and us.delete_flag = 0
+                            <if test="record.range != null and record.range == 2">
+                                and us.is_followed_up = true
+                            </if>
+                        </where>
+                        )
+                    </otherwise>
+                </choose>
+            </where>
+        )
+    </sql>
+
+    <sql id="open_pool_scope_sql">
+        and exists (
+            select 1
+            from crm_customer_base base
+            <where>
+                base.customer_id = record.customer_id
+                and base.org_id = #{record.orgId}
+                and base.delete_flag = 0
+                and base.recycle_type = 0
+                and base.customer_status = 1
+                and exists(
+                select 1
+                from crm_open_pool cop
+                <where>
+                    cop.customer_id = base.customer_id
+                    and cop.delete_flag = 0
+                </where>
+                )
+                <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.open_customer_dept_handler">
+                    <property name="column" value="base.customer_id"/>
+                    <property name="collection" value="record.deptIdsPermission"/>
+                </include>
+            </where>
+        )
+    </sql>
+
+    <sql id="customer_pool_scope_sql">
+        and exists (
+            select 1
+            from crm_customer_base base
+            <where>
+                base.customer_id = record.customer_id
+                and base.org_id = #{record.orgId}
+                and base.delete_flag = 0
+                and base.recycle_type = 0
+                and base.customer_status = 2
+                and exists(
+                select 1
+                from crm_open_pool cop
+                <where>
+                    cop.customer_id = base.customer_id
+                    and cop.delete_flag = 0
+                </where>
+                )
+            </where>
+        )
+    </sql>
+
+    <sql id="black_list_scope_sql">
+        and exists (
+            select 1
+            from crm_customer_base base
+            <where>
+                base.customer_id = record.customer_id
+                and base.org_id = #{record.orgId}
+                and base.delete_flag = 0
+                and base.recycle_type = 0
+                and base.customer_status = 3
+                and exists(
+                select 1
+                from crm_blacklist cb
+                <where>
+                    cb.customer_id = base.customer_id
+                </where>
+                )
+            </where>
+        )
+    </sql>
+
+    <sql id="favourite_scope_sql">
+        and exists (
+            select 1
+            from crm_customer_base base
+            inner join crm_customer_favorites ccf on base.customer_id = ccf.customer_id
+            left join crm_charge_user us on us.customer_id = ccf.customer_id and us.delete_flag = 0
+            <where>
+                base.customer_id = record.customer_id
+                and base.org_id = #{record.orgId}
+                and base.delete_flag = 0
+                and base.recycle_type = 0
+                <choose>
+                    <when test="record.customerType != null and record.customerType == 1">
+                        and ccf.user_id = #{record.userId}
+                    </when>
+                    <otherwise>
+                        <if test="record.params.dataScope != null and record.params.dataScope != ''">
+                            ${record.params.dataScope}
+                        </if>
+                    </otherwise>
+                </choose>
+            </where>
+        )
+    </sql>
+
+    <sql id="recycle_scope_sql">
+        and exists (
+            select 1
+            from crm_customer_base base
+            left join crm_charge_user us on us.customer_id = base.customer_id and us.delete_flag = 0
+            <where>
+                base.customer_id = record.customer_id
+                and base.org_id = #{record.orgId}
+                and base.delete_flag = 0
+                and base.recycle_type in (1, 2)
+                <if test="record.params.dataScope != null and record.params.dataScope != ''">
+                    ${record.params.dataScope}
+                </if>
+            </where>
+        )
+    </sql>
+
+    <sql id="monitor_scope_sql">
+        and exists (
+            select 1
+            from crm_customer_base base
+            <where>
+                base.customer_id = record.customer_id
+                and base.org_id = #{record.orgId}
+                and base.delete_flag = 0
+                and base.recycle_type = 0
+                and base.has_supervise
+                and (
+                (
+                base.customer_status = 0
+                and exists(
+                select 1
+                from crm_charge_user us
+                <where>
+                    us.customer_id = base.customer_id
+                    <if test="record.params.dataScope != null and record.params.dataScope != ''">
+                        ${record.params.dataScope}
+                    </if>
+                    and us.delete_flag = 0
+                </where>
+                )
+                )
+                or (
+                base.customer_status = 1
+                and exists(
+                select 1
+                from crm_open_pool cop
+                <where>
+                    cop.customer_id = base.customer_id
+                    and cop.delete_flag = 0
+                </where>
+                )
+                <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.open_customer_dept_handler">
+                    <property name="column" value="base.customer_id"/>
+                    <property name="collection" value="record.deptIdsPermission"/>
+                </include>
+                )
+                or (
+                base.customer_status = 2
+                and exists(
+                select 1
+                from crm_open_pool cop
+                <where>
+                    cop.customer_id = base.customer_id
+                    and cop.delete_flag = 0
+                </where>
+                )
+                )
+                )
+            </where>
+        )
+    </sql>
+
+    <sql id="range_scope_sql">
+        <if test="record.range != null">
+            <choose>
+                <when test="record.range == 4">
+                    <include refid="monitor_scope_sql"/>
+                </when>
+                <when test="record.range == 6">
+                    <include refid="open_pool_scope_sql"/>
+                </when>
+                <when test="record.range == 7">
+                    <include refid="customer_pool_scope_sql"/>
+                </when>
+                <when test="record.range == 8">
+                    <include refid="black_list_scope_sql"/>
+                </when>
+                <when test="record.range == 9">
+                    <include refid="favourite_scope_sql"/>
+                </when>
+                <when test="record.range == 11">
+                    <include refid="recycle_scope_sql"/>
+                </when>
+                <otherwise>
+                    <include refid="private_scope_sql"/>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <sql id="record_base_where_sql">
+        <if test="record.customerIds != null and record.customerIds.size() > 0">
+            and record.customer_id in
+            <foreach collection="record.customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+        </if>
+        <if test="record.orgId != null">
+            and record.org_id = #{record.orgId}
+        </if>
+        <include refid="range_scope_sql"/>
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+            record.customer_code like concat('%', #{record.keyword}, '%')
+            or record.user_name like concat('%', #{record.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="pageCrmOperationRecord" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from crm_operation_record record
+        <where>
+            <include refid="record_base_where_sql"/>
+            <if test="record.operateTypes != null and record.operateTypes.size() > 0 ">
+                and record.type_value in
+                <foreach collection="record.operateTypes" item="operateType" open="(" separator="," close=")">
+                    #{operateType}
+                </foreach>
+            </if>
+        </where>
+        order by record.id desc
+    </select>
+
+    <select id="funnelOperateType" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+        record.type_value as id
+        from crm_operation_record record
+        <where>
+            <include refid="record_base_where_sql"/>
+            and record.type_value in (1, 2, 12, 3, 5, 10, 4, 8, 11, 6, 7)
+        </where>
+        group by record.type_value
+        order by
+        <if test="record.funnelSorts != null and record.funnelSorts.size() > 0">
+            case
+            <foreach collection="record.funnelSorts" item="id" index="index">
+                when record.type_value = #{id} then 1
+            </foreach>
+            else 10000 end,
+        </if>
+        max(record.operation_time) desc
+    </select>
+
+    <insert id="saveOne">
+        insert into crm_operation_record
+        (id, customer_id, customer_code, user_id, user_name, type_value, type, reason, operation_time, org_id, tenant_id)
+        values (#{r.id},
+                #{r.customerId},
+                #{r.customerCode},
+                #{r.userId},
+                #{r.userName},
+                #{r.typeValue},
+                #{r.type},
+                #{r.reason},
+                #{r.operationTime},
+                #{r.orgId},
+                #{r.tenantId})
+    </insert>
+    <select id="getLastRecordByCustomerIds" resultType="com.huake.erp.crm.entity.CrmOperationRecord">
+        SELECT
+            id,
+            customer_id,
+            customer_code,
+            user_id,
+            user_name,
+            type_value,
+            type,
+            reason,
+            operation_time,
+            org_id,
+            tenant_id
+        FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY operation_time DESC) AS rn FROM crm_operation_record
+            where customer_id in
+            <foreach item="customerId" collection="customerIds" index="index" separator="," close=")" open="(">
+                #{customerId}
+            </foreach>
+            and type_value = #{type}
+        ) AS sub
+        WHERE rn = 1;
+    </select>
+</mapper>

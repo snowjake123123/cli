@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomExternalCustomerFollowMapper">
+
+    <sql id="followColumns">
+        external_customer_follow_id
+        , external_customer_id, internal_user_id, remark, description,
+        remark_corp_name, remark_mobiles_json, add_way, follow_create_time, follow_status,
+        tags_json, last_sync_time, last_seen_task_id, delete_flag, tenant_id, create_by,
+        create_time, update_by, update_time
+    </sql>
+
+    <select id="selectRelation" resultType="com.huake.erp.wecom.entity.WecomExternalCustomerFollow">
+        SELECT
+        <include refid="followColumns"/>
+        FROM wecom_external_customer_follow
+        WHERE external_customer_id = #{externalCustomerId}
+          AND internal_user_id = #{internalUserId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <insert id="insertRelation">
+        INSERT INTO wecom_external_customer_follow
+        (external_customer_follow_id, external_customer_id, internal_user_id,
+         remark, description, remark_corp_name, remark_mobiles_json,
+         add_way, follow_create_time, follow_status,
+         tags_json, last_sync_time, last_seen_task_id, delete_flag, tenant_id, create_by, create_time,
+         update_by, update_time)
+        VALUES (#{relation.externalCustomerFollowId}, #{relation.externalCustomerId},
+                #{relation.internalUserId}, #{relation.remark}, #{relation.description},
+                #{relation.remarkCorpName}, #{relation.remarkMobilesJson},
+                #{relation.addWay}, #{relation.followCreateTime},
+                #{relation.followStatus}, #{relation.tagsJson}, #{relation.lastSyncTime}, #{relation.lastSeenTaskId},
+                #{relation.deleteFlag}, #{relation.tenantId}, #{relation.createBy},
+                #{relation.createTime}, #{relation.updateBy}, #{relation.updateTime})
+    </insert>
+
+    <update id="updateRelation">
+        UPDATE wecom_external_customer_follow
+        SET remark              = #{relation.remark},
+            description         = #{relation.description},
+            remark_corp_name    = #{relation.remarkCorpName},
+            remark_mobiles_json = #{relation.remarkMobilesJson},
+            add_way             = #{relation.addWay},
+            follow_create_time  = #{relation.followCreateTime},
+            follow_status       = #{relation.followStatus},
+            tags_json           = #{relation.tagsJson},
+            last_sync_time      = #{relation.lastSyncTime},
+            last_seen_task_id   = COALESCE(#{relation.lastSeenTaskId}, last_seen_task_id),
+            update_by           = #{relation.updateBy},
+            update_time         = #{relation.updateTime}
+        WHERE external_customer_follow_id = #{relation.externalCustomerFollowId}
+          AND external_customer_id = #{relation.externalCustomerId}
+          AND internal_user_id = #{relation.internalUserId}
+          AND tenant_id = #{relation.tenantId}
+          AND delete_flag = 0
+    </update>
+
+    <update id="markMissingInactive">
+        UPDATE wecom_external_customer_follow relation
+            INNER JOIN wecom_external_customer customer
+        ON customer.external_customer_id = relation.external_customer_id
+            AND customer.corp_app_id = #{corpAppId}
+            AND customer.tenant_id = #{tenantId}
+            AND customer.delete_flag = 0
+            SET relation.follow_status = 1, relation.update_by = #{updateBy}, relation.update_time = #{updateTime}
+        WHERE relation.tenant_id = #{tenantId}
+          AND relation.delete_flag = 0
+          AND relation.follow_status = 0
+          AND (relation.last_seen_task_id IS NULL
+           OR relation.last_seen_task_id != #{syncTaskId})
+    </update>
+
+</mapper>

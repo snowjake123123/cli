@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.InventoryRepairItemMapper">
+    <!-- 非null原文的解压、长度或摘要失败必须抛SQL异常，不能将NULL审计与游标一起提交。 -->
+    <sql id="verifiedAuditPayload">
+        CASE WHEN #{${side}.originalLength} = -1 THEN NULL
+             WHEN OCTET_LENGTH(p.${side}Payload) = #{${side}.originalLength}
+                  AND SHA2(p.${side}Payload, 256) = #{${side}.originalDigest}
+             THEN CONVERT(p.${side}Payload USING utf8mb4)
+             ELSE JSON_EXTRACT('', '$') END
+    </sql>
+    <insert id="insertCompressed">
+        INSERT INTO wms_inventory_repair_item
+        (id,tenant_id,org_id,create_by,update_by,create_time,update_time,delete_flag,
+        task_id,step,target_id,status,before_payload,after_payload,evidence_digest,reason_code,updated_rows)
+        SELECT #{et.id},#{et.tenantId},#{et.orgId},#{et.createBy},#{et.updateBy},#{et.createTime},#{et.updateTime},
+        #{et.deleteFlag},#{et.taskId},#{et.step},#{et.targetId},#{et.status},
+        <include refid="verifiedAuditPayload">
+            <property name="side" value="before"/>
+        </include>
+        ,
+        <include refid="verifiedAuditPayload">
+            <property name="side" value="after"/>
+        </include>
+        ,
+        #{et.evidenceDigest},#{et.reasonCode},#{et.updatedRows}
+        FROM (SELECT UNCOMPRESS(#{before.compressedBytes,jdbcType=VARBINARY}) beforePayload,
+        UNCOMPRESS(#{after.compressedBytes,jdbcType=VARBINARY}) afterPayload) p
+    </insert>
+
+    <select id="selectEvidenceIndex" resultType="com.huake.erp.wms.migration.entity.InventoryRepairItem">
+        SELECT id, task_id, tenant_id, org_id, target_id, step, evidence_digest,
+               CASE WHEN OCTET_LENGTH(before_payload) &lt;= 65536 THEN before_payload ELSE NULL END before_payload,
+               CASE WHEN OCTET_LENGTH(after_payload) &lt;= 65536 THEN after_payload ELSE NULL END after_payload
+        FROM wms_inventory_repair_item
+        WHERE id = #{itemId} AND delete_flag = 0 AND target_id &gt; 0
+    </select>
+    <select id="selectLocalEvidenceChunk" resultType="com.huake.erp.wms.vo.resp.InventoryRepairEvidenceChunkRespVo">
+        SELECT id itemId, target_id targetId, #{kind} payloadKind, #{offset} offsetBytes,
+               OCTET_LENGTH(payload) totalBytes, SHA2(CAST(payload AS BINARY), 256) evidenceDigest,
+               REPLACE(REPLACE(TO_BASE64(SUBSTRING(CAST(payload AS BINARY), #{offset} + 1, #{limit})),
+                       CHAR(10), ''), CHAR(13), '') base64
+        FROM (SELECT id, target_id,
+                     CASE WHEN #{kind} = 0 THEN before_payload ELSE after_payload END payload
+              FROM wms_inventory_repair_item WHERE id = #{itemId} AND delete_flag = 0 AND target_id &gt; 0) source
+    </select>
+    <select id="selectReasonStats" resultType="com.huake.erp.wms.vo.resp.InventoryRepairReasonStatRespVo">
+        <![CDATA[
+        WITH children AS (SELECT id, tenant_id, org_id, repair_type, mode, scanned_count
+                          FROM wms_inventory_repair_task
+                          WHERE request_key LIKE CONCAT('global-', #{masterId}, '-%')
+                            AND delete_flag = 0),
+             summaries AS (SELECT i.task_id,
+                                  COUNT(*)                                                                                   pageCount,
+                                  SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.objectCount')) AS UNSIGNED))        summaryObjectCount,
+                                  SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.blockedObjectCount')) AS UNSIGNED)) blockedObjectCount,
+                                  SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.failedObjectCount')) AS UNSIGNED))  failedObjectCount,
+                                  SUM(CASE
+                                          WHEN JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.diagnosticsComplete')) =
+                                               'true' THEN 0
+                                          ELSE 1 END)                                                                        incompletePageCount
+                           FROM children c
+                                    JOIN wms_inventory_repair_item i
+                                         ON i.task_id = c.id AND i.tenant_id = c.tenant_id AND i.org_id = c.org_id
+                           WHERE i.target_id < 0
+                             AND i.status = 0
+                             AND i.reason_code = 'REPAIR_PAGE_SUMMARY'
+                             AND i.delete_flag = 0
+                           GROUP BY i.task_id),
+             coverage AS (SELECT c.id,
+                                 c.tenant_id,
+                                 c.org_id,
+                                 c.repair_type,
+                                 c.mode,
+                                 c.scanned_count,
+                                 COALESCE(s.summaryObjectCount, 0)  summaryObjectCount,
+                                 COALESCE(s.blockedObjectCount, 0)  blockedObjectCount,
+                                 COALESCE(s.failedObjectCount, 0)   failedObjectCount,
+                                 COALESCE(s.incompletePageCount, 0) incompletePageCount,
+                                 CASE
+                                     WHEN s.pageCount > 0 AND s.summaryObjectCount = c.scanned_count THEN 1
+                                     ELSE 0 END                     covered
+                          FROM children c
+                                   LEFT JOIN summaries s ON s.task_id = c.id),
+             classified AS (SELECT c.mode, c.repair_type, i.step, j.status,
+                                   -- 下分支的 code 来自 0900_ai_ci 列，8.0.13 上 JSON_TABLE 派生列是 general_ci，UNION 会报 1271
+                                   j.code COLLATE utf8mb4_0900_ai_ci code, SUM(j.objectCount) objectCount
+                            FROM coverage c
+                                     JOIN wms_inventory_repair_item i
+                                          ON i.task_id = c.id AND i.tenant_id = c.tenant_id AND i.org_id = c.org_id
+                                     JOIN JSON_TABLE(i.after_payload, '$.reasonStats[*]'
+                                                     COLUMNS (status INT PATH '$.status',code VARCHAR(128) PATH '$.code',
+                                                         objectCount BIGINT PATH '$.objectCount')) j ON TRUE
+                            WHERE c.covered = 1
+                              AND i.target_id < 0
+                              AND i.status = 0
+                              AND i.reason_code = 'REPAIR_PAGE_SUMMARY'
+                              AND i.delete_flag = 0
+                            GROUP BY c.mode, c.repair_type, i.step, j.status, j.code
+                            UNION ALL
+                            SELECT c.mode,
+                                   c.repair_type,
+                                   i.step,
+                                   i.status,
+                                   COALESCE(NULLIF(i.reason_code, ''), 'REPAIR_UNCLASSIFIED') code,
+                                   COUNT(DISTINCT i.target_id)                                objectCount
+                            FROM coverage c
+                                     JOIN wms_inventory_repair_item i
+                                          ON i.task_id = c.id AND i.tenant_id = c.tenant_id AND i.org_id = c.org_id
+                            WHERE c.covered = 0
+                              AND i.target_id > 0
+                              AND i.status IN (1, 3, 4, 6)
+                              AND i.delete_flag = 0
+                            GROUP BY c.id, c.mode, c.repair_type, i.step, i.status, i.reason_code)
+        SELECT mode,
+               repair_type AS                                        repairType,
+               step,
+               status,
+               code,
+               SUM(objectCount)                                      objectCount,
+               CASE WHEN status = 3 THEN SUM(objectCount) ELSE 0 END blockedObjectCount,
+               CASE WHEN status = 4 THEN SUM(objectCount) ELSE 0 END failedObjectCount
+        FROM classified
+        GROUP BY mode, repair_type, step, status, code
+        ORDER BY mode, repair_type, step, status, code
+        ]]>
+    </select>
+    <select id="selectModeStats" resultType="com.huake.erp.wms.vo.resp.InventoryRepairModeStatRespVo">
+        <![CDATA[
+        WITH children AS (SELECT id, tenant_id, org_id, repair_type, mode, scanned_count
+                          FROM wms_inventory_repair_task
+                          WHERE request_key LIKE CONCAT('global-', #{masterId}, '-%')
+                            AND delete_flag = 0),
+             summaries AS (SELECT i.task_id,
+                                  COUNT(*)                                                                                   pageCount,
+                                  SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.objectCount')) AS UNSIGNED))        summaryObjectCount,
+                                  SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.blockedObjectCount')) AS UNSIGNED)) blockedObjectCount,
+                                  SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.failedObjectCount')) AS UNSIGNED))  failedObjectCount,
+                                  SUM(CASE
+                                          WHEN JSON_UNQUOTE(JSON_EXTRACT(i.after_payload, '$.diagnosticsComplete')) =
+                                               'true' THEN 0
+                                          ELSE 1 END)                                                                        incompletePageCount
+                           FROM children c
+                                    JOIN wms_inventory_repair_item i
+                                         ON i.task_id = c.id AND i.tenant_id = c.tenant_id AND i.org_id = c.org_id
+                           WHERE i.target_id < 0
+                             AND i.status = 0
+                             AND i.reason_code = 'REPAIR_PAGE_SUMMARY'
+                             AND i.delete_flag = 0
+                           GROUP BY i.task_id),
+             coverage AS (SELECT c.id,
+                                 c.tenant_id,
+                                 c.org_id,
+                                 c.repair_type,
+                                 c.mode,
+                                 c.scanned_count,
+                                 COALESCE(s.summaryObjectCount, 0)  summaryObjectCount,
+                                 COALESCE(s.blockedObjectCount, 0)  blockedObjectCount,
+                                 COALESCE(s.failedObjectCount, 0)   failedObjectCount,
+                                 COALESCE(s.incompletePageCount, 0) incompletePageCount,
+                                 CASE
+                                     WHEN s.pageCount > 0 AND s.summaryObjectCount = c.scanned_count THEN 1
+                                     ELSE 0 END                     covered
+                          FROM children c
+                                   LEFT JOIN summaries s ON s.task_id = c.id),
+             fallback_counts AS (SELECT c.id, SUM(i.status = 3) blockedObjectCount, SUM(i.status = 4) failedObjectCount
+                                 FROM coverage c
+                                          JOIN wms_inventory_repair_item i
+                                               ON i.task_id = c.id AND i.tenant_id = c.tenant_id AND i.org_id = c.org_id
+                                 WHERE c.covered = 0
+                                   AND i.status IN (3, 4)
+                                   AND i.target_id > 0
+                                   AND i.delete_flag = 0
+                                 GROUP BY c.id)
+        SELECT c.mode,
+               SUM(CASE
+                       WHEN c.covered = 1 THEN c.blockedObjectCount
+                       ELSE COALESCE(f.blockedObjectCount, 0) END)                          blockedObjectCount,
+               SUM(CASE
+                       WHEN c.covered = 1 THEN c.failedObjectCount
+                       ELSE COALESCE(f.failedObjectCount, 0) END)                           failedObjectCount,
+               SUM(c.scanned_count)                                                         scannedObjectCount,
+               SUM(c.summaryObjectCount)                                                    summarizedObjectCount,
+               SUM(CASE WHEN c.covered = 1 AND c.incompletePageCount = 0 THEN 0 ELSE 1 END) incompleteTaskCount
+        FROM coverage c
+                 LEFT JOIN fallback_counts f ON f.id = c.id
+        GROUP BY c.mode
+        ]]>
+    </select>
+</mapper>

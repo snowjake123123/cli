@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskWhitelistMapper">
+
+    <!--  按用户物理删除白名单（批量保存整体替换前调用，避免唯一索引撞键）  -->
+    <delete id="physicalDeleteByUserId">
+        DELETE FROM risk_whitelist WHERE user_id = #{userId}
+    </delete>
+
+    <!--  白名单按用户分组分页：先分页出用户ID  -->
+    <select id="selectWhitelistUserPage" resultType="java.lang.Long">
+        SELECT rw.user_id
+        FROM risk_whitelist rw
+        LEFT JOIN ${erp_db}.sys_user su ON su.user_id = rw.user_id AND su.delete_flag = 0
+        <where>
+            AND rw.delete_flag = 0
+            <if test="vo.orgId != null">
+                AND rw.org_id = #{vo.orgId}
+            </if>
+            <if test="vo.userId != null">
+                AND rw.user_id = #{vo.userId}
+            </if>
+            <if test="vo.moduleId != null">
+                AND rw.module_id = #{vo.moduleId}
+            </if>
+            <if test="vo.status != null">
+                AND rw.status = #{vo.status}
+            </if>
+            <if test="vo.keyword != null and vo.keyword != ''">
+                AND (su.real_name LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR su.user_code LIKE CONCAT('%', #{vo.keyword}, '%')
+                OR EXISTS (
+                    SELECT 1 FROM risk_whitelist rw2
+                    LEFT JOIN risk_module rm2 ON rm2.module_id = rw2.module_id AND rm2.delete_flag = 0
+                    WHERE rw2.user_id = rw.user_id AND rw2.delete_flag = 0
+                      AND (rw2.module_id = 0
+                        OR rm2.module_name LIKE CONCAT('%', #{vo.keyword}, '%')))
+            </if>
+        </where>
+        GROUP BY rw.user_id
+        ORDER BY MAX(rw.update_time) DESC, MAX(rw.whitelist_id) DESC
+    </select>
+
+    <!--  按用户集合查询全部白名单明细行（关联用户/部门/模块名，供服务层按人聚合一行展示）  -->
+    <select id="selectWhitelistRowsByUserIds" resultType="com.huake.erp.risk.model.vo.resp.RiskWhitelistRespVo">
+        SELECT
+        rw.whitelist_id AS whitelistId,
+        rw.user_id AS userId,
+        rw.module_id AS moduleId,
+        rw.status AS status,
+        rw.remarks AS remarks,
+        rw.org_id AS orgId,
+        rw.tenant_id AS tenantId,
+        rw.create_by AS createBy,
+        rw.create_time AS createTime,
+        rw.update_by AS updateBy,
+        rw.update_time AS updateTime,
+        su.real_name AS userName,
+        su.user_code AS userNo,
+        sd.dept_name AS deptName,
+        rm.module_name AS moduleName
+        FROM risk_whitelist rw
+        LEFT JOIN ${erp_db}.sys_user su ON su.user_id = rw.user_id AND su.delete_flag = 0
+        LEFT JOIN ${erp_db}.sys_user_dept ud ON ud.user_id = rw.user_id
+        LEFT JOIN ${erp_db}.sys_dept sd ON sd.dept_id = ud.dept_id AND sd.delete_flag = 0
+        LEFT JOIN risk_module rm ON rm.module_id = rw.module_id AND rm.delete_flag = 0
+        WHERE rw.delete_flag = 0
+        <if test="orgId != null">
+            AND rw.org_id = #{orgId}
+        </if>
+        <if test="userIds != null and userIds.size() > 0">
+            AND rw.user_id IN
+            <foreach collection="userIds" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+        </if>
+        ORDER BY rw.user_id, (rw.module_id = 0) DESC, rw.module_id
+    </select>
+
+    <!--  查询指定用户启用中的白名单模块ID  -->
+    <select id="selectEnabledModuleIds" resultType="java.lang.Long">
+        SELECT module_id
+        FROM risk_whitelist
+        WHERE delete_flag = 0
+          AND status = 1
+          AND user_id = #{userId}
+          AND org_id = #{orgId}
+    </select>
+
+    <!--  批量查询用户白名单  -->
+    <select id="selectEnabledByUserIds" resultType="com.huake.erp.risk.model.entity.RiskWhitelist">
+        SELECT
+        whitelist_id AS whitelistId,
+        user_id AS userId,
+        module_id AS moduleId,
+        status AS status,
+        org_id AS orgId,
+        tenant_id AS tenantId
+        FROM risk_whitelist
+        WHERE delete_flag = 0
+        AND status = 1
+        <if test="userIds != null and userIds.size() > 0">
+            AND user_id IN
+            <foreach collection="userIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+    </select>
+
+</mapper>

@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailRecipientsSuggestMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailRecipientsSuggest">
+        <id column="id" property="id"/>
+        <result column="account_id" property="accountId"/>
+        <result column="contact_address" property="contactAddress"/>
+        <result column="contact_alias" property="contactAlias"/>
+        <result column="contact_alias_pinyin" property="contactAliasPinyin"/>
+        <result column="contact_alias_pinyin_first" property="contactAliasPinyinFirst"/>
+        <result column="send_date" property="sendDate"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        id, account_id, contact_address, contact_alias, contact_alias_pinyin, contact_alias_pinyin_first, send_date
+    </sql>
+
+    <!--收件人智能联想查询-->
+    <select id="suggestRecipients" resultType="com.huake.erp.mail.vo.MailRecipientSuggestVO">
+        SELECT
+            MAX(contact_alias) AS nickname,
+            contact_address AS email
+        FROM mail_recipients_suggest
+        WHERE
+            account_id IN
+            <foreach collection="accountIds" item="accId" open="(" separator="," close=")">
+                #{accId}
+            </foreach>
+
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    contact_address LIKE CONCAT('%', #{keyword}, '%')
+                    OR contact_alias LIKE CONCAT('%', #{keyword}, '%')
+                    OR contact_alias_pinyin LIKE CONCAT('%', #{keyword}, '%')
+                    OR contact_alias_pinyin_first LIKE CONCAT('%', #{keyword}, '%')
+                    <if test="keywordPinyin != null and keywordPinyin != ''">
+                        OR contact_address LIKE CONCAT('%', #{keywordPinyin}, '%')
+                        OR contact_alias_pinyin LIKE CONCAT('%', #{keywordPinyin}, '%')
+                    </if>
+                )
+            </if>
+        GROUP BY contact_address
+        ORDER BY
+            <if test="keyword != null and keyword != ''">
+                CASE
+                    WHEN contact_address = #{keyword}
+                      OR MAX(contact_alias) = #{keyword}
+                      OR MAX(contact_alias_pinyin) = #{keyword}
+                      OR MAX(contact_alias_pinyin_first) = #{keyword}
+                    <if test="keywordPinyin != null and keywordPinyin != ''">
+                      OR contact_address = #{keywordPinyin}
+                      OR MAX(contact_alias_pinyin) = #{keywordPinyin}
+                    </if>
+                    THEN 1
+                    WHEN contact_address LIKE CONCAT(#{keyword}, '%')
+                      OR MAX(contact_alias) LIKE CONCAT(#{keyword}, '%')
+                      OR MAX(contact_alias_pinyin) LIKE CONCAT(#{keyword}, '%')
+                    <if test="keywordPinyin != null and keywordPinyin != ''">
+                      OR contact_address LIKE CONCAT(#{keywordPinyin}, '%')
+                      OR MAX(contact_alias_pinyin) LIKE CONCAT(#{keywordPinyin}, '%')
+                    </if>
+                    THEN 2
+                    ELSE 3
+                END ASC,
+            </if>
+            MAX(send_date) DESC
+        LIMIT #{limit}
+    </select>
+    <select id="searchMailNicknameFromAddress" resultType="com.huake.erp.mail.entity.MailRecipientsSuggest">
+        SELECT contact_address, contact_alias
+        FROM (
+            SELECT
+                suggest.contact_address,
+                suggest.contact_alias,
+                ROW_NUMBER() OVER (PARTITION BY suggest.contact_address ORDER BY suggest.send_date DESC) AS rn
+            FROM mail_account acc
+            INNER JOIN mail_recipients_suggest suggest ON suggest.account_id = acc.account_id
+            <where>
+                acc.org_id = #{orgId}
+                and acc.user_id = #{userId}
+                AND suggest.contact_address IN
+                <foreach collection="addressList" item="address" separator="," open="(" close=")">
+                    #{address}
+                </foreach>
+                AND acc.delete_flag = 0
+            </where>
+        ) t
+        <where>
+            t.rn = 1
+        </where>
+    </select>
+
+    <!-- 插入或更新收件人联想 -->
+    <insert id="upsertSuggestion">
+        INSERT INTO mail_recipients_suggest
+            (account_id, contact_address, contact_alias, contact_alias_pinyin, contact_alias_pinyin_first, send_date)
+        VALUES
+            (#{accountId}, #{email}, #{alias}, #{pinyin}, #{pinyinFirst}, #{sendDate})
+        ON DUPLICATE KEY UPDATE
+            send_date = VALUES(sendDate),
+            contact_alias = IF(VALUES(contact_alias) != '', VALUES(contact_alias), contact_alias),
+            contact_alias_pinyin = IF(VALUES(contact_alias) != '', VALUES(contact_alias_pinyin), contact_alias_pinyin),
+            contact_alias_pinyin_first = IF(VALUES(contact_alias) != '', VALUES(contact_alias_pinyin_first), contact_alias_pinyin_first)
+    </insert>
+
+    <!-- 批量插入或更新收件人联想 -->
+    <insert id="upsertSuggestionBatch">
+        INSERT INTO mail_recipients_suggest
+        (id, account_id, contact_address, contact_alias, contact_alias_pinyin, contact_alias_pinyin_first, send_date)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.accountId}, #{item.contactAddress}, #{item.contactAlias}, #{item.contactAliasPinyin}, #{item.contactAliasPinyinFirst}, #{item.sendDate})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+        send_date = CASE
+            WHEN send_date IS NULL THEN VALUES(send_date)
+            ELSE GREATEST(send_date, VALUES(send_date))
+        END,
+        contact_alias = IF(VALUES(contact_alias) != '', VALUES(contact_alias), contact_alias),
+        contact_alias_pinyin = IF(VALUES(contact_alias) != '', VALUES(contact_alias_pinyin), contact_alias_pinyin),
+        contact_alias_pinyin_first = IF(VALUES(contact_alias) != '', VALUES(contact_alias_pinyin_first), contact_alias_pinyin_first)
+    </insert>
+
+</mapper>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttImportedHistoryMapper">
+    <select id="existsHistory" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM hr_att_day_result r
+            WHERE r.org_id = #{orgId} AND r.employee_id = #{employeeId} AND r.source = 2
+              AND r.attendance_date &gt;= DATE(#{from,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler})
+              AND r.attendance_date &lt; DATE_ADD(DATE(DATE_SUB(
+                  #{to,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}, INTERVAL 1 MICROSECOND)), INTERVAL 1 DAY)
+        ) OR EXISTS (
+            SELECT 1 FROM hr_att_apply a
+            WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId} AND a.source = 2 AND a.business_status = 3
+              AND a.start_time &lt; #{to,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+              AND a.end_time &gt; #{from,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+        )
+    </select>
+    <select id="existsTravelHistory" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM hr_att_day_result r
+            WHERE r.org_id = #{orgId} AND r.employee_id = #{employeeId} AND r.source = 2 AND (
+            <foreach collection="segments" item="s" separator=" OR ">
+                r.attendance_date BETWEEN #{s.startDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+                    AND #{s.endDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler}
+            </foreach>)
+        ) OR EXISTS (
+            SELECT 1 FROM hr_att_apply a
+            WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId} AND a.source = 2 AND a.business_status = 3 AND (
+            <foreach collection="segments" item="s" separator=" OR ">
+                (a.start_time &lt; DATE_ADD(#{s.endDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler},
+                    INTERVAL IF(#{s.endHalf}=1,12,24) HOUR)
+                 AND a.end_time &gt; DATE_ADD(#{s.startDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler},
+                    INTERVAL IF(#{s.startHalf}=2,12,0) HOUR))
+            </foreach>)
+        )
+    </select>
+</mapper>

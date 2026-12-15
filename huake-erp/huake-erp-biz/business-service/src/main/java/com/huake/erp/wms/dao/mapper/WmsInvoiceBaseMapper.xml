@@ -1,0 +1,557 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInvoiceBaseMapper">
+
+    <!-- 未完成单保留；执行中/已完成单要求本销售有正计划量，母单不能借用其他销售的数量。 -->
+    <select id="querySalesShipmentInvoices" resultType="com.huake.erp.wms.entity.WmsInvoiceBase">
+        SELECT DISTINCT ib.invoice_id, ib.shipment_status
+        FROM wms_invoice_base source
+                 INNER JOIN wms_invoice_base ib
+                            ON ib.org_id = source.org_id
+                                AND (ib.invoice_id = source.invoice_id
+                                    OR (ib.invoice_id = source.parent_id AND ib.invoice_type = 1))
+        WHERE source.org_id = #{orgId}
+          AND source.sale_id = #{saleId}
+          AND source.delete_flag = 0
+          AND source.bill_status != 5
+          AND source.source_order_type != 40
+          AND ib.delete_flag = 0
+          AND ib.bill_status != 5
+          AND ib.source_order_type != 40
+          AND (ib.bill_status NOT IN (2, 3) OR EXISTS (
+              SELECT 1
+              FROM wms_invoice_product ip
+                       INNER JOIN wms_invoice_product_sku isku
+                                  ON isku.invoice_product_id = ip.invoice_product_id
+              WHERE ip.invoice_id = ib.invoice_id
+                AND ip.org_id = ib.org_id
+                AND ip.sale_id = #{saleId}
+                AND isku.sku_planned_shipment_count > 0
+          ))
+    </select>
+
+    <resultMap id="queryTodoListMap" type="com.huake.erp.wms.vo.resp.inv.WmsInvoiceTodoListResp">
+        <id property="invoiceId" column="invoice_id"/>
+        <result property="invoiceType" column="invoice_type"/>
+    </resultMap>
+
+    <resultMap id="queryDoneListMap" type="com.huake.erp.wms.vo.resp.inv.WmsInvoiceDoneListVo">
+        <id property="invoiceId" column="invoice_id"/>
+        <result property="invoiceType" column="invoice_type"/>
+    </resultMap>
+
+    <resultMap id="queryDetailMap" type="com.huake.erp.wms.entity.WmsInvoiceBase">
+        <id property="invoiceId" column="invoice_id"/>
+        <id property="orderFreezeStatus" column="order_freeze_status"/>
+        <result property="invoiceType" column="invoice_type"/>
+        <result property="saleDeliveryDate" column="sale_delivery_date"/>
+        <result property="instanceId" column="instance_id"/>
+        <result property="followerId" column="follower_id"/>
+        <result property="followerName" column="follower_name"/>
+        <collection property="children" column="pid"
+                    ofType="com.huake.erp.wms.entity.WmsInvoiceBase"
+                    javaType="java.util.ArrayList" select="queryChildren"/>
+    </resultMap>
+
+    <sql id="selectSql">
+        SELECT ib.invoice_id,
+               ib.invoice_type,
+               ib.is_merged,
+               ib.parent_id,
+               ib.instance_id,
+               ib.bill_code,
+               ib.bill_date,
+               ib.bill_status,
+               ib.sale_type,
+               ib.sale_id,
+               ib.sale_code,
+               ib.order_freeze_status,
+               ib.give_sale_type,
+               ib.give_sale_id,
+               ib.give_sale_code,
+               ib.source_create_by,
+               ib.source_create_name,
+               ib.source_order_id,
+               ib.source_order_code,
+               ib.source_order_type,
+               ib.customer_id,
+               ib.customer_name,
+               ib.country_id,
+               ib.country_name,
+               ib.delivery_date,
+               IF(ib.sale_type = 12, dom.delivery_date, ex.delivery_date)   AS sale_delivery_date,
+               ib.remark,
+               ib.delete_flag,
+               ib.create_by,
+               ib.create_name,
+               ib.create_time,
+               ib.flow_state,
+               IF(ib.sale_type = 12, dom.receipt_status, ex.receipt_status) AS collection_status,
+               ib.packing_status,
+               ib.shipment_status,
+               ib.destination_country_id,
+               ib.destination_country_name,
+               ib.destination_port_id,
+               ib.destination_port_name,
+               ib.port_shipment_id,
+               ib.port_shipment_name,
+               ib.is_declare_customs,
+               ib.is_commodity_inspection,
+               ib.form_commerce,
+               ib.nature_trade,
+               ib.amount,
+               ib.bc_amount,
+               ib.currency_id,
+               ib.currency_name,
+               ib.is_first,
+               ib.update_by,
+               ib.update_time,
+               ib.org_id,
+               ib.tenant_id,
+               ib.shipment_date,
+               ib.invoice_id                                                AS pid,
+               ib.entry_id,
+               ib.order_freeze_status,
+               ib.follower_id,
+               suf.real_name AS follower_name
+        FROM wms_invoice_base AS ib
+                 LEFT JOIN sys_user suf ON suf.user_id = ib.follower_id
+                 LEFT JOIN biz_export_order_base AS ex ON ex.id = ib.sale_id
+                 LEFT JOIN biz_domestic_order_base AS dom ON dom.order_id = ib.sale_id
+    </sql>
+
+    <delete id="physicalDelete">
+        delete FROM wms_invoice_base
+        <where>
+            invoice_id IN
+            <foreach collection="invoiceIds" item="id" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+        </where>
+    </delete>
+
+    <select id="queryList" resultMap="queryDetailMap">
+        <include refid="selectSql"/>
+        <where>
+            ib.invoice_id IN
+            <foreach collection="idList" item="id" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+        </where>
+    </select>
+
+    <update id="updateRevokeStatuses">
+        UPDATE wms_invoice_base ib
+        INNER JOIN (
+            <foreach collection="snapshots" item="snapshot" separator=" UNION ALL ">
+                SELECT #{snapshot.invoiceId} AS invoice_id,
+                       #{snapshot.billStatus} AS old_bill_status,
+                       #{snapshot.flowState} AS old_flow_state
+            </foreach>
+        ) expected
+          ON expected.invoice_id = ib.invoice_id
+         AND expected.old_bill_status = ib.bill_status
+         AND expected.old_flow_state = ib.flow_state
+        SET ib.bill_status = #{billStatus},
+            ib.flow_state = #{flowState},
+            ib.instance_id = NULL
+        WHERE ib.delete_flag = 0
+    </update>
+
+    <select id="queryPage" resultMap="queryTodoListMap">
+        <include refid="selectSql"/>
+        <where>
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            AND ib.is_merged = 0
+            AND ib.org_id = #{req.orgId}
+            <if test="req.invoiceShippingTypeList != null and req.invoiceShippingTypeList.size() > 0">
+                and
+                (
+                <trim suffixOverrides=" or ">
+                    <if test="req.invoiceTypeList != null and req.invoiceTypeList.size() > 0">
+                        ib.invoice_type IN
+                        <foreach collection="req.invoiceTypeList" item="invoiceType" separator="," open="(" close=")">
+                            #{invoiceType}
+                        </foreach>
+                        or
+                    </if>
+                </trim>
+                )
+            </if>
+            <if test="req.keyword!=null and req.keyword!=''">
+                AND (
+                ib.bill_code LIKE CONCAT( '%', #{req.keyword}, '%' )
+                OR ib.customer_name LIKE CONCAT( '%', #{req.keyword}, '%' )
+                OR ib.country_name LIKE CONCAT( '%', #{req.keyword}, '%' )
+                OR ib.create_name LIKE CONCAT( '%', #{req.keyword}, '%' )
+                OR ib.sale_code LIKE CONCAT( '%', #{req.keyword}, '%' )
+                OR ib.source_order_code LIKE CONCAT( '%', #{req.keyword}, '%' )
+                )
+            </if>
+            <if test="req.saleTypeList!=null and req.saleTypeList.size()>0">
+                AND ib.sale_type IN
+                <foreach collection="req.saleTypeList" item="saleType" separator="," open="(" close=")">
+                    #{saleType}
+                </foreach>
+            </if>
+            <if test="req.invoiceIds!=null and req.invoiceIds.size()>0">
+                AND ib.invoice_id IN
+                <foreach collection="req.invoiceIds" item="invoiceId" separator="," open="(" close=")">
+                    #{invoiceId}
+                </foreach>
+            </if>
+            <if test="req.billDateStart!=null and req.billDateEnd!=null">
+                AND ( ib.bill_date BETWEEN #{req.billDateStart} AND #{req.billDateEnd} )
+            </if>
+            <if test="req.billStatusList!=null and req.billStatusList.size()>0">
+                AND ib.bill_status IN
+                <foreach collection="req.billStatusList" item="billStatus" separator="," open="(" close=")">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="req.flowStateList!=null and req.flowStateList.size()>0">
+                AND ib.flow_state IN
+                <foreach collection="req.flowStateList" item="flowState" separator="," open="(" close=")">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="req.collectionStatusList !=null and req.collectionStatusList.size()>0">
+                AND
+                (
+                    IF(ib.sale_type = 12, dom.receipt_status, ex.receipt_status) IN
+                    <foreach collection="req.collectionStatusList" item="collectionStatus" separator="," open="(" close=")">
+                        #{collectionStatus}
+                    </foreach>
+                    <if test="req.collectionStatusList.contains(-99)">
+                        or ib.invoice_type = 1
+                    </if>
+                )
+            </if>
+            <if test="req.packingStatusList!=null and req.packingStatusList.size()>0">
+                AND ib.packing_status IN
+                <foreach collection="req.packingStatusList" item="packingStatus" separator="," open="(" close=")">
+                    #{packingStatus}
+                </foreach>
+            </if>
+            <if test="req.shipmentStatusList!=null and req.shipmentStatusList.size()>0">
+                AND ib.shipment_status IN
+                <foreach collection="req.shipmentStatusList" item="shipmentStatus" separator="," open="(" close=")">
+                    #{shipmentStatus}
+                </foreach>
+            </if>
+            <if test="req.followerIds != null and req.followerIds.size() != 0">
+                AND (ib.follower_id in
+                <foreach collection="req.followerIds" item="followerId" index="index" open="(" close=")"
+                         separator=",">
+                    #{followerId}
+                </foreach>
+                <if test="req.followerIds.contains(-99L)">
+                    OR ib.follower_id is null
+                </if>
+                )
+            </if>
+            <if test="req.creatorIds != null and req.creatorIds.size() != 0">
+                AND ib.create_by in
+                <foreach collection="req.creatorIds" item="creatorId" index="index" open="(" close=")"
+                         separator=",">
+                    #{creatorId}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        ib.bill_status asc,
+        <if test="req.sort != null and req.sort != ''">
+            ib.${req.sort}
+            <if test="req.order != null and req.order != ''">
+                ${req.order},
+            </if>
+            <if test="req.order == null or req.order == ''">
+                DESC,
+            </if>
+        </if>
+        ib.update_time DESC
+    </select>
+    <sql id="trans_sql">
+        <if test="req.transPlan != null">
+            <if test="req.transPlan == true">
+                and( (select count(*)
+                from biz_order_trans_plan_card botpc
+                inner join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+                where botpc.bill_id in (ib.invoice_id, ib.sale_id, ib.notice_id)) > 0
+                or
+                (select count(*)
+                from biz_order_trans_plan_card botpc
+                inner join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+                inner join wms_outbound_delivery_base wodb on botpc.bill_id = wodb.bill_id
+                inner join wms_packing_base wpb on wpb.packing_id = wodb.source_bill_id
+                where botpc.bill_id in (wodb.bill_id) and wpb.source_order_id = ib.invoice_id
+                ) > 0
+                )
+            </if>
+            <if test="req.transPlan == false">
+                and ((select count(*)
+                from biz_order_trans_plan_card botpc
+                inner join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+                where botpc.bill_id in (ib.invoice_id, ib.sale_id, ib.notice_id)) = 0
+                or
+                (select count(*)
+                from biz_order_trans_plan_card botpc
+                inner join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+                inner join wms_outbound_delivery_base wodb on botpc.bill_id = wodb.bill_id
+                inner join wms_packing_base wpb on wpb.packing_id = wodb.source_bill_id
+                where botpc.bill_id in (wodb.bill_id) and wpb.source_order_id = ib.invoice_id
+                ) > 0
+                )
+            </if>
+        </if>
+    </sql>
+    <select id="queryDetail" resultMap="queryDetailMap">
+        <include refid="selectSql"/>
+        <where>
+            ib.invoice_id = #{id}
+        </where>
+    </select>
+
+
+    <select id="queryChildren" resultType="com.huake.erp.wms.entity.WmsInvoiceBase">
+        <include refid="selectSql"/>
+        <where>
+            ib.parent_id = #{pid}
+        </where>
+    </select>
+
+    <!--查询出运计划单子单信息-未完成 -->
+    <select id="getChildrenToDoList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvoiceTodoListVo">
+        <include refid="selectSql"/>
+        <where>
+            ib.parent_id in
+            <foreach collection="invoiceIds" item="invoiceId" separator="," open="(" close=")">
+                #{invoiceId}
+            </foreach>
+        </where>
+    </select>
+
+    <!--查询出运计划单子单信息-已完成-->
+    <select id="getChildrenDoneList" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvoiceDoneListVo">
+        <include refid="selectSql"/>
+        <where>
+            ib.parent_id in
+            <foreach collection="invoiceIds" item="invoiceId" separator="," open="(" close=")">
+                #{invoiceId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="getInvoiceIds" resultType="java.lang.Long">
+        SELECT invoice_id
+        from
+        (SELECT ib.invoice_id,
+        botpc.bill_id
+        FROM wms_invoice_base AS ib
+        left join biz_order_trans_plan_card botpc on botpc.bill_id = ib.sale_id
+        left join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+        <where>
+            ib.org_id = #{orgId}
+        </where>
+        group by ib.invoice_id
+        union all
+        SELECT ib.invoice_id,
+        botpc.bill_id
+        FROM wms_invoice_base AS ib
+        left join biz_order_trans_plan_card botpc on botpc.bill_id = ib.invoice_id
+        left join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+        <where>
+            ib.org_id = #{orgId}
+        </where>
+        group by ib.invoice_id
+        union all
+        SELECT wpb.source_order_id,
+        botpc.bill_id
+        FROM wms_outbound_delivery_base wodb
+        left join biz_order_trans_plan_card botpc on botpc.bill_id = wodb.bill_id
+        left join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+        inner join wms_packing_base wpb on wpb.packing_id = wodb.source_bill_id
+        <where>
+            wodb.source_bill_type = 19
+            and wodb.org_id = #{orgId}
+        </where>
+        group by wpb.source_order_id) as t
+        group by invoice_id
+        <if test="haveTrans != null">
+            <if test="haveTrans == true">
+                having count(t.bill_id) > 0
+            </if>
+            <if test="haveTrans == false">
+                having count(t.bill_id) = 0
+            </if>
+        </if>
+    </select>
+
+    <select id="getInvoiceTransData" resultType="com.huake.erp.wms.vo.resp.inv.WmsInvoiceTodoListResp">
+        SELECT invoice_id,
+        case when (count(bill_id) > 0) then true else false end as transPlan
+        from
+        (SELECT ib.invoice_id,
+        botpc.bill_id
+        FROM wms_invoice_base AS ib
+        left join biz_order_trans_plan_card botpc on (botpc.bill_id = ib.invoice_id or botpc.bill_id = ib.sale_id)
+        inner join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+        <where>
+            ib.invoice_id IN
+            <foreach collection="invoiceIds" item="invoiceId" separator="," open="(" close=")">
+                #{invoiceId}
+            </foreach>
+        </where>
+        group by ib.invoice_id
+        union all
+        SELECT wpb.source_order_id,
+        botpc.bill_id
+        FROM wms_outbound_delivery_base wodb
+        left join biz_order_trans_plan_card botpc on (botpc.bill_id = wodb.bill_id)
+        inner join biz_order_trans_plan botp on botp.card_id = botpc.card_id
+        inner join wms_packing_base wpb on wpb.packing_id = wodb.source_bill_id
+        <where>
+            wpb.source_order_id IN
+            <foreach collection="invoiceIds" item="invoiceId" separator="," open="(" close=")">
+                #{invoiceId}
+            </foreach>
+        </where>
+        group by wpb.source_order_id) as t
+        group by invoice_id
+    </select>
+
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(ib.follower_id, -99) userId, suf.real_name realName
+        FROM wms_invoice_base ib
+        LEFT JOIN biz_export_order_base AS ex ON ex.id = ib.sale_id
+        LEFT JOIN biz_domestic_order_base AS dom ON dom.order_id = ib.sale_id
+        LEFT JOIN sys_user suf ON ib.follower_id = suf.user_id
+        <where>
+            ib.delete_flag = 0
+            AND ib.is_merged = 0
+            AND ib.org_id = #{req.orgId}
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND suf.real_name like concat('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY ib.follower_id
+        ORDER BY ib.follower_id
+    </select>
+
+    <select id="creator" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT IFNULL(ib.create_by, -99) userId, su.real_name realName
+        FROM wms_invoice_base ib
+        LEFT JOIN biz_export_order_base AS ex ON ex.id = ib.sale_id
+        LEFT JOIN biz_domestic_order_base AS dom ON dom.order_id = ib.sale_id
+        LEFT JOIN sys_user su ON ib.create_by = su.user_id
+        <where>
+            ib.delete_flag = 0
+            AND ib.is_merged = 0
+            AND ib.org_id = #{req.orgId}
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND su.real_name like concat('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY ib.create_by
+        ORDER BY ib.create_by
+    </select>
+    <select id="selectSentProductInfoBySourceOrderIdList" resultType="com.huake.erp.wms.vo.resp.WmsSentProductInfoRespVo">
+        select
+            distinct
+            base.source_order_id as saleId,
+            base.bill_status,
+            sku_snapshot.sku_pd_id,
+            sku.invoice_product_sku_id,
+            sku.stock_up,
+            sku.direct_delivery_num,
+            sku.non_direct_delivery_num,
+            sku.sku_planned_shipment_count,
+            sku.normal_quantity,
+            sku.giveaway_quantity
+        from wms_invoice_base base
+        inner join wms_invoice_product product on product.invoice_id = base.invoice_id
+        inner join wms_invoice_product_sku sku on sku.invoice_product_id = product.invoice_product_id
+        inner join biz_product_sku_snapshot sku_snapshot on sku_snapshot.sku_snapshot_id = sku.sku_snapshot_id
+        <where>
+            base.source_order_id IN
+            <foreach collection="sourceOrderIdList" item="sourceOrderId" separator="," open="(" close=")">
+                #{sourceOrderId}
+            </foreach>
+            and base.invoice_type = 0
+            and base.invoice_id != #{invoiceId}
+            and base.parent_id != #{invoiceId}
+            and base.flow_state in (1, 6)
+            and base.delete_flag = 0
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_invoice_base ib
+        <where>
+            and ib.invoice_id = #{req.orderId}
+            ${req.params.dataScope}
+            AND ib.delete_flag = 0
+            AND ib.is_merged = 0
+            AND ib.org_id = #{req.orgId}
+        </where>
+    </select>
+
+    <update id="updateStatus">
+        UPDATE wms_invoice_base
+        <set>
+            <if test="req.billStatus != null">
+                bill_status = #{req.billStatus},
+            </if>
+            <if test="req.flowState != null">
+                flow_state = #{req.flowState},
+            </if>
+            <if test="req.packingStatus != null">
+                packing_status = #{req.packingStatus},
+            </if>
+            <if test="req.shipmentStatus != null">
+                shipment_status = #{req.shipmentStatus},
+            </if>
+            <if test="req.updateTime != null">
+                update_time = #{req.updateTime},
+            </if>
+        </set>
+        WHERE invoice_id IN
+        (SELECT invoice_id FROM
+        (SELECT invoice_id
+        FROM wms_invoice_base
+        WHERE
+        invoice_id = #{req.invoiceId}
+        OR parent_id = #{req.invoiceId}) t)
+    </update>
+
+    <update id="updateApprovedStatusIfCurrent">
+        <bind name="expectedRows" value="invoiceIds.size()"/>
+        UPDATE wms_invoice_base
+        SET bill_status = #{billStatus},
+            flow_state = #{flowState},
+            update_time = #{updateTime}
+        WHERE invoice_id IN
+        <foreach collection="invoiceIds" item="invoiceId" separator="," open="(" close=")">
+            #{invoiceId}
+        </foreach>
+          AND bill_status = #{oldBillStatus}
+          AND flow_state = #{oldFlowState}
+          AND #{expectedRows} =
+              (SELECT COUNT(1)
+               FROM
+                   (SELECT guarded.invoice_id, guarded.bill_status, guarded.flow_state
+                    FROM wms_invoice_base guarded
+                    WHERE guarded.invoice_id IN
+                    <foreach collection="invoiceIds" item="invoiceId" separator="," open="(" close=")">
+                        #{invoiceId}
+                    </foreach>
+                   ) approval_guard
+               WHERE approval_guard.bill_status = #{oldBillStatus}
+                 AND approval_guard.flow_state = #{oldFlowState})
+    </update>
+</mapper>

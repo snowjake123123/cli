@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizInventoryReminderProductMapper">
+
+
+    <resultMap id="OrderAndProductResult" type="com.huake.erp.wms.vo.resp.entry.BizInventoryReminderAndProductVo" extends="com.huake.erp.business.dao.BizInventoryReminderOrderMapper.baseResult">
+        <collection property="products" ofType="com.huake.erp.business.entity.BizInventoryReminderProduct">
+            <id property="receiptProductId" column="receipt_product_id" jdbcType="INTEGER"/>
+            <result property="noticeId" column="notice_id" jdbcType="INTEGER"/>
+            <result property="spuSnapshotId" column="spu_snapshot_id" jdbcType="BIGINT"/>
+            <result property="skuSnapshotId" column="sku_snapshot_id" jdbcType="BIGINT"/>
+            <result property="pdId" column="pd_id" jdbcType="INTEGER"/>
+            <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+            <result property="skuPdId" column="sku_pd_id" jdbcType="INTEGER"/>
+            <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+            <result property="replenishSpecs" column="replenish_specs" jdbcType="VARCHAR"/>
+            <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+            <result property="pdEnName" column="pd_en_name" jdbcType="VARCHAR"/>
+            <result property="pdCnModel" column="pd_cn_model" jdbcType="VARCHAR"/>
+            <result property="pdEnModel" column="pd_en_model" jdbcType="VARCHAR"/>
+            <result property="specsCnName" column="specs_cn_name" jdbcType="VARCHAR"/>
+            <result property="specsEnName" column="specs_en_name" jdbcType="VARCHAR"/>
+            <result property="purchaseNum" column="purchase_num" jdbcType="NUMERIC"/>
+            <result property="meterUnitName" column="meter_unit_name" jdbcType="VARCHAR"/>
+            <result property="expectNum" column="expect_num" jdbcType="NUMERIC"/>
+            <result property="lengthCm" column="length_cm" jdbcType="NUMERIC"/>
+            <result property="widthCm" column="width_cm" jdbcType="NUMERIC"/>
+            <result property="heightCm" column="height_cm" jdbcType="NUMERIC"/>
+            <result property="volumeCm3" column="volume_cm3" jdbcType="NUMERIC"/>
+            <result property="grossWeightKg" column="gross_weight_kg" jdbcType="NUMERIC"/>
+            <result property="netWeightKg" column="net_weight_kg" jdbcType="NUMERIC"/>
+            <result property="tenantId" column="tenant_id" jdbcType="INTEGER"/>
+            <result property="saleId" column="sale_id" jdbcType="INTEGER"/>
+            <result property="saleCode" column="sale_code" jdbcType="VARCHAR"/>
+            <result property="saleType" column="sale_type" jdbcType="INTEGER"/>
+            <result property="saleCreateName" column="sale_create_name" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!-- 批量插入 -->
+    <insert id="insertBatch" parameterType="java.util.List">
+        INSERT INTO biz_inventory_reminder_product (
+        receipt_product_id, notice_id, spu_snapshot_id, sku_snapshot_id, purchase_num, expect_num,
+        length_cm, width_cm, height_cm, volume_cm3, gross_weight_kg, net_weight_kg,
+        tenant_id, sale_id, sale_code,
+        sale_type, sale_create_name
+        ) VALUES
+        <foreach collection="list" item="item" index="index" separator=",">
+            (
+            #{item.receiptProductId}, #{item.noticeId}, #{item.spuSnapshotId}, #{item.skuSnapshotId}, #{item.purchaseNum},
+            #{item.expectNum},
+            #{item.lengthCm}, #{item.widthCm}, #{item.heightCm}, #{item.volumeCm3},
+            #{item.grossWeightKg}, #{item.netWeightKg},
+            #{item.tenantId}, #{item.saleId}, #{item.saleCode},
+            #{item.saleType}, #{item.saleCreateName}
+            )
+        </foreach>
+    </insert>
+
+
+    <!--批量更新产品快照(迁移数据专用)-->
+    <update id="updateProductSnapshot">
+        <foreach collection="products" item="item" index="index" separator=";">
+            update biz_inventory_reminder_product set spu_snapshot_id = #{item.spuSnapshotId}, sku_snapshot_id = #{item.skuSnapshotId}
+            where receipt_product_id = #{item.receiptProductId}
+        </foreach>
+    </update>
+
+
+    <!--根据入库提醒单id查询产品信息-->
+    <select id="getProductsByNoticeIds" resultType="com.huake.erp.business.entity.BizInventoryReminderProduct">
+        SELECT brp.*, bpss.*, bpsk.*
+        FROM biz_inventory_reminder_product brp
+        left join biz_product_spu_snapshot bpss on brp.spu_snapshot_id = bpss.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on brp.sku_snapshot_id = bpsk.sku_snapshot_id
+        WHERE
+        brp.notice_id in
+        <foreach item="item" collection="noticeIds" index="index" separator="," close=")" open="(">
+            #{item}
+        </foreach>
+    </select>
+
+    <!--查询所有租户的采购订单-->
+    <select id="getAllTenantOrder" resultMap="OrderAndProductResult">
+        SELECT a.*, b.*
+        FROM biz_inventory_reminder_order a
+                 LEFT JOIN biz_inventory_reminder_product b ON a.notice_id = b.notice_id
+    </select>
+</mapper>

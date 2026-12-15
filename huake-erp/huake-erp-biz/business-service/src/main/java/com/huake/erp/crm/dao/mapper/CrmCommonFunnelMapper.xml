@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmCommonFunnelMapper">
+
+    <!--特殊字段处理-->
+    <sql id="special_file_sql">
+        <choose>
+            <when test="'tag.customer_tag_name' == '${fieldName}'">
+                , max(tag.id) as tag_id
+            </when>
+            <when test="'cu.user_id' == '${fieldName}'">
+                , max(cu.user_id) as charge_user_id
+            </when>
+            <when test="'ccu.user_id' == '${fieldName}'">
+                , max(ccu.user_id) as charge_user_id
+            </when>
+        </choose>
+    </sql>
+
+    <!--特殊字段排序-->
+    <sql id="special_file_sort_sql">
+        <choose>
+            <when test="'tag.customer_tag_name' == '${fieldName}'">
+                <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.funnel_sort_sql">
+                    <property name="custom_sort" value=" base.create_time desc, base.contact_time desc, base.customer_id desc, base.tag_id asc, "/>
+                </include>
+            </when>
+            <when test="'cu.user_id' == '${fieldName}' or 'ccu.user_id' == '${fieldName}'">
+                <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.funnel_sort_sql">
+                    <property name="custom_sort" value=" base.create_time desc, base.contact_time desc, base.customer_id desc, base.charge_user_id desc, "/>
+                </include>
+            </when>
+            <otherwise>
+                <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.funnel_sort_sql">
+                    <property name="custom_sort" value=" base.create_time desc, base.contact_time desc, base.customer_id desc, "/>
+                </include>
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!--漏斗查询排序-->
+    <sql id="funnel_sort_sql">
+        order by
+        case
+        <if test="record.funnelSorts != null and record.funnelSorts.size() > 0">
+            <foreach collection="record.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN aggregation_value = '' THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN aggregation_value = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when aggregation_value = '' then 9999 else 10000 end,
+        ${custom_sort}
+        aggregation_value
+    </sql>
+
+    <!-- 空字符串列表漏斗查询 -->
+    <sql id="coll_null_str_handler">
+        <if test="${collection} != null and ${collection}.size() > 0">
+            and (
+            ${column} in
+            <foreach collection="${collection}" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+            <if test="${collection}.contains('')">
+                or ${column} is null
+            </if>
+            )
+        </if>
+    </sql>
+
+    <!-- 空long类型列表漏斗查询 -->
+    <sql id="coll_null_long_handler">
+        <if test="${collection} != null and ${collection}.size() > 0">
+            and (
+            ${column} in
+            <foreach collection="${collection}" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+            <if test="${collection}.contains(-99L)">
+                or ${column} = 0 or ${column} is null
+            </if>
+            )
+        </if>
+    </sql>
+
+    <!--客户标签-->
+    <sql id="customer_tag_handler">
+        <if test="${collection} != null and ${collection}.size() > 0">
+            and ${column} IN (
+            (
+            select base.customer_id
+            FROM crm_customer_base base
+            <where>
+                exists(
+                select 1
+                from crm_customer_tag tag
+                <where>
+                    base.customer_id = tag.customer_id
+                    and tag.customer_tag_name in
+                    <foreach collection="${collection}" item="item" open="(" separator="," close=")">
+                        #{item}
+                    </foreach>
+                </where>
+                )
+            </where>
+            )
+            <if test="${collection}.contains('')">
+                union all (
+                select base.customer_id
+                FROM crm_customer_base base
+                <where>
+                    not exists(
+                    select 1
+                    from crm_customer_tag tag
+                    <where>
+                        base.customer_id = tag.customer_id
+                    </where>
+                    )
+                </where>
+                )
+            </if>
+            )
+        </if>
+    </sql>
+
+    <!--公海部门查询-->
+    <sql id="open_customer_dept_handler">
+        <if test="${collection} != null and ${collection}.size() > 0">
+            and ${column} IN (
+            (
+            select base.customer_id
+            FROM crm_customer_base base
+            <where>
+                exists(
+                select 1
+                from crm_open_pool_dept_relation relateion
+                <where>
+                    base.customer_id = relateion.customer_id
+                    and relateion.dept_id in
+                    <foreach collection="${collection}" item="item" open="(" separator="," close=")">
+                        #{item}
+                    </foreach>
+                </where>
+                )
+            </where>
+            )
+            <if test="${collection}.contains(-99L)">
+                union all (
+                select base.customer_id
+                FROM crm_customer_base base
+                <where>
+                    not exists(
+                    select 1
+                    from crm_open_pool_dept_relation relateion
+                    <where>
+                        base.customer_id = relateion.customer_id
+                    </where>
+                    )
+                </where>
+                )
+            </if>
+            )
+        </if>
+    </sql>
+
+    <!--固定顺序排序-->
+    <sql id="fixed_sort">
+        <if test="${collection} != null and ${collection}.size() > 0">
+            case
+            <foreach collection="${collection}" item="id" index="index">
+                WHEN ${column} = #{id} THEN ${index + 1}
+            </foreach>
+            else 10000 end,
+        </if>
+    </sql>
+
+</mapper>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsRepaymentBillMapper">
+
+    <!-- 列表查询条件 -->
+    <sql id="list_query_param">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (frbb.bill_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR frbb.dept_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR frbb.create_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR CONCAT(frbb.abbreviation, ' ', frbb.settlement_mode) LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.billStatus != null and reqVo.billStatus.size() > 0">
+            AND frbb.bill_status IN
+            <foreach collection="reqVo.billStatus" item="billState" open="(" close=")" separator=",">
+                #{billState}
+            </foreach>
+        </if>
+        <if test="reqVo.startTime != null">
+            AND frbb.bill_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND frbb.bill_date &lt;= #{reqVo.endTime}
+        </if>
+    </sql>
+
+    <!-- 列表查询排序 -->
+    <sql id="list_query_sort">
+        ORDER BY
+        <if test="reqVo.billDateSort == 1">
+            frbb.bill_date DESC,
+        </if>
+        <if test="reqVo.billDateSort == 2">
+            frbb.bill_date,
+        </if>
+        frbb.bill_status,frbb.update_time DESC,frbb.create_time DESC
+    </sql>
+
+    <!-- 列表查询 -->
+    <select id="listRepaymentBill" resultType="com.huake.erp.fms.vo.resp.FmsRepaymentBillBasePageVo">
+        SELECT frbb.bill_id,
+        frbb.bill_code,
+        frbb.bill_date,
+        frbb.bill_status,
+        frbb.flow_state,
+        frbb.dept_name,
+        frbb.settlement_mode,
+        frbb.abbreviation,
+        frbb.total_repayment,
+        frbb.create_name
+        FROM fms_repayment_bill_base frbb
+        WHERE frbb.delete_flag = 0
+        <if test="orgId != null">
+            AND frbb.org_id = #{orgId}
+        </if>
+        ${reqVo.params.dataScope}
+        <include refid="list_query_param"/>
+        <include refid="list_query_sort"/>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from fms_repayment_bill_base frbb
+        <where>
+            frbb.bill_id = #{reqVo.orderId}
+            and frbb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and frbb.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

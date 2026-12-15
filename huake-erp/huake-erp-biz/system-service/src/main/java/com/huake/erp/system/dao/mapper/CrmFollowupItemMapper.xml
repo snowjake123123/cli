@@ -1,0 +1,934 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.CrmFollowupItemMapper">
+    <!-- APP 及邮件客户选择按原分管权限判断当前五类原因。 -->
+    <sql id="activeOrLegacy">
+        exists (select 1 from crm_followup_item item
+                where item.charge_user_id = ${ownerAlias}.id
+                  and item.assignment_version = coalesce(${ownerAlias}.assignment_version, 1)
+                  and item.org_id = ${ownerAlias}.org_id and item.tenant_id = ${ownerAlias}.tenant_id
+                  and item.reason_type in (3, 4) and item.item_status = 1 and item.delete_flag = 0)
+        or (<include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.legacyRecordReason"><property name="legacyOwner" value="${ownerAlias}"/></include>)
+        or coalesce((
+            select <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodWarning"/>
+            <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodFrom"/>
+            where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodWhere"/> and us.id = ${ownerAlias}.id and period_rule.reason_type = 1
+            order by <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodDeadline"/>, period_rule.rule_type limit 1
+        ) &lt;= #{record.params.followupNow}, 0)
+        or coalesce((
+            select <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodWarning"/>
+            <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodFrom"/>
+            where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodWhere"/> and us.id = ${ownerAlias}.id and period_rule.reason_type = 2
+            order by <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodDeadline"/>, period_rule.rule_type limit 1
+        ) &lt;= #{record.params.followupNow}, 0)
+        <if test="record.params.scheduleStartAt != null">
+            or exists (
+                select 1 <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleFrom"/>
+                where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleWindow"/>
+                  and schedule.target_id = ${ownerAlias}.customer_id and schedule.org_id = ${ownerAlias}.org_id
+                  and schedule.tenant_id = ${ownerAlias}.tenant_id and schedule_user.user_id = ${ownerAlias}.user_id
+            )
+        </if>
+    </sql>
+
+    <select id="selectSourceCustomers" resultType="java.lang.Long">
+        select distinct customer_id from crm_followup_item
+        where source_type = #{sourceType} and tenant_id = #{tenantId} and org_id = #{orgId} and delete_flag = 0
+        <if test="sourceIds != null and sourceIds.size() > 0">
+            and source_id in <foreach collection="sourceIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+    </select>
+
+    <insert id="insertBatchIgnore">
+        insert ignore into crm_followup_item
+        (id, code, customer_id, user_id, charge_user_id, assignment_version, reason_type,
+         rule_type, source_type, source_id, source_sub_id, source_version, triggered_at,
+         source_summary, source_from, source_to, deadline_at, warning_at, item_status, cycle_no, cycle_start_at,
+         threshold_days, advance_days, param_key, deal_status_snapshot, state_version,
+         delete_flag, create_by, create_time, update_by, update_time, org_id, tenant_id)
+        <foreach collection="records" item="record" separator=" union all ">
+            select #{record.id}, #{record.code}, #{record.customerId}, #{record.userId},
+             #{record.chargeUserId}, #{record.assignmentVersion}, #{record.reasonType},
+             #{record.ruleType}, #{record.sourceType}, #{record.sourceId}, #{record.sourceSubId},
+             #{record.sourceVersion}, #{record.triggeredAt}, #{record.sourceSummary}, #{record.sourceFrom}, #{record.sourceTo},
+             #{record.deadlineAt}, #{record.warningAt}, #{record.itemStatus}, #{record.cycleNo},
+             #{record.cycleStartAt}, #{record.thresholdDays}, #{record.advanceDays},
+             #{record.paramKey}, #{record.dealStatusSnapshot}, #{record.stateVersion},
+             0, #{record.createBy}, now(3), #{record.updateBy}, now(3),
+             #{record.orgId}, #{record.tenantId}
+            where not exists (select 1 from crm_followup_source_state source
+                where source.source_type = #{record.sourceType} and source.source_id = #{record.sourceId}
+                  and source.source_sub_id = coalesce(#{record.sourceSubId}, 0)
+                  and source.org_id = #{record.orgId} and source.tenant_id = #{record.tenantId} and source.valid_status = 0)
+        </foreach>
+    </insert>
+
+    <select id="selectCurrentAssignments" resultType="com.huake.erp.crm.entity.CrmChargeUser">
+        select us.id, us.customer_id, us.user_id, us.assignment_version,
+               coalesce(us.assigned_at, case when us.free_reason is null or us.free_reason = '' then us.create_time end) as assigned_at,
+               us.org_id, us.tenant_id
+        from crm_charge_user us
+        inner join crm_customer_base base on base.customer_id = us.customer_id
+            and base.org_id = us.org_id and base.tenant_id = us.tenant_id
+        where us.tenant_id = #{tenantId}
+          and us.org_id = #{orgId}
+          and us.customer_id = #{customerId}
+          and us.delete_flag = 0
+          and base.customer_status = 0
+          and base.recycle_type = 0
+          and base.delete_flag = 0
+          and us.user_id in
+          <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+              #{userId}
+          </foreach>
+    </select>
+
+    <select id="selectCurrentMailAssignments" resultType="com.huake.erp.crm.entity.CrmChargeUser">
+        select us.id, us.customer_id, us.user_id, us.assignment_version, us.assigned_at,
+               us.org_id, us.tenant_id
+        from crm_charge_user us
+        inner join crm_customer_base base on base.customer_id = us.customer_id
+            and base.org_id = us.org_id and base.tenant_id = us.tenant_id
+        where us.tenant_id = #{tenantId}
+          and us.org_id = #{orgId}
+          and us.delete_flag = 0
+          and us.user_id in
+          <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+              #{userId}
+          </foreach>
+          and us.customer_id in
+          <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+              #{customerId}
+          </foreach>
+          and base.customer_status = 0
+          and base.recycle_type = 0
+          and base.delete_flag = 0
+    </select>
+
+    <update id="touchCurrentMailAssignment">
+        update crm_charge_user us
+        inner join crm_customer_base base on base.customer_id = us.customer_id
+            and base.org_id = us.org_id and base.tenant_id = us.tenant_id
+        set us.followup_version = coalesce(us.followup_version, 0) + 1
+        where us.id = #{id} and us.customer_id = #{customerId} and us.user_id = #{userId}
+          and us.tenant_id = #{tenantId} and us.org_id = #{orgId} and us.delete_flag = 0
+          and coalesce(us.assignment_version, 1) = coalesce(#{assignmentVersion,jdbcType=BIGINT}, 1)
+          and base.customer_status = 0 and base.recycle_type = 0 and base.delete_flag = 0
+    </update>
+
+    <!-- 复用原客户日程记录的来源关联；团队展示按客户可见性判断，不改变个人分管台账。 -->
+    <!-- 执行计划的组织可为空，沿用原模块按日程和租户关联，由日程主表限定组织。 -->
+    <!-- 期限读取只使用当前分管的计时起点，参数由请求在组织内一次装载。 -->
+    <sql id="periodStart">
+        date(case when period_rule.reason_type = 2 then us.calculated_deal_time else us.calculated_contact_time end)
+    </sql>
+
+    <sql id="periodDeadline">
+        coalesce(frozen_period.deadline_at,
+            timestampadd(day, period_rule.threshold_days + 1, <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodStart"/>))
+    </sql>
+
+    <sql id="releasePeriodOrder">
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodDeadline"/>, period_rule.rule_type
+    </sql>
+
+    <sql id="periodWarning">
+        case when frozen_period.id is not null then frozen_period.warning_at
+             else timestampadd(day, -#{record.params.scheduleAdvanceDays,jdbcType=INTEGER} - 1,
+                 <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodDeadline"/>) end
+    </sql>
+
+    <sql id="periodColumns">
+        period_rule.reason_type, period_rule.rule_type,
+        coalesce(frozen_period.threshold_days, period_rule.threshold_days) as threshold_days,
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodDeadline"/> as deadline_at,
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodWarning"/> as warning_at
+    </sql>
+
+    <!-- 恢复后继续沿用原周期，即使当前尚未到预警时间。 -->
+    <sql id="restoredContactWarning">
+        (${snapshot}.source_id is not null and ${snapshot}.reason_type = 1 and ${snapshot}.rule_type = 1
+            and period_customer.deal_status = '0' and ${snapshot}.cycle_start_at = us.calculated_contact_time)
+    </sql>
+
+    <sql id="restoredNoOrderWarning">
+        (${snapshot}.reason_type = 2 and ${snapshot}.cycle_start_at = us.calculated_deal_time
+            and (${snapshot}.rule_type = 2 or (${snapshot}.rule_type = 4 and period_customer.deal_status = '1'))
+            and exists (
+                select 1 from crm_followup_action withdrawn
+                where withdrawn.id = ${snapshot}.source_id and withdrawn.source_type = ${snapshot}.source_sub_id
+                  and withdrawn.source_version = ${snapshot}.source_version
+                  and withdrawn.charge_user_id = us.id and withdrawn.assignment_version = ${snapshot}.assignment_version
+                  and withdrawn.org_id = us.org_id and withdrawn.tenant_id = us.tenant_id
+                  and withdrawn.action_type = 5 and withdrawn.valid_status = 0 and withdrawn.delete_flag = 0
+            ))
+    </sql>
+
+    <sql id="restoredOrderWarning">
+        (<include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.restoredContactWarning"/>
+            or <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.restoredNoOrderWarning"/>)
+    </sql>
+
+    <!-- 未跟进按当前成交状态选规则，转回未成交时可恢复原周期。未下单沿用原周期判断。 -->
+    <sql id="retainedPeriodJoin">
+        left join crm_followup_item ${snapshot} on ${snapshot}.charge_user_id = us.id
+            and ${snapshot}.customer_id = us.customer_id and ${snapshot}.user_id = us.user_id
+            and ${snapshot}.org_id = us.org_id and ${snapshot}.tenant_id = us.tenant_id
+            and ${snapshot}.assignment_version = coalesce(us.assignment_version, 1)
+            and ${snapshot}.reason_type = ${reason} and ${snapshot}.source_type = 1 and ${snapshot}.delete_flag = 0
+            and ${snapshot}.cycle_start_at = ${clock} and ${snapshot}.deadline_at is not null
+            and ${snapshot}.item_status in (0, 1, 2)
+            and (
+                <choose>
+                    <when test="${reason} == 1">
+                        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.restoredContactWarning"/>
+                    </when>
+                    <otherwise>
+                        (<include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.restoredNoOrderWarning"/>
+                            and (${snapshot}.rule_type != 4 or not exists (
+                                select 1 from crm_followup_item original
+                                where original.charge_user_id = us.id and original.assignment_version = ${snapshot}.assignment_version
+                                  and original.org_id = us.org_id and original.tenant_id = us.tenant_id
+                                  and original.source_type = 1 and original.reason_type = 2 and original.rule_type = 2
+                                  and original.cycle_start_at = ${clock} and original.delete_flag = 0
+                                  and original.item_status in (0, 1, 2)
+                                  and (original.item_status in (0, 1) and original.warning_at ${warningCondition}
+                                    or <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.restoredNoOrderWarning">
+                                        <property name="snapshot" value="original"/>
+                                    </include>)
+                            )))
+                    </otherwise>
+                </choose>
+                or (${reason} = 2 and period_customer.deal_status = '1' and ${snapshot}.rule_type = ${unconverted}
+                    and ((${snapshot}.item_status in (0, 1) and ${snapshot}.warning_at ${warningCondition})
+                        or (${snapshot}.item_status = 2 and exists (
+                            select 1 from crm_followup_item replacement
+                            where replacement.charge_user_id = ${snapshot}.charge_user_id
+                              and replacement.customer_id = us.customer_id and replacement.user_id = us.user_id
+                              and replacement.org_id = ${snapshot}.org_id and replacement.tenant_id = ${snapshot}.tenant_id
+                              and replacement.assignment_version = ${snapshot}.assignment_version
+                              and replacement.reason_type = ${snapshot}.reason_type and replacement.source_type = 1
+                              and replacement.rule_type = ${converted} and replacement.delete_flag = 0
+                              and replacement.cycle_start_at = ${snapshot}.cycle_start_at and replacement.id &gt; ${snapshot}.id
+                              and replacement.item_status in (0, 1) and ${snapshot}.warning_at &lt;= replacement.create_time
+                        )))))
+            <if test="${reason} == 2">
+                and not exists (
+                    select 1 from crm_followup_action ordered
+                    where ordered.charge_user_id = ${snapshot}.charge_user_id
+                      and ordered.assignment_version = ${snapshot}.assignment_version
+                      and ordered.org_id = ${snapshot}.org_id and ordered.tenant_id = ${snapshot}.tenant_id
+                      and ordered.action_type = 5 and ordered.valid_status = 1 and ordered.delete_flag = 0
+                      and (ordered.effective_at &gt; ${snapshot}.cycle_start_at
+                        or (ordered.effective_at = ${snapshot}.cycle_start_at and ordered.id &gt;= ${snapshot}.source_id))
+                )
+            </if>
+    </sql>
+
+    <sql id="retainedPeriodJoins">
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.retainedPeriodJoin">
+            <property name="snapshot" value="retained_contact"/>
+            <property name="reason" value="1"/>
+            <property name="clock" value="us.calculated_contact_time"/>
+            <property name="converted" value="3"/>
+            <property name="unconverted" value="1"/>
+        </include>
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.retainedPeriodJoin">
+            <property name="snapshot" value="retained_order"/>
+            <property name="reason" value="2"/>
+            <property name="clock" value="us.calculated_deal_time"/>
+            <property name="converted" value="4"/>
+            <property name="unconverted" value="2"/>
+        </include>
+    </sql>
+
+    <sql id="periodFrom">
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodFromWithRetainedCondition">
+            <property name="warningCondition" value="&lt;= #{record.params.followupNow}"/>
+        </include>
+    </sql>
+
+    <sql id="periodFromWithRetainedCondition">
+        from crm_charge_user us
+        inner join crm_customer_base period_customer on period_customer.customer_id = us.customer_id
+            and period_customer.org_id = us.org_id and period_customer.tenant_id = us.tenant_id
+            and period_customer.delete_flag = 0 and period_customer.customer_status = 0 and period_customer.recycle_type = 0
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.retainedPeriodJoins"/>
+        cross join (
+            select 0 as rule_type, 1 as reason_type, #{record.params.followupRule0,jdbcType=INTEGER} as threshold_days
+            union all select 1, 1, #{record.params.followupRule1,jdbcType=INTEGER}
+            union all select 2, 2, #{record.params.followupRule2,jdbcType=INTEGER}
+            union all select 3, 1, #{record.params.followupRule3,jdbcType=INTEGER}
+            union all select 4, 2, #{record.params.followupRule4,jdbcType=INTEGER}
+        ) period_rule
+        left join crm_followup_item frozen_period on frozen_period.charge_user_id = us.id
+            and frozen_period.customer_id = us.customer_id and frozen_period.user_id = us.user_id
+            and frozen_period.tenant_id = us.tenant_id and frozen_period.org_id = us.org_id
+            and frozen_period.assignment_version = coalesce(us.assignment_version, 1)
+            and frozen_period.reason_type = period_rule.reason_type and frozen_period.rule_type = period_rule.rule_type
+            and frozen_period.delete_flag = 0
+            and (frozen_period.id in (retained_contact.id, retained_order.id)
+                or (period_rule.reason_type = 2 and frozen_period.cycle_start_at = us.calculated_deal_time and exists (
+                select 1 from crm_followup_action ordered
+                where ordered.charge_user_id = frozen_period.charge_user_id
+                  and ordered.assignment_version = frozen_period.assignment_version
+                  and ordered.org_id = frozen_period.org_id and ordered.tenant_id = frozen_period.tenant_id
+                  and ordered.action_type = 5 and ordered.delete_flag = 0
+                  and ordered.effective_at &gt; frozen_period.cycle_start_at
+            )))
+    </sql>
+
+    <sql id="validPeriodFact">
+        us.delete_flag = 0
+        and <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodStart"/> &gt;= '1000-01-01'
+        and not exists (
+            select 1 from crm_user_customer_exception_setting period_exception
+            where period_exception.user_id = us.user_id and period_exception.org_id = us.org_id
+              and period_exception.tenant_id = us.tenant_id
+        )
+    </sql>
+
+    <sql id="periodFactWhere">
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.validPeriodFact"/>
+        <!-- 租户拦截器需要解析周期筛选条件，已有周期以其规则类型为准。 -->
+        and (
+            (period_rule.rule_type = 0 and period_customer.create_time = us.calculated_contact_time)
+            or (period_rule.rule_type = 1 and (
+                (retained_contact.rule_type is not null and retained_contact.rule_type = 1)
+                or (retained_contact.rule_type is null and period_customer.deal_status = '0')
+            ))
+            or (period_rule.rule_type = 2 and (
+                (retained_order.rule_type is not null and retained_order.rule_type = 2)
+                or (retained_order.rule_type is null and period_customer.deal_status = '0')
+            ))
+            or (period_rule.rule_type = 3 and (
+                (retained_contact.rule_type is not null and retained_contact.rule_type = 3)
+                or (retained_contact.rule_type is null and period_customer.deal_status = '1')
+            ))
+            or (period_rule.rule_type = 4 and (
+                (retained_order.rule_type is not null and retained_order.rule_type = 4)
+                or (retained_order.rule_type is null and period_customer.deal_status = '1')
+            ))
+        )
+    </sql>
+
+    <sql id="periodWhere">
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodFactWhere"/>
+        and (period_rule.threshold_days is not null or frozen_period.deadline_at is not null)
+    </sql>
+
+    <!-- 保留 H-01 中尚未被独立来源接管的来信和建议旧标记。 -->
+    <sql id="legacyRecordReason">
+        ${legacyOwner}.is_followed_up = 1 and ${legacyOwner}.followed_up_type in (5, 6)
+        and not exists (
+            select 1 from crm_followup_item ledger_item
+            where ledger_item.charge_user_id = ${legacyOwner}.id and ledger_item.org_id = ${legacyOwner}.org_id
+              and ledger_item.tenant_id = ${legacyOwner}.tenant_id
+              and ledger_item.assignment_version = coalesce(${legacyOwner}.assignment_version, 1)
+              and ledger_item.delete_flag = 0
+              and ledger_item.reason_type = case ${legacyOwner}.followed_up_type when 6 then 3 else 4 end
+        )
+    </sql>
+
+    <sql id="teamScheduleFrom">
+        from sys_schedule_info schedule
+        inner join sys_schedule_user schedule_user on schedule_user.schedule_id = schedule.schedule_id
+            and schedule_user.tenant_id = schedule.tenant_id
+        inner join sys_schedule_execute execution on execution.schedule_id = schedule.schedule_id
+            and execution.tenant_id = schedule.tenant_id
+        inner join crm_customer_base schedule_customer on schedule_customer.customer_id = schedule.target_id
+            and schedule_customer.org_id = schedule.org_id and schedule_customer.tenant_id = schedule.tenant_id
+    </sql>
+
+    <sql id="teamScheduleWindow">
+        schedule.target_type = 58 and schedule.delete_flag = 0
+        and schedule_user.user_schedule_status = 0 and execution.delete_flag = 0
+        and schedule_customer.delete_flag = 0 and schedule_customer.customer_status = 0
+        and schedule_customer.recycle_type = 0
+        and execution.execute_time &gt;= #{record.params.scheduleStartAt}
+        and execution.execute_time &lt; #{record.params.scheduleEndAt}
+    </sql>
+
+    <sql id="scheduleWindowOpensAt">
+        timestampadd(day, -#{record.params.scheduleAdvanceDays,jdbcType=INTEGER}, date(execution.execute_time))
+    </sql>
+
+    <!-- 窗口已开始时，日程最早在当前执行实例保存后才进入待跟进。 -->
+    <sql id="scheduleTriggeredAt">
+        greatest(
+            <include refid="scheduleWindowOpensAt"/>,
+            coalesce(execution.create_time, schedule.create_time, <include refid="scheduleWindowOpensAt"/>)
+        )
+    </sql>
+
+    <!-- 台账可能滞后，个人日程按当前执行实例和被指派人的状态判断。 -->
+    <sql id="scheduleItemWindow">
+        and (${itemAlias}.reason_type != 5
+            <if test="record.params.scheduleStartAt != null">
+                or exists (
+                    select 1
+                    <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleFrom"/>
+                    where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleWindow"/>
+                      and schedule.schedule_id = ${itemAlias}.source_id
+                      and execution.execute_id = ${itemAlias}.source_sub_id
+                      and schedule.target_id = ${itemAlias}.customer_id
+                      and schedule.org_id = ${itemAlias}.org_id and schedule.tenant_id = ${itemAlias}.tenant_id
+                      and schedule_user.user_id = ${itemAlias}.user_id
+                )
+            </if>
+        )
+    </sql>
+
+    <!-- 旧日程标记须有当前有效的本人日程，团队直接读取实际日程。 -->
+    <sql id="legacyScheduleScope">
+        and (us.followed_up_type != 7
+            <if test="record.type != 2 and record.params.scheduleStartAt != null">
+                or exists (
+                    select 1
+                    <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleFrom"/>
+                    where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleWindow"/>
+                      and schedule.target_id = us.customer_id
+                      and schedule.org_id = us.org_id and schedule.tenant_id = us.tenant_id
+                      and schedule_user.user_id = us.user_id
+                )
+            </if>
+        )
+    </sql>
+
+    <!-- 团队记录先判断客户可见性，实际接收人不代替客户权限归属。 -->
+    <sql id="teamCustomerAssignmentWhere">
+        us.customer_id = ${customerAlias}.customer_id and us.org_id = ${customerAlias}.org_id
+        and us.tenant_id = ${customerAlias}.tenant_id and us.delete_flag = 0
+        ${record.params.dataScope}
+    </sql>
+
+    <sql id="teamCustomerScope">
+        and exists (
+            select 1 from crm_charge_user us
+            where <include refid="teamCustomerAssignmentWhere"/>
+        )
+    </sql>
+
+    <sql id="summaryOwnerFilters">
+        <if test="record.chargeUserIds != null and record.chargeUserIds.size() > 0">
+            and us.user_id in
+            <foreach collection="record.chargeUserIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </if>
+        <if test="record.userIds != null and record.userIds.size() > 0">
+            and us.user_id in
+            <foreach collection="record.userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </if>
+    </sql>
+
+    <resultMap id="summaryRowMap" type="com.huake.erp.crm.vo.resp.CrmFollowupSummaryRowVo" autoMapping="true">
+        <result column="followedUpReasonI18n" property="followedUpReasonI18n"
+                typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler"/>
+    </resultMap>
+
+    <!-- 此查询跳过租户拦截器，各分支主表绑定登录租户，关联表和子查询沿用同租户关联。 -->
+    <sql id="pageReleaseOwnerScope">
+        us.delete_flag = 0 and us.tenant_id = #{tenantId} and us.org_id = #{orgId}
+        and us.customer_id in
+        <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">#{customerId}</foreach>
+        <choose>
+            <when test="record.type == 1">and us.user_id = #{record.currentUserId}</when>
+            <otherwise>${record.params.dataScope}</otherwise>
+        </choose>
+    </sql>
+
+    <select id="selectPageReleaseDates" resultType="com.huake.erp.crm.vo.resp.CrmFollowupSummaryRowVo">
+        select us.customer_id as customerId,
+               case when count(periods.deadline_at) = count(*) then max(periods.deadline_at) end as deadlineAt
+        from crm_charge_user us
+        left join (
+            select us.id, <include refid="periodDeadline"/> as deadline_at,
+                   row_number() over (partition by us.id order by <include refid="releasePeriodOrder"/>) as position_no
+            <include refid="periodFrom"/>
+            where <include refid="periodWhere"/>
+              and <include refid="pageReleaseOwnerScope"/>
+        ) periods on periods.id = us.id and periods.position_no = 1
+        where <include refid="pageReleaseOwnerScope"/>
+        group by us.customer_id
+    </select>
+
+    <select id="selectSummaryRows" resultMap="summaryRowMap">
+        select reason_rows.customerId, reason_rows.chargeUserId, reason_rows.userId,
+               reason_rows.userName, reason_rows.reasonType, reason_rows.ruleType, reason_rows.thresholdDays,
+               sum(reason_rows.recordCount) as recordCount,
+               max(reason_rows.followedUpReason) as followedUpReason,
+               max(reason_rows.followedUpReasonI18n) as followedUpReasonI18n,
+               min(reason_rows.legacyOnly) as legacyOnly, max(reason_rows.latestTriggeredAt) as latestTriggeredAt,
+               min(reason_rows.deadlineAt) as deadlineAt, min(reason_rows.warningAt) as warningAt
+        from (
+        select item.customer_id as customerId, item.charge_user_id as chargeUserId,
+               item.user_id as userId, coalesce(suser.real_name, us.user_name) as userName,
+               item.reason_type as reasonType,
+               case when item.reason_type in (1, 2) then item.rule_type end as ruleType,
+               case when item.reason_type in (1, 2) then item.threshold_days end as thresholdDays,
+               count(distinct item.id) as recordCount,
+               null as followedUpReason, null as followedUpReasonI18n,
+               0 as legacyOnly, max(item.triggered_at) as latestTriggeredAt,
+               min(item.deadline_at) as deadlineAt, min(item.warning_at) as warningAt
+        from crm_followup_item item
+        inner join crm_charge_user us on us.id = item.charge_user_id
+            and us.user_id = item.user_id
+            and us.customer_id = item.customer_id and us.org_id = item.org_id and us.tenant_id = item.tenant_id
+            and coalesce(us.assignment_version, 1) = item.assignment_version
+            and us.delete_flag = 0
+        inner join crm_customer_base base on base.customer_id = item.customer_id
+            and base.org_id = item.org_id and base.tenant_id = item.tenant_id
+            and base.delete_flag = 0 and base.customer_status = 0 and base.recycle_type = 0
+        left join sys_user suser on suser.user_id = us.user_id
+            and suser.tenant_id = us.tenant_id and suser.delete_flag = 0
+        <where>
+            item.item_status = 1 and item.reason_type in (3, 4)
+            and item.delete_flag = 0
+            and item.tenant_id = #{tenantId}
+            and item.org_id = #{orgId}
+            and item.customer_id in
+            <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+            <choose>
+                <when test="record.type != null and record.type == 1">
+                    and us.user_id = #{record.currentUserId}
+                    <include refid="summaryOwnerFilters"/>
+                </when>
+                <when test="record.type == 2">
+                    and (
+                        (item.reason_type in (3, 4) and exists (
+                            select 1 from crm_charge_user us
+                            where <include refid="teamCustomerAssignmentWhere">
+                                <property name="customerAlias" value="item"/>
+                            </include>
+                            <include refid="summaryOwnerFilters"/>
+                        ))
+                        or (item.reason_type not in (3, 4)
+                            ${record.params.dataScope}
+                            <include refid="summaryOwnerFilters"/>
+                        )
+                    )
+                </when>
+                <otherwise>
+                    ${record.params.dataScope}
+                    <include refid="summaryOwnerFilters"/>
+                </otherwise>
+            </choose>
+        </where>
+        group by item.customer_id, item.charge_user_id, item.user_id, suser.real_name,
+                 us.user_name, item.reason_type, ruleType, thresholdDays
+        union all
+        select us.customer_id as customerId, us.id as chargeUserId, us.user_id as userId,
+               coalesce(suser.real_name, us.user_name) as userName,
+               case us.followed_up_type when 6 then 3 else 4 end as reasonType,
+               null as ruleType, null as thresholdDays,
+               0 as recordCount,
+               us.followed_up_reason as followedUpReason,
+               us.followed_up_reason_i18n as followedUpReasonI18n,
+               1 as legacyOnly, null as latestTriggeredAt,
+               null as deadlineAt, null as warningAt
+        from crm_charge_user us
+        inner join crm_customer_base base on base.customer_id = us.customer_id
+            and base.org_id = us.org_id and base.tenant_id = us.tenant_id
+            and base.delete_flag = 0 and base.customer_status = 0 and base.recycle_type = 0
+        left join sys_user suser on suser.user_id = us.user_id
+            and suser.tenant_id = us.tenant_id and suser.delete_flag = 0
+        <where>
+            <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.legacyRecordReason"><property name="legacyOwner" value="us"/></include>
+            and us.delete_flag = 0
+            and us.tenant_id = #{tenantId}
+            and us.org_id = #{orgId}
+            and us.customer_id in
+            <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+            <choose>
+                <when test="record.type != null and record.type == 1">
+                    and us.user_id = #{record.currentUserId}
+                </when>
+                <otherwise>
+                    ${record.params.dataScope}
+                </otherwise>
+            </choose>
+            <include refid="summaryOwnerFilters"/>
+        </where>
+        union all
+        select periods.customer_id, periods.charge_user_id, periods.user_id, periods.user_name,
+               periods.reason_type, periods.rule_type, periods.threshold_days,
+               0, null, null, 0, periods.warning_at, periods.deadline_at, periods.warning_at
+        from (
+            select us.customer_id, us.id as charge_user_id, us.user_id,
+                   coalesce(suser.real_name, us.user_name) as user_name,
+                   <include refid="periodColumns"/>,
+                   row_number() over (partition by us.id, period_rule.reason_type
+                                      order by <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodDeadline"/>, period_rule.rule_type) as position_no
+            <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodFrom"/>
+            left join sys_user suser on suser.user_id = us.user_id
+                and suser.tenant_id = us.tenant_id and suser.delete_flag = 0
+            where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.periodWhere"/>
+              and us.tenant_id = #{tenantId}
+              and us.org_id = #{orgId}
+              and us.customer_id in
+              <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">#{customerId}</foreach>
+              <choose>
+                  <when test="record.type == 1">and us.user_id = #{record.currentUserId}</when>
+                  <otherwise>${record.params.dataScope}</otherwise>
+              </choose>
+              <include refid="summaryOwnerFilters"/>
+        ) periods
+        where periods.position_no = 1 and periods.warning_at &lt;= #{record.params.followupNow}
+        <if test="record.params.scheduleStartAt != null">
+            union all
+            select schedule.target_id as customerId, null as chargeUserId,
+                   schedule_user.user_id as userId,
+                   coalesce(participant.real_name, schedule_user.user_name) as userName,
+                   5 as reasonType, null as ruleType, null as thresholdDays,
+                   count(distinct execution.execute_id) as recordCount,
+                   null as followedUpReason, null as followedUpReasonI18n, 0 as legacyOnly,
+                   max(<include refid="scheduleTriggeredAt"/>) as latestTriggeredAt,
+                   min(execution.execute_time) as deadlineAt,
+                   min(<include refid="scheduleWindowOpensAt"/>) as warningAt
+            <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleFrom"/>
+            left join sys_user participant on participant.user_id = schedule_user.user_id
+                and participant.tenant_id = schedule.tenant_id and participant.delete_flag = 0
+            where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleWindow"/>
+              and schedule.tenant_id = #{tenantId}
+              and schedule.org_id = #{orgId}
+              and schedule.target_id in
+              <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">#{customerId}</foreach>
+              <if test="record.type == 1">and schedule_user.user_id = #{record.currentUserId}</if>
+              and exists (
+                  select 1 from crm_charge_user us
+                  where <include refid="teamCustomerAssignmentWhere">
+                      <property name="customerAlias" value="schedule_customer"/>
+                  </include>
+                  <if test="record.type == 1">and us.user_id = #{record.currentUserId}</if>
+                  <include refid="summaryOwnerFilters"/>
+              )
+            group by schedule.target_id, schedule_user.user_id, participant.real_name, schedule_user.user_name
+        </if>
+        ) reason_rows
+        group by reason_rows.customerId, reason_rows.chargeUserId, reason_rows.userId,
+                 reason_rows.userName, reason_rows.reasonType, reason_rows.ruleType, reason_rows.thresholdDays
+    </select>
+
+    <resultMap id="sourceRecordMap" type="com.huake.erp.crm.vo.resp.CrmFollowupSourceRecordRespVo" autoMapping="true">
+        <result column="scheduleContentI18n" property="scheduleContentI18n"
+                typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler"/>
+    </resultMap>
+
+    <select id="selectRecordsPage" resultMap="sourceRecordMap">
+        select item.id as itemId, item.reason_type as reasonType,
+               item.source_type as sourceType, item.source_id as sourceId,
+               item.source_sub_id as sourceSubId, us.user_id as ownerUserId,
+               coalesce(suser.real_name, us.user_name) as ownerName,
+               item.triggered_at as triggeredAt, item.source_summary as summary,
+               <if test="record.reasonType == 4">
+                   suggestion.mentor as mentor,
+                   coalesce(suggestion.update_time, suggestion.create_time) as guidanceTime,
+               </if>
+               <choose>
+                   <when test="record.reasonType == 3">
+                       coalesce(nullif(mail.from_address, ''), item.source_from) as mailFrom,
+                       coalesce(nullif(mail.receive_address, ''), item.source_to) as mailTo,
+                       mail.from_person as mailFromName, mail.send_date as sendTime,
+                   </when>
+                   <otherwise>
+                       item.source_from as mailFrom, item.source_to as mailTo,
+                   </otherwise>
+               </choose>
+               <choose>
+                   <when test="record.reasonType == 5">
+                       us.user_id as assigneeUserId, coalesce(suser.real_name, us.user_name) as assigneeName,
+                       coalesce(schedule.schedule_content, item.source_summary) as scheduleContent,
+                       schedule.schedule_content_i18n as scheduleContentI18n,
+                       coalesce(execution.execute_time, item.deadline_at) as scheduleTime,
+                       coalesce(execution.execute_time, item.deadline_at) as deadlineAt
+                   </when>
+                   <otherwise>
+                       null as scheduleTime, null as deadlineAt
+                   </otherwise>
+               </choose>
+        from crm_followup_item item
+        inner join crm_charge_user us on us.id = item.charge_user_id
+            and us.user_id = item.user_id
+            and us.customer_id = item.customer_id and us.org_id = item.org_id and us.tenant_id = item.tenant_id
+            and coalesce(us.assignment_version, 1) = item.assignment_version
+            and us.delete_flag = 0
+        inner join crm_customer_base base on base.customer_id = item.customer_id
+            and base.org_id = item.org_id and base.tenant_id = item.tenant_id
+            and base.delete_flag = 0 and base.customer_status = 0 and base.recycle_type = 0
+        left join sys_user suser on suser.user_id = us.user_id and suser.delete_flag = 0
+        <if test="record.reasonType == 3">
+            <!-- 派生邮件回到原信读取发送时间，不能使用分发时间或提醒进入时间。 -->
+            left join ${erp_mail}.mail_receive_dispense dispense
+                on item.source_sub_id = 1 and dispense.dispense_id = item.source_id
+                and dispense.org_id = item.org_id and dispense.tenant_id = item.tenant_id and dispense.delete_flag = 0
+            left join ${erp_mail}.mail_receive_clue clue
+                on item.source_sub_id = 3 and clue.mail_id = item.source_id
+                and clue.org_id = item.org_id and clue.tenant_id = item.tenant_id and clue.delete_flag = 0
+            left join ${erp_mail}.mail_info mail
+                on mail.mail_id = case item.source_sub_id when 0 then item.source_id
+                    when 1 then dispense.source_mail_id when 3 then clue.source_mail_id end
+                and mail.org_id = item.org_id and mail.tenant_id = item.tenant_id and mail.delete_flag = 0
+        </if>
+        <if test="record.reasonType == 4">
+            <!-- 指导人、指导时间沿用原建议详情；左关联保留无详情权限的提醒记录。 -->
+            left join crm_guiding_suggestion suggestion on item.source_type = 3
+                and suggestion.suggestion_id = item.source_id and suggestion.customer_id = item.customer_id
+                and suggestion.tenant_id = item.tenant_id and suggestion.delete_flag = 0
+        </if>
+        <if test="record.reasonType == 5">
+            <!-- 列表展开读取原日程完整内容，日期与截止时分定位到同一执行实例。 -->
+            left join sys_schedule_info schedule on schedule.schedule_id = item.source_id
+                and schedule.target_id = item.customer_id and schedule.org_id = item.org_id
+                and schedule.tenant_id = item.tenant_id and schedule.delete_flag = 0
+            left join sys_schedule_execute execution on execution.execute_id = item.source_sub_id
+                and execution.schedule_id = schedule.schedule_id
+                and execution.tenant_id = item.tenant_id and execution.delete_flag = 0
+        </if>
+        <where>
+            item.customer_id = #{record.customerId}
+            and item.reason_type = #{record.reasonType}
+            and item.source_type in (2, 3, 4)
+            and item.item_status = 1
+            <include refid="scheduleItemWindow"><property name="itemAlias" value="item"/></include>
+            and item.delete_flag = 0
+            and item.org_id = #{orgId}
+            <choose>
+                <when test="record.scopeType == 1">
+                    and us.user_id = #{record.currentUserId}
+                </when>
+                <otherwise>
+                    <include refid="teamCustomerScope">
+                        <property name="customerAlias" value="item"/>
+                    </include>
+                </otherwise>
+            </choose>
+        </where>
+        order by item.triggered_at desc, item.id desc
+    </select>
+
+    <select id="selectTeamScheduleRecordsPage" resultMap="sourceRecordMap">
+        select distinct null as itemId, 5 as reasonType, 4 as sourceType,
+               schedule.schedule_id as sourceId, execution.execute_id as sourceSubId,
+               schedule_user.user_id as ownerUserId,
+               coalesce(participant.real_name, schedule_user.user_name) as ownerName,
+               schedule_user.user_id as assigneeUserId,
+               coalesce(participant.real_name, schedule_user.user_name) as assigneeName,
+               <include refid="scheduleTriggeredAt"/> as triggeredAt,
+               left(schedule.schedule_content, 255) as summary,
+               schedule.schedule_content as scheduleContent, schedule.schedule_content_i18n as scheduleContentI18n,
+               execution.execute_time as scheduleTime, execution.execute_time as deadlineAt
+        <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleFrom"/>
+        left join sys_user participant on participant.user_id = schedule_user.user_id and participant.delete_flag = 0
+        where <include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.teamScheduleWindow"/>
+          and schedule.org_id = #{orgId} and schedule.target_id = #{record.customerId}
+          and exists (
+              select 1 from crm_charge_user us
+              where <include refid="teamCustomerAssignmentWhere">
+                  <property name="customerAlias" value="schedule_customer"/>
+              </include>
+              <if test="record.scopeType == 1">and us.user_id = #{record.currentUserId}</if>
+          )
+          <if test="record.scopeType == 1">and schedule_user.user_id = #{record.currentUserId}</if>
+        order by triggeredAt desc, sourceId desc, sourceSubId desc, ownerUserId
+    </select>
+
+    <select id="selectMailParticipants" resultType="com.huake.erp.crm.vo.CrmFollowupMailParticipantVo">
+        select lower(trim(contact.common_mail)) as address, contact.contact_name as name
+        from sys_contact contact
+        where contact.module_name = 'Customer' and contact.module_id = #{customerId}
+          and contact.org_id = #{orgId} and contact.delete_flag = 0
+          and trim(contact.contact_name) != '' and lower(trim(contact.common_mail)) in
+        <foreach collection="addresses" item="address" open="(" separator="," close=")">#{address}</foreach>
+        union
+        select lower(trim(contact.alternative_mail)) as address, contact.contact_name as name
+        from sys_contact contact
+        where contact.module_name = 'Customer' and contact.module_id = #{customerId}
+          and contact.org_id = #{orgId} and contact.delete_flag = 0
+          and trim(contact.contact_name) != '' and lower(trim(contact.alternative_mail)) in
+        <foreach collection="addresses" item="address" open="(" separator="," close=")">#{address}</foreach>
+        union
+        select lower(trim(account.account_no)) as address,
+               coalesce(nullif(trim(suser.real_name), ''), nullif(trim(account.account_nickname), '')) as name
+        from ${erp_mail}.mail_account account
+        left join sys_user suser on suser.user_id = account.user_id and suser.delete_flag = 0
+        where account.org_id = #{orgId} and account.delete_flag = 0
+          and lower(trim(account.account_no)) in
+        <foreach collection="addresses" item="address" open="(" separator="," close=")">#{address}</foreach>
+        order by address, name
+    </select>
+
+    <update id="invalidateBySource">
+        update crm_followup_item
+        set item_status = 3, state_version = state_version + 1, update_time = now(3)
+        where source_type = #{sourceType}
+          and tenant_id = #{tenantId}
+          and org_id = #{orgId}
+          and item_status in (1, 2)
+          and delete_flag = 0
+          <choose>
+              <when test="sourceIds != null and sourceIds.size() > 0">
+                  and source_id in
+                  <foreach collection="sourceIds" item="sourceId" open="(" separator="," close=")">
+                      #{sourceId}
+                  </foreach>
+              </when>
+              <otherwise>
+                  and 1 = 0
+              </otherwise>
+          </choose>
+          <if test="sourceSubIds != null and sourceSubIds.size() > 0">
+              and source_sub_id in
+              <foreach collection="sourceSubIds" item="sourceSubId" open="(" separator="," close=")">
+                  #{sourceSubId}
+              </foreach>
+          </if>
+    </update>
+
+    <update id="invalidateGuideSuggestionRecipients">
+        update crm_followup_item
+        set item_status = 3, state_version = state_version + 1, update_time = now(3)
+        where source_type = 3
+          and source_id = #{suggestionId}
+          and tenant_id = #{tenantId}
+          and org_id = #{orgId}
+          and item_status in (1, 2)
+          and delete_flag = 0
+          <choose>
+              <when test="userIds != null and userIds.size() > 0">
+                  and user_id not in
+                  <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                      #{userId}
+                  </foreach>
+              </when>
+              <otherwise>and 1 = 1</otherwise>
+          </choose>
+    </update>
+
+    <update id="updateGuideSuggestionSummary">
+        update crm_followup_item
+        set source_summary = #{summary}, update_time = now(3)
+        where source_type = 3
+          and source_id = #{suggestionId}
+          and tenant_id = #{tenantId}
+          and org_id = #{orgId}
+          and item_status = 1
+          and delete_flag = 0
+          and user_id in
+          <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+              #{userId}
+          </foreach>
+    </update>
+
+    <select id="selectScheduleSources" resultType="com.huake.erp.model.system.vo.resp.CrmFollowupScheduleSourceVo">
+        select ssr.schedule_id as scheduleId, sse.execute_id as executeId,
+               ssr.target_id as customerId, ssu.user_id as userId,
+               cu.id as chargeUserId, coalesce(cu.assignment_version, 1) as assignmentVersion,
+               sse.execute_time as executeTime, coalesce(sse.create_time, ssr.create_time) as sourceCreatedAt,
+               cast(unix_timestamp(coalesce(ssr.update_time, ssr.create_time)) * 1000 as unsigned) as sourceVersion,
+               ssr.schedule_content as summary
+        from sys_schedule_info ssr
+        inner join sys_schedule_user ssu on ssu.schedule_id = ssr.schedule_id
+        inner join sys_schedule_execute sse on sse.schedule_id = ssr.schedule_id
+        inner join crm_charge_user cu on cu.customer_id = ssr.target_id
+            and cu.user_id = ssu.user_id and cu.org_id = ssr.org_id and cu.tenant_id = ssr.tenant_id
+            and cu.delete_flag = 0
+        inner join crm_customer_base base on base.customer_id = ssr.target_id
+            and base.org_id = ssr.org_id and base.tenant_id = ssr.tenant_id
+            and base.customer_status = 0 and base.recycle_type = 0 and base.delete_flag = 0
+        where ssr.target_type = #{customerType}
+          and ssr.delete_flag = 0
+          and ssr.tenant_id = #{tenantId}
+          and ssr.org_id = #{orgId}
+          and ssu.tenant_id = #{tenantId}
+          and ssu.user_schedule_status = 0
+          and sse.tenant_id = #{tenantId} and sse.delete_flag = 0
+          and sse.execute_time <![CDATA[ >= ]]> #{startAt}
+          and sse.execute_time <![CDATA[ < ]]> #{endAt}
+          <if test="scheduleIds != null and scheduleIds.size() > 0">
+              and ssr.schedule_id in
+              <foreach collection="scheduleIds" item="scheduleId" open="(" separator="," close=")">
+                  #{scheduleId}
+              </foreach>
+          </if>
+    </select>
+
+    <insert id="upsertScheduleItems">
+        insert into crm_followup_item
+        (id, code, customer_id, user_id, charge_user_id, assignment_version, reason_type,
+         rule_type, source_type, source_id, source_sub_id, source_version, triggered_at,
+         source_summary, deadline_at, warning_at, item_status, advance_days, param_key,
+         state_version, delete_flag, create_by, create_time, update_by, update_time, org_id, tenant_id)
+        values
+        <foreach collection="records" item="record" separator=",">
+            (#{record.id}, #{record.code}, #{record.customerId}, #{record.userId},
+             #{record.chargeUserId}, #{record.assignmentVersion}, #{record.reasonType},
+             #{record.ruleType}, #{record.sourceType}, #{record.sourceId}, #{record.sourceSubId},
+             #{record.sourceVersion}, #{record.triggeredAt}, #{record.sourceSummary},
+             #{record.deadlineAt}, #{record.warningAt}, #{record.itemStatus}, #{record.advanceDays},
+             #{record.paramKey}, #{record.stateVersion}, 0, #{record.createBy}, now(3),
+             #{record.updateBy}, now(3), #{record.orgId}, #{record.tenantId})
+        </foreach>
+        on duplicate key update
+            state_version = state_version + if(item_status = 4 or not (source_version &lt;=> values(source_version)), 1, 0),
+            source_summary = if(item_status = 4 or not (source_version &lt;=> values(source_version)), values(source_summary), source_summary),
+            deadline_at = if(item_status = 4 or not (source_version &lt;=> values(source_version)), values(deadline_at), deadline_at),
+            warning_at = if(item_status = 4 or not (source_version &lt;=> values(source_version)), values(warning_at), warning_at),
+            triggered_at = if(item_status = 4 or not (source_version &lt;=> values(source_version)), values(triggered_at), triggered_at),
+            advance_days = if(item_status = 4 or not (source_version &lt;=> values(source_version)), values(advance_days), advance_days),
+            update_time = if(item_status = 4 or not (source_version &lt;=> values(source_version)), now(3), update_time),
+            update_by = if(item_status = 4 or not (source_version &lt;=> values(source_version)), values(update_by), update_by),
+            source_version = if(item_status = 4 or not (source_version &lt;=> values(source_version)), values(source_version), source_version),
+            item_status = if(item_status = 4, 1, item_status)
+    </insert>
+
+    <update id="expireScheduleItems">
+        update crm_followup_item item
+        set item.item_status = 4,
+            item.state_version = item.state_version + 1,
+            item.update_time = now(3)
+        where item.tenant_id = #{tenantId}
+          and item.org_id = #{orgId}
+          and item.source_type = 4
+          and item.item_status = 1
+          and item.delete_flag = 0
+          <if test="scheduleIds != null and scheduleIds.size() > 0">
+              and item.source_id in
+              <foreach collection="scheduleIds" item="scheduleId" open="(" separator="," close=")">
+                  #{scheduleId}
+              </foreach>
+          </if>
+          and not exists (
+              select 1
+              from sys_schedule_info ssr
+              inner join sys_schedule_user ssu on ssu.schedule_id = ssr.schedule_id
+              inner join sys_schedule_execute sse on sse.schedule_id = ssr.schedule_id
+              inner join crm_charge_user cu on cu.customer_id = ssr.target_id
+                  and cu.user_id = ssu.user_id and cu.org_id = ssr.org_id and cu.tenant_id = ssr.tenant_id
+                  and cu.delete_flag = 0
+              inner join crm_customer_base base on base.customer_id = ssr.target_id
+                  and base.org_id = ssr.org_id and base.tenant_id = ssr.tenant_id
+                  and base.customer_status = 0 and base.recycle_type = 0 and base.delete_flag = 0
+              where ssr.schedule_id = item.source_id
+                and sse.execute_id = item.source_sub_id
+                and cu.id = item.charge_user_id
+                and coalesce(cu.assignment_version, 1) = item.assignment_version
+                and ssu.user_id = item.user_id
+                and ssu.tenant_id = #{tenantId}
+                and ssu.user_schedule_status = 0
+                and ssr.target_type = #{customerType}
+                and ssr.delete_flag = 0
+                and ssr.tenant_id = #{tenantId}
+                and ssr.org_id = #{orgId}
+                and sse.tenant_id = #{tenantId} and sse.delete_flag = 0
+                and sse.execute_time <![CDATA[ >= ]]> #{startAt}
+                and sse.execute_time <![CDATA[ < ]]> #{endAt}
+          )
+    </update>
+</mapper>

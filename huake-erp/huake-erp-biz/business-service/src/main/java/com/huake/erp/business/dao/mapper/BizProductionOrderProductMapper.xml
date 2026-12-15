@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizProductionOrderProductMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.vo.resp.BizProductionOrderAndProductVo"
+               extends="com.huake.erp.business.dao.BizProductionOrderBaseMapper.BaseEntityMap">
+        <collection property="products" ofType="com.huake.erp.business.entity.BizProductionOrderProduct">
+            <id property="id" column="relId" jdbcType="BIGINT"/>
+            <result property="spuSnapshotId" column="spu_snapshot_id" jdbcType="BIGINT"/>
+            <result property="skuSnapshotId" column="sku_snapshot_id" jdbcType="BIGINT"/>
+            <result property="orderId" column="order_id" jdbcType="BIGINT"/>
+            <result property="bomId" column="bom_id" jdbcType="BIGINT"/>
+            <result property="bomCode" column="bom_code" jdbcType="BIGINT"/>
+            <result property="bomVersion" column="bom_version" jdbcType="BIGINT"/>
+            <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+            <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+            <result property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+            <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+            <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+            <result property="pdEnName" column="pd_en_name" jdbcType="VARCHAR"/>
+            <result property="pdCnModel" column="pd_cn_model" jdbcType="VARCHAR"/>
+            <result property="pdEnModel" column="pd_en_model" jdbcType="VARCHAR"/>
+            <result property="specsCnName" column="specs_cn_name" jdbcType="VARCHAR"/>
+            <result property="specsEnName" column="specs_en_name" jdbcType="VARCHAR"/>
+            <result property="productionNum" column="production_num" jdbcType="DECIMAL"/>
+            <result property="meterUnitName" column="meter_unit_name" jdbcType="VARCHAR"/>
+            <result property="unitPrice" column="unit_price" jdbcType="DECIMAL"/>
+            <result property="orderAmount" column="order_amount" jdbcType="DECIMAL"/>
+            <result property="materialCost" column="material_cost" jdbcType="DECIMAL"/>
+            <result property="cost" column="cost" jdbcType="DECIMAL"/>
+            <result property="warehouseCost" column="warehouse_cost" jdbcType="DECIMAL"/>
+            <result property="baseCurrencyProductAmount" column="base_currency_product_amount" jdbcType="DECIMAL"/>
+            <result property="actualNum" column="actual_num" jdbcType="DECIMAL"/>
+            <result property="productionCycle" column="production_cycle" jdbcType="VARCHAR"/>
+            <result property="remark" column="remark" jdbcType="VARCHAR"/>
+            <result property="source" column="source" jdbcType="INTEGER"/>
+            <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+
+    <update id="batchUpdateSnapshotId">
+        <foreach collection="updateProducts" item="updateProduct" separator=";">
+            UPDATE biz_production_order_product
+            SET spu_snapshot_id = #{updateProduct.spuSnapshotId},
+            sku_snapshot_id = #{updateProduct.skuSnapshotId}
+            WHERE id = #{updateProduct.id}
+        </foreach>
+    </update>
+
+    <select id="getProductByOrderId" resultType="com.huake.erp.business.entity.BizProductionOrderProduct">
+        SELECT bpop.*,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.specs_cn_name,
+               bpss.specs_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.meter_unit_name,
+               bpss.meter_unit_en_name,
+               bpss.meter_unit_symbol,
+               bpss.brand_id,
+               bpss.brand_name_cn,
+               bpss.brand_name_en,
+               bpss.country_id,
+               bpss.place_origin,
+               bpss.sell_date_unit,
+               bpss.sell_by_date,
+               bpss.pd_remark,
+               bpsk.sku_pd_id,
+               bpsk.sku_pd_code,
+               bpsk.supplier_id,
+               bpsk.supplier_name,
+               bpsk.supplier_type,
+               bpsk.supply_grade,
+               bpsk.replenish_specs,
+               bpsk.manufacturer_no,
+               bpsk.production_cycle,
+               bpsk.sku_pd_remark
+        FROM biz_production_order_product bpop
+                 left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+                 left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id and bpss.spu_snapshot_id = bpsk.spu_snapshot_id
+        where bpop.order_id = #{orderId}
+    </select>
+
+
+    <select id="getProductionOrderAndProductsByIds" resultMap="BaseResultMap">
+        SELECT bpob.*, bpop.*, bpop.id as relId, bpss.*, bpsk.* FROM
+        biz_production_order_base bpob
+        left join biz_production_order_product bpop ON bpop.order_id = bpob.id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id
+        <where>
+            bpob.id in
+            <foreach collection="productionIds" item="productionId" open="(" separator="," close=")">
+                #{productionId}
+            </foreach>
+        </where>
+    </select>
+
+
+    <select id="getAllTenantOrder" resultMap="BaseResultMap">
+        SELECT bpob.*, bpop.*, bpop.id as relId
+        FROM biz_production_order_base bpob
+                 left join biz_production_order_product bpop ON bpop.order_id = bpob.id
+    </select>
+
+
+</mapper>

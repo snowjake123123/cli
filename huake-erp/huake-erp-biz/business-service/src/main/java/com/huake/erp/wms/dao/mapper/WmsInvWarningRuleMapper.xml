@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInvWarningRuleMapper">
+
+    <!-- 基础结果映射 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsInvWarningRule">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="ruleName" column="rule_name" jdbcType="VARCHAR"/>
+        <result property="warningWarehouseIds" column="warning_warehouse_ids" jdbcType="LONGVARCHAR"/>
+        <result property="remindType" column="remind_type" jdbcType="TINYINT"/>
+        <result property="notifyUserIds" column="notify_user_ids" jdbcType="VARCHAR"/>
+        <result property="notifyWay" column="notify_way" jdbcType="VARCHAR"/>
+        <result property="warningType" column="warning_type" jdbcType="TINYINT"/>
+        <result property="warningLevel" column="warning_level" jdbcType="TINYINT"/>
+        <result property="warningMode" column="warning_mode" jdbcType="TINYINT"/>
+        <result property="baseMaxStock" column="base_max_stock" jdbcType="DECIMAL"/>
+        <result property="maxWarningPercent" column="max_warning_percent" jdbcType="INTEGER"/>
+        <result property="baseMinStock" column="base_min_stock" jdbcType="DECIMAL"/>
+        <result property="minWarningPercent" column="min_warning_percent" jdbcType="INTEGER"/>
+        <result property="maxWarningStock" column="max_warning_stock" jdbcType="DECIMAL"/>
+        <result property="minWarningStock" column="min_warning_stock" jdbcType="DECIMAL"/>
+        <result property="isEnable" column="is_enable" jdbcType="TINYINT"/>
+        <result property="remark" column="remark" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="VARCHAR"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!-- 响应VO结果映射 -->
+    <resultMap id="RespVoResultMap" type="com.huake.erp.wms.vo.resp.WmsInvWarningRuleRespVo">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="ruleName" column="rule_name" jdbcType="VARCHAR"/>
+        <result property="warningWarehouseIds" column="warning_warehouse_ids" jdbcType="LONGVARCHAR"/>
+        <result property="remindType" column="remind_type" jdbcType="TINYINT"/>
+        <result property="notifyUserIds" column="notify_user_ids" jdbcType="VARCHAR"/>
+        <result property="notifyWay" column="notify_way" jdbcType="VARCHAR"/>
+        <result property="warningType" column="warning_type" jdbcType="TINYINT"/>
+        <result property="warningLevel" column="warning_level" jdbcType="TINYINT"/>
+        <result property="warningMode" column="warning_mode" jdbcType="TINYINT"/>
+        <result property="baseMaxStock" column="base_max_stock" jdbcType="DECIMAL"/>
+        <result property="maxWarningPercent" column="max_warning_percent" jdbcType="INTEGER"/>
+        <result property="baseMinStock" column="base_min_stock" jdbcType="DECIMAL"/>
+        <result property="minWarningPercent" column="min_warning_percent" jdbcType="INTEGER"/>
+        <result property="maxWarningStock" column="max_warning_stock" jdbcType="DECIMAL"/>
+        <result property="minWarningStock" column="min_warning_stock" jdbcType="DECIMAL"/>
+        <result property="isEnable" column="is_enable" jdbcType="TINYINT"/>
+        <result property="remark" column="remark" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="VARCHAR"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!-- 规则与产品信息结果映射 -->
+    <resultMap id="RuleAndProductInfoResultMap" type="com.huake.erp.wms.vo.resp.WmsInvWarningRuleRespVo"
+               extends="RespVoResultMap">
+        <collection property="productList" ofType="com.huake.erp.wms.vo.resp.WmsInvWarningRuleRespVo$ProductInfo"
+                    resultMap="com.huake.erp.wms.dao.WmsInvWarningRuleProductRelMapper.ProductInfoResultMap"/>
+    </resultMap>
+
+
+    <!-- 查询规则列表（分页） -->
+    <select id="queryRuleList" resultMap="RespVoResultMap">
+        SELECT
+        rule.id,
+        rule.rule_name,
+        rule.warning_warehouse_ids,
+        rule.remind_type,
+        rule.notify_user_ids,
+        rule.notify_way,
+        rule.warning_type,
+        rule.warning_level,
+        rule.warning_mode,
+        rule.base_max_stock,
+        rule.max_warning_percent,
+        rule.base_min_stock,
+        rule.min_warning_percent,
+        rule.max_warning_stock,
+        rule.min_warning_stock,
+        rule.is_enable,
+        rule.remark,
+        rule.create_by,
+        rule.create_time,
+        rule.update_by,
+        rule.update_time,
+        rule.org_id,
+        rule.tenant_id
+        FROM
+        wms_inv_warning_rule rule
+        WHERE
+        1 = 1
+        AND rule.id IN (
+        SELECT rule.id
+        FROM wms_inv_warning_rule rule
+        LEFT JOIN wms_inv_warning_rule_product_rel rel ON rule.id = rel.rule_id
+        LEFT JOIN pd_info_spu spu ON rel.pd_id = spu.pd_id
+        LEFT JOIN sys_warehouse warehouse ON FIND_IN_SET(warehouse.warehouse_id, rule.warning_warehouse_ids)
+        WHERE
+        1 = 1
+        <if test="reqVo.ruleName != null and reqVo.ruleName != ''">
+            AND rule.rule_name LIKE CONCAT('%', #{reqVo.ruleName}, '%')
+        </if>
+        <if test="reqVo.productName != null and reqVo.productName != ''">
+            AND spu.pd_cn_name LIKE CONCAT('%', #{reqVo.productName}, '%')
+        </if>
+        <if test="reqVo.warehouseName != null and reqVo.warehouseName != ''">
+            AND warehouse.warehouse_name LIKE CONCAT('%', #{reqVo.warehouseName}, '%')
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (warehouse.warehouse_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR spu.pd_cn_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR rule.rule_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.warningLevel != null and reqVo.warningLevel.size > 0">
+            AND rule.warning_level
+            IN
+            <foreach collection="reqVo.warningLevel" item="id" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.isEnable != null and reqVo.isEnable.size > 0">
+            AND rule.is_enable
+            IN
+            <foreach collection="reqVo.isEnable" item="id" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+        </if>
+        GROUP BY rule.id
+        )
+        ORDER BY
+        <choose>
+            <when test="reqVo.orderByField != null and reqVo.orderByField != '' and reqVo.orderByType != null and reqVo.orderByType != ''">
+                <if test="reqVo.orderByField == 'maxWarningStock'">
+                    rule.max_warning_stock ${reqVo.orderByType},
+                </if>
+                <if test="reqVo.orderByField == 'minWarningStock'">
+                    rule.min_warning_stock ${reqVo.orderByType},
+                </if>
+            </when>
+        </choose>
+        rule.warning_level DESC,rule.create_time DESC
+    </select>
+
+    <!-- 查询规则详情 -->
+    <select id="queryRuleDetail" resultMap="RespVoResultMap">
+        SELECT id,
+               rule_name,
+               warning_warehouse_ids,
+               remind_type,
+               notify_user_ids,
+               notify_way,
+               warning_type,
+               warning_level,
+               warning_mode,
+               base_max_stock,
+               max_warning_percent,
+               base_min_stock,
+               min_warning_percent,
+               max_warning_stock,
+               min_warning_stock,
+               is_enable,
+               remark,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               org_id,
+               tenant_id
+        FROM wms_inv_warning_rule
+        WHERE id = #{id}
+    </select>
+
+    <!-- 检查规则名称是否存在 -->
+    <select id="checkRuleNameExist" resultType="java.lang.Integer">
+        SELECT
+        COUNT(*)
+        FROM
+        wms_inv_warning_rule
+        WHERE
+        rule_name = #{ruleName}
+        <if test="id != null">
+            AND id != #{id}
+        </if>
+    </select>
+
+    <!-- 查询所有启用的规则 -->
+    <select id="queryAllEnableRules" resultMap="BaseResultMap">
+        SELECT id,
+               rule_name,
+               warning_warehouse_ids,
+               remind_type,
+               notify_user_ids,
+               notify_way,
+               warning_type,
+               warning_level,
+               warning_mode,
+               base_max_stock,
+               max_warning_percent,
+               base_min_stock,
+               min_warning_percent,
+               max_warning_stock,
+               min_warning_stock,
+               is_enable,
+               remark,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               org_id,
+               tenant_id
+        FROM wms_inv_warning_rule
+        WHERE is_enable = 1
+          AND org_id = #{orgId}
+    </select>
+    <select id="queryEnableRulesAndProducts" resultMap="RuleAndProductInfoResultMap">
+        SELECT
+        rule.id,
+        rule.rule_name,
+        rule.warning_warehouse_ids,
+        rule.remind_type,
+        rule.notify_user_ids,
+        rule.notify_way,
+        rule.warning_type,
+        rule.warning_level,
+        rule.max_warning_stock,
+        rule.min_warning_stock,
+        rule.create_time,
+        rel.pd_id,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_type
+        FROM
+        wms_inv_warning_rule rule
+        LEFT JOIN wms_inv_warning_rule_product_rel rel ON rule.id = rel.rule_id
+        INNER JOIN pd_info_spu spu ON rel.pd_id = spu.pd_id
+        WHERE
+        rule.org_id = #{reqVo.orgId}
+        <if test="reqVo.ruleId != null">
+            AND rule.id = #{reqVo.ruleId}
+        </if>
+        <if test="reqVo.enabled != null">
+            AND rule.is_enable = #{reqVo.enabled}
+        </if>
+        <if test="reqVo.ruleName != null and reqVo.ruleName != ''">
+            AND rule.rule_name LIKE CONCAT('%', #{reqVo.ruleName}, '%')
+        </if>
+        <if test="reqVo.pdCnName != null and reqVo.pdCnName != ''">
+            AND spu.pd_cn_name LIKE CONCAT('%', #{reqVo.pdCnName}, '%')
+        </if>
+        and spu.delete_flag = 0
+    </select>
+
+    <!-- 批量更新规则状态 -->
+    <update id="updateBatchById">
+        <foreach collection="list" item="item" separator=";">
+            UPDATE wms_inv_warning_rule
+            SET
+            is_enable = #{item.isEnable},
+            update_by = #{item.updateBy},
+            update_time = #{item.updateTime}
+            WHERE id = #{item.id}
+        </foreach>
+    </update>
+
+    <select id="queryWarningRulesByPdIds" resultType="com.huake.erp.wms.vo.resp.WmsRealTimeWarningRuleVO">
+        SELECT
+            wiwr.id,
+            wiwr.rule_name,
+            wiwr.warning_warehouse_ids,
+            wiwr.notify_user_ids,
+            wiwr.notify_way,
+            wiwr.max_warning_stock,
+            wiwr.min_warning_stock,
+            wiwrpr.pd_id
+        FROM wms_inv_warning_rule wiwr
+        LEFT JOIN wms_inv_warning_rule_product_rel wiwrpr  ON wiwr.id = wiwrpr.rule_id
+        INNER JOIN pd_info_spu spu ON wiwrpr.pd_id = spu.pd_id
+        WHERE
+        wiwr.remind_type = 1
+        AND wiwr.is_enable = 1
+        AND wiwr.warning_type = 1
+        AND spu.delete_flag = 0
+        AND wiwr.org_id = #{orgId}
+        <if test="pdIds != null and pdIds.size > 0">
+            AND wiwrpr.pd_id IN
+            <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+                #{pdId}
+            </foreach>
+        </if>
+    </select>
+
+    <select id="getByIdForJob" resultType="com.huake.erp.wms.entity.WmsInvWarningRule">
+        SELECT
+            *
+        FROM wms_inv_warning_rule wiwr
+        WHERE wiwr.is_enable = 1 AND id = #{id}
+    </select>
+
+</mapper>

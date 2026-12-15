@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSupplyReturnMapper">
+
+
+    <!--查询已完成的采购/生产-退货单-->
+    <select id="getCompletedSupplyReturns" resultType="com.huake.erp.fms.vo.resp.SourceBillVo">
+        SELECT bill_type   as sourceBillType,
+               id          as sourceBillId,
+               bill_code   as sourceBillCode,
+               create_by   as sourceBillCreatorId,
+               create_name as sourceBillCreatorName
+        FROM biz_supply_return
+        where bill_status = 3
+          and delete_flag = 0
+          and org_id = #{orgId}
+          and bill_type = #{sourceBillType}
+    </select>
+
+    <select id="pageAll" resultType="com.huake.erp.business.vo.resp.BizSupplyReturnListResp">
+        SELECT
+        o.id,
+        o.bill_code,
+        o.bill_date,
+        o.bill_status,
+        o.create_name,
+        o.supplier_name,
+        o.contact_name,
+        o.dept_name,
+        o.source_bill_id,
+        o.source_bill_type,
+        o.source_bill_type_name,
+        o.source_bill_code,
+        o.flow_state,
+        o.outbound_status
+        FROM
+        biz_supply_return o
+        <where>
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            AND org_id = #{req.orgId}
+            and delete_flag = 0
+            <if test="req.billType != null">
+                AND o.bill_type = #{req.billType}
+            </if>
+            <if test="req.startTime != null and req.endTime != null">
+                AND o.bill_date BETWEEN #{req.startTime} AND #{req.endTime}
+            </if>
+            <if test="req.billStatusList != null and req.billStatusList.size() > 0">
+                AND o.bill_status IN
+                <foreach collection="req.billStatusList" item="billStatus" open="(" close=")" separator=",">
+                    #{billStatus}
+                </foreach>
+            </if>
+            <if test="req.outboundStatusList != null and req.outboundStatusList.size() > 0">
+                AND o.outbound_status IN
+                <foreach collection="req.outboundStatusList" item="outboundStatus" open="(" close=")" separator=",">
+                    #{outboundStatus}
+                </foreach>
+            </if>
+            <if test="req.keywordProperties != null and req.keywordProperties.size() > 0 and req.keyword != null">
+                and
+                <foreach collection="req.keywordProperties" item="property" open="(" close=")" separator="or">
+                    o.${property} like concat('%', #{req.keyword}, '%')
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        o.bill_status,
+        <if test="req.sort != null and req.sort != ''">
+            o.${req.sort}
+            <if test="req.order != null and req.order == 0">
+                ASC
+            </if>
+            <if test="req.order != null and req.order == 1">
+                DESC
+            </if>
+            ,
+        </if>
+        o.update_time DESC
+    </select>
+    <!-- 付款申请单选单列表（采购退货） -->
+    <select id="choiceBill" resultType="com.huake.erp.fms.vo.resp.FmsApplyBillSelectBillPageVO">
+        SELECT DISTINCT bro.id AS billId,
+        bro.bill_code AS billCode,
+        if(bro.bill_type = 42, 42, 43) AS billType,
+        bro.bill_status AS billStatus,
+        if(bro.bill_type = 42, bro.supplier_id, bro.dept_id) AS commonId,
+        if(bro.bill_type = 42, bro.supplier_name, bro.dept_name) AS commonName,
+        bro.create_name AS preparedName,
+        bro.create_by AS preparedBy,
+        CASE
+            WHEN bro.source_bill_type = 3
+            THEN bpob.sale_order_id
+            WHEN bro.source_bill_type = 7
+            THEN bpob2.sale_id
+            END                                              AS saleOrderId,
+        CASE
+            WHEN bro.source_bill_type = 3
+            THEN bpob.sale_order_code
+            WHEN bro.source_bill_type = 7
+            THEN bpob2.sale_code
+            END                                              AS saleOrderCode,
+        CASE
+            WHEN bro.source_bill_type = 3
+            THEN bpob.sale_order_type
+            WHEN bro.source_bill_type = 7
+            THEN bpob2.sale_type
+            END                                              AS saleOrderType
+        FROM biz_supply_return bro
+        LEFT JOIN biz_purchase_order_base bpob ON bpob.order_id = bro.source_bill_id AND bro.source_bill_type = 3
+        LEFT JOIN biz_production_order_base bpob2 ON bpob2.id = bro.source_bill_id AND bro.source_bill_type = 7
+        <where>
+            bro.bill_status in (2, 3)
+        AND bro.bill_type = #{reqVo.billType}
+        AND bro.org_id = #{reqVo.orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bro.bill_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR if(bro.bill_type = 42, bro.supplier_name, bro.dept_name) LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bro.create_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <!-- 数据范围过滤 -->
+        ${reqVo.params.dataScope}
+        </where>
+        ORDER BY bro.create_time DESC, bro.id DESC
+    </select>
+
+    <select id="getCannotBeDelete" resultType="java.lang.String">
+        select
+        DISTINCT
+        o.bill_code
+        from biz_supply_return o
+        LEFT JOIN fms_apply_bill_relation_order fpa ON fpa.relation_id = o.id AND fpa.delete_flag = 0
+        LEFT JOIN fms_expense_apply fea ON fea.source_bill_id = o.id AND fea.delete_flag = 0
+        where
+        o.id in
+        <foreach collection="idList" item="id" separator="," open="(" close=")">
+            #{id}
+        </foreach>
+        AND (
+            (o.bill_type = 42 AND o.bill_status &lt;&gt; 1)
+            OR (o.bill_type &lt;&gt; 42 AND o.bill_status IN (2, 3))
+            OR fpa.id IS NOT NULL
+            OR fea.apply_id IS NOT NULL
+        )
+    </select>
+
+
+    <!--查询采购订单退货轨迹-->
+    <select id="getSupplyReturnsByPurchaseId"
+            resultType="com.huake.erp.business.vo.resp.trace.BizPurchaseReturnTraceVo">
+        select o.id,
+        o.bill_code,
+        o.bill_date,
+        o.bill_status,
+        o.create_by,
+        o.create_name,
+        o.outbound_status,
+        wrod.bill_id as outBillId,
+        wrod.bill_code as outBillCode,
+        wrod.bill_date as outBillDate,
+        wrod.bill_status as outBillStatus,
+        null as shipping_date,
+        wrod.prepared_by as outBillCreateBy,
+        su.real_name as outBillCreateName
+        from biz_supply_return o
+        left join biz_purchase_order_base b on b.order_id = o.source_bill_id
+        left join wms_return_outbound_delivery wrod on wrod.source_order_id = o.id
+        left join sys_user su on su.user_id = wrod.prepared_by
+        <where>
+            <if test="purchaseIds != null and purchaseIds.size() > 0">
+                o.source_bill_id in
+                <foreach collection="purchaseIds" item="purchaseId" open="(" separator="," close=")">
+                    #{purchaseId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getSupplyReturnsByIds" resultType="com.huake.erp.business.entity.BizSupplyReturn">
+        select * from biz_supply_return where id in
+        <foreach collection="orderIds" item="id" separator="," open="(" close=")">
+            #{id}
+        </foreach>
+    </select>
+    <select id="getAllTenantByBillIds" resultType="com.huake.erp.business.entity.BizSupplyReturn">
+        select * from biz_supply_return where id in
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+        and delete_flag = 0
+        and bill_type = #{billType}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from biz_supply_return o
+        <where>
+            o.id = #{req.orderId}
+            <!-- 数据范围过滤 -->
+            ${req.params.dataScope}
+            and o.org_id = #{req.orgId}
+            and o.delete_flag = 0
+        </where>
+    </select>
+</mapper>

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundFilingWarnRuleRemindMapper">
+
+    <!-- 指定岗位 → 启用状态用户 ID(sys_user_post 关联;岗位主数据启用 post_status=0;用户账号正常 user_status=0) -->
+    <select id="selectUserIdsByPost" resultType="java.lang.Long">
+        SELECT DISTINCT u.user_id
+        FROM sys_user_post up
+                 JOIN sys_post p ON p.post_id = up.post_id AND p.delete_flag = 0 AND p.post_status = 0
+                 JOIN sys_user u ON u.user_id = up.user_id
+                    AND u.delete_flag = 0 AND u.user_status = 0
+        WHERE up.post_id = #{postId} AND p.org_id = #{orgId}
+    </select>
+
+    <select id="selectUserIdsByDept" resultType="java.lang.Long">
+        SELECT DISTINCT u.user_id
+        FROM sys_user_dept ud
+                 JOIN sys_dept d ON d.dept_id = ud.dept_id AND d.org_id = #{orgId} AND d.delete_flag = 0 AND d.dept_status = 0
+                 JOIN sys_user u ON u.user_id = ud.user_id AND u.delete_flag = 0 AND u.user_status = 0
+        WHERE ud.dept_id = #{deptId}
+    </select>
+
+    <!-- 指定角色 → 启用状态用户 ID(sys_user_role 关联;角色主数据启用 role_status=0) -->
+    <select id="selectUserIdsByRole" resultType="java.lang.Long">
+        SELECT DISTINCT u.user_id
+        FROM sys_user_role ur
+                 JOIN sys_role r ON r.role_id = ur.role_id AND r.delete_flag = 0 AND r.role_status = 0
+                 JOIN sys_user u ON u.user_id = ur.user_id
+                    AND u.delete_flag = 0 AND u.user_status = 0
+        WHERE ur.role_id = #{roleId} AND r.org_id = #{orgId}
+    </select>
+
+    <select id="selectMissingContractOwnerIds" resultType="java.lang.Long">
+        <bind name="exportOrderType" value="@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@EXPORT_ORDER.getValue()"/>
+        <bind name="purchaseOrderType" value="@com.huake.erp.model.base.enums.BizSourceBillTypeEnum@PURCHASE_ORDER.getValue()"/>
+        SELECT DISTINCT u.user_id
+        FROM fms_tax_refund_filing_material m
+                 LEFT JOIN biz_export_order_base sale ON m.material_type = 1 AND m.related_bill_type = #{exportOrderType}
+                      AND sale.id = m.related_bill_id AND sale.org_id = m.org_id AND sale.delete_flag = 0
+                 LEFT JOIN biz_purchase_order_base purchase ON m.material_type = 2 AND m.related_bill_type = #{purchaseOrderType}
+                      AND purchase.order_id = m.related_bill_id AND purchase.org_id = m.org_id AND purchase.delete_flag = 0
+                 JOIN sys_user u ON u.user_id = COALESCE(sale.create_by, purchase.create_by)
+                      AND u.user_status = 0 AND u.delete_flag = 0
+        WHERE m.filing_id = #{filingId}
+          AND m.org_id = #{orgId}
+          AND m.delete_flag = 0
+          AND m.material_type IN (1, 2)
+          AND NOT EXISTS (SELECT 1 FROM fms_tax_refund_filing_material_file file_ref
+                          WHERE file_ref.material_id = m.id AND file_ref.org_id = m.org_id AND file_ref.delete_flag = 0)
+    </select>
+
+    <!-- 任务① 备案逾期候选票：有首笔到账 && 备案进度<8/8(进度/到账口径与备案库列表 selectFilingPage
+         完全同源:明细 sys_customs_no 18 位口径→批次→核销流水;进度=8 类资料"全部上传"类数);
+         全组织扫描(派生表全局聚合,org 过滤由 service 按行处理);返回主表逾期标识现状
+         (overdue_flag/overdue_time),由 service 判定置位/消除/首逾推送。 -->
+    <select id="selectOverdueCandidates" resultType="java.util.HashMap">
+        SELECT f.id                                        AS filingId,
+               f.tenant_id                                 AS tenantId,
+               f.org_id                                    AS orgId,
+               f.customs_no                                AS customsNo,
+               f.owner_id                                  AS ownerId,
+               f.overdue_flag                              AS overdueFlag,
+               f.overdue_time                              AS overdueTime,
+               IFNULL(p.progress_count, 0)                 AS progressCount,
+               r.first_receipt_date                        AS firstReceiptDate
+        FROM fms_tax_refund_filing f
+                 LEFT JOIN (SELECT i.tenant_id, i.org_id, i.sys_customs_no, DATE(MIN(receipt.receipt_date)) AS first_receipt_date
+                            FROM fms_tax_refund_declaration_item i
+                                     JOIN fms_tax_refund_write_off wo
+                                          ON wo.batch_id = i.batch_id AND wo.delete_flag = 0
+                                            AND wo.org_id = i.org_id AND wo.tenant_id = i.tenant_id
+                                     JOIN fms_other_receipt_base receipt ON receipt.id = wo.receipt_id
+                                          AND receipt.org_id = wo.org_id AND receipt.tenant_id = wo.tenant_id
+                                          AND receipt.delete_flag = 0
+                            WHERE i.org_id = #{orgId}
+                            GROUP BY i.tenant_id, i.org_id, i.sys_customs_no) r
+                           ON r.sys_customs_no = f.customs_no AND r.org_id = f.org_id AND r.tenant_id = f.tenant_id
+                 <include refid="com.huake.erp.fms.dao.FmsTaxRefundFilingMapper.materialProgressJoin"/>
+        WHERE f.delete_flag = 0 AND f.org_id = #{orgId}
+          AND (f.overdue_flag = 1 OR
+               (r.first_receipt_date IS NOT NULL AND IFNULL(p.progress_count, 0) &lt; 8))
+    </select>
+
+    <!-- 任务② 预警提醒候选票(指定组织):有首笔到账 && 进度<8/8 && 到账+任一预警点偏移 ≤ 今天(1月=30天口径);
+         偏移天数集合由 service 按规则预警点展开传入(任一到达即命中)。 -->
+    <select id="selectWarnRemindCandidates" resultType="java.util.HashMap">
+        SELECT f.id                                        AS filingId,
+               f.tenant_id                                 AS tenantId,
+               f.org_id                                    AS orgId,
+               f.customs_no                                AS customsNo,
+               f.owner_id                                  AS ownerId,
+               IFNULL(p.progress_count, 0)                 AS progressCount,
+               r.first_receipt_date                        AS firstReceiptDate
+        FROM fms_tax_refund_filing f
+                 LEFT JOIN (SELECT i.tenant_id, i.org_id, i.sys_customs_no, DATE(MIN(receipt.receipt_date)) AS first_receipt_date
+                            FROM fms_tax_refund_declaration_item i
+                                     JOIN fms_tax_refund_write_off wo
+                                          ON wo.batch_id = i.batch_id AND wo.delete_flag = 0
+                                            AND wo.org_id = i.org_id AND wo.tenant_id = i.tenant_id
+                                     JOIN fms_other_receipt_base receipt ON receipt.id = wo.receipt_id
+                                          AND receipt.org_id = wo.org_id AND receipt.tenant_id = wo.tenant_id
+                                          AND receipt.delete_flag = 0
+                            WHERE i.org_id = #{orgId}
+                            GROUP BY i.tenant_id, i.org_id, i.sys_customs_no) r
+                           ON r.sys_customs_no = f.customs_no AND r.org_id = f.org_id AND r.tenant_id = f.tenant_id
+                 <include refid="com.huake.erp.fms.dao.FmsTaxRefundFilingMapper.materialProgressJoin"/>
+        WHERE f.delete_flag = 0
+          AND f.org_id = #{orgId}
+          AND r.first_receipt_date IS NOT NULL
+          AND IFNULL(p.progress_count, 0) &lt; 8
+          <foreach collection="offsets" item="off" open="AND (" separator=" OR " close=")">
+            CURDATE() &gt;= DATE_ADD(DATE(r.first_receipt_date), INTERVAL #{off} DAY)
+          </foreach>
+    </select>
+
+    <!-- 置主表逾期标识(首逾):overdue_flag=1、overdue_time=当天;WHERE 带 overdue_flag=0 防并发重复置位 -->
+    <update id="markOverdueFlag">
+        UPDATE fms_tax_refund_filing
+        SET overdue_flag = 1,
+            overdue_time = COALESCE(overdue_time, #{overdueTime})
+        WHERE id = #{filingId}
+          AND delete_flag = 0
+          AND (overdue_flag = 0 OR overdue_flag IS NULL)
+    </update>
+
+    <!-- 消除主表逾期标识(备案完成 8/8):overdue_flag=0,overdue_time 保留追溯 -->
+    <update id="clearOverdueFlag">
+        UPDATE fms_tax_refund_filing
+        SET overdue_flag = 0
+        WHERE id = #{filingId}
+          AND delete_flag = 0
+          AND overdue_flag = 1
+    </update>
+</mapper>

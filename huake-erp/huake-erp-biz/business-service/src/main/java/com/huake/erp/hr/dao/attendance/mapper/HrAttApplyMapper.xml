@@ -1,0 +1,395 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttApplyMapper">
+
+    <!-- 申请组公共主表没有逻辑删除字段；租户条件由统一拦截器追加。 -->
+    <select id="selectBillCodeOwner" resultType="com.huake.erp.hr.entity.attendance.HrAttApply">
+        SELECT id, source, source_batch_id
+        FROM hr_att_apply WHERE org_id = #{orgId} AND bill_code = #{billCode}
+    </select>
+
+    <!-- 不能使用忽略NULL的updateById，来源空值必须清除上次的快照。 -->
+    <update id="overwriteImported">
+        UPDATE hr_att_apply SET
+          bill_code = #{apply.billCode}, client_request_no = #{apply.clientRequestNo}, request_fingerprint = NULL,
+          user_id = #{apply.userId}, employee_id = #{apply.employeeId}, employee_no = #{apply.employeeNo,jdbcType=VARCHAR},
+          employee_name = #{apply.employeeName}, dept_id = #{apply.deptId,jdbcType=BIGINT},
+          dept_name = #{apply.deptName,jdbcType=VARCHAR}, summary = #{apply.summary},
+          start_time = #{apply.startTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+          end_time = #{apply.endTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler},
+          duration_minutes = #{apply.durationMinutes,jdbcType=INTEGER}, reason = #{apply.reason,jdbcType=VARCHAR},
+          source_batch_id = #{apply.sourceBatchId}, group_id = NULL, flow_status = #{apply.flowStatus}, instance_id = NULL,
+          cancel_flow_status = NULL, cancel_instance_id = NULL, cancel_reason = NULL,
+          modify_flow_status = NULL, modify_instance_id = NULL, modify_snapshot = NULL,
+          submit_time = #{apply.submitTime,jdbcType=TIMESTAMP}, approved_time = #{apply.approvedTime,jdbcType=TIMESTAMP},
+          update_by = #{apply.updateBy}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{apply.id} AND org_id = #{apply.orgId} AND source = 2
+          AND business_status = 3 AND apply_type = #{apply.applyType}
+    </update>
+
+    <select id="selectApplyPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttApplyPageRespVo">
+        SELECT a.id, a.apply_type, a.bill_code, a.user_id, a.employee_id, a.employee_name, a.dept_name, a.summary,
+               a.start_time, a.end_time, a.duration_minutes, a.business_status,
+               a.flow_status, a.cancel_flow_status, a.modify_flow_status, a.create_time, a.source, a.reason,
+               hal.leave_type_id, hal.leave_type_name, hal.duration_unit, hal.duration_text,
+               hao.out_type, hao.out_type_name, hao.unit_minutes as out_unit_minutes, hao.duration_text as out_duration_text,
+               hat.duration_text as travel_duration_text,
+               haov.overtime_date_type, haov.overtime_type_name, haov.duration_text as overtimeDurationText,
+               hap.target_date as patchTargetDate,
+               hap.patch_time as patchTime
+        FROM hr_att_apply a
+        <!-- 补卡/加班差异表为预留联查位；行程段表(hr_att_travel_segment)为 1:N，
+             直接 join 会按段数复制行导致分页 total 虚高，出差最早/最晚半日时间
+             由 Service 分页后按当前页申请 ID 批量查询回填（见 HrAttApplyService#fillTravelTimeText）。 -->
+        left join hr_att_leave hal on hal.apply_id = a.id
+        left join hr_att_out hao on hao.apply_id = a.id
+        left join hr_att_patch hap on hap.apply_id = a.id
+        left join hr_att_travel hat on hat.apply_id = a.id
+        left join hr_att_overtime haov on haov.apply_id = a.id
+        <include refid="whereSql"/>
+        <include refid="orderBySql"/>
+    </select>
+
+    <!-- 列表与详情共用申请人数据范围，由 @DataScope 统一生成，空片段表示全部权限。 -->
+    <sql id="applicantDataScopeSql">
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <!-- 审批人查看资格：取启用中的流程实例，或已审批通过的历史实例。
+         发起取消、产假修改会停用上一轮实例，撤回后当前实例也会被停用；
+         只认启用实例会导致已审批通过该单据的审批人此后打不开详情。 -->
+    <select id="hasDetailPermission" resultType="java.lang.Boolean">
+        SELECT COUNT(*) &gt; 0
+        FROM hr_att_apply a
+        WHERE a.id = #{id} AND a.org_id = #{orgId}
+          AND (
+              a.user_id = #{reqVo.userId}
+              OR (1 = 1 <include refid="applicantDataScopeSql"/>)
+              OR EXISTS (
+                  SELECT 1 FROM pcs_hi_execution e
+                  WHERE e.org_id = a.org_id AND (e.is_enabled = 1 OR e.flow_state = 1)
+                    <!-- 193-197提交、201-205取消、206-210修改；兼容旧取消流程的负数formId。 -->
+                    AND ((e.form_id = a.id AND e.bill_type IN
+                          (192 + a.apply_type, 200 + a.apply_type, 205 + a.apply_type))
+                         OR (e.form_id = -a.id AND e.bill_type = 200 + a.apply_type))
+                    AND (
+                        EXISTS (
+                            SELECT 1 FROM pcs_ru_assignee assignee
+                            WHERE assignee.execution_id = e.id AND assignee.is_enabled = 1
+                              AND assignee.user_id = #{reqVo.userId}
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM pcs_hi_assignee assignee
+                            WHERE assignee.execution_id = e.id AND assignee.is_enabled = 1
+                              AND assignee.user_id = #{reqVo.userId}
+                        )
+                    )
+              )
+          )
+    </select>
+
+    <sql id="whereSql">
+        <where>
+             a.org_id = #{reqVo.orgId}
+            <choose>
+              <when test="reqVo.userType == 2">
+                <include refid="applicantDataScopeSql"/>
+              </when>
+              <otherwise>
+                AND a.user_id = #{reqVo.userId}
+              </otherwise>
+            </choose>
+            <if test="reqVo.applyTypes != null and reqVo.applyTypes.size() > 0">
+                AND a.apply_type IN
+                <foreach collection="reqVo.applyTypes" item="applyType" open="(" separator="," close=")">
+                    #{applyType}
+                </foreach>
+            </if>
+            <if test="reqVo.businessStatuses != null and reqVo.businessStatuses.size() > 0">
+                AND a.business_status IN
+                <foreach collection="reqVo.businessStatuses" item="businessStatus" open="(" separator="," close=")">
+                    #{businessStatus}
+                </foreach>
+            </if>
+            <if test="reqVo.applyEmployeeIds != null and reqVo.applyEmployeeIds.size() > 0">
+                AND a.employee_id IN
+                <foreach collection="reqVo.applyEmployeeIds" item="applyEmployeeId" open="(" separator="," close=")">
+                    #{applyEmployeeId}
+                </foreach>
+            </if>
+            <if test="reqVo.applyDeptIds != null and reqVo.applyDeptIds.size() > 0">
+                AND a.dept_id IN
+                <foreach collection="reqVo.applyDeptIds" item="applyDeptId" open="(" separator="," close=")">
+                    #{applyDeptId}
+                </foreach>
+            </if>
+            <if test="reqVo.sourceList != null and reqVo.sourceList.size() > 0">
+                AND a.source IN
+                <foreach collection="reqVo.sourceList" item="source" open="(" separator="," close=")">
+                    #{source}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (
+                a.bill_code like CONCAT('%', #{reqVo.keyword}, '%') or
+                a.employee_name like CONCAT('%', #{reqVo.keyword}, '%') or
+                a.summary like CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.startTime != null">
+                AND (a.create_time &gt;= #{reqVo.startTime})
+            </if>
+            <if test="reqVo.endTime != null">
+                AND a.create_time &lt; #{reqVo.endTime}
+            </if>
+        </where>
+    </sql>
+
+    <!-- 排序：仅 startTime 进白名单，方向只输出 ASC/DESC；未传或未命中白名单时回落默认排序（含 id 次排序键，保证分页稳定） -->
+    <sql id="orderBySql">
+        ORDER BY
+        <if test="reqVo.sorts != null and reqVo.sorts.size > 0">
+            <foreach collection="reqVo.sorts" item="sort">
+                <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'startTime'">
+                    a.start_time
+                    <choose>
+                        <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC</when>
+                        <otherwise>DESC</otherwise>
+                    </choose>,
+                </if>
+            </foreach>
+        </if>
+        a.create_time DESC, a.bill_code DESC, a.id DESC
+    </sql>
+
+
+    <select id="funnelEmployee" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT IFNULL(a.employee_id, 0) AS id, COALESCE(hefb.employee_name, MAX(a.employee_name)) AS value
+        FROM hr_att_apply a
+        LEFT JOIN hr_employee_file_base hefb ON hefb.id = a.employee_id AND hefb.org_id = a.org_id
+        <include refid="whereSql"/>
+        GROUP BY IFNULL(a.employee_id, 0), hefb.employee_name
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            HAVING value LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        ORDER BY value, id
+    </select>
+
+
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT IFNULL(a.dept_id, 0) AS id, COALESCE(d.dept_name, MAX(a.dept_name)) AS value
+        FROM hr_att_apply a
+        LEFT JOIN sys_dept d ON d.dept_id = a.dept_id AND d.org_id = a.org_id AND d.delete_flag = 0
+        <include refid="whereSql"/>
+        GROUP BY IFNULL(a.dept_id, 0), d.dept_name
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            HAVING value LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        ORDER BY value, id
+    </select>
+
+    <!-- 本人申请锁内/幂等查询共用的主表列；撤回、取消、产假修改的状态守卫依赖 modify_* 三列，不可缺省。 -->
+    <sql id="ownedApplyColumns">
+               a.id,
+        a.apply_type,
+        a.bill_code,
+        a.client_request_no,
+        a.request_fingerprint,
+        a.user_id,
+        a.employee_id,
+        a.employee_no,
+        a.employee_name,
+        a.dept_id,
+        a.dept_name,
+        a.summary,
+        a.start_time,
+        a.end_time,
+        a.duration_minutes,
+        a.reason,
+        a.business_status,
+        a.source,
+        a.source_batch_id,
+        a.group_id,
+        a.flow_status,
+        a.instance_id,
+        a.cancel_flow_status,
+        a.cancel_instance_id,
+        a.cancel_reason,
+        a.modify_flow_status,
+        a.modify_instance_id,
+        a.modify_snapshot,
+        a.submit_time,
+        a.approved_time,
+        a.create_by,
+        a.create_time,
+        a.update_by,
+        a.update_time,
+        a.org_id,
+        a.tenant_id
+    </sql>
+
+    <select id="selectOwnedByUser" resultType="com.huake.erp.hr.entity.attendance.HrAttApply">
+        SELECT <include refid="ownedApplyColumns"/>
+        FROM hr_att_apply a
+        WHERE a.id = #{id}
+          AND a.org_id = #{orgId}
+          AND a.user_id = #{userId}
+    </select>
+
+    <select id="selectOwnedByUserForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttApply">
+        SELECT <include refid="ownedApplyColumns"/>
+        FROM hr_att_apply a
+        WHERE a.id = #{id}
+          AND a.org_id = #{orgId}
+          AND a.user_id = #{userId}
+            FOR UPDATE
+    </select>
+
+    <select id="lockUserForSubmit" resultType="java.lang.Long">
+        SELECT u.user_id
+        FROM sys_user u
+        WHERE u.org_id = #{orgId}
+          AND u.user_id = #{userId}
+          AND u.delete_flag = 0
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectByClientRequestNo" resultType="com.huake.erp.hr.entity.attendance.HrAttApply">
+        SELECT <include refid="ownedApplyColumns"/>
+        FROM hr_att_apply a
+        WHERE a.org_id = #{orgId}
+          AND a.user_id = #{userId}
+          AND a.apply_type = #{applyType}
+          AND a.client_request_no = #{clientRequestNo}
+    </select>
+
+    <!-- 左闭右开区间：相邻端点不冲突；补卡不参与时间互斥。返回冲突申请的类型/单号/时间用于提示；
+         锁住命中的申请，串行化余额/流程提交窗口。 -->
+    <select id="hasTimeConflictForUpdate" resultType="com.huake.erp.hr.entity.attendance.HrAttApply">
+        SELECT a.id,
+               a.apply_type,
+               a.bill_code,
+               a.start_time,
+               a.end_time
+        FROM hr_att_apply a
+        WHERE a.org_id = #{apply.orgId}
+          AND a.user_id = #{apply.userId}
+          AND a.apply_type IN (1, 2, 3, 4)
+          AND a.business_status IN (2, 3)
+          AND a.start_time &lt; #{apply.endTime}
+          AND a.end_time &gt; #{apply.startTime}
+        <if test="apply.id != null">
+            AND a.id != #{apply.id}
+        </if>
+        ORDER BY a.start_time ASC
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="findOvertimeDayConflict" resultMap="calculationApply">
+        SELECT a.id, a.bill_code, a.start_time
+        FROM hr_att_apply a
+        WHERE a.org_id = #{orgId} AND a.user_id = #{userId}
+          AND a.apply_type = 4 AND a.business_status IN (1, 2, 3, 4)
+          AND a.end_time &gt; a.start_time
+          AND a.start_time &lt; #{to,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+          AND a.end_time &gt; #{from,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+        <if test="excludeId != null">
+            AND a.id != #{excludeId}
+        </if>
+        ORDER BY a.start_time, a.id
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <update id="updateBusinessStatus">
+        UPDATE hr_att_apply
+        SET business_status = #{toStatus},
+            flow_status     = #{flowStatus},
+            update_by       = #{userId},
+            update_time     = NOW()
+        WHERE id = #{id}
+          AND org_id = #{orgId}
+          AND business_status = #{fromStatus}
+    </update>
+
+    <!-- 节点组装用：一次取齐指定人员业务区间内的四类已通过申请。
+         时间按业务区间相交判断，跨日申请会在其覆盖的每个业务日各命中一次。
+         取消审批已通过（cancel_flow_status = 1）的申请在退账完成前仍是「已通过」，
+         但已不再产生考勤事实，这里与「已取消」同样排除。 -->
+    <resultMap id="calculationApply" type="com.huake.erp.hr.entity.attendance.HrAttApply" autoMapping="true">
+        <id property="id" column="id"/>
+        <result property="startTime" column="start_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="endTime" column="end_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectApprovedByUsersInRange" resultMap="calculationApply">
+        SELECT a.id, a.org_id, a.tenant_id, a.user_id, a.employee_id, a.apply_type,
+               a.start_time, a.end_time, a.duration_minutes, a.business_status, a.group_id
+        FROM hr_att_apply a
+        WHERE a.org_id = #{orgId}
+          AND a.user_id IN
+          <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+              #{userId}
+          </foreach>
+          AND a.apply_type IN
+          <foreach collection="applyTypes" item="applyType" open="(" separator="," close=")">
+              #{applyType}
+          </foreach>
+          AND a.business_status = #{businessStatus}
+          AND (a.cancel_flow_status IS NULL OR a.cancel_flow_status != 1)
+          AND a.source IN (1, 4)
+          AND a.start_time &lt; #{rangeEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+          AND a.end_time &gt; #{rangeStart,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+        ORDER BY a.start_time, a.id
+    </select>
+    <resultMap id="punchApplication" type="com.huake.erp.hr.vo.resp.attendance.HrAttPunchApplicationRespVo" autoMapping="true">
+        <id property="applyId" column="apply_id"/>
+        <result property="startTime" column="start_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result property="endTime" column="end_time" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <!-- 首页与本人日详情共用业务日归属条件，a为申请主表；时间边界均由服务端确定。 -->
+    <sql id="display_application_day_match">
+          (
+              (a.apply_type = 1 AND EXISTS (
+                  SELECT 1 FROM hr_att_leave_cover c
+                  WHERE c.apply_id = a.id AND c.org_id = a.org_id AND c.biz_date = #{day}))
+              OR (
+                  a.start_time &lt; #{rangeEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+                  AND a.end_time &gt; #{rangeStart,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}
+                  AND (a.apply_type != 1 OR NOT EXISTS (
+                      SELECT 1 FROM hr_att_leave_cover c_all WHERE c_all.apply_id = a.id AND c_all.org_id = a.org_id))
+                  AND (a.apply_type != 3 OR NOT EXISTS (
+                      SELECT 1 FROM hr_att_travel_segment s_all WHERE s_all.apply_id = a.id AND s_all.org_id = a.org_id)
+                      OR EXISTS (
+                          SELECT 1 FROM hr_att_travel_segment s
+                          WHERE s.apply_id = a.id AND s.org_id = a.org_id AND s.end_date &gt;= #{day}
+                            AND (s.start_date &lt; DATE(#{rangeEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler})
+                                OR (s.start_date = DATE(#{rangeEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler})
+                                    AND TIME(#{rangeEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler})
+                                        &gt; CASE WHEN s.start_half = 1 THEN '00:00:00' ELSE '12:00:00' END))))
+              )
+          )
+    </sql>
+    <!-- 首页仅增加一次轻量查询：按业务主体取数，不关联当前组、不统计时长、不连接展开明细。 -->
+    <select id="selectCurrentApplications" resultMap="punchApplication">
+        SELECT a.id AS apply_id, a.apply_type, l.leave_type_id, l.leave_type_name, a.start_time, a.end_time
+        FROM hr_att_apply a
+        LEFT JOIN hr_att_leave l ON l.apply_id = a.id AND l.org_id = a.org_id AND a.apply_type = 1
+        WHERE a.org_id = #{orgId} AND a.user_id = #{userId}
+          AND a.business_status = 3 AND a.apply_type IN (1, 2, 3, 4)
+          AND <include refid="com.huake.erp.hr.dao.attendance.HrAttApplyMapper.display_application_day_match"/>
+        ORDER BY a.start_time, a.id
+    </select>
+    <!-- 日结果任务同时覆盖无考勤组但存在已生效四类申请的员工；区间采用左闭右开。 -->
+    <select id="selectApprovedApplicantIdsByDay" resultType="java.lang.Long">
+        SELECT DISTINCT a.user_id
+        FROM hr_att_apply a
+        WHERE a.org_id = #{orgId}
+          AND a.apply_type IN (1, 2, 3, 4)
+          AND a.business_status = 3
+          AND a.source IN (1, 4)
+          AND a.start_time &lt; DATE_ADD(#{day}, INTERVAL 1 DAY)
+          AND a.end_time &gt; #{day}
+    </select>
+</mapper>

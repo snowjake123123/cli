@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.OperationPermissionCheckMapper">
+
+    <select id="countData" resultType="java.lang.Integer">
+        select
+        count(*)
+        from ${reqVo.tableName}
+        <where>
+            <if test="reqVo.orgId != null">
+                and org_id = #{reqVo.orgId}
+            </if>
+            and ${reqVo.primaryKeyName} in
+            <foreach item="orderId" index="index" collection="reqVo.orderIdlist" open="(" separator="," close=")">
+                #{orderId}
+            </foreach>
+            <choose>
+                <when test="reqVo.currentPeopleFieldList != null and reqVo.currentPeopleFieldList.size() > 0 and
+                        reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                    and (
+                    <include refid="cascade_sql"/>
+                    <if test="reqVo.currentPeopleFieldList != null and reqVo.currentPeopleFieldList.size() > 0">
+                        or
+                        <include refid="current_user_sql"/>
+                    </if>
+                    )
+                </when>
+                <otherwise>
+                    <if test="reqVo.currentPeopleFieldList != null and reqVo.currentPeopleFieldList.size() > 0">
+                        and (
+                        <include refid="current_user_sql"/>
+                        )
+                    </if>
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+
+    <!--级联操作人信息-->
+    <sql id="cascade_sql">
+        <foreach item="cascadePeopleField" index="index" collection="reqVo.cascadePeopleFieldList" separator=" or ">
+            <choose>
+                <when test="cascadePeopleField == 'create_by'">
+                    (
+                    <include refid="cascade_user_sql"/>
+                    and ${cascadePeopleField} != -1
+                    )
+                </when>
+                <when test="cascadePeopleField == 'follower_id'">
+                    (
+                    <include refid="cascade_user_sql"/>
+                    and ${cascadePeopleField} != -1
+                    )
+                </when>
+                <otherwise>
+                    <include refid="cascade_user_sql"/>
+                </otherwise>
+            </choose>
+        </foreach>
+    </sql>
+
+    <!--级联人员信息获取-->
+    <sql id="cascade_user_sql">
+        ${cascadePeopleField} in
+        <foreach item="userId" index="index" collection="reqVo.userIdsPermission" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+    </sql>
+
+    <!--只是确认当前操作人信息-->
+    <sql id="current_user_sql">
+        <foreach item="currentPeopleField" index="index" collection="reqVo.currentPeopleFieldList" separator=" or ">
+            ${currentPeopleField} = #{reqVo.userId}
+        </foreach>
+    </sql>
+
+</mapper>
+

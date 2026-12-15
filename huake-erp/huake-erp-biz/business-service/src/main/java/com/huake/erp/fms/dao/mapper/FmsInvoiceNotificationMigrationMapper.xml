@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInvoiceNotificationMigrationMapper">
+
+    <!-- 自动发现最新日期的通知单备份表（dev/test 为 bak_20260830，生产为 bak_生产日期，自动兼容） -->
+    <select id="findLatestBakTable" resultType="java.lang.String">
+        SELECT table_name
+        FROM information_schema.tables
+        WHERE table_schema = DATABASE()
+          AND table_name LIKE CONCAT(#{tablePrefix}, '%')
+        ORDER BY table_name DESC
+        LIMIT 1;
+    </select>
+
+    <!-- 探测备份表是否存在指定列（区分两代老结构：Gen-1 有 order_code，Gen-2 有 invoice_code） -->
+    <select id="countColumn" resultType="int">
+        SELECT COUNT(*)
+        FROM information_schema.columns
+        WHERE table_schema = DATABASE()
+          AND table_name = #{tableName}
+          AND column_name = #{columnName};
+    </select>
+
+    <!-- 老版本开票通知单（未完成1/执行中2/已完成3 参与迁移，已作废5排除；两代老结构自动兼容） -->
+    <select id="getAllNotifications" resultType="com.huake.erp.fms.vo.migration.FmsInvoiceNotificationMigrationBakVo">
+        <choose>
+            <!-- Gen-1 老结构：order_code/total_price_tax/invoice_type/taxpayer_registration_no/bank_deposit/bank_account_no/invoice_address/phone_number/remarks，无申请人/部门/收票邮箱 -->
+            <when test="gen1">
+                SELECT invoice_id,
+                       order_code AS invoice_code,
+                       order_date,
+                       order_status,
+                       NULL AS applicant_id,
+                       NULL AS applicant_name,
+                       NULL AS dept_id,
+                       NULL AS dept_name,
+                       total_price_tax AS total_invoice_amount,
+                       invoice_type AS bill_type,
+                       taxpayer_registration_no AS taxpayer_no,
+                       bank_deposit AS deposit_bank_name,
+                       bank_account_no AS deposit_bank_account,
+                       invoice_address AS billing_address,
+                       phone_number AS contact_phone,
+                       NULL AS receive_email,
+                       remarks AS remark,
+                       org_id, tenant_id, create_by, create_name, create_time
+                FROM ${bakTable}
+                WHERE delete_flag = 0
+                  AND order_status IN (1, 2, 3);
+            </when>
+            <!-- Gen-2 结构：invoice_code/applicant_id/total_invoice_amount/bill_type/taxpayer_no/deposit_bank_name/deposit_bank_account/billing_address/contact_phone/receive_email/remark -->
+            <otherwise>
+                SELECT invoice_id, invoice_code, order_date, order_status, applicant_id, applicant_name,
+                       dept_id, dept_name, total_invoice_amount, bill_type, taxpayer_no, deposit_bank_name,
+                       deposit_bank_account, billing_address, contact_phone, receive_email, remark,
+                       org_id, tenant_id, create_by, create_name, create_time
+                FROM ${bakTable}
+                WHERE delete_flag = 0
+                  AND order_status IN (1, 2, 3);
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 老版本关联单据行（1 行 → 新版本 1 张关联订单卡片） -->
+    <select id="getAllRelates" resultType="com.huake.erp.fms.vo.migration.FmsInvoiceNotificationRelateVo">
+        SELECT id, invoice_id, relate_order_id, source_order_code, source_order_type, source_create_by,
+               source_create_name, supplier_id, supplier_code, supplier_name, total_order_amount,
+               currency_name, purchase_type, factory_num, is_cancel, tenant_id
+        FROM fms_invoice_notification_relate;
+    </select>
+
+    <!-- 老版本收票信息行（方案 A：迁入新卡片「开票明细」） -->
+    <select id="getAllProducts" resultType="com.huake.erp.fms.vo.migration.FmsInvoiceNotificationProductVo">
+        SELECT id, invoice_id, relate_order_id, pd_cn_name, invoice_meter_unit_name, invoice_num,
+               invoice_unit_price, tax_rate, tax_amount, price_tax
+        FROM fms_invoice_notification_product;
+    </select>
+
+    <!-- 源单采购订单（卡片本位币金额/本位币币别、产品/费用回填来源） -->
+    <select id="getPurchaseOrdersByIds" resultType="com.huake.erp.business.entity.BizPurchaseOrderBase">
+        SELECT *
+        FROM biz_purchase_order_base
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 源单采购订单产品明细（取源单当前最新版本） -->
+    <select id="getPurchaseOrderProductsByIds" resultType="com.huake.erp.business.entity.BizPurchaseOrderProduct">
+        SELECT bpop.*,
+            spu.pd_id,
+            spu.pd_code,
+            spu.pd_cn_name,
+            spu.pd_en_name,
+            spu.pd_cn_model,
+            spu.pd_en_model,
+            spu.specs_cn_name,
+            spu.specs_en_name,
+            spu.meter_unit_name,
+            spu.meter_unit_symbol
+        FROM biz_purchase_order_product bpop
+        LEFT JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = bpop.spu_snapshot_id
+        WHERE bpop.purchase_id IN
+        <foreach collection="purchaseIds" item="purchaseId" open="(" separator="," close=")">
+            #{purchaseId}
+        </foreach>
+    </select>
+
+    <!-- 源单采购订单费用明细（含负数费用按现行开票规则处理，不丢弃） -->
+    <select id="getPurchaseOrderCostsByIds" resultType="com.huake.erp.business.entity.BizCost">
+        SELECT *
+        FROM biz_cost
+        WHERE bill_id IN
+        <foreach collection="purchaseIds" item="purchaseId" open="(" separator="," close=")">
+            #{purchaseId}
+        </foreach>
+    </select>
+
+    <!-- 新表已有单据编号（幂等判重：老编号原值迁移作为映射键） -->
+    <select id="getExistingNotificationCodes" resultType="java.lang.String">
+        SELECT invoice_code
+        FROM fms_invoice_notification
+        WHERE delete_flag = 0;
+    </select>
+
+    <!-- 清除迁移数据：子表先于主表删除（仅清理 source='migration' 的迁移数据） -->
+    <delete id="cleanMigratedNotificationCardDetails">
+        DELETE FROM fms_invoice_notification_card_detail
+        WHERE invoice_id IN (SELECT invoice_id FROM fms_invoice_notification WHERE source = 'migration');
+    </delete>
+
+    <delete id="cleanMigratedNotificationCards">
+        DELETE FROM fms_invoice_notification_card
+        WHERE invoice_id IN (SELECT invoice_id FROM fms_invoice_notification WHERE source = 'migration');
+    </delete>
+
+    <delete id="cleanMigratedNotificationRelCardCosts">
+        DELETE FROM fms_invoice_notification_rel_card_cost
+        WHERE invoice_id IN (SELECT invoice_id FROM fms_invoice_notification WHERE source = 'migration');
+    </delete>
+
+    <delete id="cleanMigratedNotificationRelCardProducts">
+        DELETE FROM fms_invoice_notification_rel_card_product
+        WHERE invoice_id IN (SELECT invoice_id FROM fms_invoice_notification WHERE source = 'migration');
+    </delete>
+
+    <delete id="cleanMigratedNotificationRelCards">
+        DELETE FROM fms_invoice_notification_rel_card
+        WHERE invoice_id IN (SELECT invoice_id FROM fms_invoice_notification WHERE source = 'migration');
+    </delete>
+
+    <delete id="cleanMigratedNotifications">
+        DELETE FROM fms_invoice_notification
+        WHERE source = 'migration';
+    </delete>
+</mapper>

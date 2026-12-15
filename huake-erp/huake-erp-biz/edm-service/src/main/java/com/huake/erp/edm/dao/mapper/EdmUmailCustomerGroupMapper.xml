@@ -1,0 +1,434 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.umail.EdmUmailCustomerGroupMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.umail.EdmUmailCustomerGroup">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="type" column="type" jdbcType="INTEGER"/>
+        <result property="description" column="description" jdbcType="VARCHAR"/>
+        <result property="filter" column="filter" jdbcType="VARCHAR"/>
+        <result property="emailCount" column="email_count" jdbcType="INTEGER"/>
+        <result property="duplicateCount" column="duplicate_count" jdbcType="INTEGER"/>
+        <result property="campaignCount" column="campaign_count" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, name, type, description, filter, email_count, duplicate_count, campaign_count, create_by, create_time, update_by, update_time, tenant_id
+    </sql>
+
+    <!-- 查询列表（忽略租户）-->
+    <select id="selectListWithoutTenant" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM edm_umail_customer_group
+        ${ew.customSqlSegment}
+    </select>
+
+    <sql id="user_sql">
+        <choose>
+            <when test="req.userType !=null and req.userType == 1">
+                and (eucg.create_by = #{req.userId}
+                OR EXISTS (SELECT 1 FROM edm_umail_customer_group_share visible_gu
+                WHERE visible_gu.group_id = eucg.id AND visible_gu.user_id = #{req.userId}))
+            </when>
+            <when test="req.userType !=null and req.userType == 2">
+                <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                    ${req.params.dataScope} OR EXISTS (SELECT 1 FROM edm_umail_customer_group_share visible_gu
+                    WHERE visible_gu.group_id = eucg.id AND visible_gu.user_id = #{req.userId}))
+                </if>
+            </when>
+        </choose>
+    </sql>
+    <sql id="keyword_sql">
+        <if test="req.keyword != null and req.keyword != ''">
+            and (eucg.name like concat('%',#{req.keyword},'%')
+                or eucg.description like concat('%',#{req.keyword},'%')
+                or EXISTS (SELECT 1 FROM edm_umail_campaign euc left join edm_umail_campaign_group_member eucgm on eucgm.campaign_id = euc.id AND eucgm.delete_flag = 0
+                WHERE eucgm.group_id = eucg.id AND euc.name like concat('%',#{req.keyword},'%')))
+        </if>
+    </sql>
+
+    <sql id="page_where_sql">
+        eucg.org_id = #{req.orgId}
+        <include refid="user_sql"/>
+    </sql>
+    <!-- 分页查询客群列表 -->
+    <select id="getPage" resultType="com.huake.erp.model.edm.vo.umail.resp.EdmUmailCustomerGroupPageResp">
+        SELECT  eucg.id, eucg.name, eucg.type, eucg.description, eucg.filter, eucg.email_count, eucg.campaign_count,
+                eucgs.open_count, eucgs.click_count, eucgs.sub_count, eucgs.unsub_count, eucgs.exception_count,
+                eucg.create_by, eucg.create_time, eucg.update_by, eucg.update_time
+        FROM edm_umail_customer_group eucg
+        LEFT JOIN edm_umail_customer_group_share gu ON eucg.id = gu.group_id
+        LEFT JOIN edm_umail_customer_group_stat eucgs on eucg.id = eucgs.group_id
+        <where>
+            <include refid="page_where_sql"/>
+            <if test="req.typeList!= null and req.typeList.size() > 0">
+                and eucg.type in
+                <foreach collection="req.typeList" item="type" open="(" separator="," close=")">
+                    #{type}
+                </foreach>
+            </if>
+            <if test="req.createByList!= null and req.createByList.size() > 0">
+                and eucg.create_by in
+                <foreach collection="req.createByList" item="createBy" open="(" separator="," close=")">
+                    #{createBy}
+                </foreach>
+            </if>
+            <if test="req.updateByList!= null and req.updateByList.size() > 0">
+                and eucg.update_by in
+                <foreach collection="req.updateByList" item="updateBy" open="(" separator="," close=")">
+                    #{updateBy}
+                </foreach>
+            </if>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="gu.user_id"/>
+                <property name="collection" value="req.shareList"/>
+            </include>
+            <include refid="keyword_sql"/>
+        </where>
+        GROUP BY eucg.id
+        <choose>
+            <when test="req.sorts != null and req.sorts.size > 0">
+                ORDER BY
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortValue == 'ASC' or sort.sortValue == 'asc'">
+                            <choose>
+                                <when test="sort.sortKey == 'openCount'">eucgs.open_count IS NULL, eucgs.open_count ASC</when>
+                                <when test="sort.sortKey == 'clickCount'">eucgs.click_count IS NULL, eucgs.click_count ASC</when>
+                                <when test="sort.sortKey == 'subCount'">eucgs.sub_count IS NULL, eucgs.sub_count ASC</when>
+                                <when test="sort.sortKey == 'unsubCount'">eucgs.unsub_count IS NULL, eucgs.unsub_count ASC</when>
+                                <when test="sort.sortKey == 'exceptionCount'">eucgs.exception_count IS NULL, eucgs.exception_count ASC</when>
+                                <when test="sort.sortKey == 'updateTime'">eucg.update_time ASC</when>
+                                <when test="sort.sortKey == 'createTime'">eucg.create_time ASC</when>
+                                <when test="sort.sortKey == 'campaignCount'">eucg.campaign_count IS NULL, eucg.campaign_count ASC</when>
+                                <otherwise>eucg.create_time ASC</otherwise>
+                            </choose>
+                        </when>
+                        <otherwise>
+                            <choose>
+                                <when test="sort.sortKey == 'openCount'">eucgs.open_count DESC</when>
+                                <when test="sort.sortKey == 'clickCount'">eucgs.click_count DESC</when>
+                                <when test="sort.sortKey == 'subCount'">eucgs.sub_count DESC</when>
+                                <when test="sort.sortKey == 'unsubCount'">eucgs.unsub_count DESC</when>
+                                <when test="sort.sortKey == 'exceptionCount'">eucgs.exception_count DESC</when>
+                                <when test="sort.sortKey == 'updateTime'">eucg.update_time DESC</when>
+                                <when test="sort.sortKey == 'createTime'">eucg.create_time DESC</when>
+                                <when test="sort.sortKey == 'campaignCount'">eucg.campaign_count DESC</when>
+                                <otherwise>eucg.create_time DESC</otherwise>
+                            </choose>
+                        </otherwise>
+                    </choose>
+                </foreach>, eucg.create_time DESC
+            </when>
+            <otherwise>
+                ORDER BY eucg.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 取值为 ID 的多选片段 -->
+    <sql id="umail_advanced_multi_id">
+        <if test="advanced.condition != null and advanced.value != null and advanced.value.size() > 0">
+            <choose>
+                <when test="advanced.condition == 0">
+                    AND ${field} IN <foreach collection="advanced.value" item="v" open="(" separator="," close=")">#{v.id}</foreach>
+                </when>
+                <when test="advanced.condition == 1">
+                    AND ${field} NOT IN <foreach collection="advanced.value" item="v" open="(" separator="," close=")">#{v.id}</foreach>
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 取值为 Label 的多选片段 -->
+    <sql id="umail_advanced_multi_label">
+        <if test="advanced.condition != null and advanced.value != null and advanced.value.size() > 0">
+            <choose>
+                <when test="advanced.condition == 0">
+                    AND ${field} IN <foreach collection="advanced.value" item="v" open="(" separator="," close=")">#{v.label}</foreach>
+                </when>
+                <when test="advanced.condition == 1">
+                    AND ${field} NOT IN <foreach collection="advanced.value" item="v" open="(" separator="," close=")">#{v.label}</foreach>
+                </when>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 取值为 Label 的时间片段 -->
+    <sql id="umail_advanced_time_label">
+        <if test="advanced.condition != null and advanced.value != null and advanced.value.size() > 0">
+            <choose>
+                <when test="advanced.condition == 2 and advanced.value.size() == 2">
+                    AND ${field} BETWEEN #{advanced.value[0].label} AND #{advanced.value[1].label}
+                </when>
+                <when test="advanced.condition == 3">AND ${field} &lt; #{advanced.value[0].label}</when>
+                <when test="advanced.condition == 4">AND ${field} &gt; #{advanced.value[0].label}</when>
+                <when test="advanced.condition == 5">AND ${field} &lt;= #{advanced.value[0].label}</when>
+                <when test="advanced.condition == 6">AND ${field} &gt;= #{advanced.value[0].label}</when>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 分页查询符合筛选条件的线索 -->
+    <sql id="clueAdvancedSql">
+        <if test="req.clueProfile != null and req.clueProfile.size() > 0">
+            <foreach collection="req.clueProfile" item="advanced">
+                <choose>
+                    <when test="advanced.key == 'clueType'">
+                        AND bcb.clue_type IN <foreach collection="advanced.value" item="v" open="(" separator="," close=")">#{v.id}</foreach>
+                    </when>
+                    <when test="advanced.key == 'stage'">
+                        <include refid="umail_advanced_multi_id">
+                            <property name="field" value="bcb.stage"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'clueLevel'">
+                        <include refid="umail_advanced_multi_id">
+                            <property name="field" value="bcb.clue_level"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'source'">
+                        <include refid="umail_advanced_multi_label">
+                            <property name="field" value="bcb.source_type"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'traceStatus'">
+                        <include refid="umail_advanced_multi_id">
+                            <property name="field" value="bcb.trace_status"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'updateTime'">
+                        <include refid="umail_advanced_time_label">
+                            <property name="field" value="bcb.update_time"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'createTime'">
+                        <include refid="umail_advanced_time_label">
+                            <property name="field" value="bcb.create_time"/>
+                        </include>
+                    </when>
+                    <when test="advanced.key == 'isFile' and advanced.value != null and advanced.value.size() > 0">
+                        AND (
+                        <foreach collection="advanced.value" item="v" separator=" OR ">
+                            <if test="v.id == 1"> bcb.customer_id IS NOT NULL </if>
+                            <if test="v.id == 0"> bcb.customer_id IS NULL </if>
+                        </foreach>
+                        )
+                    </when>
+                </choose>
+            </foreach>
+        </if>
+    </sql>
+
+    <select id="getCluesPage" resultType="com.huake.erp.model.edm.entity.umail.EdmUmailCustomerGroupMember">
+        SELECT bcb.clue_id AS dataId,
+               bcb.contact_name AS name,
+               bcb.clue_type AS dataStatus,
+               bcb.email AS mail,
+               bcb.sex,
+               bcb.duty,
+               bcb.country_name AS country,
+               bcb.customer_name AS dataName
+        FROM bo_clue_base bcb
+        <where>
+            bcb.delete_flag = 0
+            AND bcb.org_id = #{req.orgId}
+            AND bcb.email IS NOT NULL AND bcb.email != ''
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (bcb.contact_name LIKE CONCAT('%', #{req.keyword}, '%')
+                    OR bcb.email LIKE CONCAT('%', #{req.keyword}, '%')
+                    OR bcb.customer_name LIKE CONCAT('%', #{req.keyword}, '%'))
+            </if>
+            <if test="req.selectedClueIds!= null and req.selectedClueIds.size() > 0">
+                and bcb.clue_id in
+                <foreach collection="req.selectedClueIds" item="clueId" open="(" separator="," close=")">
+                    #{clueId}
+                </foreach>
+            </if>
+            <if test="req.excludeClueIds!= null and req.excludeClueIds.size() > 0">
+                and bcb.clue_id not in
+                <foreach collection="req.excludeClueIds" item="clueId" open="(" separator="," close=")">
+                    #{clueId}
+                </foreach>
+            </if>
+            <include refid="clueAdvancedSql"/>
+        </where>
+        group by bcb.email
+        ORDER BY bcb.create_time DESC
+    </select>
+
+    <select id="getCluesCount" resultType="java.lang.Long">
+        SELECT count(DISTINCT bcb.email)
+        FROM bo_clue_base bcb
+        <where>
+            bcb.delete_flag = 0
+            AND bcb.org_id = #{req.orgId}
+            AND bcb.email IS NOT NULL AND bcb.email != ''
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (bcb.contact_name LIKE CONCAT('%', #{req.keyword}, '%')
+                    OR bcb.email LIKE CONCAT('%', #{req.keyword}, '%')
+                    OR bcb.customer_name LIKE CONCAT('%', #{req.keyword}, '%'))
+            </if>
+            <if test="req.selectedClueIds!= null and req.selectedClueIds.size() > 0">
+                and bcb.clue_id in
+                <foreach collection="req.selectedClueIds" item="clueId" open="(" separator="," close=")">
+                    #{clueId}
+                </foreach>
+            </if>
+            <if test="req.excludeClueIds!= null and req.excludeClueIds.size() > 0">
+                and bcb.clue_id not in
+                <foreach collection="req.excludeClueIds" item="clueId" open="(" separator="," close=")">
+                    #{clueId}
+                </foreach>
+            </if>
+            <include refid="clueAdvancedSql"/>
+        </where>
+    </select>
+
+    <!-- 动态漏斗：创建人 -->
+    <select id="funnelCreateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT eucg.create_by AS id, su.real_name AS value
+        FROM edm_umail_customer_group eucg
+        INNER JOIN sys_user su ON eucg.create_by = su.user_id
+        LEFT JOIN edm_umail_customer_group_share gu ON eucg.id = gu.group_id
+        <where>
+            <include refid="page_where_sql"/>
+            <include refid="keyword_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            case
+            <foreach collection="req.funnelSorts" item="id" index="index">
+                WHEN su.user_id = #{id} THEN 1
+            </foreach>
+            else 10000 end,
+        </if>
+        eucg.create_time DESC
+    </select>
+
+    <!-- 动态漏斗：更新人 -->
+    <select id="funnelUpdateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT eucg.update_by AS id, su.real_name AS value
+        FROM edm_umail_customer_group eucg
+        INNER JOIN sys_user su ON eucg.update_by = su.user_id
+        LEFT JOIN edm_umail_customer_group_share gu ON eucg.id = gu.group_id
+        <where>
+            <include refid="page_where_sql"/>
+            <include refid="keyword_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            case
+            <foreach collection="req.funnelSorts" item="id" index="index">
+                WHEN su.user_id = #{id} THEN 1
+            </foreach>
+            else 10000 end,
+        </if>
+        eucg.create_time DESC
+    </select>
+
+    <!-- 动态漏斗：共享人 -->
+    <select id="funnelShareUser" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT distinct IFNULL(su.user_id, -99) AS id, su.real_name AS value
+        FROM edm_umail_customer_group eucg
+        LEFT JOIN edm_umail_customer_group_share gu ON eucg.id = gu.group_id
+        LEFT JOIN sys_user su ON gu.user_id = su.user_id
+        <where>
+            eucg.org_id = #{req.orgId}
+            <choose>
+                <when test="req.userType != null and req.userType == 1">
+                    AND (eucg.create_by = #{req.userId}
+                    OR EXISTS (SELECT 1 FROM edm_umail_customer_group_share visible_gu
+                    WHERE visible_gu.group_id = eucg.id AND visible_gu.user_id = #{req.userId}))
+                </when>
+                <when test="req.userType != null and req.userType == 2">
+                    <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                        ${req.params.dataScope} OR EXISTS (SELECT 1 FROM edm_umail_customer_group_share visible_gu
+                        WHERE visible_gu.group_id = eucg.id AND visible_gu.user_id = #{req.userId}))
+                    </if>
+                </when>
+            </choose>
+            <include refid="keyword_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by
+        case
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            <foreach collection="req.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN su.real_name is null THEN 1
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN su.user_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when su.real_name is null then 9999 else 10000 end,
+        eucg.create_time DESC
+    </select>
+
+    <sql id="selected_sql">
+        <if test="req.userType != null and req.userType == 2">
+            <choose >
+                <when test="req.selectIds != null and req.selectIds.size() > 0">
+                    case when eucg.id in
+                    <foreach collection="req.selectIds" open="(" close=")" separator="," item="id">
+                        #{id}
+                    </foreach>
+                    then 1 else 0 end AS `selected`
+                </when>
+                <otherwise>
+                    0 AS `selected`
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <select id="getCampaignGroupPage" resultType="com.huake.erp.model.edm.vo.umail.resp.EdmUmailCustomerGroupDownListVo">
+        select t.id, t.name, t.type, t.email_count, t.`selected` from
+        (
+            SELECT eucg.id, eucg.name, eucg.type, eucg.email_count, eucg.create_by, eucg.create_time,
+            <include refid="selected_sql"/>
+            FROM edm_umail_customer_group eucg
+            LEFT JOIN edm_umail_customer_group_share gu ON eucg.id = gu.group_id
+            <where>
+                <include refid="page_where_sql"/>
+                <if test="req.keyword != null and req.keyword != ''">
+                    and eucg.name like concat('%',#{req.keyword},'%')
+                </if>
+            </where>
+            GROUP BY eucg.id
+        ) t
+        ORDER BY CASE WHEN t.`selected` THEN 0
+            WHEN t.create_by = #{req.userId} THEN 1 ELSE 2 END,
+            t.create_time DESC
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM edm_umail_customer_group eucg
+        LEFT JOIN edm_umail_customer_group_share gu ON eucg.id = gu.group_id
+        LEFT JOIN edm_umail_customer_group_stat eucgs on eucg.id = eucgs.group_id
+        <where>
+            and eucg.id in
+            <foreach collection="req.idList" open="(" close=")" separator="," item="id">
+                #{id}
+            </foreach>
+            and
+            <include refid="page_where_sql"/>
+        </where>
+    </select>
+</mapper>

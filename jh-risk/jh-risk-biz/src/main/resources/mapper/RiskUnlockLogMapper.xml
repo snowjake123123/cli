@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskUnlockLogMapper">
+
+    <!--  按事件ID批量查询解锁记录  -->
+    <select id="selectByEventIds" resultType="com.huake.erp.risk.model.vo.resp.RiskUnlockLogRespVo">
+        SELECT
+        rul.unlock_id AS unlockId,
+        rul.event_id AS eventId,
+        rul.user_id AS userId,
+        rul.module_id AS moduleId,
+        rul.unlock_type AS unlockType,
+        rul.unlock_duration AS unlockDuration,
+        rul.unlock_until AS unlockUntil,
+        rul.reason AS reason,
+        rul.operator_id AS operatorId,
+        rul.operator_name AS operatorName,
+        rul.org_id AS orgId,
+        rul.tenant_id AS tenantId,
+        rul.create_time AS createTime,
+        su.real_name AS userName,
+        rm.module_name AS moduleName
+        FROM risk_unlock_log rul
+        LEFT JOIN ${erp_db}.sys_user su ON su.user_id = rul.user_id AND su.delete_flag = 0
+        LEFT JOIN risk_module rm ON rm.module_id = rul.module_id AND rm.delete_flag = 0
+        WHERE rul.delete_flag = 0
+        <if test="eventIds != null and eventIds.size() > 0">
+            AND rul.event_id IN
+            <foreach collection="eventIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        </if>
+        ORDER BY rul.create_time DESC, rul.unlock_id DESC
+    </select>
+
+    <!--  统计时间段内的解锁次数  -->
+    <select id="countByTime" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM risk_unlock_log
+        WHERE delete_flag = 0
+          AND create_time &gt;= #{startTime}
+          AND create_time &lt;= #{endTime}
+        <if test="orgId != null">
+            AND org_id = #{orgId}
+        </if>
+    </select>
+
+</mapper>

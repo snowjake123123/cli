@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.umail.EdmUmailDomainMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.umail.EdmUmailDomain">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="domain" column="domain" jdbcType="VARCHAR"/>
+        <result property="dkim" column="dkim" jdbcType="VARCHAR"/>
+        <result property="status" column="status" jdbcType="INTEGER"/>
+        <result property="verifyTime" column="verify_time" jdbcType="TIMESTAMP"/>
+        <result property="accountCount" column="account_count" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, domain, dkim, status, verify_time, account_count,
+        create_by, create_time, update_by, update_time, org_id, tenant_id
+    </sql>
+
+    <!-- 分页查询域名列表 -->
+    <select id="getPage" resultMap="BaseResultMap">
+        SELECT eud.id, eud.domain, eud.status
+        FROM edm_umail_domain eud
+        <where>
+            eud.org_id = #{req.orgId}
+            and eud.domain_type = 2
+            <if test="req.status != null">
+                AND eud.status = #{req.status}
+            </if>
+        </where>
+        <choose>
+            <when test="req.sorts != null and req.sorts.size > 0">
+                ORDER BY
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        eud.${sort.sortKey} ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY eud.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 查询域名总数 -->
+    <select id="selectPageCount" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM edm_umail_domain
+        <where>
+            delete_flag = 0
+            <if test="req.domain != null and req.domain.size() > 0">
+                AND domain IN
+                <foreach collection="req.domain" item="domainItem" open="(" separator="," close=")">
+                    #{domainItem}
+                </foreach>
+            </if>
+            <if test="req.status != null">
+                AND status = #{req.status}
+            </if>
+            <if test="req.tenantId != null">
+                AND tenant_id = #{req.tenantId}
+            </if>
+        </where>
+    </select>
+    <select id="selectSysDomains" resultType="com.huake.erp.model.edm.entity.umail.EdmUmailDomain">
+        SELECT *
+        FROM edm_umail_domain
+        WHERE domain_type = 1
+        order by id
+    </select>
+
+</mapper>

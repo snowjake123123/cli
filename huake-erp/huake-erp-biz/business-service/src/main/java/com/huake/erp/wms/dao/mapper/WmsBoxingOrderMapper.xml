@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsBoxingOrderMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.vo.resp.WmsBoxingOrderPageVo">
+        <!--@Table wms_boxing_order_base-->
+        <id property="boxingId" column="boxing_id" jdbcType="BIGINT"/>
+        <result property="billCode" column="bill_code" jdbcType="VARCHAR"/>
+        <result property="billDate" column="bill_date" jdbcType="TIMESTAMP"/>
+        <result property="billStatus" column="bill_status" jdbcType="INTEGER"/>
+        <result property="sourceContractId" column="source_contract_id" jdbcType="BIGINT"/>
+        <result property="sourceContractCode" column="source_contract_code" jdbcType="VARCHAR"/>
+        <result property="contractNo" column="contract_no" jdbcType="VARCHAR"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="customerCountryName" column="customer_country_name" jdbcType="VARCHAR"/>
+        <result property="parcelCount" column="parcel_count" jdbcType="INTEGER"/>
+        <result property="grossWeight" column="gross_weight" jdbcType="DECIMAL"/>
+        <result property="netWeight" column="net_weight" jdbcType="DECIMAL"/>
+        <result property="printStatus" column="print_status" jdbcType="INTEGER"/>
+        <result property="printTimes" column="print_times" jdbcType="INTEGER"/>
+        <result property="templateType" column="template_type" jdbcType="INTEGER"/>
+        <result property="printTemplate" column="print_template" jdbcType="BIGINT"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="BOOLEAN"/>
+    </resultMap>
+
+    <select id="getBoxingList" resultMap="BaseResultMap">
+        SELECT boxing_id, bill_code, bill_date, bill_type, bill_status, source_contract_id,
+        source_contract_code,contract_no,
+        customer_name, customer_country_name, parcel_count, gross_weight, net_weight, print_status,
+        print_times,trade_term,crm_address,
+        print_template,order_freeze_status, spt.template_type
+        FROM wms_boxing_order_base wbob
+        LEFT JOIN (SELECT template_id, template_type FROM sys_print_template
+        UNION
+        SELECT template_id, template_type FROM m_print_template)
+        spt on wbob.print_template = spt.template_id
+        <where>
+            <if test="orgId != null">
+                AND wbob.org_id = #{orgId}
+            </if>
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND (wbob.bill_code like concat('%', #{queryReq.keyword}, '%')
+                OR wbob.source_contract_code like concat('%', #{queryReq.keyword}, '%')
+                OR wbob.contract_no like concat('%', #{queryReq.keyword}, '%')
+                OR wbob.customer_name like concat('%', #{queryReq.keyword}, '%')
+                OR wbob.customer_country_name like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <if test="queryReq.orderTimeStart != null">
+                AND wbob.bill_date >= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND wbob.bill_date <![CDATA[ <= ]]> #{queryReq.orderTimeEnd}
+            </if>
+            <if test="queryReq.billStatus != null and queryReq.billStatus.size() != 0">
+                AND wbob.bill_status in
+                <foreach collection="queryReq.billStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="queryReq.printStatus != null and queryReq.printStatus.size() != 0">
+                AND wbob.print_status in
+                <foreach collection="queryReq.printStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        <if test="queryReq.orderDateSortMark == null">
+            ORDER BY wbob.bill_status, wbob.update_time DESC, wbob.bill_date
+        </if>
+        <if test="queryReq.orderDateSortMark == 1">
+            ORDER BY wbob.bill_date
+        </if>
+        <if test="queryReq.orderDateSortMark == 0">
+            ORDER BY wbob.bill_date DESC
+        </if>
+    </select>
+
+
+    <select id="checkTemplateUse" resultType="java.lang.Integer">
+        SELECT count(boxing_id)
+        FROM wms_boxing_order_base
+        WHERE print_template = #{templateId}
+    </select>
+</mapper>

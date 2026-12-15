@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailMergerMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailMerger">
+        <id column="mail_merger_id" property="mailMergerId"/>
+        <result column="mail_id" property="mailId"/>
+        <result column="source_bill_type" property="sourceBillType"/>
+        <result column="source_bill_id" property="sourceBillId"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_by_name" property="createByName"/>
+        <result column="create_time" property="createTime"/>
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        mail_merger_id
+        , mail_id, source_bill_type, source_bill_id, create_by, create_time, org_id, tenant_id
+    </sql>
+
+
+    <!--取消归并-->
+    <delete id="cancelMerger">
+        delete
+        from mail_merger
+        where mail_id = #{record.mailId}
+          and source_bill_id = #{record.sourceBillId}
+    </delete>
+
+    <!--取消邮件所有归并记录-->
+    <delete id="cancelAll">
+        delete
+        from mail_merger
+        where mail_id = #{mailId}
+    </delete>
+
+
+    <!--根据邮件id查询归并记录 源单类型(BizSourceBillTypeEnum)58:客户档案 59:供货商 60:承运商 61:往来单位-->
+    <select id="getMergerArchiveByMailIds" resultType="com.huake.erp.business.vo.mail.MailArchiveInfo">
+        select
+        case t.source_bill_type
+        when 58 then 'Customer'
+        when 59 then 'Supplier'
+        when 60 then 'Carrier'
+        when 61 then 'DealingsCompany' else '' end as archivesType,
+        t.source_bill_type as sourceBillType,
+        case t.source_bill_type
+        when 58 then t1.customer_name
+        when 59 then t2.supplier_name
+        when 60 then t3.carrier_name
+        when 61 then t4.dealings_name else '' end as archivesName,
+        t.source_bill_id as archivesId,
+        case t.source_bill_type
+        when 58 then t1.customer_code
+        when 59 then t2.supplier_code
+        when 60 then t3.carrier_code
+        when 61 then t4.dealings_code else '' end as archivesCode,
+        true as isMerger,
+        t.mail_id as mailId,
+        case t.source_bill_type
+        when 58 then t1.contact_time
+        when 59 then t2.create_time
+        when 60 then t3.create_time
+        when 61 then t4.create_time else '' end as contactTime,
+        case t.source_bill_type
+        when 58 then t1.create_time
+        when 59 then t2.create_time
+        when 60 then t3.create_time
+        when 61 then t4.create_time else '' end as createTime
+        from mail_merger t
+        left join ${erp_db}.crm_customer_base t1 on t1.customer_id = t.source_bill_id
+        left join ${erp_db}.bp_supplier_archives_base t2 on t2.supplier_id = t.source_bill_id
+        left join ${erp_db}.bp_carrier_archives_base t3 on t3.carrier_id = t.source_bill_id
+        left join ${erp_db}.bp_dealings_company_base t4 on t4.dealings_id = t.source_bill_id
+        <where>
+            <if test="mailIds != null and mailIds.size() > 0 ">
+                t.mail_id in
+                <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+                    #{mailId}
+                </foreach>
+            </if>
+        </where>
+        order by t.source_bill_type
+    </select>
+
+    <!--根据归并业务id查询归并信息-->
+    <select id="getMergerRecordBySourceBillId" resultType="com.huake.erp.mail.entity.MailMerger">
+        select mail_merger_id,
+        mail_id,
+        source_bill_type,
+        source_bill_id,
+        create_by,
+        create_time,
+        org_id,
+        tenant_id
+        from mail_merger
+        <where>
+            <if test="sourceBillIds != null and sourceBillIds.size() > 0 ">
+                source_bill_id in
+                <foreach collection="sourceBillIds" item="sourceBillId" separator="," open="(" close=")">
+                    #{sourceBillId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+
+    <!--判断是否归并邮件-->
+    <select id="isMergerMail" resultType="java.lang.Long">
+        select count(1)
+        from mail_merger
+        where mail_id = #{mailId}
+    </select>
+
+
+    <!--邮件归并记录-->
+    <select id="getMergerByMailId" resultMap="BaseResultMap">
+        select t.mail_merger_id,
+               t.mail_id,
+               t.source_bill_type,
+               t.source_bill_id,
+               t.create_by,
+               t.create_time,
+               t.org_id,
+               t.tenant_id,
+               t1.real_name as create_by_name
+        from mail_merger t
+                 inner join ${erp_db}.sys_user t1 on t1.user_id = t.create_by
+        where t.mail_id = #{mailId}
+          and t.source_bill_id = #{objId}
+        limit 1
+    </select>
+    <select id="getByCustomerIds" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from mail_merger
+        <where>
+            <if test="customerIds != null and customerIds.size() > 0 ">
+                source_bill_id in
+                <foreach collection="customerIds" item="id" separator="," open="(" close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="selectReferencedMailIds" resultType="java.lang.Long">
+        SELECT DISTINCT mm.mail_id
+        FROM mail_merger mm
+        INNER JOIN mail_info mi ON mm.mail_id = mi.mail_id
+        WHERE mi.account_id = #{accountId}
+    </select>
+
+</mapper>

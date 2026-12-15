@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOtherOutOrderMapper">
+    <select id="selectPageByReq" resultType="com.huake.erp.wms.entity.WmsOtherOutOrder">
+        select oo.*, uc.real_name as create_name
+        from wms_other_out_order oo
+        left join sys_user uc on uc.user_id = oo.create_by
+        <where>
+            <if test="req.checkId != null">and oo.source_bill_id = #{req.checkId}</if>
+            <if test="req.billStatuses != null and req.billStatuses.size() > 0">
+                and oo.bill_status in
+                <foreach collection="req.billStatuses" item="status" open="(" separator="," close=")">#{status}</foreach>
+            </if>
+            <if test="req.processStatuses != null and req.processStatuses.size() > 0">
+                and oo.flow_state in
+                <foreach collection="req.processStatuses" item="status" open="(" separator="," close=")">#{status}</foreach>
+            </if>
+            <if test="req.businessTypes != null and req.businessTypes.size() > 0">
+                and oo.business_type in
+                <foreach collection="req.businessTypes" item="type" open="(" separator="," close=")">#{type}</foreach>
+            </if>
+            <if test="req.preparedList != null and req.preparedList.size() > 0">
+                and oo.prepared_by in
+                <foreach collection="req.preparedList" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </if>
+            <if test="req.createList != null and req.createList.size() > 0">
+                and oo.create_by in
+                <foreach collection="req.createList" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </if>
+            <include refid="base_sql"/>
+        </where>
+        order by
+        <if test="req.billDateSort == 1">oo.bill_date asc,</if>
+        <if test="req.billDateSort == 0">oo.bill_date desc,</if>
+        oo.bill_status asc, oo.update_time desc, oo.bill_date asc
+    </select>
+    <select id="selectOrder" resultType="com.huake.erp.wms.entity.WmsOtherOutOrder">
+        select oo.*, uc.real_name as create_name
+        from wms_other_out_order oo
+        left join sys_user uc on uc.user_id = oo.create_by
+        where oo.other_id = #{id} and oo.delete_flag = 0
+    </select>
+    <select id="funnelPrepared" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct oo.prepared_by as userId, su.real_name as realName
+        from wms_other_out_order oo left join sys_user su on su.user_id = oo.prepared_by
+        <where>
+            <include refid="base_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">and su.real_name like concat('%',
+                #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by oo.prepared_by
+    </select>
+    <select id="funnelCreator" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct oo.create_by as userId, su.real_name as realName
+        from wms_other_out_order oo left join sys_user su on su.user_id = oo.create_by
+        <where>
+            <include refid="base_sql"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">and su.real_name like concat('%',
+                #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        order by oo.create_by
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_other_out_order oo
+        left join pcs_hi_execution phe on phe.form_id = oo.other_id and phe.is_enabled = 1
+        <where>
+            oo.other_id = #{req.orderId}
+            and oo.org_id = #{req.orgId}
+            <include refid="permission_sql"/>
+            and oo.delete_flag = 0
+        </where>
+    </select>
+    <sql id="base_sql">
+        <!-- 前导 and：本片段会被 include 到 selectPageByReq 的条件之后，首位时由 <where> 自动剥除 -->
+        and oo.delete_flag = 0
+        <if test="req.orgId != null">and oo.org_id = #{req.orgId}</if>
+        <if test="req.billDateStart != null">and oo.bill_date &gt;= #{req.billDateStart}</if>
+        <if test="req.billDateEnd != null">and oo.bill_date &lt;= #{req.billDateEnd}</if>
+        <if test="req.keyword != null and req.keyword != ''">
+            and (oo.bill_code like concat('%', #{req.keyword}, '%')
+            or oo.warehouse_name like concat('%', #{req.keyword}, '%')
+            or oo.warehouse_keeper_name like concat('%', #{req.keyword}, '%'))
+        </if>
+        <include refid="permission_sql"/>
+    </sql>
+    <sql id="permission_sql">
+        <if test="req.userIdsPermission != null and req.userIdsPermission.size() > 0">
+            and ((oo.create_by in
+            <foreach collection="req.userIdsPermission" item="id" open="(" separator="," close=")">#{id}</foreach>
+            and oo.create_by != -1)
+            or oo.prepared_by in
+            <foreach collection="req.userIdsPermission" item="id" open="(" separator="," close=")">#{id}</foreach>)
+        </if>
+    </sql>
+</mapper>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailFollowupMapper">
+    <select id="selectDerivedSources" resultType="com.huake.erp.mail.api.vo.MailVo">
+        select dispense_id as mail_id, 1 as dispense_type from mail_receive_dispense
+        where org_id = #{orgId} and source_mail_id in
+        <foreach collection="mailIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        union
+        select mail_id, 3 as dispense_type from mail_receive_clue
+        where org_id = #{orgId} and source_mail_id in
+        <foreach collection="mailIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <update id="markNotified">
+        update mail_info set crm_followup_notified = 1 where mail_id = #{mailId} and delete_flag = 0
+          and org_id = #{orgId} and tenant_id = #{tenantId}
+          and crm_followup_notified = 0
+    </update>
+    <update id="markForwardedOrigin">
+        update <choose><when test="dispenseType == 1">mail_receive_dispense</when>
+            <when test="dispenseType == 3">mail_receive_clue</when><otherwise>mail_info</otherwise></choose>
+        set is_deal = 1 where
+        <choose><when test="dispenseType == 1">dispense_id</when><otherwise>mail_id</otherwise></choose> = #{mailId}
+          and org_id = #{orgId} and tenant_id = #{tenantId} and delete_flag = 0
+    </update>
+</mapper>

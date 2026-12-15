@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.umail.EdmUmailCustomerGroupMemberMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.umail.EdmUmailCustomerGroupMember">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="groupId" column="group_id" jdbcType="BIGINT"/>
+        <result property="source" column="source" jdbcType="INTEGER"/>
+        <result property="mail" column="mail" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="sex" column="sex" jdbcType="VARCHAR"/>
+        <result property="duty" column="duty" jdbcType="VARCHAR"/>
+        <result property="country" column="country" jdbcType="VARCHAR"/>
+        <result property="dataId" column="data_id" jdbcType="BIGINT"/>
+        <result property="dataName" column="data_name" jdbcType="VARCHAR"/>
+        <result property="dataStatus" column="data_status" jdbcType="INTEGER"/>
+        <result property="mailType" column="mail_type" jdbcType="INTEGER"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <insert id="insertAllBatch">
+        INSERT INTO edm_umail_customer_group_member (id, group_id, source, mail, name, sex, duty, country, data_id,
+        data_name, data_status, mail_type, create_time, tenant_id) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id},#{item.groupId}, #{item.source}, #{item.mail}, #{item.name}, #{item.sex}, #{item.duty}, #{item.country},
+             #{item.dataId}, #{item.dataName}, #{item.dataStatus}, #{item.mailType}, #{item.createTime},
+             #{item.tenantId})
+        </foreach>
+    </insert>
+    <select id="getImportList" resultType="com.huake.erp.model.edm.entity.umail.EdmUmailCustomerGroupMember">
+        SELECT * FROM edm_umail_customer_group_member
+        <where>
+            <if test="groupId != null">
+                and group_id = #{groupId}
+            </if>
+            <if test="source != null">
+                and source = #{source}
+            </if>
+        </where>
+    </select>
+
+    <select id="getGroupMemberList" resultType="com.huake.erp.model.edm.entity.umail.EdmUmailCustomerGroupMember">
+        SELECT eucgm.id, eucgm.group_id, eucgm.data_id, eucgm.source, eucgm.mail, eucgm.mail_type,
+        eucgm.create_time, eucgm.tenant_id,
+        <choose>
+            <when test="req.source != null and req.source == 1">
+            IF(ccb.customer_id is null, null, eucgm.duty) as duty,
+            IF(ccb.customer_id is null, null, eucgm.sex) as sex,
+            IF(ccb.customer_id is null, null, eucgm.country) as country,
+            IF(ccb.customer_id is null, null, eucgm.name) as name,
+            IF(ccb.customer_id is null, null, eucgm.data_name) as data_name,
+            IF(ccb.customer_id is null, null, eucgm.data_status) as data_status
+        </when>
+        <when test="req.source != null and req.source == 2">
+            IF(bcb.clue_id is null, null, eucgm.duty) as duty,
+            IF(bcb.clue_id is null, null, eucgm.sex) as sex,
+            IF(bcb.clue_id is null, null, eucgm.country) as country,
+            IF(bcb.clue_id is null, null, eucgm.name) as name,
+            IF(bcb.clue_id is null, null, eucgm.data_name) as data_name,
+            IF(bcb.clue_id is null, null, eucgm.data_status) as data_status
+        </when>
+        <otherwise>
+            eucgm.duty,
+            eucgm.sex,
+            eucgm.country,
+            eucgm.name,
+            eucgm.data_name,
+            eucgm.data_status
+        </otherwise>
+        </choose>
+        FROM edm_umail_customer_group_member eucgm
+        <choose>
+            <when test="req.source != null and req.source == 1">
+                left join crm_customer_base ccb on eucgm.data_id = ccb.customer_id and ccb.delete_flag = 0
+            </when>
+            <when test="req.source != null and req.source == 2">
+                left join bo_clue_base bcb on eucgm.data_id = bcb.clue_id and bcb.delete_flag = 0
+            </when>
+        </choose>
+        <where>
+            <if test="req.groupId != null">
+                and eucgm.group_id = #{req.groupId}
+            </if>
+            <if test="req.source != null">
+                and eucgm.source = #{req.source}
+            </if>
+        </where>
+    </select>
+
+</mapper>

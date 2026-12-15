@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsPackingProductMapper">
+
+    <resultMap id="PackingAndProductMap" type="com.huake.erp.wms.vo.resp.WmsPackingOrderAndProductVo">
+        <!-- 主键映射 -->
+        <id column="packing_id" property="packingId" jdbcType="BIGINT"/>
+        <result column="source_order_id" property="sourceOrderId" jdbcType="BIGINT"/>
+        <result column="source_order_code" property="sourceOrderCode" jdbcType="BIGINT"/>
+        <!-- 映射 product 列表 -->
+        <collection property="products" ofType="com.huake.erp.wms.entity.WmsPackingProduct">
+            <id column="packing_product_id" property="packingProductId" jdbcType="BIGINT"/>
+            <result column="packing_id" property="packingId" jdbcType="BIGINT"/>
+            <result column="pd_id" property="pdId" jdbcType="BIGINT"/>
+            <result column="pd_code" property="pdCode" jdbcType="VARCHAR"/>
+            <result column="pd_cn_name" property="pdCnName" jdbcType="VARCHAR"/>
+            <result column="pd_en_name" property="pdEnName" jdbcType="VARCHAR"/>
+            <result column="pd_cn_model" property="pdCnModel" jdbcType="VARCHAR"/>
+            <result column="pd_en_model" property="pdEnModel" jdbcType="VARCHAR"/>
+            <result column="specs_cn_name" property="specsCnName" jdbcType="VARCHAR"/>
+            <result column="specs_en_name" property="specsEnName" jdbcType="VARCHAR"/>
+            <result column="order_num" property="orderNum" jdbcType="DECIMAL"/>
+            <result column="meter_unit_name" property="meterUnitName" jdbcType="VARCHAR"/>
+            <result column="send_num" property="sendNum" jdbcType="DECIMAL"/>
+            <result column="direct_delivery_num" property="directDeliveryNum" jdbcType="DECIMAL"/>
+            <result column="non_direct_delivery_num" property="nonDirectDeliveryNum" jdbcType="DECIMAL"/>
+            <result column="qualified_num" property="qualifiedNum" jdbcType="DECIMAL"/>
+            <result column="packing_num" property="packingNum" jdbcType="DECIMAL"/>
+            <result column="sale_order_id" property="saleOrderId" jdbcType="BIGINT"/>
+            <result column="sale_order_code" property="saleOrderCode" jdbcType="VARCHAR"/>
+            <result column="sale_order_type" property="saleOrderType" jdbcType="INTEGER"/>
+            <result column="sale_prepared_name" property="salePreparedName" jdbcType="VARCHAR"/>
+            <result column="packing_status" property="packingStatus" jdbcType="INTEGER"/>
+            <result column="out_warehouse_type" property="outWarehouseType" jdbcType="INTEGER"/>
+            <result column="proportion" property="proportion" jdbcType="DECIMAL"/>
+            <result column="tenant_id" property="tenantId" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+    <select id="getAllProducts" resultMap="PackingAndProductMap">
+        SELECT wpb.packing_id, wpb.source_order_id, wpb.source_order_code, wpp.*
+        FROM wms_packing_base wpb
+                 LEFT JOIN wms_packing_product wpp on wpp.packing_id = wpb.packing_id;
+
+    </select>
+
+    <!--批量更新产品快照(迁移数据专用)-->
+    <update id="updateProductSnapshot">
+        <foreach collection="products" item="item" index="index" separator=";">
+            update wms_packing_product set spu_snapshot_id = #{item.spuSnapshotId}
+            where packing_product_id = #{item.packingProductId}
+        </foreach>
+    </update>
+
+    <select id="selectPackingProductsByPackingId" resultType="com.huake.erp.wms.entity.WmsPackingProduct">
+        SELECT wpp.*,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name
+        FROM wms_packing_product wpp
+                 LEFT JOIN biz_product_spu_snapshot bpss on wpp.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE wpp.packing_id = #{packingId}
+    </select>
+    <select id="selectPackingProductsByPackingIds" resultType="com.huake.erp.wms.entity.WmsPackingProduct">
+        SELECT wpp.*,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name
+        FROM wms_packing_product wpp
+                 LEFT JOIN biz_product_spu_snapshot bpss on wpp.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE wpp.packing_id in
+        <foreach collection="packingIds" item="item" index="index" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+
+    </select>
+    <select id="selectPackingProductsByProductId" resultType="com.huake.erp.wms.entity.WmsPackingProduct">
+        SELECT wpp.*,
+               bpss.pd_id,
+               bpss.pd_code,
+               bpss.pd_cn_name,
+               bpss.pd_en_name,
+               bpss.pd_cn_model,
+               bpss.pd_en_model,
+               bpss.specs_cn_name,
+               bpss.specs_en_name
+        FROM wms_packing_product wpp
+                 LEFT JOIN biz_product_spu_snapshot bpss on wpp.spu_snapshot_id = bpss.spu_snapshot_id
+        WHERE wpp.packing_product_id = #{productId}
+    </select>
+
+    <select id="getPackingProductWithSaleOrderId" resultType="com.huake.erp.wms.entity.WmsPackingProduct">
+        SELECT *
+            FROM  wms_packing_product wpp
+        WHERE wpp.sale_order_id = #{saleId} AND wpp.sale_order_type = #{saleType}
+    </select>
+</mapper>
+

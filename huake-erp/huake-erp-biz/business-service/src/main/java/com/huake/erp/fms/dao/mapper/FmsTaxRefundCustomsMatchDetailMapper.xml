@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundCustomsMatchDetailMapper">
+
+    <resultMap id="allocationMap" type="com.huake.erp.fms.customs.vo.resp.CustomsAllocationRowRespVo">
+        <id property="id" column="id"/>
+        <result property="customsItemId" column="customs_item_id"/>
+        <result property="customsItemNo" column="customs_item_no"/>
+        <result property="salesOrderId" column="sales_order_id"/>
+        <result property="salesOrderNo" column="sales_order_no"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="salesPreparedBy" column="sales_prepared_by"/>
+        <result property="salesPreparedName" column="sales_prepared_name"/>
+        <result property="salesOrderItemId" column="sales_order_item_id"/>
+        <result property="purchaseOrderId" column="purchase_order_id"/>
+        <result property="purchaseOrderNo" column="purchase_order_no"/>
+        <result property="supplierId" column="supplier_id"/>
+        <result property="supplierName" column="supplier_name"/>
+        <result property="purchaseOrderItemId" column="purchase_order_item_id"/>
+        <result property="inputInvoiceId" column="input_invoice_id"/>
+        <result property="inputInvoiceNo" column="input_invoice_no"/>
+        <result property="inputInvoiceItemId" column="input_invoice_item_id"/>
+        <result property="invoiceCount" column="invoice_count"/>
+        <result property="invoiceUnit" column="invoice_unit"/>
+        <result property="invoiceUnitPrice" column="invoice_unit_price"/>
+        <result property="invoiceAmount" column="invoice_amount"/>
+        <result property="taxAmount" column="tax_amount"/>
+        <result property="baseDataId" column="base_data_id"/>
+        <result property="taxRate" column="tax_rate"/>
+        <result property="taxRateCnName" column="tax_rate_cn_name"/>
+        <result property="sourceContractNo" column="source_contract_no"/>
+        <result property="productModel" column="product_model"/>
+        <result property="normalizedProductName" column="normalized_product_name"/>
+        <result property="matchSource" column="match_source"/>
+        <result property="exceptionCode" column="exception_code"/>
+        <result property="exceptionMessage" column="exception_message"/>
+        <result property="allocatedQuantity" column="allocated_quantity"/>
+        <result property="allocatedAmount" column="allocated_amount"/>
+        <result property="taxRebateRate" column="tax_rebate_rate"/>
+        <result property="estimatedRefundAmount" column="estimated_refund_amount"/>
+        <association property="inputInvoice" notNullColumn="input_invoice_stub_id" javaType="com.huake.erp.fms.customs.vo.resp.CustomsRelatedDocumentSimpleRespVo">
+            <id property="id" column="input_invoice_stub_id"/>
+            <result property="no" column="input_invoice_stub_no"/>
+        </association>
+    </resultMap>
+
+    <sql id="allocationColumns">
+        detail.id,
+        detail.customs_item_id,
+        customs_item.item_no customs_item_no,
+        detail.sales_order_id,
+        detail.sales_order_no,
+        detail.sales_order_item_id,
+        export_order.customer_id,
+        export_order.customer_name,
+        export_order.prepared_by sales_prepared_by,
+        export_order.prepared_name sales_prepared_name,
+        detail.purchase_order_id,
+        detail.purchase_order_no,
+        purchase_order.supplier_id,
+        purchase_order.supplier_name,
+        detail.purchase_order_item_id,
+        detail.input_invoice_id,
+        detail.input_invoice_no,
+        detail.input_invoice_item_id,
+        invoice_card.invoice_count,
+        invoice_card.invoice_unit,
+        invoice_card.invoice_unit_price,
+        invoice_card.total_amount invoice_amount,
+        invoice_card.tax_amount,
+        detail.base_data_id base_data_id,
+        coalesce(detail.tax_rate, invoice_card.tax_rate) tax_rate,
+        detail.tax_rate_cn_name tax_rate_cn_name,
+        export_order.code source_contract_no,
+        replace(replace(trim(invoice_card.invoice_item_name), ' ', ''), '　', '') normalized_product_name,
+        detail.match_source,
+        detail.exception_code,
+        detail.exception_message,
+        detail.allocated_quantity,
+        detail.allocated_amount,
+        detail.tax_rebate_rate,
+        detail.estimated_refund_amount,
+        input_invoice_stub.invoice_stub_id input_invoice_stub_id,
+        input_invoice_stub.invoice_num input_invoice_stub_no
+    </sql>
+
+    <!--
+        发票主表、采购订单、销售订单和存根均按组织及有效状态过滤。
+    -->
+    <sql id="allocationFrom">
+        from fms_tax_refund_customs_match_detail detail
+        inner join fms_tax_refund_customs_item customs_item
+                on customs_item.id = detail.customs_item_id
+               and customs_item.org_id = #{orgId}
+               and customs_item.delete_flag = 0
+        left join fms_input_invoice_card_detail invoice_card
+               on invoice_card.id = detail.input_invoice_item_id
+              and invoice_card.input_invoice_id = detail.input_invoice_id
+              and invoice_card.org_id = #{orgId}
+        left join fms_invoice_stub_write_off_detail input_invoice_write_off
+               on input_invoice_write_off.source_invoice_id = detail.input_invoice_id
+              and input_invoice_write_off.source_order_id = detail.purchase_order_id
+              and input_invoice_write_off.source_invoice_type = 1
+              and input_invoice_write_off.offset_flag = 0
+              and input_invoice_write_off.org_id = #{orgId}
+        left join fms_invoice_stub input_invoice_stub
+               on input_invoice_stub.invoice_stub_id = input_invoice_write_off.invoice_stub_id
+              and input_invoice_stub.org_id = #{orgId}
+              and input_invoice_stub.invoice_type = 1
+        left join biz_purchase_order_base purchase_order
+               on purchase_order.order_id = detail.purchase_order_id
+              and purchase_order.org_id = #{orgId}
+              and purchase_order.delete_flag = 0
+        left join biz_export_order_base export_order
+               on export_order.id = purchase_order.sale_order_id
+              and export_order.org_id = #{orgId}
+              and export_order.delete_flag = 0
+        where detail.delete_flag = 0
+          and detail.org_id = #{orgId}
+    </sql>
+
+    <select id="selectByDeclarationId" resultMap="allocationMap">
+        select <include refid="allocationColumns"/>
+        <include refid="allocationFrom"/>
+          and detail.customs_declaration_id = #{declarationId}
+        order by export_order.code, detail.sales_order_id, detail.purchase_order_id,
+                 detail.input_invoice_id, detail.input_invoice_item_id, detail.id
+    </select>
+
+    <resultMap id="salesOrderGroupMap" type="com.huake.erp.fms.customs.vo.resp.CustomsSalesOrderGroupRespVo">
+        <id property="salesOrderId" column="sales_order_id"/>
+        <result property="salesOrderNo" column="sales_order_no"/>
+        <result property="sourceContractNo" column="source_contract_no"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="salesPreparedBy" column="sales_prepared_by"/>
+        <result property="salesPreparedName" column="sales_prepared_name"/>
+    </resultMap>
+
+    <select id="selectSalesOrderGroupPage" resultMap="salesOrderGroupMap">
+        select detail.sales_order_id,
+               export_order.code          sales_order_no,
+               export_order.code          source_contract_no,
+               export_order.customer_id,
+               export_order.customer_name,
+               export_order.prepared_by   sales_prepared_by,
+               export_order.prepared_name sales_prepared_name
+        from fms_tax_refund_customs_match_detail detail
+                 inner join fms_tax_refund_customs_item customs_item
+                            on customs_item.id = detail.customs_item_id
+                                and customs_item.org_id = #{orgId}
+                                and customs_item.delete_flag = 0
+                 inner join biz_export_order_base export_order
+                            on export_order.id = detail.sales_order_id
+                                and export_order.org_id = #{orgId}
+                                and export_order.delete_flag = 0
+        where detail.org_id = #{orgId}
+          and detail.customs_item_id = #{itemId}
+          and detail.sales_order_id is not null
+          and detail.delete_flag = 0
+        group by detail.sales_order_id, export_order.code,
+                 export_order.customer_id, export_order.customer_name,
+                 export_order.prepared_by, export_order.prepared_name
+        order by export_order.code, detail.sales_order_id
+    </select>
+
+    <select id="selectByItemIdAndSalesOrderIds" resultMap="allocationMap">
+        select <include refid="allocationColumns"/>
+        <include refid="allocationFrom"/>
+          and detail.customs_item_id = #{itemId}
+          and detail.sales_order_id in
+        <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+            #{salesOrderId}
+        </foreach>
+        order by detail.sales_order_id, detail.purchase_order_id,
+                 detail.input_invoice_id, detail.input_invoice_item_id, detail.id
+    </select>
+
+    <select id="countExceptionByDeclarationId" resultType="int">
+        select count(1)
+        from fms_tax_refund_customs_match_detail d
+                 inner join fms_tax_refund_customs_item i on i.id = d.customs_item_id
+            and i.org_id = #{orgId} and i.delete_flag = 0
+        where d.org_id = #{orgId}
+          and d.customs_declaration_id = #{declarationId}
+          and d.delete_flag = 0
+          and d.exception_code is not null
+    </select>
+
+    <select id="selectMatchedQuantityByDeclarationId"
+            resultType="com.huake.erp.fms.customs.vo.resp.CustomsItemMatchQuantityRespVo">
+        select d.customs_item_id,
+               coalesce(sum(coalesce(invoice_card.invoice_count, 0)), 0) invoice_quantity
+        from fms_tax_refund_customs_match_detail d
+                 inner join fms_tax_refund_customs_item i
+                            on i.id = d.customs_item_id
+                                and i.org_id = #{orgId}
+                                and i.delete_flag = 0
+                 left join fms_input_invoice_card_detail invoice_card
+                           on invoice_card.id = d.input_invoice_item_id
+                               and invoice_card.input_invoice_id = d.input_invoice_id
+                               and invoice_card.org_id = #{orgId}
+        where d.org_id = #{orgId}
+          and d.customs_declaration_id = #{declarationId}
+          and d.delete_flag = 0
+          and d.input_invoice_item_id is not null
+        group by d.customs_item_id
+    </select>
+
+    <select id="selectMatchedItemIdsByDeclarationId" resultType="java.lang.Long">
+        select distinct d.customs_item_id
+        from fms_tax_refund_customs_match_detail d
+                 inner join fms_tax_refund_customs_item i
+                            on i.id = d.customs_item_id
+                                and i.org_id = #{orgId}
+                                and i.delete_flag = 0
+        where d.org_id = #{orgId}
+          and d.customs_declaration_id = #{declarationId}
+          and d.delete_flag = 0
+          and d.input_invoice_item_id is not null
+    </select>
+
+    <update id="deleteByDeclarationId">
+        update fms_tax_refund_customs_match_detail
+        set delete_flag=1
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+          and delete_flag = 0
+    </update>
+
+    <update id="deleteByDeclarationIds">
+        update fms_tax_refund_customs_match_detail
+        set delete_flag=1
+        where org_id = #{orgId} and delete_flag = 0 and customs_declaration_id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+    <delete id="physicalDeleteByDeclarationIds">
+        delete from fms_tax_refund_customs_match_detail
+        where org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and customs_declaration_id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

@@ -1,0 +1,424 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.SaleOrderDataMapper">
+
+
+    <select id="querySaleAmountGroupByDept"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptSaleAmount">
+        SELECT dept_id                      AS dept_id,
+               SUM(ifnull(total_amount, 0)) AS sale_amount
+        FROM (SELECT dept_id,
+                     submit_date,
+                     base_currency_order_amount AS total_amount
+              FROM biz_export_order_base
+              WHERE document_status in (-2, -1, 2, 3)
+                AND org_id = #{orgId}
+                AND delete_flag = 0
+                <if test="deptIds != null and deptIds.size() > 0">
+                    AND dept_id IN
+                    <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                        #{item}
+                    </foreach>
+                </if>
+              UNION
+              SELECT sale_department_id               AS dept_id,
+                     submit_date,
+                     base_currency_total_order_amount AS total_amount
+              FROM biz_domestic_order_base
+              WHERE order_status in (-2, -1, 2, 3)
+                AND org_id = #{orgId}
+                AND delete_flag = 0
+                <if test="deptIds != null and deptIds.size() > 0">
+                    AND sale_department_id IN
+                    <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                        #{item}
+                    </foreach>
+                </if>
+              ) sale_order
+        where YEAR(sale_order.submit_date) = #{year}
+        GROUP BY dept_id
+    </select>
+    <select id="querySaleCloseAmountGroupByDept"
+            resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptSaleAmount">
+        select dept_id,
+               SUM(sale_amount) AS sale_amount
+        from (SELECT dept_id,
+                     SUM(ifnull(`out`.count, 0) * sale_pd.unit_price) AS sale_amount
+              FROM (SELECT id order_id,
+                           dept_id,
+                           submit_date
+                    FROM biz_export_order_base
+                    WHERE document_status = 4
+                      and shipment_status != 0
+                      AND org_id = #{orgId}
+                      AND delete_flag = 0
+                      <if test="deptIds != null and deptIds.size() > 0">
+                          AND dept_id IN
+                          <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                              #{item}
+                          </foreach>
+                      </if>
+                    UNION
+                    SELECT order_id,
+                           sale_department_id AS dept_id,
+                           submit_date
+                    FROM biz_domestic_order_base
+                    WHERE order_status = 4
+                      and shipment_status != 0
+                      AND org_id = #{orgId}
+                      AND delete_flag = 0
+                      <if test="deptIds != null and deptIds.size() > 0">
+                        AND sale_department_id IN
+                        <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                            #{item}
+                        </foreach>
+                      </if>
+                        ) sale_order
+                       left join (SELECT order_id,
+                                         unit_price,
+                                         bpss.pd_id
+                                  FROM (SELECT export_od_id AS order_id,
+                                               spu_snapshot_id,
+                                               unit_price
+                                        FROM biz_export_order_product
+                                        UNION
+                                        SELECT order_id,
+                                               spu_snapshot_id,
+                                               unit_price
+                                        FROM biz_domestic_order_product) pd
+                                           left join biz_product_spu_snapshot bpss
+                                                     on bpss.spu_snapshot_id = pd.spu_snapshot_id) sale_pd
+                                 on sale_order.order_id = sale_pd.order_id
+                       left join (select distinct wodp.sale_order_id,
+                                                  bpss.pd_id,
+                                                  SUM(ifnull(wodps.send_num, 0) -
+                                                      ifnull(wodps.giveaway_quantity, 0)) AS count
+                                  from wms_outbound_delivery_product wodp
+                                           inner join wms_outbound_delivery_product_sku wodps
+                                                      on wodp.outbound_delivery_product_id = wodps.outbound_delivery_product_id
+                                           inner join wms_outbound_delivery_base wodb
+                                                      on wodb.bill_id = wodp.bill_id and wodb.bill_status = 3
+                                           left join biz_product_spu_snapshot bpss
+                                                     on bpss.spu_snapshot_id = wodp.spu_snapshot_id
+                                  group by wodp.sale_order_id, bpss.pd_id) `out`
+                                 on `out`.sale_order_id = sale_order.order_id
+                                     and `out`.pd_id = sale_pd.pd_id
+              where YEAR(sale_order.submit_date) = #{year}
+              GROUP BY sale_order.order_id, sale_pd.pd_id) as a
+        group by dept_id
+    </select>
+    <select id="querySaleAmountGroupByDeptMonth" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptMonthSaleAmount">
+        SELECT dept_id AS dept_id,
+               MONTH(submit_date) AS month,
+        SUM(ifnull(total_amount, 0)) AS sale_amount
+        FROM (SELECT dept_id,
+        submit_date,
+        base_currency_order_amount AS total_amount
+        FROM biz_export_order_base
+        WHERE document_status in (-2, -1, 2, 3)
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND dept_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        UNION
+        SELECT sale_department_id               AS dept_id,
+        submit_date,
+        base_currency_total_order_amount AS total_amount
+        FROM biz_domestic_order_base
+        WHERE order_status in (-2, -1, 2, 3)
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND sale_department_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        ) sale_order
+        where YEAR(sale_order.submit_date) = #{year}
+        GROUP BY dept_id, month
+    </select>
+    <select id="querySaleCloseAmountGroupByDeptMonth" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$DeptMonthSaleAmount">
+        select dept_id, month,
+        SUM(sale_amount) AS sale_amount
+        from (SELECT dept_id, month,
+        SUM(ifnull(`out`.count, 0) * sale_pd.unit_price) AS sale_amount
+        FROM (SELECT id order_id,
+        dept_id,
+        submit_date,
+        MONTH(submit_date) AS month
+        FROM biz_export_order_base
+        WHERE document_status = 4
+        and shipment_status != 0
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND dept_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        UNION
+        SELECT order_id,
+        sale_department_id AS dept_id,
+        submit_date,
+        MONTH(submit_date) AS month
+        FROM biz_domestic_order_base
+        WHERE order_status = 4
+        and shipment_status != 0
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND sale_department_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        ) sale_order
+        left join (SELECT order_id,
+        unit_price,
+        bpss.pd_id
+        FROM (SELECT export_od_id AS order_id,
+        spu_snapshot_id,
+        unit_price
+        FROM biz_export_order_product
+        UNION
+        SELECT order_id,
+        spu_snapshot_id,
+        unit_price
+        FROM biz_domestic_order_product) pd
+        left join biz_product_spu_snapshot bpss
+        on bpss.spu_snapshot_id = pd.spu_snapshot_id) sale_pd
+        on sale_order.order_id = sale_pd.order_id
+        left join (select distinct wodp.sale_order_id,
+        bpss.pd_id,
+        SUM(ifnull(wodps.send_num, 0) -
+        ifnull(wodps.giveaway_quantity, 0)) AS count
+        from wms_outbound_delivery_product wodp
+        inner join wms_outbound_delivery_product_sku wodps
+        on wodp.outbound_delivery_product_id = wodps.outbound_delivery_product_id
+        inner join wms_outbound_delivery_base wodb
+        on wodb.bill_id = wodp.bill_id and wodb.bill_status = 3
+        left join biz_product_spu_snapshot bpss
+        on bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        group by wodp.sale_order_id, bpss.pd_id) `out`
+        on `out`.sale_order_id = sale_order.order_id
+        and `out`.pd_id = sale_pd.pd_id
+        where YEAR(sale_order.submit_date) = #{year}
+        GROUP BY sale_order.order_id, sale_pd.pd_id) as a
+        group by dept_id, month
+    </select>
+
+    <select id="querySaleAmountGroupByUserMonth" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$UserMonthSaleAmount">
+        SELECT userId, deptId,
+        MONTH(submit_date) AS month,
+        SUM(ifnull(total_amount, 0)) AS sale_amount
+        FROM (SELECT prepared_by AS userId,
+        dept_id AS deptId,
+        submit_date,
+        base_currency_order_amount AS total_amount
+        FROM biz_export_order_base
+        WHERE document_status in (-2, -1, 2, 3)
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="userIds != null and userIds.size() > 0">
+            AND prepared_by IN
+            <foreach collection="userIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND dept_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="year != null">
+            and YEAR(submit_date) = #{year}
+        </if>
+        <if test="startTime != null">
+            and submit_date >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            and submit_date &lt;= #{endTime}
+        </if>
+        UNION ALL
+        SELECT prepared_by               AS userId,
+        sale_department_id AS deptId,
+        submit_date,
+        base_currency_total_order_amount AS total_amount
+        FROM biz_domestic_order_base
+        WHERE order_status in (-2, -1, 2, 3)
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="userIds != null and userIds.size() > 0">
+            AND prepared_by IN
+            <foreach collection="userIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND sale_department_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="year != null">
+            and YEAR(submit_date) = #{year}
+        </if>
+        <if test="startTime != null">
+            and submit_date >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            and submit_date &lt;= #{endTime}
+        </if>
+        ) sale_order
+        GROUP BY userId, deptId, month
+    </select>
+    <select id="querySaleCloseAmountGroupByUserMonth" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$UserMonthSaleAmount">
+        select userId, deptId, month,
+        SUM(sale_amount) AS sale_amount
+        from (SELECT userId, deptId, month,
+        SUM(ifnull(`out`.count, 0) * sale_pd.unit_price) AS sale_amount
+        FROM (SELECT id order_id,
+        prepared_by AS userId,
+        dept_id AS deptId,
+        submit_date,
+        MONTH(submit_date) AS month
+        FROM biz_export_order_base
+        WHERE document_status = 4
+        and shipment_status != 0
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="userIds != null and userIds.size() > 0">
+            AND prepared_by IN
+            <foreach collection="userIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND dept_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="year != null">
+            and YEAR(submit_date) = #{year}
+        </if>
+        <if test="startTime != null">
+            and submit_date >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            and submit_date &lt;= #{endTime}
+        </if>
+        UNION
+        SELECT order_id,
+        prepared_by AS userId,
+        sale_department_id AS deptId,
+        submit_date,
+        MONTH(submit_date) AS month
+        FROM biz_domestic_order_base
+        WHERE order_status = 4
+        and shipment_status != 0
+        AND org_id = #{orgId}
+        AND delete_flag = 0
+        <if test="userIds != null and userIds.size() > 0">
+            AND prepared_by IN
+            <foreach collection="userIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND sale_department_id IN
+            <foreach collection="deptIds" item="item" open="(" close=")" separator=",">
+                #{item}
+            </foreach>
+        </if>
+        <if test="year != null">
+            and YEAR(submit_date) = #{year}
+        </if>
+        <if test="startTime != null">
+            and submit_date >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            and submit_date &lt;= #{endTime}
+        </if>
+        ) sale_order
+        left join (SELECT order_id,
+        unit_price,
+        bpss.pd_id
+        FROM (SELECT export_od_id AS order_id,
+        spu_snapshot_id,
+        unit_price
+        FROM biz_export_order_product
+        UNION
+        SELECT order_id,
+        spu_snapshot_id,
+        unit_price
+        FROM biz_domestic_order_product) pd
+        left join biz_product_spu_snapshot bpss
+        on bpss.spu_snapshot_id = pd.spu_snapshot_id) sale_pd
+        on sale_order.order_id = sale_pd.order_id
+        left join (select distinct wodp.sale_order_id,
+        bpss.pd_id,
+        SUM(ifnull(wodps.send_num, 0) -
+        ifnull(wodps.giveaway_quantity, 0)) AS count
+        from wms_outbound_delivery_product wodp
+        inner join wms_outbound_delivery_product_sku wodps
+        on wodp.outbound_delivery_product_id = wodps.outbound_delivery_product_id
+        inner join wms_outbound_delivery_base wodb
+        on wodb.bill_id = wodp.bill_id and wodb.bill_status = 3
+        left join biz_product_spu_snapshot bpss
+        on bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        group by wodp.sale_order_id, bpss.pd_id) `out`
+        on `out`.sale_order_id = sale_order.order_id
+        and `out`.pd_id = sale_pd.pd_id
+        GROUP BY sale_order.order_id, sale_pd.pd_id) as a
+        group by userId, deptId, month
+    </select>
+    <select id="querySaleUnitPrice" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$SaleUnitPrice">
+        SELECT distinct
+        order_id,
+        unit_price,
+        bpss.pd_id
+        FROM (SELECT id AS order_id,
+        spu_snapshot_id,
+        unit_price
+        FROM biz_export_order_product
+        where export_od_id in
+        <foreach collection="orderIds" item="orderId" separator="," close=")">
+            #{orderId}
+        </foreach>
+        UNION
+        SELECT order_id,
+        spu_snapshot_id,
+        unit_price
+        FROM biz_domestic_order_product
+        where order_id in
+        <foreach collection="orderIds" item="orderId" separator="," close=")">
+            #{orderId}
+        </foreach>
+        ) pd
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = pd.spu_snapshot_id
+    </select>
+    <select id="querySaleCount" resultType="com.huake.erp.business.vo.resp.SaleQuotaInternalVo$SaleCount">
+        select distinct
+        wodp.sale_order_id,
+        bpss.pd_id,
+        SUM(ifnull(wodps.send_num, 0) - ifnull(wodps.giveaway_quantity, 0)) AS count
+        from wms_outbound_delivery_product wodp
+        inner join wms_outbound_delivery_product_sku wodps
+        on wodp.outbound_delivery_product_id = wodps.outbound_delivery_product_id
+        inner join wms_outbound_delivery_base wodb on wodb.bill_id = wodp.bill_id and wodb.bill_status = 3
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = wodp.spu_snapshot_id
+        where wodp.sale_order_id in
+        <foreach collection="orderIds" item="orderId" separator="," close=")">
+            #{orderId}
+        </foreach>
+        group by wodp.sale_order_id, bpss.pd_id
+    </select>
+</mapper>

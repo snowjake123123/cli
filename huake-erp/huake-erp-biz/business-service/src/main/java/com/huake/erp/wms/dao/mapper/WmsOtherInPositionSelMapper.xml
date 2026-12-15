@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsOtherInPositionSelMapper">
+    <insert id="insertAll">
+        insert into wms_other_in_position_sel
+        (position_sel_id, order_related_id, position_id, system_batch_no, system_batch_type, external_batch_no,
+        production_date, expiry_date, `count`, entry_unit_price, entry_cost, cost_source_layer_id, tenant_id)
+        values
+        <foreach collection="positions" item="item" separator=",">
+            (#{item.positionSelId}, #{item.orderRelatedId}, #{item.positionId}, #{item.systemBatchNo},
+            #{item.systemBatchType},
+            #{item.externalBatchNo},
+            #{item.productionDate}, #{item.expiryDate}, #{item.count}, #{item.entryUnitPrice}, #{item.entryCost},
+            #{item.costSourceLayerId}, #{item.tenantId})
+        </foreach>
+    </insert>
+    <select id="selectByProductIds" resultType="com.huake.erp.wms.entity.WmsOtherInPositionSel">
+        select ps.*,
+               swp.position_code,
+               swp.warehouse_area_id,
+               swp.layer,
+               swa.area_name as warehouse_area_name,
+               swp.warehouse_shelf_id,
+               sws.shelf_name as warehouse_shelf_name
+        from wms_other_in_position_sel ps
+        left join sys_warehouse_position swp on swp.id = ps.position_id
+        left join sys_warehouse_shelf sws on sws.warehouse_shelf_id = swp.warehouse_shelf_id
+        left join sys_warehouse_area swa on swa.warehouse_area_id = sws.warehouse_area_id
+        where ps.order_related_id in
+        <foreach collection="productIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        order by ps.position_sel_id
+    </select>
+    <delete id="deleteByProductIds">
+        delete from wms_other_in_position_sel where order_related_id in
+        <foreach collection="productIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+</mapper>

@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInventoryReconciliationResultMapper">
+    <sql id="resultFilter">
+        r.tenant_id = #{tenantId} AND r.org_id = #{orgId} AND r.build_id = #{req.buildId}
+        AND r.delete_flag = 0
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (r.pd_code LIKE CONCAT('%', #{req.keyword}, '%')
+            OR r.sku_pd_code LIKE CONCAT('%', #{req.keyword}, '%')
+            OR r.warehouse_name LIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        <if test="req.beginInventory != null and req.beginInventory == 1">AND r.opening_balance = 0</if>
+        <if test="req.beginInventory != null and req.beginInventory == 2">AND r.opening_balance != 0</if>
+        <if test="req.inInventory != null and req.inInventory == 1">AND r.entry_balance = 0</if>
+        <if test="req.inInventory != null and req.inInventory == 2">AND r.entry_balance != 0</if>
+        <if test="req.outInventory != null and req.outInventory == 1">AND r.outbound_balance = 0</if>
+        <if test="req.outInventory != null and req.outInventory == 2">AND r.outbound_balance != 0</if>
+        <if test="req.endInventory != null and req.endInventory == 1">AND r.closing_balance = 0</if>
+        <if test="req.endInventory != null and req.endInventory == 2">AND r.closing_balance != 0</if>
+        AND (r.opening_balance != 0 OR r.entry_balance != 0 OR r.outbound_balance != 0 OR r.closing_balance != 0)
+    </sql>
+
+    <sql id="resultColumns">
+        r.pd_code AS pdCode, r.sku_pd_code AS skuPdCode, r.sku_pd_id AS skuPdId, r.pd_id AS pdId,
+        r.warehouse_name AS warehouseName, r.warehouse_id AS warehouseId,
+        r.pd_cn_name AS pdCnName, r.pd_cn_model AS pdCnModel, r.specs_cn_name AS specsCnName,
+        r.meter_unit_name AS meterUnitName, r.opening_balance AS openingBalance,
+        r.opening_balance_amount AS openingBalanceAmount, r.entry_balance AS entryBalance,
+        r.entry_amount AS entryAmount, r.outbound_balance AS outboundBalance,
+        r.outbound_amount AS outboundAmount, r.closing_balance AS closingBalance,
+        r.closing_balance_amount AS closingBalanceAmount, r.inv_unit_price AS invUnitPrice
+    </sql>
+
+    <insert id="insertBatch">
+        INSERT INTO fms_inventory_reconciliation_result
+        (id, build_id, pd_id, sku_pd_id, warehouse_type, warehouse_id,
+        opening_balance, cost_bearing_opening_balance, cost_bearing_closing_balance,
+        inbound_qty, reverse_inbound_qty, entry_balance,
+        outbound_qty, reverse_outbound_qty, outbound_balance, closing_balance,
+        cost_bearing_inbound_qty, cost_bearing_reverse_inbound_qty,
+        cost_bearing_outbound_qty, cost_bearing_reverse_outbound_qty,
+        opening_balance_amount, inbound_amount, reverse_inbound_amount, entry_amount,
+        outbound_gross_amount, reverse_outbound_amount, outbound_amount,
+        closing_balance_amount, inv_unit_price, quantity_data_status, cost_data_status,
+        version, delete_flag, create_time, update_time, create_by, update_by, org_id, tenant_id)
+        VALUES
+        <foreach collection="items" item="i" separator=",">
+            (#{i.id}, #{i.buildId}, #{i.pdId}, #{i.skuPdId}, #{i.warehouseType}, #{i.warehouseId},
+            #{i.openingBalance}, #{i.costBearingOpeningBalance}, #{i.costBearingClosingBalance},
+            #{i.inboundQty}, #{i.reverseInboundQty}, #{i.entryBalance},
+            #{i.outboundQty}, #{i.reverseOutboundQty}, #{i.outboundBalance}, #{i.closingBalance},
+            #{i.costBearingInboundQty}, #{i.costBearingReverseInboundQty},
+            #{i.costBearingOutboundQty}, #{i.costBearingReverseOutboundQty},
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, NOW(), NOW(),
+            #{i.createBy}, #{i.updateBy}, #{i.orgId}, #{i.tenantId})
+        </foreach>
+    </insert>
+
+    <update id="enrichMasterData">
+        UPDATE fms_inventory_reconciliation_result r
+        INNER JOIN pd_info_sku sku ON sku.sku_pd_id = r.sku_pd_id AND sku.pd_id = r.pd_id
+        INNER JOIN pd_info_spu spu ON spu.pd_id = r.pd_id AND spu.delete_flag = 0
+        LEFT JOIN pd_info_detail detail ON detail.pd_id = r.pd_id
+        INNER JOIN sys_warehouse warehouse ON warehouse.warehouse_id = r.warehouse_id
+        AND warehouse.delete_flag = 0
+        SET r.pd_code = spu.pd_code, r.sku_pd_code = sku.sku_pd_code,
+        r.warehouse_name = warehouse.warehouse_name, r.pd_cn_name = spu.pd_cn_name,
+        r.pd_cn_model = spu.pd_cn_model, r.specs_cn_name = spu.specs_cn_name,
+        r.meter_unit_name = detail.meter_unit_name, r.update_time = NOW()
+        WHERE r.build_id = #{buildId} AND r.org_id = #{orgId} AND r.delete_flag = 0
+    </update>
+
+    <select id="countMissingMasterData" resultType="long">
+        SELECT COUNT(*) FROM fms_inventory_reconciliation_result
+        WHERE build_id = #{buildId} AND org_id = #{orgId} AND delete_flag = 0
+        AND (pd_code IS NULL OR sku_pd_code IS NULL OR warehouse_name IS NULL)
+    </select>
+
+    <select id="countSkuProductConflicts" resultType="long">
+        SELECT COUNT(*) FROM (
+        SELECT sku_pd_id
+        FROM fms_inventory_reconciliation_result
+        WHERE build_id = #{buildId} AND org_id = #{orgId} AND delete_flag = 0
+        GROUP BY sku_pd_id
+        HAVING COUNT(DISTINCT pd_id) != 1
+        ) conflict
+    </select>
+
+    <select id="countMissingAdjustmentBaselines" resultType="long">
+        SELECT COUNT(*)
+        FROM wms_inventory_cost_settlement head
+        WHERE head.org_id = #{orgId} AND head.current_flag = 1 AND head.selected_flag = 1
+        AND head.status = 2 AND head.delete_flag = 0 AND head.settlement_type IN (0,1,2,3,4,5)
+        AND head.inventory_effective_at &lt; #{endTimeExclusive}
+        AND EXISTS (SELECT 1 FROM fms_inventory_reconciliation_result result
+        WHERE result.build_id = #{buildId} AND result.org_id = #{orgId}
+        AND result.sku_pd_id = head.sku_pd_id
+        AND result.warehouse_type = head.warehouse_type
+        AND result.delete_flag = 0)
+        AND (
+        NOT EXISTS (
+        SELECT 1 FROM wms_inventory_cost_settlement base
+        WHERE base.org_id = head.org_id AND base.cost_fact_key = head.cost_fact_key
+        AND base.cost_method = head.cost_method AND base.selected_flag = 1
+        AND base.status = 2 AND base.delete_flag = 0 AND base.posting_type IN (0, 1)
+        AND base.cost_result_version = (
+        SELECT MIN(first_version.cost_result_version)
+        FROM wms_inventory_cost_settlement first_version
+        WHERE first_version.org_id = head.org_id
+        AND first_version.cost_fact_key = head.cost_fact_key
+        AND first_version.cost_method = head.cost_method
+        AND first_version.selected_flag = 1 AND first_version.status = 2
+        AND first_version.delete_flag = 0
+        AND first_version.cost_result_version &lt;= head.cost_result_version))
+        OR EXISTS (
+        SELECT 1 FROM wms_inventory_cost_settlement version
+        WHERE version.org_id = head.org_id AND version.cost_fact_key = head.cost_fact_key
+        AND version.cost_method = head.cost_method AND version.selected_flag = 1
+        AND version.status = 2 AND version.delete_flag = 0
+        AND version.cost_result_version &lt;= head.cost_result_version
+        AND version.posting_type = 2
+        AND NOT EXISTS (
+        SELECT 1 FROM wms_inventory_cost_settlement previous
+        WHERE previous.org_id = version.org_id
+        AND previous.cost_fact_key = version.cost_fact_key
+        AND previous.cost_method = version.cost_method
+        AND previous.selected_flag = 1 AND previous.status = 2
+        AND previous.delete_flag = 0
+        AND previous.cost_result_version = version.cost_result_version - 1))
+        OR EXISTS (
+        SELECT 1 FROM wms_inventory_cost_settlement invalid_version
+        WHERE invalid_version.org_id = head.org_id
+        AND invalid_version.cost_fact_key = head.cost_fact_key
+        AND invalid_version.cost_method = head.cost_method
+        AND invalid_version.selected_flag = 1 AND invalid_version.status = 2
+        AND invalid_version.delete_flag = 0
+        AND invalid_version.cost_result_version &lt;= head.cost_result_version
+        AND invalid_version.cost_result_version &gt; (
+        SELECT MIN(first_version.cost_result_version)
+        FROM wms_inventory_cost_settlement first_version
+        WHERE first_version.org_id = head.org_id
+        AND first_version.cost_fact_key = head.cost_fact_key
+        AND first_version.cost_method = head.cost_method
+        AND first_version.selected_flag = 1 AND first_version.status = 2
+        AND first_version.delete_flag = 0)
+        AND invalid_version.posting_type != 2)
+        )
+    </select>
+
+    <select id="countOrphanCostDimensions" resultType="long">
+        SELECT COUNT(*) FROM (
+        SELECT settlement.sku_pd_id, settlement.warehouse_type
+        FROM wms_inventory_cost_settlement settlement
+        WHERE settlement.org_id = #{orgId} AND settlement.current_flag = 1
+        <!-- 仓型范围与 selectCostAggregates 对称（1,2,3）：直发仓(4)不参与库存对账流水聚合，
+             成本结算若含直发仓维度会被误判为无 WMS 事实的孤儿维度。 -->
+        AND settlement.warehouse_type IN (1, 2, 3)
+        AND settlement.selected_flag = 1 AND settlement.status = 2
+        AND settlement.delete_flag = 0 AND settlement.settlement_type IN (0,1,2,3,4,5)
+        AND settlement.inventory_effective_at &lt; #{endTimeExclusive}
+        GROUP BY settlement.sku_pd_id, settlement.warehouse_type
+        ) cost_dimension
+        WHERE NOT EXISTS (
+        SELECT 1 FROM fms_inventory_reconciliation_result result
+        WHERE result.build_id = #{buildId} AND result.org_id = #{orgId}
+        AND result.sku_pd_id = cost_dimension.sku_pd_id
+        AND result.warehouse_type = cost_dimension.warehouse_type
+        AND result.delete_flag = 0)
+    </select>
+
+    <select id="selectResultPage" resultType="com.huake.erp.fms.vo.resp.FmsInvReconciliationStatisticsListVo">
+        SELECT
+        <include refid="resultColumns"/>
+        FROM fms_inventory_reconciliation_result r
+        WHERE
+        <include refid="resultFilter"/>
+        ORDER BY r.closing_balance_amount DESC, r.closing_balance DESC,
+        r.sku_pd_id, r.warehouse_type, r.warehouse_id
+    </select>
+
+    <select id="selectSummary" resultType="com.huake.erp.fms.vo.resp.FmsInvReconciliationStatisticsRespVo">
+        SELECT COALESCE(SUM(r.opening_balance), 0) AS openingBalanceTotal,
+        COALESCE(SUM(r.opening_balance_amount), 0) AS openingBalanceTotalAmount,
+        COALESCE(SUM(r.entry_balance), 0) AS entryTotal,
+        COALESCE(SUM(r.outbound_balance), 0) AS outboundTotal,
+        COALESCE(SUM(r.closing_balance), 0) AS closingBalanceTotal
+        FROM fms_inventory_reconciliation_result r
+        WHERE
+        <include refid="resultFilter"/>
+    </select>
+
+    <select id="selectExportBatch" resultType="com.huake.erp.fms.vo.resp.FmsInvReconciliationStatisticsListVo">
+        SELECT
+        <include refid="resultColumns"/>
+        FROM fms_inventory_reconciliation_result r
+        WHERE
+        <include refid="resultFilter"/>
+        ORDER BY r.closing_balance_amount DESC, r.closing_balance DESC,
+        r.sku_pd_id, r.warehouse_type, r.warehouse_id
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countResult" resultType="long">
+        SELECT COUNT(*) FROM fms_inventory_reconciliation_result r
+        WHERE
+        <include refid="resultFilter"/>
+    </select>
+
+    <select id="selectBuildResults" resultType="com.huake.erp.fms.entity.FmsInventoryReconciliationResult">
+        SELECT id, build_id, pd_id, sku_pd_id, warehouse_type, warehouse_id,
+        opening_balance, cost_bearing_opening_balance, cost_bearing_closing_balance,
+        inbound_qty, reverse_inbound_qty, entry_balance,
+        outbound_qty, reverse_outbound_qty, outbound_balance, closing_balance,
+        cost_bearing_inbound_qty, cost_bearing_reverse_inbound_qty,
+        cost_bearing_outbound_qty, cost_bearing_reverse_outbound_qty,
+        org_id, tenant_id
+        FROM fms_inventory_reconciliation_result
+        WHERE build_id = #{buildId} AND org_id = #{orgId} AND delete_flag = 0
+        ORDER BY sku_pd_id, warehouse_type, warehouse_id
+    </select>
+
+    <select id="countBuildResults" resultType="long">
+        SELECT COUNT(*) FROM fms_inventory_reconciliation_result
+        WHERE build_id = #{buildId} AND org_id = #{orgId} AND delete_flag = 0
+    </select>
+
+    <select id="selectCostAggregates" resultType="com.huake.erp.fms.internal.model.FmsInventoryCostAggregate">
+        SELECT quantity.skuPdId, quantity.warehouseType,
+        COALESCE(amount.openingAmount, 0) AS openingAmount,
+        COALESCE(amount.inboundAmount, 0) AS inboundAmount,
+        COALESCE(amount.reverseInboundAmount, 0) AS reverseInboundAmount,
+        COALESCE(amount.outboundAmount, 0) AS outboundAmount,
+        COALESCE(amount.reverseOutboundAmount, 0) AS reverseOutboundAmount,
+        COALESCE(amount.closingAmount, 0) AS closingAmount,
+        quantity.inboundQty, quantity.reverseInboundQty,
+        quantity.outboundQty, quantity.reverseOutboundQty
+        FROM (
+        SELECT head.sku_pd_id AS skuPdId, head.warehouse_type AS warehouseType,
+        SUM(CASE WHEN head.settlement_type IN (0,3) THEN head.quantity ELSE 0 END) AS inboundQty,
+        SUM(CASE WHEN head.settlement_type = 4 THEN head.quantity ELSE 0 END) AS reverseInboundQty,
+        SUM(CASE WHEN head.settlement_type IN (1,2) THEN head.quantity ELSE 0 END) AS outboundQty,
+        SUM(CASE WHEN head.settlement_type = 5 THEN head.quantity ELSE 0 END) AS reverseOutboundQty
+        FROM wms_inventory_cost_settlement head
+        WHERE head.org_id = #{orgId} AND head.sku_pd_id IN
+        <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        AND head.warehouse_type IN (1,2,3) AND head.current_flag = 1
+        AND head.selected_flag = 1 AND head.status = 2 AND head.delete_flag = 0
+        AND head.settlement_type IN (0,1,2,3,4,5)
+        AND head.inventory_effective_at &lt; #{endTimeExclusive}
+        <!-- 调拨（单据类型 20/21）在迁移成本重放源头已排除（selectHistoricalCostFacts），
+             结算表不含调拨结转行，数量统计无需再过滤；在线调拨本就不进成本编排。 -->
+        GROUP BY head.sku_pd_id, head.warehouse_type
+        ) quantity
+        LEFT JOIN (
+        SELECT head.sku_pd_id AS skuPdId, head.warehouse_type AS warehouseType,
+        SUM(CASE WHEN event.reportAt &lt; #{startTime}
+        THEN event.amountSign * event.eventAmount ELSE 0 END) AS openingAmount,
+        SUM(CASE WHEN event.reportAt &gt;= #{startTime} AND event.reportAt &lt; #{endTimeExclusive}
+        AND event.settlementType IN (0,3)
+        THEN event.eventAmount ELSE 0 END) AS inboundAmount,
+        SUM(CASE WHEN event.reportAt &gt;= #{startTime} AND event.reportAt &lt; #{endTimeExclusive}
+        AND event.settlementType = 4
+        THEN event.eventAmount ELSE 0 END) AS reverseInboundAmount,
+        SUM(CASE WHEN event.reportAt &gt;= #{startTime} AND event.reportAt &lt; #{endTimeExclusive}
+        AND event.settlementType IN (1,2)
+        THEN event.eventAmount ELSE 0 END) AS outboundAmount,
+        SUM(CASE WHEN event.reportAt &gt;= #{startTime} AND event.reportAt &lt; #{endTimeExclusive}
+        AND event.settlementType = 5
+        THEN event.eventAmount ELSE 0 END) AS reverseOutboundAmount,
+        SUM(CASE WHEN event.reportAt &lt; #{endTimeExclusive}
+        THEN event.amountSign * event.eventAmount ELSE 0 END) AS closingAmount
+        FROM wms_inventory_cost_settlement head
+        INNER JOIN (
+        SELECT version.org_id, version.cost_fact_key, version.cost_method,
+        version.cost_result_version, version.settlement_type AS settlementType,
+        CASE WHEN version.settlement_type IN (0,3,5) THEN 1 ELSE -1 END AS amountSign,
+        CASE WHEN version.posting_type = 2 THEN version.cost_posting_at
+        ELSE version.inventory_effective_at END AS reportAt,
+        CASE WHEN version.posting_type = 2 THEN version.inventory_cost_amount - (
+        SELECT previous.inventory_cost_amount
+        FROM wms_inventory_cost_settlement previous
+        WHERE previous.org_id = version.org_id
+        AND previous.cost_fact_key = version.cost_fact_key
+        AND previous.cost_method = version.cost_method
+        AND previous.selected_flag = 1 AND previous.status = 2
+        AND previous.delete_flag = 0
+        AND previous.cost_result_version = version.cost_result_version - 1)
+        ELSE version.inventory_cost_amount END AS eventAmount
+        FROM wms_inventory_cost_settlement version
+        WHERE version.org_id = #{orgId} AND version.selected_flag = 1
+        AND version.status = 2 AND version.delete_flag = 0
+        AND version.settlement_type IN (0,1,2,3,4,5)
+        ) event ON event.org_id = head.org_id AND event.cost_fact_key = head.cost_fact_key
+        AND event.cost_method = head.cost_method
+        AND event.cost_result_version &lt;= head.cost_result_version
+        WHERE head.org_id = #{orgId} AND head.sku_pd_id IN
+        <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        AND head.warehouse_type IN (1,2,3) AND head.current_flag = 1
+        AND head.selected_flag = 1 AND head.status = 2 AND head.delete_flag = 0
+        AND head.settlement_type IN (0,1,2,3,4,5)
+        AND head.inventory_effective_at &lt; #{endTimeExclusive}
+        GROUP BY head.sku_pd_id, head.warehouse_type
+        ) amount ON amount.skuPdId = quantity.skuPdId
+        AND amount.warehouseType = quantity.warehouseType
+    </select>
+
+    <update id="updateAmountsBatch">
+        UPDATE fms_inventory_reconciliation_result
+        SET opening_balance_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN
+        #{i.openingBalanceAmount}
+    </foreach> END,
+        inbound_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN #{i.inboundAmount}</foreach> END,
+        reverse_inbound_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN
+        #{i.reverseInboundAmount}
+    </foreach> END,
+        entry_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN #{i.entryAmount}</foreach> END,
+        outbound_gross_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN
+        #{i.outboundGrossAmount}
+    </foreach> END,
+        reverse_outbound_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN
+        #{i.reverseOutboundAmount}
+    </foreach> END,
+        outbound_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN #{i.outboundAmount}</foreach> END,
+        closing_balance_amount = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN
+        #{i.closingBalanceAmount}
+    </foreach> END,
+        inv_unit_price = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN #{i.invUnitPrice}</foreach> END,
+        cost_data_status = CASE id <foreach collection="items" item="i">WHEN #{i.id} THEN #{i.costDataStatus}</foreach> END,
+        update_time = NOW()
+        WHERE id IN
+        <foreach collection="items" item="i" open="(" close=")" separator=",">#{i.id}</foreach>
+        AND build_id = #{items[0].buildId} AND org_id = #{items[0].orgId} AND delete_flag = 0
+    </update>
+
+    <delete id="deleteCleanupBatch">
+        DELETE FROM fms_inventory_reconciliation_result
+        WHERE (tenant_id, org_id, build_id) IN
+        <foreach collection="builds" item="item" open="(" close=")" separator=",">
+            (#{item.tenantId}, #{item.orgId}, #{item.id})
+        </foreach>
+        ORDER BY build_id, id
+        LIMIT #{limit}
+    </delete>
+</mapper>

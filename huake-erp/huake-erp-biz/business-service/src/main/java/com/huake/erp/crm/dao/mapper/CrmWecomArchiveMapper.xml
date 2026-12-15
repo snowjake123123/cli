@@ -1,0 +1,942 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmWecomArchiveMapper">
+
+    <sql id="candidateQuery">
+        SELECT CASE contact.module_name
+                   WHEN 'Customer' THEN 'CUSTOMER'
+                   WHEN 'Supplier' THEN 'SUPPLIER'
+                   WHEN 'Carrier' THEN 'CARRIER'
+                   WHEN 'DealingsCompany' THEN 'PROVIDER'
+                   END AS archiveType,
+               contact.module_id AS archiveId,
+               contact.contact_id AS archiveContactId,
+               contact.contact_name AS archiveContactName,
+               CASE contact.module_name
+                   WHEN 'Customer' THEN customer.customer_code
+                   WHEN 'Supplier' THEN supplier.supplier_code
+                   WHEN 'Carrier' THEN carrier.carrier_code
+                   WHEN 'DealingsCompany' THEN provider.dealings_code
+                   END AS archiveCode,
+               CASE contact.module_name
+                   WHEN 'Customer' THEN customer.customer_name
+                   WHEN 'Supplier' THEN supplier.supplier_name
+                   WHEN 'Carrier' THEN carrier.carrier_name
+                   WHEN 'DealingsCompany' THEN provider.dealings_name
+                   END AS archiveName,
+               mobile.clean_value AS matchedMobile,
+               GROUP_CONCAT(DISTINCT scope_user.real_name ORDER BY scope_user.real_name SEPARATOR ',') AS ownerName
+        FROM sys_contact contact
+        INNER JOIN contact_type_filed_value mobile
+                ON mobile.contact_id = contact.contact_id
+               AND mobile.module_name = contact.module_name
+               AND mobile.contact_type_code IN ('PHONE', 'LANDLINE_PHONE', 'WORK_PHONE')
+        <if test="tenantId != null">
+               AND mobile.tenant_id = #{tenantId}
+        </if>
+        LEFT JOIN crm_customer_base customer
+               ON contact.module_name = 'Customer'
+              AND customer.customer_id = contact.module_id
+              AND customer.org_id = #{orgId}
+              AND customer.delete_flag = 0
+              AND COALESCE(customer.recycle_type, 0) = 0
+        <if test="tenantId != null">
+               AND customer.tenant_id = #{tenantId}
+        </if>
+        LEFT JOIN bp_supplier_archives_base supplier
+               ON contact.module_name = 'Supplier'
+              AND supplier.supplier_id = contact.module_id
+              AND supplier.org_id = #{orgId}
+              AND supplier.delete_flag = 0
+              AND supplier.status = 0
+        <if test="tenantId != null">
+               AND supplier.tenant_id = #{tenantId}
+        </if>
+        LEFT JOIN bp_carrier_archives_base carrier
+               ON contact.module_name = 'Carrier'
+              AND carrier.carrier_id = contact.module_id
+              AND carrier.org_id = #{orgId}
+              AND carrier.delete_flag = 0
+              AND carrier.status = 0
+        <if test="tenantId != null">
+               AND carrier.tenant_id = #{tenantId}
+        </if>
+        LEFT JOIN bp_dealings_company_base provider
+               ON contact.module_name = 'DealingsCompany'
+              AND provider.dealings_id = contact.module_id
+              AND provider.org_id = #{orgId}
+              AND provider.delete_flag = 0
+              AND provider.status = 0
+        <if test="tenantId != null">
+               AND provider.tenant_id = #{tenantId}
+        </if>
+        LEFT JOIN (
+            SELECT customer_id AS archive_id, 'Customer' AS module_name, user_id
+            FROM crm_charge_user
+            WHERE delete_flag = 0
+              AND org_id = #{orgId}
+            <if test="tenantId != null">
+              AND tenant_id = #{tenantId}
+            </if>
+            UNION ALL
+            SELECT obj_id AS archive_id,
+                   CASE obj_type WHEN 0 THEN 'Supplier' WHEN 1 THEN 'Carrier'
+                       WHEN 2 THEN 'DealingsCompany' END AS module_name,
+                   user_id
+            FROM bp_charge_user
+            WHERE obj_type IN (0, 1, 2)
+              AND org_id = #{orgId}
+        ) owner_relation
+               ON owner_relation.archive_id = contact.module_id
+              AND owner_relation.module_name = contact.module_name
+        LEFT JOIN sys_user scope_user
+               ON scope_user.user_id = owner_relation.user_id
+              AND scope_user.org_id = #{orgId}
+              AND scope_user.delete_flag = 0
+        <if test="tenantId != null">
+               AND scope_user.tenant_id = #{tenantId}
+        </if>
+        WHERE contact.org_id = #{orgId}
+          AND contact.delete_flag = 0
+          AND contact.contact_status = 0
+          AND contact.module_name IN ('Customer', 'Supplier', 'Carrier', 'DealingsCompany')
+        <if test="tenantId != null">
+          AND contact.tenant_id = #{tenantId}
+        </if>
+          AND mobile.clean_value IN
+          <foreach collection="mobiles" item="mobileValue" open="(" separator="," close=")">
+              #{mobileValue}
+          </foreach>
+          AND (customer.customer_id IS NOT NULL
+            OR supplier.supplier_id IS NOT NULL
+            OR carrier.carrier_id IS NOT NULL
+            OR provider.dealings_id IS NOT NULL)
+        <if test="reqVo != null">
+            ${reqVo.params.dataScope}
+        </if>
+        GROUP BY contact.module_name, contact.module_id, contact.contact_id,
+                 contact.contact_name, mobile.clean_value,
+                 customer.customer_code, customer.customer_name,
+                 supplier.supplier_code, supplier.supplier_name,
+                 carrier.carrier_code, carrier.carrier_name,
+                 provider.dealings_code, provider.dealings_name
+    </sql>
+
+    <select id="selectCandidates" resultType="java.util.LinkedHashMap">
+        <include refid="candidateQuery"/>
+    </select>
+
+    <select id="selectCandidatesWithoutDataScope" resultType="java.util.LinkedHashMap">
+        <include refid="candidateQuery"/>
+    </select>
+
+    <select id="countArchiveContacts" resultType="long">
+        SELECT COUNT(1)
+        FROM sys_contact contact
+        WHERE contact.module_id = #{archiveId}
+          AND contact.module_name = #{moduleName}
+          AND contact.org_id = #{orgId}
+          AND contact.tenant_id = #{tenantId}
+          AND contact.contact_status = 0
+          AND contact.delete_flag = 0
+    </select>
+
+    <select id="selectArchiveContacts" resultType="com.huake.erp.wecom.vo.resp.ExternalCustomerArchiveContactRespVo">
+        SELECT contact.contact_id AS archiveContactId,
+               CASE
+                   WHEN relation.primary_status = 1 THEN 0
+                   WHEN relation.relation_id IS NOT NULL THEN 1
+                   ELSE 2
+                   END AS relationStatus,
+               contact.contact_status AS contactStatus,
+               contact.is_default AS isDefault,
+               contact.contact_name AS contactName,
+               contact.sex,
+               contact.duty,
+               (
+                   SELECT GROUP_CONCAT(DISTINCT value_item.value
+                                       ORDER BY value_item.id SEPARATOR ',')
+                   FROM contact_type_filed_value value_item
+                   WHERE value_item.contact_id = contact.contact_id
+                     AND value_item.module_name = contact.module_name
+                     AND value_item.contact_type_code = 'PHONE'
+                     AND value_item.tenant_id = #{tenantId}
+               ) AS phone,
+               contact.common_mail AS commonMail,
+               contact.alternative_mail AS alternativeMail,
+               (
+                   SELECT GROUP_CONCAT(DISTINCT value_item.value
+                                       ORDER BY value_item.id SEPARATOR ',')
+                   FROM contact_type_filed_value value_item
+                   WHERE value_item.contact_id = contact.contact_id
+                     AND value_item.module_name = contact.module_name
+                     AND value_item.contact_type_code = 'WHATSAPP'
+                     AND value_item.tenant_id = #{tenantId}
+               ) AS whatsApp,
+               contact.create_time AS createTime
+        FROM sys_contact contact
+        LEFT JOIN wecom_external_customer_relation relation
+               ON relation.org_bind_id = #{orgBindId}
+              AND relation.external_customer_id = #{externalCustomerId}
+              AND relation.archive_type = #{archiveType}
+              AND relation.archive_id = #{archiveId}
+              AND relation.archive_contact_id = contact.contact_id
+              AND relation.relation_status = 1
+              AND relation.tenant_id = #{tenantId}
+              AND relation.delete_flag = 0
+        WHERE contact.module_id = #{archiveId}
+          AND contact.module_name = #{moduleName}
+          AND contact.org_id = #{orgId}
+          AND contact.tenant_id = #{tenantId}
+          AND contact.contact_status = 0
+          AND contact.delete_flag = 0
+        <if test="keyword != null and keyword != ''">
+          AND (
+              contact.contact_name LIKE CONCAT('%', #{keyword}, '%')
+              OR contact.common_mail LIKE CONCAT('%', #{keyword}, '%')
+              OR contact.alternative_mail LIKE CONCAT('%', #{keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                  FROM contact_type_filed_value keyword_item
+                  WHERE keyword_item.contact_id = contact.contact_id
+                    AND keyword_item.module_name = contact.module_name
+                    AND keyword_item.contact_type_code
+                        IN ('PHONE', 'LANDLINE_PHONE', 'WORK_PHONE', 'WHATSAPP')
+                    AND keyword_item.value LIKE CONCAT('%', #{keyword}, '%')
+                    AND keyword_item.tenant_id = #{tenantId}
+              )
+          )
+        </if>
+        ORDER BY relationStatus ASC, contact.is_default ASC,
+                 contact.create_time DESC, contact.contact_id DESC
+    </select>
+
+    <select id="selectArchiveActiveContactPage" resultType="com.huake.erp.wecom.vo.resp.WecomArchiveActiveContactRespVo">
+        SELECT
+                relation.relation_id,
+                contact.contact_id,
+               contact.module_id,
+               contact.module_name,
+               contact.contact_code,
+               contact.contact_name,
+               contact.contact_status,
+               contact.sex,
+               contact.duty,
+               contact.common_mail,
+               contact.common_mail_domain,
+               contact.alternative_mail,
+               contact.alternative_mail_domain,
+               contact.is_default,
+               contact.remarks,
+               contact.org_id,
+               contact.birth_date,
+               contact.calendar_type,
+               contact.customer_source_name,
+               contact.customer_source_type,
+               contact.star_level,
+               contact.star_level_name,
+               contact.enable_common_merge,
+               contact.common_update_time,
+               contact.enable_alternative_merge,
+               contact.alternative_update_time,
+               contact.delete_flag,
+               contact.tenant_id,
+               contact.create_by,
+               contact.create_time,
+               contact.update_by,
+               contact.update_time,
+               (
+                   SELECT MAX(phone_value.value)
+                   FROM contact_type_filed_value phone_value
+                   WHERE phone_value.contact_id = contact.contact_id
+                     AND phone_value.module_name = contact.module_name
+                     AND phone_value.contact_type_code = 'PHONE'
+                     AND phone_value.tenant_id = #{tenantId}
+               ) AS phone,
+               (
+                   SELECT MAX(whatsapp_value.value)
+                   FROM contact_type_filed_value whatsapp_value
+                   WHERE whatsapp_value.contact_id = contact.contact_id
+                     AND whatsapp_value.module_name = contact.module_name
+                     AND whatsapp_value.contact_type_code = 'WHATSAPP'
+                     AND whatsapp_value.tenant_id = #{tenantId}
+               ) AS whatsApp,
+               COALESCE(relation.relation_status, 2) AS relationStatus
+        FROM sys_contact contact
+        LEFT JOIN (
+            SELECT archive_contact_id, relation_id,
+                   MIN(CASE WHEN primary_status = 1 THEN 0 ELSE 1 END)
+                       AS relation_status
+            FROM wecom_external_customer_relation
+            WHERE org_bind_id = #{orgBindId}
+              AND external_customer_id = #{externalCustomerId}
+              AND archive_type = #{archiveType}
+              AND archive_id = #{req.billId}
+              AND relation_status = 1
+              AND tenant_id = #{tenantId}
+              AND delete_flag = 0
+            GROUP BY archive_contact_id
+        ) relation ON relation.archive_contact_id = contact.contact_id
+        WHERE contact.module_id = #{req.billId}
+          AND contact.module_name = #{req.moduleName}
+          AND contact.org_id = #{orgId}
+          AND contact.tenant_id = #{tenantId}
+          AND contact.delete_flag = 0
+          AND contact.contact_status = 0
+        <if test="req.keyword != null and req.keyword != ''">
+          AND (
+              contact.contact_name LIKE CONCAT('%', #{req.keyword}, '%')
+              OR contact.duty LIKE CONCAT('%', #{req.keyword}, '%')
+              OR contact.alternative_mail LIKE CONCAT('%', #{req.keyword}, '%')
+              OR contact.common_mail LIKE CONCAT('%', #{req.keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                  FROM contact_type_filed_value keyword_value
+                  WHERE keyword_value.contact_id = contact.contact_id
+                    AND keyword_value.module_name = contact.module_name
+                    AND keyword_value.contact_type_code IN ('PHONE', 'WHATSAPP')
+                    AND keyword_value.value LIKE CONCAT('%', #{req.keyword}, '%')
+                    AND keyword_value.tenant_id = #{tenantId}
+              )
+          )
+        </if>
+        ORDER BY relationStatus ASC, contact.create_time DESC,
+                 contact.contact_id DESC
+    </select>
+
+    <select id="selectCustomerArchivePage"
+            resultType="com.huake.erp.wecom.vo.resp.WecomCustomerArchivePageRespVo">
+        SELECT DISTINCT base.customer_id,
+               base.customer_code,
+               base.customer_name,
+               base.customer_short_name,
+               base.contact_time,
+               base.deal_status,
+               base.org_id,
+               base.customer_status,
+               base.create_time,
+               COALESCE(relation.relation_status, 2) AS relationStatus
+        FROM crm_customer_base base
+        LEFT JOIN (
+            SELECT archive_id,
+                   MIN(CASE WHEN primary_status = 1 THEN 0 ELSE 1 END)
+                       AS relation_status
+            FROM wecom_external_customer_relation
+            WHERE org_bind_id = #{req.orgBindId}
+              AND external_customer_id = #{req.externalCustomerId}
+              AND archive_type = 'CUSTOMER'
+              AND relation_status = 1
+              AND tenant_id = #{tenantId}
+              AND delete_flag = 0
+            GROUP BY archive_id
+        ) relation ON relation.archive_id = base.customer_id
+        WHERE base.tenant_id = #{tenantId}
+          AND base.org_id = #{orgId}
+          AND base.delete_flag = 0
+          AND COALESCE(base.recycle_type, 0) = 0
+          AND base.customer_status IN (0, 1)
+        <if test="req.customerStatuses != null and req.customerStatuses.size() > 0">
+          AND base.customer_status IN
+          <foreach collection="req.customerStatuses" item="status"
+                   open="(" separator="," close=")">
+              #{status}
+          </foreach>
+        </if>
+          AND (
+              (
+                  base.customer_status = 0
+                  <if test="req.userIds != null and req.userIds.size() > 0">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_charge_user selected_user
+                        WHERE selected_user.customer_id = base.customer_id
+                          AND selected_user.user_id IN
+                          <foreach collection="req.userIds" item="userId"
+                                   open="(" separator="," close=")">
+                              #{userId}
+                          </foreach>
+                          AND selected_user.delete_flag = 0
+                    )
+                  </if>
+                  <if test="req.deptIds != null and req.deptIds.size() > 0">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_charge_user dept_user
+                        INNER JOIN sys_user_dept user_dept
+                                ON user_dept.user_id = dept_user.user_id
+                        WHERE dept_user.customer_id = base.customer_id
+                          AND user_dept.dept_id IN
+                          <foreach collection="req.deptIds" item="deptId"
+                                   open="(" separator="," close=")">
+                              #{deptId}
+                          </foreach>
+                          AND dept_user.delete_flag = 0
+                    )
+                  </if>
+                  <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_charge_user scope_user
+                        WHERE scope_user.customer_id = base.customer_id
+                          AND scope_user.delete_flag = 0
+                          ${req.params.dataScope}
+                    )
+                  </if>
+              )
+              OR
+              (
+                  base.customer_status = 1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM crm_open_pool open_pool
+                      WHERE open_pool.customer_id = base.customer_id
+                        AND open_pool.delete_flag = 0
+                  )
+                  <if test="req.deptIds != null and req.deptIds.size() > 0">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_open_pool_dept_relation pool_dept
+                        WHERE pool_dept.customer_id = base.customer_id
+                          AND pool_dept.dept_id IN
+                          <foreach collection="req.deptIds" item="deptId"
+                                   open="(" separator="," close=")">
+                              #{deptId}
+                          </foreach>
+                    )
+                  </if>
+              )
+          )
+        <if test="req.keyword != null and req.keyword != ''">
+          AND (
+              base.customer_code LIKE CONCAT('%', #{req.keyword}, '%')
+              OR base.customer_name LIKE CONCAT('%', #{req.keyword}, '%')
+              OR base.customer_short_name LIKE CONCAT('%', #{req.keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                  FROM sys_contact keyword_contact
+                  WHERE keyword_contact.module_name = 'Customer'
+                    AND keyword_contact.module_id = base.customer_id
+                    AND keyword_contact.tenant_id = #{tenantId}
+                    AND keyword_contact.org_id = #{orgId}
+                    AND keyword_contact.delete_flag = 0
+                    AND (
+                        keyword_contact.contact_name LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.common_mail LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.alternative_mail LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR EXISTS (
+                            SELECT 1
+                            FROM contact_type_filed_value keyword_value
+                            WHERE keyword_value.contact_id = keyword_contact.contact_id
+                              AND keyword_value.module_name = 'Customer'
+                              AND keyword_value.tenant_id = #{tenantId}
+                              AND keyword_value.contact_type_code
+                                  IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                              AND keyword_value.value
+                                  LIKE CONCAT('%', #{req.keyword}, '%')
+                        )
+                    )
+              )
+          )
+        </if>
+        ORDER BY relationStatus ASC, base.contact_time DESC,
+                 base.customer_id DESC
+    </select>
+
+    <sql id="otherArchivePageQuery">
+        SELECT archive.${archiveIdColumn} AS id,
+               archive.${archiveCodeColumn} AS code,
+               archive.${archiveNameColumn} AS name,
+               archive.${archiveShortNameColumn} AS shortName,
+               COALESCE(relation.relation_status, 2) AS relationStatus
+        FROM ${archiveTable} archive
+        INNER JOIN bp_category_correlation category_relation
+                ON category_relation.obj_id = archive.${archiveIdColumn}
+               AND category_relation.obj_type = ${objectType}
+        INNER JOIN bp_charge_user bcu
+                ON bcu.obj_id = archive.${archiveIdColumn}
+               AND bcu.obj_type = ${objectType}
+        LEFT JOIN (
+            SELECT archive_id,
+                   MIN(CASE WHEN primary_status = 1 THEN 0 ELSE 1 END)
+                       AS relation_status
+            FROM wecom_external_customer_relation
+            WHERE org_bind_id = #{req.orgBindId}
+              AND external_customer_id = #{req.externalCustomerId}
+              AND archive_type = '${archiveType}'
+              AND relation_status = 1
+              AND tenant_id = #{tenantId}
+              AND delete_flag = 0
+            GROUP BY archive_id
+        ) relation ON relation.archive_id = archive.${archiveIdColumn}
+        WHERE archive.tenant_id = #{tenantId}
+          AND archive.org_id = #{orgId}
+          AND archive.delete_flag = 0
+          AND archive.status = 0
+          ${archiveExtraCondition}
+        <if test="req.categoryIds != null and req.categoryIds.size() > 0">
+          AND category_relation.category_id IN
+          <foreach collection="req.categoryIds" item="categoryId"
+                   open="(" separator="," close=")">
+              #{categoryId}
+          </foreach>
+        </if>
+        <if test="req.changeUserIds != null and req.changeUserIds.size() > 0">
+          AND EXISTS (
+              SELECT 1
+              FROM bp_charge_user selected_owner
+              WHERE selected_owner.obj_id = archive.${archiveIdColumn}
+                AND selected_owner.obj_type = ${objectType}
+                AND selected_owner.user_id IN
+                <foreach collection="req.changeUserIds" item="userId"
+                         open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+          )
+        </if>
+        <if test="req.params.dataScope != null and req.params.dataScope != ''">
+          ${req.params.dataScope}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+          AND (
+              archive.${archiveCodeColumn} LIKE CONCAT('%', #{req.keyword}, '%')
+              OR archive.${archiveNameColumn} LIKE CONCAT('%', #{req.keyword}, '%')
+              OR archive.${archiveShortNameColumn} LIKE CONCAT('%', #{req.keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                  FROM sys_contact keyword_contact
+                  WHERE keyword_contact.module_name = '${moduleName}'
+                    AND keyword_contact.module_id = archive.${archiveIdColumn}
+                    AND keyword_contact.tenant_id = #{tenantId}
+                    AND keyword_contact.org_id = #{orgId}
+                    AND keyword_contact.delete_flag = 0
+                    AND (
+                        keyword_contact.contact_name LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.common_mail LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.alternative_mail LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR EXISTS (
+                            SELECT 1
+                            FROM contact_type_filed_value keyword_value
+                            WHERE keyword_value.contact_id = keyword_contact.contact_id
+                              AND keyword_value.module_name = '${moduleName}'
+                              AND keyword_value.tenant_id = #{tenantId}
+                              AND keyword_value.contact_type_code
+                                  IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                              AND keyword_value.value
+                                  LIKE CONCAT('%', #{req.keyword}, '%')
+                        )
+                    )
+              )
+          )
+        </if>
+        GROUP BY archive.${archiveIdColumn}, archive.${archiveCodeColumn},
+                 archive.${archiveNameColumn}, archive.${archiveShortNameColumn},
+                 relation.relation_status, archive.create_time
+        ORDER BY relationStatus ASC, archive.create_time DESC,
+                 archive.${archiveIdColumn} DESC
+    </sql>
+
+    <select id="selectSupplierArchivePage"
+            resultType="com.huake.erp.wecom.vo.resp.WecomOtherArchivePageRespVo">
+        <include refid="otherArchivePageQuery">
+            <property name="archiveTable" value="bp_supplier_archives_base"/>
+            <property name="archiveIdColumn" value="supplier_id"/>
+            <property name="archiveCodeColumn" value="supplier_code"/>
+            <property name="archiveNameColumn" value="supplier_name"/>
+            <property name="archiveShortNameColumn" value="supplier_short_name"/>
+            <property name="archiveType" value="SUPPLIER"/>
+            <property name="moduleName" value="Supplier"/>
+            <property name="objectType" value="0"/>
+            <property name="archiveExtraCondition" value="AND archive.supplier_type = 0"/>
+        </include>
+    </select>
+
+    <select id="selectCarrierArchivePage"
+            resultType="com.huake.erp.wecom.vo.resp.WecomOtherArchivePageRespVo">
+        <include refid="otherArchivePageQuery">
+            <property name="archiveTable" value="bp_carrier_archives_base"/>
+            <property name="archiveIdColumn" value="carrier_id"/>
+            <property name="archiveCodeColumn" value="carrier_code"/>
+            <property name="archiveNameColumn" value="carrier_name"/>
+            <property name="archiveShortNameColumn" value="carrier_short_name"/>
+            <property name="archiveType" value="CARRIER"/>
+            <property name="moduleName" value="Carrier"/>
+            <property name="objectType" value="1"/>
+            <property name="archiveExtraCondition" value=" "/>
+        </include>
+    </select>
+
+    <select id="selectProviderArchivePage"
+            resultType="com.huake.erp.wecom.vo.resp.WecomOtherArchivePageRespVo">
+        <include refid="otherArchivePageQuery">
+            <property name="archiveTable" value="bp_dealings_company_base"/>
+            <property name="archiveIdColumn" value="dealings_id"/>
+            <property name="archiveCodeColumn" value="dealings_code"/>
+            <property name="archiveNameColumn" value="dealings_name"/>
+            <property name="archiveShortNameColumn" value="dealings_short_name"/>
+            <property name="archiveType" value="PROVIDER"/>
+            <property name="moduleName" value="DealingsCompany"/>
+            <property name="objectType" value="2"/>
+            <property name="archiveExtraCondition" value=" "/>
+        </include>
+    </select>
+
+    <sql id="customerArchiveFunnelQualifiedCustomers">
+        SELECT base.customer_id,
+               base.customer_status,
+               base.create_time,
+               base.contact_time
+        FROM crm_customer_base base
+        WHERE base.tenant_id = #{tenantId}
+          AND base.org_id = #{orgId}
+          AND base.delete_flag = 0
+          AND COALESCE(base.recycle_type, 0) = 0
+          AND base.customer_status IN (0, 1)
+        <if test="req.customerStatuses != null and req.customerStatuses.size() > 0">
+          AND base.customer_status IN
+          <foreach collection="req.customerStatuses" item="status"
+                   open="(" separator="," close=")">
+              #{status}
+          </foreach>
+        </if>
+          AND (
+              (
+                  base.customer_status = 0
+                  <if test="req.userIds != null and req.userIds.size() > 0">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_charge_user selected_user
+                        WHERE selected_user.customer_id = base.customer_id
+                          AND selected_user.user_id IN
+                          <foreach collection="req.userIds" item="userId"
+                                   open="(" separator="," close=")">
+                              #{userId}
+                          </foreach>
+                          AND selected_user.delete_flag = 0
+                    )
+                  </if>
+                  <if test="req.deptIds != null and req.deptIds.size() > 0">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_charge_user dept_user
+                        INNER JOIN sys_user_dept user_dept
+                                ON user_dept.user_id = dept_user.user_id
+                        WHERE dept_user.customer_id = base.customer_id
+                          AND user_dept.dept_id IN
+                          <foreach collection="req.deptIds" item="deptId"
+                                   open="(" separator="," close=")">
+                              #{deptId}
+                          </foreach>
+                          AND dept_user.delete_flag = 0
+                    )
+                  </if>
+                  <if test="req.params.dataScope != null and req.params.dataScope != ''">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_charge_user scope_user
+                        WHERE scope_user.customer_id = base.customer_id
+                          AND scope_user.delete_flag = 0
+                          ${req.params.dataScope}
+                    )
+                  </if>
+              )
+              OR
+              (
+                  base.customer_status = 1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM crm_open_pool open_pool
+                      WHERE open_pool.customer_id = base.customer_id
+                        AND open_pool.delete_flag = 0
+                  )
+                  <if test="req.deptIds != null and req.deptIds.size() > 0">
+                    AND EXISTS (
+                        SELECT 1
+                        FROM crm_open_pool_dept_relation pool_dept
+                        WHERE pool_dept.customer_id = base.customer_id
+                          AND pool_dept.dept_id IN
+                          <foreach collection="req.deptIds" item="deptId"
+                                   open="(" separator="," close=")">
+                              #{deptId}
+                          </foreach>
+                    )
+                  </if>
+              )
+          )
+        <if test="req.keyword != null and req.keyword != ''">
+          AND (
+              base.customer_code LIKE CONCAT('%', #{req.keyword}, '%')
+              OR base.customer_name LIKE CONCAT('%', #{req.keyword}, '%')
+              OR base.customer_short_name LIKE CONCAT('%', #{req.keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                  FROM sys_contact keyword_contact
+                  WHERE keyword_contact.module_name = 'Customer'
+                    AND keyword_contact.module_id = base.customer_id
+                    AND keyword_contact.tenant_id = #{tenantId}
+                    AND keyword_contact.org_id = #{orgId}
+                    AND keyword_contact.delete_flag = 0
+                    AND (
+                        keyword_contact.contact_name
+                            LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.common_mail
+                            LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.alternative_mail
+                            LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR EXISTS (
+                            SELECT 1
+                            FROM contact_type_filed_value keyword_value
+                            WHERE keyword_value.contact_id =
+                                  keyword_contact.contact_id
+                              AND keyword_value.module_name = 'Customer'
+                              AND keyword_value.tenant_id = #{tenantId}
+                              AND keyword_value.contact_type_code
+                                  IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                              AND keyword_value.value
+                                  LIKE CONCAT('%', #{req.keyword}, '%')
+                        )
+                    )
+              )
+          )
+        </if>
+    </sql>
+
+    <select id="selectCustomerArchiveFunnelUserIds"
+            resultType="java.lang.String">
+        SELECT IFNULL(CAST(owner.user_id AS CHAR), '') AS user_id
+        FROM (
+            <include refid="customerArchiveFunnelQualifiedCustomers"/>
+        ) qualified
+        LEFT JOIN crm_charge_user owner
+               ON qualified.customer_status = 0
+              AND owner.customer_id = qualified.customer_id
+              AND owner.delete_flag = 0
+        GROUP BY IFNULL(owner.user_id, '')
+        ORDER BY MAX(qualified.create_time) DESC,
+                 MAX(qualified.contact_time) DESC,
+                 MAX(qualified.customer_id) DESC,
+                 MAX(owner.user_id) DESC
+    </select>
+
+    <select id="selectCustomerArchiveFunnelDeptIds"
+            resultType="java.lang.String">
+        SELECT CAST(dept_result.dept_id AS CHAR)
+        FROM (
+            SELECT user_dept.dept_id,
+                   qualified.create_time,
+                   qualified.contact_time,
+                   qualified.customer_id
+            FROM (
+                <include refid="customerArchiveFunnelQualifiedCustomers"/>
+            ) qualified
+            INNER JOIN crm_charge_user owner
+                    ON qualified.customer_status = 0
+                   AND owner.customer_id = qualified.customer_id
+                   AND owner.delete_flag = 0
+            INNER JOIN sys_user_dept user_dept
+                    ON user_dept.user_id = owner.user_id
+            UNION ALL
+            SELECT pool_dept.dept_id,
+                   qualified.create_time,
+                   qualified.contact_time,
+                   qualified.customer_id
+            FROM (
+                <include refid="customerArchiveFunnelQualifiedCustomers"/>
+            ) qualified
+            INNER JOIN crm_open_pool_dept_relation pool_dept
+                    ON qualified.customer_status = 1
+                   AND pool_dept.customer_id = qualified.customer_id
+        ) dept_result
+        WHERE dept_result.dept_id IS NOT NULL
+        GROUP BY dept_result.dept_id
+        ORDER BY MAX(dept_result.create_time) DESC,
+                 MAX(dept_result.contact_time) DESC,
+                 MAX(dept_result.customer_id) DESC,
+                 dept_result.dept_id ASC
+    </select>
+
+    <sql id="otherArchiveFunnelQualifiedArchives">
+        SELECT DISTINCT archive.${archiveIdColumn} AS archive_id,
+               archive.create_time
+        FROM ${archiveTable} archive
+        INNER JOIN bp_charge_user bcu
+                ON bcu.obj_id = archive.${archiveIdColumn}
+               AND bcu.obj_type = ${objectType}
+        WHERE archive.tenant_id = #{tenantId}
+          AND archive.org_id = #{orgId}
+          AND archive.delete_flag = 0
+          AND archive.status = 0
+          ${archiveExtraCondition}
+        <if test="req.params.dataScope != null and req.params.dataScope != ''">
+          ${req.params.dataScope}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+          AND (
+              archive.${archiveCodeColumn}
+                  LIKE CONCAT('%', #{req.keyword}, '%')
+              OR archive.${archiveNameColumn}
+                  LIKE CONCAT('%', #{req.keyword}, '%')
+              OR archive.${archiveShortNameColumn}
+                  LIKE CONCAT('%', #{req.keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                  FROM sys_contact keyword_contact
+                  WHERE keyword_contact.module_name = '${moduleName}'
+                    AND keyword_contact.module_id = archive.${archiveIdColumn}
+                    AND keyword_contact.tenant_id = #{tenantId}
+                    AND keyword_contact.org_id = #{orgId}
+                    AND keyword_contact.delete_flag = 0
+                    AND (
+                        keyword_contact.contact_name
+                            LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.common_mail
+                            LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR keyword_contact.alternative_mail
+                            LIKE CONCAT('%', #{req.keyword}, '%')
+                        OR EXISTS (
+                            SELECT 1
+                            FROM contact_type_filed_value keyword_value
+                            WHERE keyword_value.contact_id =
+                                  keyword_contact.contact_id
+                              AND keyword_value.module_name = '${moduleName}'
+                              AND keyword_value.tenant_id = #{tenantId}
+                              AND keyword_value.contact_type_code
+                                  IN ('PHONE', 'WECHAT', 'WHATSAPP')
+                              AND keyword_value.value
+                                  LIKE CONCAT('%', #{req.keyword}, '%')
+                        )
+                    )
+              )
+          )
+        </if>
+    </sql>
+
+    <sql id="otherArchiveChangeUserFunnelQuery">
+        SELECT DISTINCT owner.user_id AS userId,
+               user_info.real_name AS realName
+        FROM (
+            <include refid="otherArchiveFunnelQualifiedArchives"/>
+        ) qualified
+        INNER JOIN bp_charge_user owner
+                ON owner.obj_id = qualified.archive_id
+               AND owner.obj_type = ${objectType}
+        INNER JOIN sys_user user_info
+                ON user_info.user_id = owner.user_id
+               AND user_info.tenant_id = #{tenantId}
+               AND user_info.org_id = #{orgId}
+               AND user_info.delete_flag = 0
+        <where>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+              user_info.real_name LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY owner.user_id ASC
+    </sql>
+
+    <sql id="otherArchiveCategoryFunnelQuery">
+        SELECT DISTINCT category.category_id AS categoryId,
+               category.category_name AS categoryName
+        FROM (
+            <include refid="otherArchiveFunnelQualifiedArchives"/>
+        ) qualified
+        INNER JOIN bp_category_correlation category_relation
+                ON category_relation.obj_id = qualified.archive_id
+               AND category_relation.obj_type = ${objectType}
+        INNER JOIN bp_category category
+                ON category.category_id = category_relation.category_id
+               AND category.tenant_id = #{tenantId}
+               AND category.org_id = #{orgId}
+               AND category.delete_flag = 0
+        <where>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+              category.category_name
+                  LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY category.category_id ASC
+    </sql>
+
+    <select id="selectSupplierArchiveChangeUserFunnel"
+            resultType="com.huake.erp.user.entity.SysUser">
+        <include refid="otherArchiveChangeUserFunnelQuery">
+            <property name="archiveTable" value="bp_supplier_archives_base"/>
+            <property name="archiveIdColumn" value="supplier_id"/>
+            <property name="archiveCodeColumn" value="supplier_code"/>
+            <property name="archiveNameColumn" value="supplier_name"/>
+            <property name="archiveShortNameColumn" value="supplier_short_name"/>
+            <property name="moduleName" value="Supplier"/>
+            <property name="objectType" value="0"/>
+            <property name="archiveExtraCondition" value="AND archive.supplier_type = 0"/>
+        </include>
+    </select>
+
+    <select id="selectSupplierArchiveCategoryFunnel"
+            resultType="com.huake.erp.wecom.vo.resp.WecomArchiveCategoryRespVo">
+        <include refid="otherArchiveCategoryFunnelQuery">
+            <property name="archiveTable" value="bp_supplier_archives_base"/>
+            <property name="archiveIdColumn" value="supplier_id"/>
+            <property name="archiveCodeColumn" value="supplier_code"/>
+            <property name="archiveNameColumn" value="supplier_name"/>
+            <property name="archiveShortNameColumn" value="supplier_short_name"/>
+            <property name="moduleName" value="Supplier"/>
+            <property name="objectType" value="0"/>
+            <property name="archiveExtraCondition" value="AND archive.supplier_type = 0"/>
+        </include>
+    </select>
+
+    <select id="selectCarrierArchiveChangeUserFunnel"
+            resultType="com.huake.erp.user.entity.SysUser">
+        <include refid="otherArchiveChangeUserFunnelQuery">
+            <property name="archiveTable" value="bp_carrier_archives_base"/>
+            <property name="archiveIdColumn" value="carrier_id"/>
+            <property name="archiveCodeColumn" value="carrier_code"/>
+            <property name="archiveNameColumn" value="carrier_name"/>
+            <property name="archiveShortNameColumn" value="carrier_short_name"/>
+            <property name="moduleName" value="Carrier"/>
+            <property name="objectType" value="1"/>
+            <property name="archiveExtraCondition" value=" "/>
+        </include>
+    </select>
+
+    <select id="selectCarrierArchiveCategoryFunnel"
+            resultType="com.huake.erp.wecom.vo.resp.WecomArchiveCategoryRespVo">
+        <include refid="otherArchiveCategoryFunnelQuery">
+            <property name="archiveTable" value="bp_carrier_archives_base"/>
+            <property name="archiveIdColumn" value="carrier_id"/>
+            <property name="archiveCodeColumn" value="carrier_code"/>
+            <property name="archiveNameColumn" value="carrier_name"/>
+            <property name="archiveShortNameColumn" value="carrier_short_name"/>
+            <property name="moduleName" value="Carrier"/>
+            <property name="objectType" value="1"/>
+            <property name="archiveExtraCondition" value=" "/>
+        </include>
+    </select>
+
+    <select id="selectProviderArchiveChangeUserFunnel"
+            resultType="com.huake.erp.user.entity.SysUser">
+        <include refid="otherArchiveChangeUserFunnelQuery">
+            <property name="archiveTable" value="bp_dealings_company_base"/>
+            <property name="archiveIdColumn" value="dealings_id"/>
+            <property name="archiveCodeColumn" value="dealings_code"/>
+            <property name="archiveNameColumn" value="dealings_name"/>
+            <property name="archiveShortNameColumn" value="dealings_short_name"/>
+            <property name="moduleName" value="DealingsCompany"/>
+            <property name="objectType" value="2"/>
+            <property name="archiveExtraCondition" value=" "/>
+        </include>
+    </select>
+
+    <select id="selectProviderArchiveCategoryFunnel"
+            resultType="com.huake.erp.wecom.vo.resp.WecomArchiveCategoryRespVo">
+        <include refid="otherArchiveCategoryFunnelQuery">
+            <property name="archiveTable" value="bp_dealings_company_base"/>
+            <property name="archiveIdColumn" value="dealings_id"/>
+            <property name="archiveCodeColumn" value="dealings_code"/>
+            <property name="archiveNameColumn" value="dealings_name"/>
+            <property name="archiveShortNameColumn" value="dealings_short_name"/>
+            <property name="moduleName" value="DealingsCompany"/>
+            <property name="objectType" value="2"/>
+            <property name="archiveExtraCondition" value=" "/>
+        </include>
+    </select>
+
+</mapper>

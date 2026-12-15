@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttImportBatchMapper">
+    <sql id="page_base_where">
+        b.org_id = #{reqVo.orgId}
+        AND b.import_time IS NOT NULL
+        AND b.status IN (4, 5, 6, 7)
+        <if test="reqVo.sourceType != null">AND b.source_type = #{reqVo.sourceType}</if>
+        <if test="reqVo.attendanceTypes != null and reqVo.attendanceTypes.size() > 0">
+            AND b.attendance_type IN
+            <foreach collection="reqVo.attendanceTypes" item="attendanceType" open="(" separator="," close=")">
+                #{attendanceType}
+            </foreach>
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND b.status IN
+            <foreach collection="reqVo.statuses" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (b.batch_no LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR su.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="selectBatchPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttImportBatchRespVo">
+        SELECT b.id, b.batch_no, b.source_type, b.attendance_type, b.status, b.file_count,
+               b.total_rows, b.planned_rows, b.personnel_ignored_rows, b.conflict_ignore_rows,
+               b.overwrite_rows, b.success_rows, b.failed_rows, b.exception_rows, b.ignored_rows,
+               b.import_by, su.real_name AS import_by_name, b.import_time, b.complete_time, b.create_time
+        FROM hr_att_import_batch b
+        LEFT JOIN sys_user su ON su.user_id = b.import_by AND su.org_id = b.org_id AND su.delete_flag = 0
+        WHERE <include refid="page_base_where"/>
+        ORDER BY b.create_time DESC, b.id DESC
+    </select>
+
+    <!-- 全局任务扫描仅取身份；锁内再次确认过期与未确认，不清理状态7。 -->
+    <select id="selectExpiredDrafts" resultType="com.huake.erp.hr.entity.attendance.HrAttImportBatch">
+        SELECT id, org_id, tenant_id FROM hr_att_import_batch
+        WHERE id &gt; #{lastId} AND import_time IS NULL AND status IN (1, 2, 3)
+          AND COALESCE(update_time, create_time) &lt; #{cutoff}
+        ORDER BY id LIMIT #{limit}
+    </select>
+    <sql id="expired_draft_where">
+        id = #{batch.id} AND org_id = #{batch.orgId} AND tenant_id = #{batch.tenantId}
+        AND import_time IS NULL AND status IN (1, 2, 3)
+        AND COALESCE(update_time, create_time) &lt; #{cutoff}
+    </sql>
+    <select id="lockExpiredDraft" resultType="java.lang.Long">
+        SELECT id FROM hr_att_import_batch WHERE <include refid="expired_draft_where"/> FOR UPDATE
+    </select>
+    <delete id="deleteExpiredDraft">
+        DELETE FROM hr_att_import_batch WHERE <include refid="expired_draft_where"/>
+    </delete>
+
+    <update id="finishImport">
+        UPDATE hr_att_import_batch SET status = #{batch.status}, success_rows = #{batch.successRows},
+            failed_rows = #{batch.failedRows}, exception_rows = #{batch.exceptionRows}, ignored_rows = #{batch.ignoredRows},
+            complete_time = #{batch.completeTime}, update_by = #{batch.updateBy}, update_time = #{batch.updateTime}
+        WHERE id = #{batch.id} AND org_id = #{batch.orgId} AND status = 4
+    </update>
+
+    <update id="startImport">
+        UPDATE hr_att_import_batch
+        SET status = #{batch.status},
+            planned_rows = #{batch.plannedRows},
+            personnel_ignored_rows = #{batch.personnelIgnoredRows},
+            conflict_ignore_rows = #{batch.conflictIgnoreRows},
+            overwrite_rows = #{batch.overwriteRows},
+            import_by = #{batch.importBy},
+            import_time = #{batch.importTime},
+            update_by = #{batch.updateBy},
+            update_time = #{batch.updateTime}
+        WHERE id = #{batch.id}
+          AND org_id = #{batch.orgId}
+          AND status = #{expectedStatus}
+    </update>
+</mapper>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailServerAvailabilityMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailServerAvailability">
+        <id column="id" property="id"/>
+        <result column="mail_brand_id" property="mailBrandId"/>
+        <result column="test_type" property="testType"/>
+        <result column="test_duration" property="testDuration"/>
+        <result column="test_result" property="testResult"/>
+        <result column="test_sequence" property="testSequence"/>
+        <result column="test_id" property="testId"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id
+        , mail_brand_id, test_type, test_duration, test_result, test_sequence, test_id,
+        create_time
+    </sql>
+
+    <!-- 查询指定品牌和测试类型的最新N条记录 -->
+    <select id="selectLatestRecords" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM mail_server_availability
+        WHERE mail_brand_id = #{mailBrandId}
+          AND test_type = #{testType}
+        ORDER BY create_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 删除指定品牌和测试类型的最早记录，保留指定条数 -->
+    <delete id="deleteOldestRecords">
+        DELETE FROM mail_server_availability
+        WHERE mail_brand_id = #{mailBrandId}
+          AND test_type = #{testType}
+          AND id NOT IN (
+              SELECT id FROM (
+                  SELECT id FROM mail_server_availability
+                  WHERE mail_brand_id = #{mailBrandId}
+                    AND test_type = #{testType}
+                  ORDER BY create_time DESC
+                  LIMIT #{keepCount}
+              ) t
+          )
+    </delete>
+
+    <!-- 获取下一个测试序号 -->
+    <select id="getNextTestSequence" resultType="java.lang.Integer">
+        SELECT COALESCE(MAX(test_sequence), 0) + 1
+        FROM mail_server_availability
+        WHERE mail_brand_id = #{mailBrandId}
+          AND test_type = #{testType}
+    </select>
+
+</mapper>

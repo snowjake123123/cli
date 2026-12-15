@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpDealingsArchivesBaseMapper">
+
+    <!-- 根据节点id查询节点下所有供货商id -->
+    <select id="listDealingsIdsByCategoryId" resultType="java.lang.Long">
+        SELECT
+        obj_id
+        FROM bp_category_correlation
+        WHERE category_id IN
+        <choose>
+            <when test="childrenId != null and childrenId.size() > 0">
+                <foreach collection="childrenId" item="child" open="(" close=")" separator=",">
+                    #{child}
+                </foreach>
+            </when>
+            <otherwise>
+                (0)
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="findList" resultType="com.huake.erp.bp.vo.resp.BpDealingsArchivesListPageVo">
+        SELECT DISTINCT
+        bdcb.dealings_id AS dealingsId,
+        bdcb.dealings_code AS dealingsCode,
+        bdcb.dealings_name AS dealingsName,
+        bdcb.dealings_level AS dealingsLevel,
+        bdcb.dealings_website AS dealingsWebsite,
+        sc.contact_name AS defaultContact,
+        ctfv.`value` as contactMobilePhone
+        FROM bp_dealings_company_base bdcb
+        INNER JOIN bp_category_correlation bcc ON bdcb.dealings_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bdcb.dealings_id = bcu.obj_id
+        ${reqVo.params.dataScope}
+        LEFT JOIN sys_contact sc ON bdcb.dealings_id = sc.module_id and sc.is_default = 0
+        LEFT JOIN contact_type_filed_value ctfv on ctfv.contact_id = sc.contact_id and ctfv.contact_type_code='PHONE'
+        WHERE bdcb.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bdcb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bdcb.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.dealingsIds != null and reqVo.dealingsIds.size() > 0">
+            AND bdcb.dealings_id IN
+            <foreach collection="reqVo.dealingsIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bdcb.dealings_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bdcb.dealings_level LIKE concat('%', #{reqVo.keyword}, '%')
+            OR sc.contact_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR ctfv.value LIKE concat('%', #{reqVo.keyword}, '%')
+            OR EXISTS(SELECT
+            1
+            FROM bp_category bc
+            WHERE bcc.category_id = bc.category_id
+            AND bc.category_name LIKE concat('%', #{reqVo.keyword}, '%')))
+        </if>
+        <if test="reqVo.dealingsCode != null and reqVo.dealingsCode != ''">
+            AND bdcb.dealings_code = #{reqVo.dealingsCode}
+        </if>
+        <if test="reqVo.dealingsName != null and reqVo.dealingsName != ''">
+            AND bdcb.dealings_name = #{reqVo.dealingsName}
+        </if>
+        <if test="reqVo.startTime != null">
+            AND bdcb.create_time &gt; #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bdcb.create_time &lt; #{reqVo.endTime}
+        </if>
+        ORDER BY bdcb.update_time DESC
+    </select>
+
+    <!-- 查询导出数据 -->
+    <select id="selectExportInfos" resultType="com.huake.erp.bp.vo.req.BpDealingsExportVo">
+        SELECT
+        tempOne.dealingsId AS dealingsId,
+        tempOne.dealingsCode AS dealingsCode,
+        tempOne.dealingsName AS dealingsName,
+        tempOne.dealingsLevel AS levelName,
+        tempOne.dealingsWebsite AS dealingsWebsite,
+        tempOne.categoryId AS categoryId,
+        tempOne.categoryName AS categoryName,
+        sc.contact_name AS defaultContact,
+        ctfv.`value` as contactMobilePhone,
+        (SELECT
+        GROUP_CONCAT(DISTINCT su2.real_name)
+        FROM bp_charge_user bcu2
+        LEFT JOIN sys_user su2 ON bcu2.user_id = su2.user_id
+        WHERE dealingsId = bcu2.obj_id) AS chargeUserName,
+        carrierShortName,
+        createName,
+        region,
+        countryName,
+        provinceName,
+        cityName,
+        businessAddress,
+        postCode,
+        legalPerson,
+        certificatesNo,
+        establishDate,
+        registeredCapital,
+        businessScope,
+        dealingsShortName,
+        createTime
+        FROM (
+        SELECT
+        bdcb.dealings_id AS dealingsId,
+        bdcb.dealings_code AS dealingsCode,
+        bdcb.dealings_name AS dealingsName,
+        bdcb.dealings_short_name AS dealingsShortName,
+        bdcb.dealings_level AS dealingsLevel,
+        bdcb.dealings_website AS dealingsWebsite,
+        group_concat(DISTINCT bc.category_id) AS categoryId,
+        group_concat(DISTINCT bc.category_name) AS categoryName,
+        bdcb.delete_flag AS deleteFlag,
+        bdcb.create_time AS createTime,
+        bdcb.status AS status,
+        bdcb.update_time AS updateTime,
+        bdcb.org_id AS orgId,
+        bdcb.dealings_short_name AS carrierShortName,
+        bdcb.create_name AS createName,
+        bdcd.region AS region,
+        bdcd.country_name AS countryName,
+        bdcd.province_name AS provinceName,
+        bdcd.city_name AS cityName,
+        bdcd.business_address AS businessAddress,
+        bdcd.post_code AS postCode,
+        bdcd.legal_person AS legalPerson,
+        bdcd.certificates_no AS certificatesNo,
+        bdcd.establish_date AS establishDate,
+        bdcd.registered_capital AS registeredCapital,
+        bdcd.business_scope AS businessScope
+        FROM bp_dealings_company_base bdcb
+        LEFT JOIN bp_dealings_company_details bdcd ON bdcb.dealings_id = bdcd.dealings_id
+        JOIN bp_category_correlation bcc ON bdcb.dealings_id = bcc.obj_id
+        JOIN bp_category bc ON bcc.category_id = bc.category_id
+        LEFT JOIN bp_charge_user bcu ON bdcb.dealings_id = bcu.obj_id
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        WHERE bdcb.delete_flag = 0
+        ${reqVo.params.dataScope}
+        GROUP BY bdcb.dealings_id
+        ) AS tempOne
+        LEFT JOIN sys_contact sc ON tempOne.dealingsId = sc.module_id and sc.is_default = 0
+        LEFT JOIN contact_type_filed_value ctfv on ctfv.contact_id = sc.contact_id and ctfv.contact_type_code='PHONE'
+        <where>
+            <if test="reqVo.orgId != null">
+                AND tempOne.orgId = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.dealingsIds != null and reqVo.dealingsIds.size() > 0">
+                AND tempOne.dealingsId IN
+                <foreach collection="reqVo.dealingsIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="reqVo.status != null">
+                AND tempOne.status = #{reqVo.status}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (tempOne.dealingsCode like concat('%', #{reqVo.keyword}, '%')
+                OR tempOne.categoryName like concat('%', #{reqVo.keyword}, '%')
+                or tempOne.dealingsName like concat('%', #{reqVo.keyword}, '%')
+                or tempOne.dealingsLevel like concat('%', #{reqVo.keyword}, '%')
+                or sc.contact_name like concat('%', #{reqVo.keyword}, '%')
+                or ctfv.value like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.dealingsCode != null and reqVo.dealingsCode != ''">
+                AND tempOne.dealingsCode = #{reqVo.dealingsCode}
+            </if>
+            <if test="reqVo.dealingsName != null and reqVo.dealingsName != ''">
+                AND tempOne.dealingsName = #{reqVo.dealingsName}
+            </if>
+            <if test="reqVo.startTime != null">
+                AND tempOne.createTime &gt; #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND tempOne.createTime &lt; #{reqVo.endTime}
+            </if>
+        </where>
+        ORDER BY tempOne.updateTime DESC
+    </select>
+
+    <!-- app端根据分类id获取档案列表 -->
+    <select id="listAppArchives" resultType="com.huake.erp.bp.vo.resp.app.BpAppArchivesRespVo">
+        SELECT bdcb.dealings_id AS id,
+        bdcb.dealings_code AS code,
+        bdcb.dealings_name AS name,
+        sc.common_mail AS mail
+        FROM bp_category_correlation bcc
+        INNER JOIN bp_dealings_company_base bdcb ON bcc.obj_id = bdcb.dealings_id
+        INNER JOIN bp_charge_user bcu ON bdcb.dealings_id = bcu.obj_id
+        LEFT JOIN sys_contact sc ON bdcb.dealings_id = sc.module_id AND sc.is_default = 0
+        WHERE bdcb.delete_flag = 0
+        AND bdcb.status = 0
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND bdcb.dealings_name LIKE concat('%', #{reqVo.keyword}, '%')
+        </if>
+        ${reqVo.params.dataScope}
+        GROUP BY bdcb.dealings_id
+    </select>
+    <!-- 根据服务商id获取有权限的承运商信息 -->
+    <select id="detailPermissionCheck" resultType="java.lang.Integer">
+        select count(1)
+        from (SELECT bdcb.*
+              FROM bp_dealings_company_base bdcb
+                       INNER JOIN bp_charge_user bcu ON bdcb.dealings_id = bcu.obj_id
+                  ${reqVo.params.dataScope}
+              WHERE bdcb.delete_flag = 0
+                AND bdcb.dealings_id = #{id}
+                AND bdcb.org_id = #{orgId}
+              GROUP BY bdcb.dealings_id) as temp
+    </select>
+
+</mapper>

@@ -1,0 +1,623 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpCarrierArchivesBaseMapper">
+
+
+    <!-- 根据节点id查询节点下所有供货商id -->
+    <select id="listCarrierIdByCategoryId" resultType="java.lang.Long">
+        SELECT
+        obj_id
+        FROM bp_category_correlation
+        WHERE category_id IN
+        <choose>
+            <when test="childrenId != null and childrenId.size() > 0">
+                <foreach collection="childrenId" item="child" open="(" close=")" separator=",">
+                    #{child}
+                </foreach>
+            </when>
+            <otherwise>
+                (0)
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="findList" resultType="com.huake.erp.bp.vo.resp.BpCarrierArchivesListPageVo">
+        SELECT DISTINCT
+        bcab.carrier_id AS carrierId,
+        bcab.carrier_code AS carrierCode,
+        bcab.carrier_name AS carrierName,
+        bcab.carrier_short_name AS carrierShortName,
+        bcab.carrier_level AS carrierLevel,
+        bcab.carrier_website AS carrierWebsite,
+        bcab.service_telephone AS serviceTelephone,
+        sc.contact_name AS defaultContact,
+        ctfv2.`value` as contactTelephone,
+        ctfv1.`value` as contactMobilePhone
+        FROM bp_carrier_archives_base bcab
+        INNER JOIN bp_category_correlation bcc ON bcab.carrier_id = bcc.obj_id
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bcab.carrier_id = bcu.obj_id
+        ${reqVo.params.dataScope}
+        LEFT JOIN sys_contact sc ON bcab.carrier_id = sc.module_id and sc.is_default = 0
+        LEFT JOIN contact_type_filed_value ctfv1 on ctfv1.contact_id = sc.contact_id and ctfv1.contact_type_code='PHONE'
+        LEFT JOIN contact_type_filed_value ctfv2 ON ctfv2.contact_id = sc.contact_id and
+        ctfv2.contact_type_code='LANDLINE_PHONE'
+        WHERE bcab.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bcab.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.status != null">
+            AND bcab.status = #{reqVo.status}
+        </if>
+        <if test="reqVo.carrierIds != null and reqVo.carrierIds.size() > 0">
+            AND bcab.carrier_id IN
+            <foreach collection="reqVo.carrierIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bcab.carrier_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bcab.carrier_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bcab.carrier_level LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR sc.contact_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR ctfv2.`value` LIKE concat('%', #{reqVo.keyword}, '%')
+            OR EXISTS(SELECT
+            1
+            FROM bp_category bc
+            WHERE bcc.category_id = bc.category_id
+            AND bc.category_name LIKE concat('%', #{reqVo.keyword}, '%')))
+        </if>
+        <if test="reqVo.carrierCode != null and reqVo.carrierCode != ''">
+            AND bcab.carrier_code = #{reqVo.carrierCode}
+        </if>
+        <if test="reqVo.carrierName != null and reqVo.carrierName != ''">
+            AND bcab.carrier_name = #{reqVo.carrierName}
+        </if>
+        <if test="reqVo.keywordCarrier != null and reqVo.keywordCarrier != ''">
+            AND ( bcab.carrier_code LIKE CONCAT('%', #{reqVo.keywordCarrier}, '%')
+            OR bcab.carrier_name LIKE CONCAT('%', #{reqVo.keywordCarrier}, '%') )
+        </if>
+        <if test="reqVo.startTime != null">
+            AND bcab.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bcab.create_time &lt;= #{reqVo.endTime}
+        </if>
+        ORDER BY bcab.update_time DESC
+    </select>
+
+    <!-- 承运记录 -->
+    <select id="listCarrierRecord" resultType="com.huake.erp.bp.vo.resp.BpCarrierRecordRespVo">
+        SELECT
+        billId,
+        billType,
+        billDate,
+        billCode,
+        businessType,
+        billStatus,
+        createName,
+        trackingNumber,
+        costAmount,
+        currencyId,
+        currencyName,
+        settlementMethodId,
+        settlementMethodName,
+        sourceBillId,
+        sourceBillType,
+        createTime
+        FROM(
+        -- 销售出库
+        (SELECT wodb.bill_id AS billId,
+        9 AS billType,
+        botp.create_time AS createTime,
+        wodb.bill_date AS billDate,
+        wodb.bill_code AS billCode,
+        wodb.order_type AS businessType,
+        wodb.bill_status AS billStatus,
+        botp.create_name AS createName,
+        botp.tracking_number AS trackingNumber,
+        botp.cost_amount AS costAmount,
+        botp.currency_id AS currencyId,
+        botp.currency_name AS currencyName,
+        botp.settlement_method_id AS settlementMethodId,
+        botp.settlement_method_name AS settlementMethodName,
+        wodb.source_bill_type AS sourceBillType,
+        wodb.source_bill_id AS sourceBillId
+        FROM biz_order_trans_plan_card botpc
+        INNER JOIN biz_order_trans_plan botp ON botpc.card_id = botp.card_id
+        INNER JOIN wms_packing_base wpb ON botpc.bill_id = wpb.source_order_id
+        INNER JOIN wms_outbound_delivery_base wodb ON wpb.packing_id = wodb.source_bill_id AND wodb.bill_status IN (2,
+        3)
+        WHERE botp.carrier_id = #{reqVo.id})
+        UNION ALL
+        -- 退货出库
+        (SELECT wodb.bill_id AS billId,
+        9 AS billType,
+        botp.create_time AS createTime,
+        wodb.bill_date AS billDate,
+        wodb.bill_code AS billCode,
+        wodb.order_type AS businessType,
+        wodb.bill_status AS billStatus,
+        botp.create_name AS createName,
+        botp.tracking_number AS trackingNumber,
+        botp.cost_amount AS costAmount,
+        botp.currency_id AS currencyId,
+        botp.currency_name AS currencyName,
+        botp.settlement_method_id AS settlementMethodId,
+        botp.settlement_method_name AS settlementMethodName,
+        wodb.source_bill_type AS sourceBillType,
+        wodb.source_bill_id AS sourceBillId
+        FROM biz_order_trans_plan_card botpc
+        INNER JOIN biz_order_trans_plan botp ON botpc.card_id = botp.card_id
+        INNER JOIN wms_outbound_delivery_base wodb ON botpc.bill_id = wodb.bill_id AND wodb.bill_status IN (2,
+        3) and wodb.source_bill_type != 19
+        WHERE botp.carrier_id = #{reqVo.id})
+        UNION ALL
+        -- 采购入库
+        (SELECT web.entry_id AS billId,
+        11 AS billType,
+        web.create_time AS createTime,
+        web.bill_date AS billDate,
+        web.bill_code AS billCode,
+        11 AS businessType,
+        web.bill_status AS billStatus,
+        web.prepared_name AS createName,
+        wsb.tracking_number AS trackingNumber,
+        wsb.cost_amount AS costAmount,
+        wsb.currency_id AS currencyId,
+        wsb.currency_name AS currencyName,
+        wsb.settlement_method_id AS settlementMethodId,
+        wsb.settlement_method_name AS settlementMethodName,
+        web.source_bill_type AS sourceBillType,
+        web.source_bill_id AS sourceBillId
+        FROM wms_entry_base web
+        INNER JOIN wms_settlement_base wsb ON web.entry_id = wsb.source_bill_id and wsb.source_bill_type = 11
+        WHERE wsb.carrier_id = #{reqVo.id} and web.delete_flag = 0 and wsb.delete_flag = 0)
+        UNION ALL
+        (SELECT we.trans_id AS billId,
+        25 AS billType,
+        we.create_time AS createTime,
+        wet.trans_date AS billDate,
+        wet.trans_code AS billCode,
+        null AS businessType,
+        wet.trans_status AS billStatus,
+        wet.create_name AS createName,
+        we.logistics_no AS trackingNumber,
+        we.express_cost AS costAmount,
+        we.currency_id AS currencyId,
+        we.currency_name AS currencyName,
+        wet.settlement_method_id AS settlementMethodId,
+        wet.settlement_method_name AS settlementMethodName,
+        null AS sourceBillType,
+        wet.trans_id AS sourceBillId
+        FROM wms_express we
+        INNER JOIN wms_express_trans wet
+        ON we.trans_id = wet.trans_id AND wet.delete_flag = 0 AND wet.trans_status IN (2, 3)
+        WHERE we.carrier_id = #{reqVo.id})) t1
+        <where>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (t1.billCode LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.billDate LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.billType LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.createName LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.trackingNumber LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.startTime != null">
+                AND t1.billDate &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND t1.billDate &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.billTypes != null and reqVo.billTypes.size() > 0">
+                AND t1.billType IN
+                <foreach collection="reqVo.billTypes" item="type" open="(" close=")" separator=",">
+                    #{type}
+                </foreach>
+            </if>
+            <choose>
+                <when test="reqVo.businessTypeContainSpace != null and reqVo.businessTypeContainSpace == true">
+                    AND (t1.businessType is null
+                    <if test="reqVo.businessTypes != null and reqVo.businessTypes.size() > 0">
+                        OR t1.businessType IN
+                        <foreach collection="reqVo.businessTypes" item="type" open="(" close=")" separator=",">
+                            #{type}
+                        </foreach>
+                    </if>)
+                </when>
+                <otherwise>
+                    <if test="reqVo.businessTypes != null and reqVo.businessTypes.size() > 0">
+                        AND t1.businessType IN
+                        <foreach collection="reqVo.businessTypes" item="type" open="(" close=")" separator=",">
+                            #{type}
+                        </foreach>
+                    </if>
+                </otherwise>
+            </choose>
+
+            <if test="reqVo.settlementMethodId != null and reqVo.settlementMethodId.size() > 0">
+                <choose>
+                    <!--集合只有‑99，只查null-->
+                    <when test="reqVo.settlementMethodId.size() == 1 and reqVo.settlementMethodId.contains(-99L)">
+                        AND t1.settlementMethodId IS NULL
+                    </when>
+                    <!--包含‑99并且还有其他结算方式id-->
+                    <when test="reqVo.settlementMethodId.contains(-99L)">
+                        AND (
+                        t1.settlementMethodId IN
+                        <foreach collection="reqVo.settlementMethodId" item="item" open="(" separator="," close=")">
+                            <if test="item != -99L">
+                                #{item}
+                            </if>
+                        </foreach>
+                        OR t1.settlementMethodId IS NULL
+                        )
+                    </when>
+                    <!--普通结算方式筛选-->
+                    <otherwise>
+                        AND t1.settlementMethodId IN
+                        <foreach collection="reqVo.settlementMethodId" item="item" open="(" separator="," close=")">
+                            #{item}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.sortBillDate != null and reqVo.sortBillDate == 1">
+            t1.billDate desc,
+        </if>
+        <if test="reqVo.sortBillDate != null and reqVo.sortBillDate == 2">
+            t1.billDate,
+        </if>
+        t1.createTime desc
+    </select>
+    <select id="settlementTypeFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        DISTINCT IFNULL(settlementMethodId, -99) as id ,
+        settlementMethodName as value
+        FROM(
+        -- 销售出库
+        (SELECT
+        9 AS billType,
+        wodb.bill_date AS billDate,
+        wodb.bill_code AS billCode,
+        botp.create_name AS createName,
+        botp.tracking_number AS trackingNumber,
+        botp.settlement_method_id AS settlementMethodId,
+        botp.settlement_method_name AS settlementMethodName
+        FROM biz_order_trans_plan_card botpc
+        INNER JOIN biz_order_trans_plan botp ON botpc.card_id = botp.card_id
+        INNER JOIN wms_packing_base wpb ON botpc.bill_id = wpb.source_order_id
+        INNER JOIN wms_outbound_delivery_base wodb ON wpb.packing_id = wodb.source_bill_id AND wodb.bill_status IN (2,
+        3)
+        WHERE botp.carrier_id = #{reqVo.id})
+        UNION ALL
+        -- 退货出库
+        (SELECT
+        9 AS billType,
+        wodb.bill_date AS billDate,
+        wodb.bill_code AS billCode,
+        botp.create_name AS createName,
+        botp.tracking_number AS trackingNumber,
+        botp.settlement_method_id AS settlementMethodId,
+        botp.settlement_method_name AS settlementMethodName
+        FROM biz_order_trans_plan_card botpc
+        INNER JOIN biz_order_trans_plan botp ON botpc.card_id = botp.card_id
+        INNER JOIN wms_outbound_delivery_base wodb ON botpc.bill_id = wodb.bill_id AND wodb.bill_status IN (2,
+        3) and wodb.source_bill_type != 19
+        WHERE botp.carrier_id = #{reqVo.id})
+        UNION ALL
+        -- 采购入库
+        (SELECT
+        11 AS billType,
+        web.bill_date AS billDate,
+        web.bill_code AS billCode,
+        web.prepared_name AS createName,
+        wsb.tracking_number AS trackingNumber,
+        wsb.settlement_method_id AS settlementMethodId,
+        wsb.settlement_method_name AS settlementMethodName
+        FROM wms_entry_base web
+        INNER JOIN wms_settlement_base wsb ON web.entry_id = wsb.source_bill_id and wsb.source_bill_type = 11
+        WHERE wsb.carrier_id = #{reqVo.id} and web.delete_flag = 0 and wsb.delete_flag = 0)
+        UNION ALL
+        (
+        SELECT
+        25 AS billType,
+        wet.trans_date AS billDate,
+        wet.trans_code AS billCode,
+        wet.create_name AS createName,
+        we.logistics_no AS trackingNumber,
+        wet.settlement_method_id AS settlementMethodId,
+        wet.settlement_method_name AS settlementMethodName
+        FROM wms_express we
+        INNER JOIN wms_express_trans wet
+        ON we.trans_id = wet.trans_id AND wet.delete_flag = 0 AND wet.trans_status IN (2, 3)
+        WHERE we.carrier_id = #{reqVo.id})) t1
+        <where>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (t1.billCode LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.billDate LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.billType LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.createName LIKE concat('%', #{reqVo.keyword}, '%')
+                OR t1.trackingNumber LIKE concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.startTime != null">
+                AND t1.billDate &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND t1.billDate &lt;= #{reqVo.endTime}
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND t1.settlementMethodName like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE
+                <foreach collection="reqVo.funnelSorts" item="sortId" index="idx">
+                    <if test="sortId == -99L">
+                        WHEN t1.settlementMethodId IS NULL THEN #{idx}
+                    </if>
+                    <if test="sortId != -99L">
+                        WHEN t1.settlementMethodId = #{sortId} THEN #{idx}
+                    </if>
+                </foreach>
+                ELSE 99999 END,
+                t1.settlementMethodId
+            </when>
+            <otherwise>
+                t1.settlementMethodId
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <!-- 校验是否有引用的单据 -->
+    <select id="verifyReferenced" resultType="java.lang.Boolean">
+        SELECT
+        if(SUM(count) > 0, true, false)
+        FROM ((SELECT count(1) AS count
+        FROM biz_order_trans_plan botp
+        LEFT JOIN biz_order_trans_plan_card botpc ON botp.card_id = botpc.card_id
+        LEFT JOIN wms_outbound_delivery_base wodb ON botpc.bill_id = wodb.bill_id AND wodb.delete_flag = 0
+        LEFT JOIN biz_domestic_order_base bdob ON botpc.bill_id = bdob.order_id AND bdob.delete_flag = 0
+        LEFT JOIN biz_export_order_base beob ON botpc.bill_id = beob.id AND beob.delete_flag = 0
+        LEFT JOIN biz_factory_invoice_order brno ON botpc.bill_id = brno.notice_id AND brno.delete_flag = 0
+        LEFT JOIN wms_invoice_base wib ON botpc.bill_id = wib.invoice_id AND wib.delete_flag = 0
+        WHERE botp.carrier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        )
+        UNION ALL
+        (SELECT count(1) AS count
+        FROM biz_inventory_reminder_order
+        WHERE delete_flag = 0
+        AND carrier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>)
+        UNION ALL
+        (SELECT count(1) AS count
+        FROM wms_express we
+        INNER JOIN wms_express_trans wet ON we.trans_id = wet.trans_id AND wet.delete_flag = 0
+        WHERE we.carrier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>)
+        UNION ALL
+        (SELECT count(1) AS count
+        FROM wms_settlement_base wsb
+        WHERE delete_flag = 0
+        AND carrier_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>)) t1
+    </select>
+
+    <!-- 查询导出数据 -->
+    <select id="selectExportInfos" resultType="com.huake.erp.bp.vo.req.BpCarrierExportVo">
+        SELECT
+        tempOne.carrierId,
+        tempOne.carrierCode AS carrierCode,
+        tempOne.carrierName AS carrierName,
+        tempOne.carrierLevel AS levelName,
+        tempOne.carrierWebsite AS carrierWebsite,
+        tempOne.serviceTelephone AS serviceTelephone,
+        tempOne.categoryName AS categoryName,
+        sc.contact_name AS defaultContact,
+        ctfv2.`value` as contactTelephone,
+        ctfv1.`value` as contactMobilePhone,
+        tempOne.updateTime AS updateTime,
+        (SELECT
+        GROUP_CONCAT(DISTINCT su2.real_name)
+        FROM bp_charge_user bcu2
+        LEFT JOIN sys_user su2 ON bcu2.user_id = su2.user_id
+        WHERE carrierId = bcu2.obj_id) AS chargeUserName,
+        carrierShortName,
+        createName,
+        region,
+        countryName,
+        provinceName,
+        cityName,
+        businessAddress,
+        postCode,
+        legalPerson,
+        certificatesNo,
+        establishDate,
+        registeredCapital,
+        businessScope,
+        tempOne.remarks,
+        createTime
+        FROM (
+        SELECT
+        bcab.carrier_id AS carrierId,
+        bcab.carrier_code AS carrierCode,
+        bcab.carrier_name AS carrierName,
+        bcab.carrier_level AS carrierLevel,
+        bcab.carrier_website AS carrierWebsite,
+        bcab.service_telephone AS serviceTelephone,
+        group_concat(DISTINCT bc.category_name) AS categoryName,
+        bcab.delete_flag AS deleteFlag,
+        bcab.create_time AS createTime,
+        bcab.status AS status,
+        bcab.update_time AS updateTime,
+        bcab.org_id AS orgId,
+        bcab.carrier_short_name AS carrierShortName,
+        bcab.create_name AS createName,
+        bcad.region AS region,
+        bcad.country_name AS countryName,
+        bcad.province_name AS provinceName,
+        bcad.city_name AS cityName,
+        bcad.business_address AS businessAddress,
+        bcad.post_code AS postCode,
+        bcad.legal_person AS legalPerson,
+        bcad.certificates_no AS certificatesNo,
+        bcad.establish_date AS establishDate,
+        bcad.registered_capital AS registeredCapital,
+        bcad.business_scope AS businessScope,
+        bcad.remarks AS remarks
+        FROM bp_carrier_archives_base bcab
+        LEFT JOIN bp_carrier_archives_details bcad ON bcab.carrier_id = bcad.carrier_id
+        LEFT JOIN bp_category_correlation bcc ON bcab.carrier_id = bcc.obj_id
+        LEFT JOIN bp_category bc ON bcc.category_id = bc.category_id
+        LEFT JOIN bp_charge_user bcu ON bcab.carrier_id = bcu.obj_id
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+        WHERE bcab.delete_flag = 0
+        ${reqVo.params.dataScope}
+        GROUP BY bcab.carrier_id
+        ) AS tempOne
+        LEFT JOIN sys_contact sc ON tempOne.carrierId = sc.module_id and sc.is_default = 0
+        LEFT JOIN contact_type_filed_value ctfv1 on ctfv1.contact_id = sc.contact_id and ctfv1.contact_type_code='PHONE'
+        LEFT JOIN contact_type_filed_value ctfv2 ON ctfv2.contact_id = sc.contact_id and
+        ctfv2.contact_type_code='LANDLINE_PHONE'
+        <where>
+            <if test="reqVo.orgId != null">
+                AND tempOne.orgId = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.carrierIds != null and reqVo.carrierIds.size() > 0">
+                AND tempOne.carrierId IN
+                <foreach collection="reqVo.carrierIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="reqVo.status != null">
+                AND tempOne.status = #{reqVo.status}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (tempOne.carrierCode like concat('%', #{reqVo.keyword}, '%')
+                OR tempOne.categoryName like concat('%', #{reqVo.keyword}, '%')
+                or tempOne.carrierName like concat('%', #{reqVo.keyword}, '%')
+                or tempOne.carrierLevel like concat('%', #{reqVo.keyword}, '%')
+                or sc.contact_name like concat('%', #{reqVo.keyword}, '%')
+                or ctfv1.`value` like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.carrierCode != null and reqVo.carrierCode != ''">
+                AND tempOne.carrierCode = #{reqVo.carrierCode}
+            </if>
+            <if test="reqVo.carrierName != null and reqVo.carrierName != ''">
+                AND tempOne.carrierName = #{reqVo.carrierName}
+            </if>
+            <if test="reqVo.startTime != null">
+                AND tempOne.createTime &gt;= #{reqVo.startTime}
+            </if>
+            <if test="reqVo.endTime != null">
+                AND tempOne.createTime &lt;= #{reqVo.endTime}
+            </if>
+        </where>
+        ORDER BY tempOne.updateTime DESC
+    </select>
+
+    <!-- app端根据分类id获取档案列表 -->
+    <select id="listAppArchives" resultType="com.huake.erp.bp.vo.resp.app.BpAppArchivesRespVo">
+        SELECT bcab.carrier_id AS id,
+        bcab.carrier_code AS code,
+        bcab.carrier_name AS name,
+        sc.common_mail AS mail
+        FROM bp_category_correlation bcc
+        INNER JOIN bp_carrier_archives_base bcab ON bcc.obj_id = bcab.carrier_id
+        INNER JOIN bp_charge_user bcu ON bcab.carrier_id = bcu.obj_id
+        LEFT JOIN sys_contact sc ON bcab.carrier_id = sc.module_id AND sc.is_default = 0
+        WHERE bcab.delete_flag = 0
+        AND bcab.status = 0
+        <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+            AND bcc.category_id IN
+            <foreach collection="reqVo.categoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND bcab.carrier_name LIKE concat('%', #{reqVo.keyword}, '%')
+        </if>
+        ${reqVo.params.dataScope}
+        GROUP BY bcab.carrier_id
+    </select>
+
+    <!-- 获取未拼接的分类名称和分管人名称 -->
+    <select id="getCategoryNameAndChargeUserNameByCarrierIds"
+            resultType="com.huake.erp.bp.vo.resp.BpJointNameExtRespVo">
+        SELECT
+        bcc.obj_id AS supplierId,
+        bc.category_name AS categoryNames,
+        su.real_name AS chargeUserNames
+        FROM bp_category bc
+        INNER JOIN bp_category_correlation bcc ON bc.category_id = bcc.category_id
+        <if test="ids != null and ids.size() > 0">
+            AND bcc.obj_id IN
+            <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        INNER JOIN bp_charge_user bcu ON bcc.obj_id = bcu.obj_id
+        INNER JOIN sys_user su ON bcu.user_id = su.user_id
+    </select>
+    <!-- 根据承运商id获取有权限的承运商信息 -->
+    <select id="detailPermissionCheck" resultType="java.lang.Integer">
+        select count(1)
+        from (SELECT bcab.*
+              FROM bp_carrier_archives_base bcab
+                       INNER JOIN bp_charge_user bcu ON bcab.carrier_id = bcu.obj_id
+                  ${reqVo.params.dataScope}
+              WHERE bcab.delete_flag = 0
+                AND bcab.carrier_id = #{id}
+                AND bcab.org_id = #{orgId}
+              GROUP BY bcab.carrier_id) as temp
+    </select>
+    <!-- 根据承运商id集合查询承运商信息 -->
+    <select id="queryBatchIds" resultType="com.huake.erp.bp.entity.BpCarrierArchivesBase">
+        SELECT DISTINCT bcab.carrier_id,
+        bcab.carrier_code,
+        bcab.carrier_name,
+        bcab.carrier_short_name,
+        bcab.carrier_level,
+        bcab.carrier_website,
+        bcab.status,
+        bcab.service_telephone,
+        bcab.delete_flag,
+        bcab.tenant_id,
+        bcab.create_by,
+        bcab.create_name,
+        bcab.create_time,
+        bcab.update_by,
+        bcab.update_time,
+        bcab.org_id
+        FROM bp_carrier_archives_base bcab
+        INNER JOIN bp_charge_user bcu ON bcab.carrier_id = bcu.obj_id
+        ${reqVo.params.dataScope}
+        WHERE bcab.delete_flag = 0
+        <if test="ids != null and ids.size() > 0">
+            AND bcab.carrier_id IN
+            <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        AND bcab.org_id = #{orgId}
+    </select>
+
+</mapper>

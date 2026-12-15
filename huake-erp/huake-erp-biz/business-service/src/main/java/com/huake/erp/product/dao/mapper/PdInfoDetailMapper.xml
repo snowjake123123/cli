@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdInfoDetailMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.PdInfoDetail">
+        <id column="pd_id" property="pdId"/>
+        <result column="hs_id" property="hsId"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="customs_cn_name" property="customsCnName"/>
+        <result column="customs_en_name" property="customsEnName"/>
+        <result column="customs_code" property="customsCode"/>
+        <result column="value_added_tax" property="valueAddedTax"/>
+        <result column="tax_refund_rate" property="taxRefundRate"/>
+        <result column="country_id" property="countryId"/>
+        <result column="place_origin" property="placeOrigin"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result column="meter_unit_id" property="meterUnitId"/>
+        <result column="meter_unit_en_name" property="meterUnitEnName"/>
+        <result column="meter_unit_symbol" property="meterUnitSymbol"/>
+        <result column="customs_unit_name" property="customsUnitName"/>
+        <result column="remark" property="remark"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        tenant_id
+        ,
+        pd_id, hs_id, customs_cn_name, customs_en_name, customs_code, value_added_tax, tax_refund_rate, country_id,
+        place_origin, meter_unit_id, meter_unit_name, meter_unit_en_name, meter_unit_symbol, customs_unit_name, remark
+    </sql>
+
+
+    <!--批量修改产品海关信息-->
+    <update id="batchUpdateHsCode">
+        update pd_info_detail
+        <set>
+            <if test="info.customsEnName != null and info.customsEnName != ''">
+                customs_en_name = #{info.customsEnName},
+            </if>
+            <if test="info.customsCode != null and info.customsCode != ''">
+                customs_code = #{info.customsCode},
+            </if>
+            <if test="info.valueAddedTax != null">
+                value_added_tax = #{info.valueAddedTax},
+            </if>
+            <if test="info.taxRefundRate != null">
+                tax_refund_rate = #{info.taxRefundRate},
+            </if>
+            <if test="info.customsUnitName != null and info.customsUnitName != ''">
+                customs_unit_name = #{info.customsUnitName},
+            </if>
+            <if test="info.meterUnitName != null and info.meterUnitName != ''">
+                meter_unit_name = #{info.meterUnitName},
+            </if>
+            <if test="info.meterUnitEnName != null and info.meterUnitEnName != ''">
+                meter_unit_en_name = #{info.meterUnitEnName},
+            </if>
+            <if test="info.meterUnitSymbol != null and info.meterUnitSymbol != ''">
+                meter_unit_symbol = #{info.meterUnitSymbol},
+            </if>
+        </set>
+        <where>
+            <if test="pdIds != null and pdIds.size() > 0 ">
+                pd_id in
+                <foreach collection="pdIds" item="pdId" separator="," open="(" close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+        </where>
+    </update>
+
+    <select id="getById" resultType="com.huake.erp.product.entity.PdInfoDetail">
+        SELECT *
+        FROM pd_info_detail
+        WHERE pd_id = #{pdId}
+    </select>
+
+    <!--通过海关编码ID查询产品详情-->
+    <select id="getPdInfoDetailByHsIds" resultType="com.huake.erp.product.entity.PdInfoDetail">
+        select
+        <include refid="Base_Column_List"/>
+        FROM pd_info_detail a
+        <where>
+            <if test="hsIds != null and hsIds.size() > 0 ">
+                a.hs_id in
+                <foreach collection="hsIds" item="hsId" separator="," open="(" close=")">
+                    #{hsId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+
+    <!--查询产品海关信息 优先取产品档案的海关编码、如果未设置获取海关编码库的编码-->
+    <select id="getPdHsInfo" resultType="com.huake.erp.product.vo.resp.PdHsInfoVo">
+        select *
+        from (select a.pd_id,
+                     a.hs_id,
+                     ifnull(a.customs_code, b.hs_code) as hs_code,
+                     ifnull(b.hs_status, 0)            as hs_status
+              FROM pd_info_detail a
+                       LEFT JOIN sys_hs_code b ON b.hs_id = a.hs_id
+              where a.pd_id = #{pdId}) t
+        where t.hs_code is not null
+          and t.hs_code != ''
+    </select>
+    <select id="getPdHsInfoList" resultType="com.huake.erp.product.vo.resp.PdHsInfoVo">
+        select *
+        from (select a.pd_id,
+        a.hs_id,
+        ifnull(a.customs_code, b.hs_code) as hs_code,
+        ifnull(b.hs_status, 0) as hs_status
+        FROM pd_info_detail a
+        LEFT JOIN sys_hs_code b ON b.hs_id = a.hs_id
+        <where>
+            <choose>
+                <when test="pdIds != null and pdIds.size() > 0 ">
+                    and a.pd_id in
+                    <foreach collection="pdIds" item="pdId" separator="," open="(" close=")">
+                        #{pdId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    false
+                </otherwise>
+            </choose>
+        </where>
+        ) t
+        where t.hs_code is not null
+        and t.hs_code != ''
+    </select>
+
+    <select id="getPdInfoDetailByPdIds" resultType="com.huake.erp.product.entity.PdInfoDetail">
+        select
+        <include refid="Base_Column_List"/>
+        FROM pd_info_detail a
+        <where>
+            <if test="pdIds != null and pdIds.size() > 0 ">
+                a.pd_id in
+                <foreach collection="pdIds" item="pdId" separator="," open="(" close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+</mapper>

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmOutsourcingPackingMaterialMapper">
+
+
+    <select id="getPackingMaterialsDetailList"
+            resultType="com.huake.erp.pm.vo.resp.PmOutsourcingPackingMaterialDetailRespVo">
+        SELECT tmp.*,
+               (SELECT SUM(poppgr.packing_num)
+                FROM pm_outsourcing_packing_parcel_group_relation poppgr
+                WHERE tmp.material_id = poppgr.packing_material_id) as packing_num,
+               (SELECT GROUP_CONCAT(poppg.parcel_group_code ORDER BY parcel_group_code)
+                FROM pm_outsourcing_packing_parcel_group poppg
+                         LEFT JOIN pm_outsourcing_packing_parcel_group_relation wppr on poppg.parcel_group_id = wppr.parcel_group_id
+                WHERE tmp.material_id = wppr.packing_material_id
+                GROUP BY wppr.packing_material_id)                   as parcel_group_code
+        FROM (SELECT popm.material_id,
+                     popm.packing_id,
+                     bpss.spu_snapshot_id,
+                     bpss.pd_id,
+                     bpss.pd_code,
+                     bpss.pd_cn_name,
+                     bpss.pd_cn_model,
+                     bpss.specs_cn_name,
+                     bpss2.sku_snapshot_id,
+                     bpss2.sku_pd_id,
+                     bpss2.sku_pd_code,
+                     bpss2.replenish_specs,
+                     popm.supplier_id,
+                     popm.supplier_name,
+                     popm.supplier_code,
+                     popm.order_num,
+                     popm.meter_unit_name,
+                     popm.send_num,
+                     popm.qualified_num,
+                     popm.packing_num,
+                     popm.packing_status,
+                     popm.out_warehouse_type,
+                     popm.proportion
+              FROM pm_outsourcing_packing_material popm
+                       LEFT JOIN biz_product_spu_snapshot bpss on popm.spu_snapshot_id = bpss.spu_snapshot_id
+                       LEFT JOIN biz_product_sku_snapshot bpss2 on popm.sku_snapshot_id = bpss2.sku_snapshot_id
+              WHERE popm.packing_id IN
+                    <foreach collection="orderIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+              ) tmp
+    </select>
+
+    <!-- 发料单下游已完成拣配单（bill_status=3 已完成）的确认拣配数量合计：
+         拣配单物料行无 delete_flag 列（物理删除），单头表逻辑删除手工过滤；
+         物料行无 sku_pd_id 列，靠 SKU 快照 join 定位（同 getPackingMaterialsDetailList） -->
+    <select id="sumCompletedSendNum" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(popm.send_num), 0)
+        FROM pm_outsourcing_packing_material popm
+                 INNER JOIN pm_outsourcing_packing_base popb ON popb.order_id = popm.packing_id
+                 INNER JOIN biz_product_sku_snapshot bpss ON bpss.sku_snapshot_id = popm.sku_snapshot_id
+        WHERE popb.source_order_id = #{issueId}
+          AND popb.bill_status = 3
+          AND popb.delete_flag = 0
+          AND bpss.sku_pd_id = #{skuPdId}
+    </select>
+
+    <!-- 委外订单物料行下游已完成拣配单的确认拣配数量合计：拣配单经其发料单的发料行
+         （outsourcing_material_id = 委外订单物料行）回溯订单行，供新增/编辑发料单
+         （单据未落库）视角的仓位弹窗使用；发料单物料行无 delete_flag 列（物理删除） -->
+    <select id="sumCompletedSendNumByOrderMaterial" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(popm.send_num), 0)
+        FROM pm_outsourcing_packing_material popm
+                 INNER JOIN pm_outsourcing_packing_base popb ON popb.order_id = popm.packing_id
+                 INNER JOIN biz_product_sku_snapshot bpss ON bpss.sku_snapshot_id = popm.sku_snapshot_id
+        WHERE popb.bill_status = 3
+          AND popb.delete_flag = 0
+          AND bpss.sku_pd_id = #{skuPdId}
+          AND EXISTS (SELECT 1
+                      FROM pm_outsourcing_issue poi
+                      INNER JOIN pm_outsourcing_issue_material poim ON poim.issue_id = poi.issue_id
+                      WHERE poi.issue_id = popb.source_order_id
+                        AND poi.delete_flag = 0
+                        AND poim.outsourcing_material_id = #{orderMaterialId})
+    </select>
+</mapper>

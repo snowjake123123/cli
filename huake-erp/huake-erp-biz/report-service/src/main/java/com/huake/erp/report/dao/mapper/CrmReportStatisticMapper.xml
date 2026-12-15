@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.CrmReportStatisticMapper">
+
+
+    <!--客户运营统计-->
+    <select id="getOperationStatistic" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticVo">
+        call GET_OPERATION_STATISTIC(#{condition.userId}, #{condition.orgId}, #{condition.startDate}, #{condition.endDate})
+    </select>
+
+
+    <!--客户运营统计-图表-->
+    <select id="getOperationStatisticChart" resultType="com.huake.erp.crm.vo.resp.CrmOperationStatisticChartVo">
+        call GET_OPERATION_STATISTIC_CHART(#{condition.userIdStr}, #{condition.orgId}, #{condition.startDate}, #{condition.endDate})
+    </select>
+
+
+    <!--客户分布报表统计-->
+    <select id="getDistributionStatistic" resultType="com.huake.erp.crm.vo.resp.CustomerAreaDistributionVo">
+        select sgc.id as areaId,
+        sgc.cname as areaName,
+        sum(case when ccb.deal_status = 1 then 1 else 0 end) as dealCount,
+        sum( CASE WHEN ccb.deal_status is not null THEN 1 ELSE 0 END ) AS allCount
+        from sys_geographical_continent sgc
+        left join crm_customer_detail ccd on sgc.id = ccd.region and ccd.delete_flag = 0
+        left join crm_customer_base ccb on ccb.customer_id = ccd.customer_id and ccb.delete_flag = 0
+        <where>
+            ccb.recycle_type = 0
+            <if test="condition.startDate != null">
+                and ccb.create_time  <![CDATA[ >= ]]> #{condition.startDate}
+            </if>
+            <if test="condition.endDate != null">
+                and ccb.create_time  <![CDATA[ <= ]]> #{condition.endDate}
+            </if>
+            <if test="condition.customerIds != null and condition.customerIds.size > 0">
+                AND ccb.customer_id IN
+                <foreach collection="condition.customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+        </where>
+        group by sgc.id, sgc.cname
+        order by sgc.id
+    </select>
+
+    <!--客户分布报表统计-按国家-->
+    <select id="getDistributionStatisticByCountry" resultType="com.huake.erp.crm.vo.resp.CustomerAreaDistributionVo">
+        SELECT
+        sgc.id AS areaId,
+        concat( sgc.cname, '-', sgc2.cname ) AS areaName,
+        sum( CASE WHEN ccb.deal_status = 1 THEN 1 ELSE 0 END ) AS dealCount,
+        sum( CASE WHEN ccb.deal_status is not null THEN 1 ELSE 0 END ) AS allCount
+        FROM
+        crm_customer_base ccb
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        LEFT JOIN sys_geographical_country sgc ON sgc.id = ccd.country_id
+        LEFT JOIN sys_geographical_continent sgc2 ON sgc.continent_id = sgc2.id
+        <where>
+            ccd.delete_flag = 0 and ccb.delete_flag = 0 and ccb.recycle_type = 0
+            <if test="condition.startDate != null">
+                and ccb.create_time  <![CDATA[ >= ]]> #{condition.startDate}
+            </if>
+            <if test="condition.endDate != null">
+                and ccb.create_time  <![CDATA[ <= ]]> #{condition.endDate}
+            </if>
+            <if test="condition.customerIds != null and condition.customerIds.size > 0">
+                AND ccb.customer_id IN
+                <foreach collection="condition.customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY
+        sgc.id
+    </select>
+
+    <!--客户来源分析统计-->
+    <select id="getSourceStatistic" resultType="com.huake.erp.crm.vo.resp.CustomerAreaDistributionVo">
+        SELECT ifnull(ccb.customer_source, '-1') as areaId,
+        sum(CASE WHEN ccb.deal_status = 1 THEN 1 ELSE 0 END) AS dealCount,
+        sum(CASE WHEN ccb.deal_status IS NOT NULL THEN 1 ELSE 0 END) AS allCount
+        FROM crm_customer_base ccb
+        WHERE ccb.recycle_type = 0
+        AND ccb.delete_flag = 0
+        AND ccb.org_id = #{condition.orgId}
+        <if test="condition.customerIds != null and condition.customerIds.size > 0">
+            AND ccb.customer_id IN
+            <foreach collection="condition.customerIds" item="customerId" open="(" close=")" separator=",">
+                #{customerId}
+            </foreach>
+        </if>
+        GROUP BY ccb.customer_source
+    </select>
+    <select id="getCrmData" resultType="com.huake.erp.crm.vo.resp.CrmCountReportDataVo">
+        SELECT ccb.customer_id,
+        ccb.customer_name,
+        ccb.customer_code,
+        ccb.customer_level,
+        ifnull((ccb.customer_source),0) customerSource,
+        ifnull((ifnull((sa.source_way),ccb.customer_source_name)),'空') customerSourceWay,
+        ifnull((ifnull((sa.source_name),ccb.customer_source_name)),'空') customerSourceName,
+        ifnull((ccb.customer_type),'') customerType,
+        ifnull((ccb.customer_type_name),'空') customerTypeName,
+        ifnull((ccb.business_type),0) businessType ,
+        ifnull((ifnull((sbd.cn_name),ccb.business_type_name)),'空') businessTypeName,
+        ifnull((ccb.trace_status_name),'') traceStatusName,
+        ifnull((ccd.region),-1) region,
+        ifnull((sgc2.cname),'空') regionName
+        from crm_customer_base ccb
+        left join crm_customer_detail ccd on ccb.customer_id = ccd.customer_id
+        left join sys_geographical_continent sgc2 on ccd.region = sgc2.id
+        left join (select id,source_way,source_name from m_auxiliary union all select id,source_way,source_name from
+        sys_auxiliary) sa on sa.id = ccb.customer_source
+        left join (select base_data_id,cn_name from m_base_data union all select base_data_id,cn_name
+        from sys_base_data) sbd on sbd.base_data_id = ccb.business_type
+        where ccb.recycle_type = 0
+        and ccb.delete_flag = 0
+        and ccb.org_id = #{condition.orgId}
+        <if test="authCustomerIds !=null and authCustomerIds.size()>0">
+            and ccb.customer_id in
+            <foreach collection="authCustomerIds" item="authCustomerId" open="(" close=")" separator=",">
+                #{authCustomerId}
+            </foreach>
+        </if>
+        <if test="condition.startDate != null">
+            and ccb.create_time  <![CDATA[ >= ]]> #{condition.startDate}
+        </if>
+        <if test="condition.endDate != null">
+            and ccb.create_time  <![CDATA[ <= ]]> #{condition.endDate}
+        </if>
+        <if test="condition.crmType != null and condition.crmType == 0">
+            and ccb.customer_status in (0,1,2,3)
+        </if>
+        <if test="condition.crmType != null and condition.crmType == 1">
+            and ccb.customer_status =0
+        </if>
+        <if test="condition.crmType != null and condition.crmType == 2">
+            and ccb.customer_status in (1,2,3)
+        </if>
+    </select>
+</mapper>
+

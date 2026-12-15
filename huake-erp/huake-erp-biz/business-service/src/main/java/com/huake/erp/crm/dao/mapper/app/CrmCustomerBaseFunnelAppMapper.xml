@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.app.CrmCustomerBaseFunnelAppMapper">
+
+    <select id="count" resultType="java.lang.Integer">
+        <bind name="record" value="reqVo"/>
+        select
+        sum(record.count) count
+        from
+        (
+        <trim suffixOverrides="union all">
+            <choose>
+                <when test="reqVo.all">
+                    <if test="reqVo.all">
+                        <include refid="allSql"/>
+                        union all
+                    </if>
+                </when>
+                <otherwise>
+                    <if test="reqVo.followedUp">
+                        <include refid="followedUpSql"/>
+                        union all
+                    </if>
+                    <if test="reqVo.uncompleted">
+                        <include refid="uncompletedSql"/>
+                        union all
+                    </if>
+                    <if test="reqVo.completed">
+                        <include refid="completedSql"/>
+                        union all
+                    </if>
+                    <if test="reqVo.important">
+                        <include refid="importantSql"/>
+                        union all
+                    </if>
+                </otherwise>
+            </choose>
+        </trim>
+        )
+        record
+    </select>
+
+    <select id="openPoolCustomerSource" resultType="java.lang.Long">
+        select
+        distinct base.customer_source
+        <include refid="openPoolBaseCondition"/>
+    </select>
+
+    <select id="openPoolDealStatus" resultType="java.lang.String">
+        select
+        distinct base.deal_status
+        <include refid="openPoolBaseCondition"/>
+    </select>
+
+    <select id="openPoolTraceStatus" resultType="java.lang.String">
+        select
+        distinct base.trace_status_name
+        <include refid="openPoolBaseCondition"/>
+    </select>
+
+    <select id="openPoolBusinessType" resultType="java.lang.Long">
+        select
+        distinct base.business_type
+        <include refid="openPoolBaseCondition"/>
+    </select>
+
+    <select id="openPoolCustomerDepartment" resultType="java.lang.Long">
+        select
+        distinct chargeUser.user_id
+        <include refid="openPoolBaseCondition"/>
+    </select>
+
+    <!-- 待跟进客户 -->
+    <sql id="followedUpSql">
+        <include refid="baseTable"/>
+        <where>
+            <include refid="baseSql"/>
+            and (<include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.activeOrLegacy">
+                <property name="ownerAlias" value="chargeUser"/>
+            </include>)
+        </where>
+    </sql>
+
+    <!-- 待跟进客户 -->
+    <sql id="allSql">
+        <include refid="baseTable"/>
+        <where>
+            <include refid="baseSql"/>
+        </where>
+    </sql>
+
+    <!-- 未成交客户 -->
+    <sql id="uncompletedSql">
+        <include refid="baseTable"/>
+        <where>
+            <include refid="baseSql"/>
+            and base.deal_status = 0
+        </where>
+    </sql>
+
+    <!-- 成交客户 -->
+    <sql id="completedSql">
+        <include refid="baseTable"/>
+        <where>
+            <include refid="baseSql"/>
+            and base.deal_status = 1
+        </where>
+    </sql>
+
+    <!-- 重点客户 -->
+    <sql id="importantSql">
+        <include refid="baseTable"/>
+        <where>
+            <include refid="baseSql"/>
+            and base.trace_status = 3
+        </where>
+    </sql>
+
+    <sql id="baseTable">
+        select count(1) count
+        from
+            crm_customer_base base, crm_charge_user chargeUser
+    </sql>
+
+    <sql id="baseSql">
+        base
+        .
+        customer_id
+        = chargeUser.customer_id
+        and base.org_id =
+        #{reqVo.orgId}
+        and
+        chargeUser
+        .
+        user_id
+        =
+        #{reqVo.userId}
+        ${reqVo.params.dataScope}
+        and
+        base
+        .
+        customer_status
+        in
+        (
+        0
+        )
+        and
+        base
+        .
+        recycle_type
+        =
+        0
+        and
+        base
+        .
+        delete_flag
+        =
+        0
+        and
+        chargeUser
+        .
+        delete_flag
+        =
+        0
+    </sql>
+
+    <sql id="openPoolBaseCondition">
+        from crm_customer_base base, crm_charge_user chargeUser
+        <where>
+            base.customer_id = chargeUser.customer_id
+            <if test="condition.orgId != null">
+                and base.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.chargeUserIdList != null and condition.chargeUserIdList.size() > 0">
+                and chargeUser.user_id in
+                <foreach collection="condition.chargeUserIdList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            and base.customer_status = 1
+        </where>
+    </sql>
+
+    <select id="getOpenCustomerRelationDetps" resultType="com.huake.erp.user.entity.SysDept">
+        SELECT DISTINCT sd.*
+        FROM crm_customer_base base
+        INNER JOIN crm_open_pool cop
+        ON cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        INNER JOIN crm_open_pool_dept_relation copdr
+        ON copdr.customer_id = base.customer_id
+        <if test="deptList != null and deptList.size() > 0">
+            AND copdr.dept_id IN
+            <foreach collection="deptList" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        LEFT JOIN sys_dept sd on sd.dept_id = copdr.dept_id
+        WHERE base.org_id = #{orgId}
+        AND base.customer_status = 1
+        AND cop.delete_flag = 0
+        AND base.delete_flag = 0
+        AND base.recycle_type = 0
+    </select>
+
+</mapper>

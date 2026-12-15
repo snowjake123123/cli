@@ -1,0 +1,442 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.business.dao.BizSupplyPlanMapper">
+
+    <sql id="query_list_condition">
+        <if test="reqVo.startTime != null">
+            AND bspb.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bspb.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND bspb.status IN
+            <foreach collection="reqVo.statuses" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.saleTypes != null and reqVo.saleTypes.size() > 0">
+            AND bspb.sale_type IN
+            <foreach collection="reqVo.saleTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.creatorIds != null and reqVo.creatorIds.size() > 0">
+            AND bspb.create_by IN
+            <foreach collection="reqVo.creatorIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.followerIds != null and reqVo.followerIds.size() != 0">
+            AND (bspb.follower_id in
+            <foreach collection="reqVo.followerIds" item="followerId" index="index" open="(" close=")"
+                     separator=",">
+                #{followerId}
+            </foreach>
+            <if test="reqVo.followerIds.contains(-99L)">
+                OR bspb.follower_id is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.preparedIds != null and reqVo.preparedIds.size() > 0">
+            AND bspb.prepared_by IN
+            <foreach collection="reqVo.preparedIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.cooperationIds != null and reqVo.cooperationIds.size() > 0">
+            AND bspb.cooperation_by IN
+            <foreach collection="reqVo.cooperationIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStatuses != null and reqVo.flowStatuses.size() > 0">
+            AND bspb.flow_status IN
+            <foreach collection="reqVo.flowStatuses" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bspb.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.source_order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.prepared_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_cooperation.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_creator.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            <if test="reqVo.fuzzyQuerySystemCreate != null and reqVo.fuzzyQuerySystemCreate == true">
+                OR bspb.create_by = -1
+            </if>)
+        </if>
+    </sql>
+
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.supply.BizSupplyPlanPageVo">
+        SELECT DISTINCT
+               bspb.id,
+               bspb.code,
+               bspb.bill_date,
+               bspb.customer_code,
+               bspb.status,
+               bspb.sale_type,
+               su_creator.real_name AS createName,
+               bspb.source_order_code,
+               bspb.source_order_by_name,
+               bspb.pur_inquiry_id,
+               bspb.pur_sheet_code,
+               bspb.sale_inquiry_id,
+               bspb.sale_sheet_code,
+               bspb.sale_order_code,
+               bspb.sale_order_type,
+               bspb.sale_order_by_name,
+               bspb.flow_status,
+               bspb.remark,
+               bspb.create_time,
+               bspb.source_order_type,
+               bspb.order_freeze_status,
+               bspb.prepared_by,
+               bspb.prepared_name,
+               bspb.cooperation_by,
+               su_cooperation.real_name AS cooperationName,
+        suf.real_name AS followerName,
+               bspb.create_by
+        FROM biz_supply_plan_base bspb
+        LEFT JOIN biz_supply_plan_product bspp ON bspb.id = bspp.supply_plan_id
+        LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        LEFT JOIN bp_charge_user bcu ON sku.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN crm_charge_user ccu ON ccu.customer_id = bspb.customer_id
+        LEFT JOIN sys_user su_cooperation ON su_cooperation.user_id = bspb.cooperation_by
+        LEFT JOIN sys_user suf ON suf.user_id = bspb.follower_id
+        LEFT JOIN sys_user su_creator ON su_creator.user_id = bspb.create_by
+        WHERE bspb.delete_flag = 0
+        AND bspb.org_id = #{reqVo.orgId}
+        <include refid="query_list_condition"/>
+        <include refid="permission" />
+        ORDER BY
+        <if test="reqVo.sortMark != null and reqVo.sortMark != ''">
+            bspb.create_time ${reqVo.sortMark},
+        </if>
+        bspb.status, bspb.update_time DESC
+    </select>
+
+    <select id="petitionerFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            bspb.prepared_by        AS id,
+            su_prepared.real_name   AS value
+        FROM biz_supply_plan_base bspb
+        LEFT JOIN biz_supply_plan_product bspp ON bspb.id = bspp.supply_plan_id
+        LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        LEFT JOIN bp_charge_user bcu ON sku.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN crm_charge_user ccu ON ccu.customer_id = bspb.customer_id
+        LEFT JOIN sys_user su_cooperation ON su_cooperation.user_id = bspb.cooperation_by
+        LEFT JOIN sys_user su_creator ON su_creator.user_id = bspb.create_by
+        LEFT JOIN sys_user su_prepared ON su_prepared.user_id = bspb.prepared_by
+        WHERE bspb.delete_flag = 0
+        AND bspb.org_id = #{reqVo.orgId}
+        AND bspb.prepared_by IS NOT NULL
+        <include refid="permission" />
+        <if test="reqVo.startTime != null">
+            AND bspb.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bspb.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bspb.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.source_order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.prepared_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_cooperation.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_creator.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            <if test="reqVo.fuzzyQuerySystemCreate != null and reqVo.fuzzyQuerySystemCreate == true">
+                OR bspb.create_by = -1
+            </if>)
+        </if>
+    </select>
+    <!-- 备货记录（销售订单维度）：汇总源单下全部非作废供货计划单（bspb.status != 5 即排除 BizOrderStatusEnum.CANCELLED=5） -->
+    <select id="selectSupplyPdStockUpBySaleIds" resultType="com.huake.erp.business.vo.resp.supply.BizSupplyPdList">
+        select bspb.source_order_id sale_id,
+        spu.pd_id,
+        sku.sku_pd_id,
+        product_sku.stock_up,
+        case when product_sku.stock_up = 0 then ifnull(product_sku.sku_normal_quantity, 0) + ifnull(product_sku.sku_giveaway_quantity, 0) else 0 end  AS lock_quantity,
+        case when product_sku.stock_up != 0 then ifnull(product_sku.sku_normal_quantity, 0) + ifnull(product_sku.sku_giveaway_quantity, 0) else 0 end AS replenishment_quantity
+        from biz_supply_plan_product bspp
+        left join biz_supply_plan_base bspb on bspb.id = bspp.supply_plan_id
+        LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+        left join biz_product_sku_snapshot sku on sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        left join biz_product_spu_snapshot spu on sku.spu_snapshot_id = spu.spu_snapshot_id
+        where
+        bspb.status != 5
+        and bspb.source_order_id in
+        <foreach collection="saleIds" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </select>
+    <select id="selectSalePdStockUpBySaleIds"
+            resultType="com.huake.erp.business.vo.resp.supply.BizSupplyPdList">
+        select * from
+        (
+        select beop.export_od_id sale_id,
+        bpss.pd_id,
+        beop.stock_up,
+        ifnull(beop.inventory_quantity,0) lock_quantity,
+        ifnull(beop.replenishment_quantity,0) replenishment_quantity
+        from biz_export_order_product beop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        union all
+        select bdop.order_id sale_id,
+        bpss.pd_id,
+        bdop.stock_up,
+        ifnull(bdop.inventory_quantity,0) lock_quantity,
+        ifnull(bdop.replenishment_quantity,0) replenishment_quantity
+        from biz_domestic_order_product bdop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        ) t
+        where t.sale_id in
+        <foreach collection="saleIds" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </select>
+    <select id="listBySupplyIds" resultType="com.huake.erp.business.entity.supply.BizSupplyPlanBase">
+        SELECT
+            *
+        FROM biz_supply_plan_base
+        WHERE id IN
+        <foreach collection="supplyIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="listBySourceIds" resultType="com.huake.erp.business.entity.supply.BizSupplyPlanBase">
+        SELECT *
+        FROM biz_supply_plan_base
+        WHERE source_order_id IN
+        <foreach collection="sourceIds" item="sourceId" open="(" close=")" separator=",">
+            #{sourceId}
+        </foreach>
+    </select>
+    <select id="funnelCreator" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            bspb.create_by AS id,
+            su_creator.real_name AS value
+        FROM biz_supply_plan_base bspb
+        LEFT JOIN biz_supply_plan_product bspp ON bspb.id = bspp.supply_plan_id
+        LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        LEFT JOIN bp_charge_user bcu ON sku.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN crm_charge_user ccu ON ccu.customer_id = bspb.customer_id
+        LEFT JOIN sys_user su_cooperation ON su_cooperation.user_id = bspb.cooperation_by
+        LEFT JOIN sys_user su_creator ON su_creator.user_id = bspb.create_by
+        WHERE bspb.delete_flag = 0
+        AND bspb.org_id = #{reqVo.orgId}
+        AND bspb.create_by IS NOT NULL
+        <include refid="permission" />
+        <if test="reqVo.startTime != null">
+            AND bspb.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bspb.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bspb.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.source_order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.prepared_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_cooperation.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_creator.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            <if test="reqVo.fuzzyQuerySystemCreate != null and reqVo.fuzzyQuerySystemCreate == true">
+                OR bspb.create_by = -1
+            </if>)
+        </if>
+    </select>
+    <select id="follower" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT
+        ifnull(bspb.follower_id,-99) AS userId,
+        suf.real_name
+        FROM biz_supply_plan_base bspb
+        LEFT JOIN sys_user su_cooperation ON su_cooperation.user_id = bspb.cooperation_by
+        LEFT JOIN sys_user suf ON suf.user_id = bspb.follower_id
+        LEFT JOIN sys_user su_creator ON su_creator.user_id = bspb.create_by
+        WHERE bspb.delete_flag = 0
+        AND bspb.org_id = #{reqVo.orgId}
+        <include refid="permission"/>
+        <if test="reqVo.startTime != null">
+            AND bspb.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bspb.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            AND suf.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bspb.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.source_order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.prepared_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_cooperation.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_creator.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            <if test="reqVo.fuzzyQuerySystemCreate != null and reqVo.fuzzyQuerySystemCreate == true">
+                OR bspb.create_by = -1
+            </if>)
+        </if>
+        ORDER BY
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(suf.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN bspb.follower_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(suf.real_name, '') = '' then 9999 else 10000 end, bspb.follower_id ASC
+
+    </select>
+
+    <select id="funnelCooperation" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            bspb.cooperation_by AS id,
+            su_cooperation.real_name AS value
+        FROM biz_supply_plan_base bspb
+        LEFT JOIN biz_supply_plan_product bspp ON bspb.id = bspp.supply_plan_id
+        LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        LEFT JOIN bp_charge_user bcu ON sku.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN crm_charge_user ccu ON ccu.customer_id = bspb.customer_id
+        LEFT JOIN sys_user su_cooperation ON su_cooperation.user_id = bspb.cooperation_by
+        LEFT JOIN sys_user su_creator ON su_creator.user_id = bspb.create_by
+        WHERE bspb.delete_flag = 0
+        AND bspb.org_id = #{reqVo.orgId}
+        AND bspb.cooperation_by IS NOT NULL
+        <include refid="permission" />
+        <if test="reqVo.startTime != null">
+            AND bspb.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bspb.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bspb.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.source_order_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR bspb.prepared_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_cooperation.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR su_creator.real_name LIKE concat('%', #{reqVo.keyword}, '%')
+            <if test="reqVo.fuzzyQuerySystemCreate != null and reqVo.fuzzyQuerySystemCreate == true">
+                OR bspb.create_by = -1
+            </if>)
+        </if>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        FROM biz_supply_plan_base bspb
+        LEFT JOIN biz_supply_plan_product bspp ON bspb.id = bspp.supply_plan_id
+        LEFT JOIN biz_supply_plan_product_sku product_sku ON product_sku.product_id = bspp.product_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = product_sku.sku_snapshot_id
+        LEFT JOIN bp_charge_user bcu ON sku.supplier_id = bcu.obj_id AND bcu.obj_type = 0
+        LEFT JOIN crm_charge_user ccu ON ccu.customer_id = bspb.customer_id
+        <where>
+            <if test="reqVo.orderId != null">
+                AND bspb.id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND bspb.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="permission"/>
+            and bspb.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="permission">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+                ccu.user_id in
+                <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                    #{id}
+                </foreach>
+                or
+                bspb.prepared_by in
+                <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                or
+                (
+                bspb.create_by in
+                <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                and bspb.create_by != -1
+                )
+                <if test="reqVo.userId != null">
+                    OR bcu.user_id = #{reqVo.userId}
+                    OR bspb.cooperation_by = #{reqVo.userId}
+                    OR ccu.user_id = #{reqVo.userId}
+                </if>
+                or
+                bspb.follower_id in
+                <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            )
+        </if>
+    </sql>
+
+    <select id="getCompletedSupplyPlanPdIds" resultType="java.lang.Long" >
+        SELECT DISTINCT bpss.pd_id
+        FROM
+            biz_supply_plan_product bspp
+                LEFT JOIN biz_product_spu_snapshot bpss on bspp.spu_snapshot_id = bpss.spu_snapshot_id
+                INNER JOIN biz_supply_plan_base bspb on bspp.supply_plan_id = bspb.id
+        <where>
+            bspb.delete_flag = 0 and bspb.status = 3
+            <if test="supplyPlanIds != null and supplyPlanIds.size() > 0">
+                and bspp.supply_plan_id in
+                <foreach collection="supplyPlanIds" item="id" index="index" separator="," open="(" close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="querySaleInquiryIdBySaleId" resultType="com.huake.erp.business.entity.inq.InqSaleInquiry">
+        SELECT matched.inquiry_id, matched.sheet_code,
+               pi.inquiry_id AS pur_inquiry_id, pi.sheet_code AS pur_inquiry_code
+        FROM (
+            -- 优先匹配销售订单直接关联的同组织询价。
+            SELECT si.inquiry_id, si.sheet_code, si.pur_inquiry_id, 1 AS priority
+            FROM biz_inq_sale_inquiry_relation sir
+            INNER JOIN biz_inq_sale_inquiry si ON si.inquiry_id = sir.inquiry_id
+                AND si.delete_flag = 0 AND si.org_id = #{orgId}
+            WHERE sir.bill_id = #{saleId} AND sir.bill_type = #{saleType}
+                AND sir.org_id = #{orgId} AND #{saleType} IN (12, 13)
+            <if test="saleType == 12 or saleType == 13">
+                UNION ALL
+                -- 仅内销/出口订单允许沿本组织源报价单兜底，不支持的类型不得展开全表。
+                SELECT si.inquiry_id, si.sheet_code, si.pur_inquiry_id, 2 AS priority
+                FROM biz_inq_sale_inquiry_relation sir
+                <choose>
+                    <when test="saleType == 12">
+                        INNER JOIN biz_domestic_order_base sale ON sale.source_order_id = sir.bill_id
+                            AND sale.order_id = #{saleId}
+                    </when>
+                    <otherwise>
+                        INNER JOIN biz_export_order_base sale ON sale.source_order_id = sir.bill_id
+                            AND sale.id = #{saleId}
+                    </otherwise>
+                </choose>
+                INNER JOIN biz_inq_sale_inquiry si ON si.inquiry_id = sir.inquiry_id
+                    AND si.delete_flag = 0 AND si.org_id = #{orgId}
+                WHERE sir.bill_type = 2 AND sir.org_id = #{orgId}
+                    AND sale.org_id = #{orgId} AND sale.delete_flag = 0
+            </if>
+        ) matched
+        LEFT JOIN biz_inq_pur_inquiry_sheet pi ON pi.inquiry_id = matched.pur_inquiry_id
+            AND pi.source_order_id = matched.inquiry_id AND pi.org_id = #{orgId} AND pi.delete_flag = 0
+        ORDER BY matched.priority ASC, matched.inquiry_id ASC
+        LIMIT 1
+    </select>
+
+    <delete id="physicalDelete">
+        delete from biz_supply_plan_base
+        where id IN
+        <foreach collection="supplyPlanIds" item="id" separator="," open="(" close=")">#{id}</foreach>
+    </delete>
+</mapper>

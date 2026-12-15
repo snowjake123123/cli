@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdBomMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.PdBom">
+        <id column="bom_id" property="bomId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="bom_code" property="bomCode" />
+        <result column="bom_grade" property="bomGrade" />
+        <result column="bom_version" property="bomVersion" />
+        <result column="bom_status" property="bomStatus" />
+        <result column="remarks" property="remarks" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <resultMap id="ProductResultMap" type="com.huake.erp.product.vo.resp.PdBomProductPageVo" extends="BaseResultMap">
+        <result column="pd_code" property="pdCode" />
+        <result column="sku_pd_code" property="skuPdCode" />
+        <result column="pd_cn_name" property="pdCnName" />
+        <result column="bom_type" property="bomType" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id,
+        bom_id, bom_code, bom_grade, bom_version, bom_status, remarks, org_id
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.product.vo.resp.PdBomPageVo">
+        SELECT
+            bom.*,
+            us.real_name AS create_name
+        FROM pd_bom bom
+        LEFT JOIN sys_user us on bom.create_by = us.user_id
+        <include refid="baseWhereSql" />
+        order by
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'asc'">
+            bom.create_time asc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'desc'">
+            bom.create_time desc,
+        </if>
+        bom.update_time desc
+    </select>
+    <select id="countOtherBomInfo" resultType="java.lang.Integer">
+        select count(*)
+        from pd_bom bom
+        inner join pd_bom_product product on bom.bom_id = product.bom_id
+        inner join pd_bom_auxiliary auxiliary on bom.bom_id = auxiliary.bom_id
+        <where>
+            bom.org_id = #{orgId}
+            <if test="pdIdList != null and pdIdList.size () > 0 and pdId != null">
+                and (
+                    <foreach collection="pdIdList" item="pdIdTmp" separator=" or ">
+                        (product.pd_id = #{pdIdTmp} and auxiliary.pd_id = #{pdId})
+                    </foreach>
+                )
+            </if>
+            <if test="bomId != null">
+                and bom.bom_id != #{bomId}
+            </if>
+            and bom.delete_flag = 0
+        </where>
+    </select>
+    <select id="funnerCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+            distinct us.user_id, us.real_name
+        from pd_bom bom
+        left join sys_user us on bom.create_by = us.user_id
+        <include refid="baseWhereSql" />
+    </select>
+
+    <select id="productPage" resultMap="ProductResultMap">
+        select * from
+        (
+            select
+                bom.*, 0 as bom_type,
+                product.pd_id,
+                spu.pd_code, spu.pd_cn_name,
+                sku.sku_pd_code
+            from pd_bom bom
+            left join pd_bom_product product on bom.bom_id = product.bom_id
+            left join pd_info_spu spu on product.pd_id = spu.pd_id
+            left join pd_info_sku sku on sku.pd_id = spu.pd_id and sku.sku_pd_id = product.sku_pd_id
+            <where>
+                <if test="reqVo.pdId != null">
+                    and product.pd_id = #{reqVo.pdId}
+                </if>
+                <include refid="productWhereSql" />
+            </where>
+            union all
+            select
+                bom.*, 1 as bom_type,
+                product.pd_id,
+                spu.pd_code, spu.pd_cn_name,
+                sku.sku_pd_code
+            from pd_bom bom
+            left join pd_bom_auxiliary auxiliary on bom.bom_id = auxiliary.bom_id
+            left join pd_bom_product product on bom.bom_id = product.bom_id
+            left join pd_info_spu spu on product.pd_id = spu.pd_id
+            left join pd_info_sku sku on sku.pd_id = spu.pd_id and sku.sku_pd_id = product.sku_pd_id
+            <where>
+                <if test="reqVo.pdId != null">
+                    and auxiliary.pd_id = #{reqVo.pdId}
+                </if>
+                <include refid="productWhereSql" />
+            </where>
+        ) bom
+        order by
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'asc'">
+            bom.create_time asc,
+        </if>
+        <if test="reqVo.createTimeSort != null and reqVo.createTimeSort == 'desc'">
+            bom.create_time desc,
+        </if>
+        bom.update_time desc
+    </select>
+    <select id="funnelProductCreator" resultType="com.huake.erp.user.entity.SysUser">
+        select
+            us.user_id, us.real_name
+        from pd_bom bom
+        left join pd_bom_product product on bom.bom_id = product.bom_id
+        left join pd_info_spu spu on product.pd_id = spu.pd_id
+        left join sys_user us on bom.create_by = us.user_id
+        <where>
+            <if test="reqVo.pdId != null">
+                and product.pd_id = #{reqVo.pdId}
+            </if>
+            <include refid="productWhereSql" />
+        </where>
+        union all
+        select
+            us.user_id, us.real_name
+        from pd_bom bom
+        left join pd_bom_product product on bom.bom_id = product.bom_id
+        left join pd_info_spu spu on product.pd_id = spu.pd_id
+        left join pd_bom_auxiliary auxiliary on bom.bom_id = auxiliary.bom_id
+        left join sys_user us on bom.create_by = us.user_id
+        <where>
+            <if test="reqVo.pdId != null">
+                and auxiliary.pd_id = #{reqVo.pdId}
+            </if>
+            <include refid="productWhereSql" />
+        </where>
+    </select>
+
+    <select id="listEnableBySkuPdId" resultMap="BaseResultMap">
+        select bom.*
+        from pd_bom bom
+        inner join pd_bom_product product on bom.bom_id = product.bom_id
+        <where>
+            and bom.org_id = #{orgId}
+            and product.sku_pd_id = #{skuPdId}
+            and bom.bom_status = 0
+            and bom.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="baseWhereSql">
+        <where>
+            <if test="reqVo.orgId != null">
+                AND bom.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+                AND bom.create_by IN
+                <foreach item="item" collection="reqVo.createByList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.bomStatusList != null and reqVo.bomStatusList.size() > 0">
+                AND bom.bom_status IN
+                <foreach item="item" collection="reqVo.bomStatusList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.bomGradeList != null and reqVo.bomGradeList.size() > 0">
+                AND bom.bom_grade IN
+                <foreach item="item" collection="reqVo.bomGradeList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.startDate != null">
+                AND bom.create_time >= #{reqVo.startDate}
+            </if>
+            <if test="reqVo.endDate != null">
+                AND bom.create_time <![CDATA[<=]]> #{reqVo.endDate}
+            </if>
+            <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+                and exists (
+                select 1
+                from pd_bom_category_relation rel
+                <where>
+                    rel.bom_id = bom.bom_id
+                    and rel.category_id in
+                    <foreach collection="reqVo.categoryIdList" item="categoryId" open="(" separator="," close=")">
+                        #{categoryId}
+                    </foreach>
+
+                </where>
+                )
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    bom.bom_code like concat('%',#{reqVo.keyword},'%')
+                    OR exists(
+                        select 1
+                        from pd_bom_product product
+                        inner join pd_info_spu spu on product.pd_id = spu.pd_id
+                        <where>
+                            product.bom_id = bom.bom_id
+                            and (
+                            spu.pd_code like concat('%',#{reqVo.keyword},'%')
+                            OR spu.pd_cn_name like concat('%',#{reqVo.keyword},'%')
+                            )
+                        </where>
+                    )
+                    OR exists(
+                        select 1
+                        from pd_bom_auxiliary auxiliary
+                        inner join pd_info_spu spu on auxiliary.pd_id = spu.pd_id
+                        <where>
+                            auxiliary.bom_id = bom.bom_id
+                            and (
+                            spu.pd_code like concat('%',#{reqVo.keyword},'%')
+                            OR spu.pd_cn_name like concat('%',#{reqVo.keyword},'%')
+                            )
+                        </where>
+                    )
+                )
+            </if>
+            and bom.delete_flag = 0
+        </where>
+    </sql>
+
+    <sql id="productWhereSql">
+        and bom.org_id = #{reqVo.orgId}
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            AND bom.create_by IN
+            <foreach item="item" collection="reqVo.createByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.bomStatusList != null and reqVo.bomStatusList.size() > 0">
+            AND bom.bom_status IN
+            <foreach item="item" collection="reqVo.bomStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.startDate != null">
+            AND bom.create_time >= #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            AND bom.create_time <![CDATA[<=]]> #{reqVo.endDate}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+                spu.pd_code like concat('%',#{reqVo.keyword},'%')
+                OR spu.pd_cn_name like concat('%',#{reqVo.keyword},'%')
+                OR bom.bom_code like concat('%',#{reqVo.keyword},'%')
+            )
+        </if>
+        and bom.delete_flag = 0
+    </sql>
+
+</mapper>

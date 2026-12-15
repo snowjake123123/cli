@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysTrialApplyMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysTrialApply">
+        <id column="id" property="id"/>
+        <result column="company_name" property="companyName"/>
+        <result column="employees_num" property="employeesNum"/>
+        <result column="name" property="name"/>
+        <result column="sex" property="sex"/>
+        <result column="post" property="post"/>
+        <result column="phone" property="phone"/>
+        <result column="email" property="email"/>
+        <result column="pv_id" property="pvId"/>
+        <result column="audit_status" property="auditStatus"/>
+        <result column="create_time" property="createTime"/>
+        <result column="duration" property="duration"/>
+        <result column="expiration_time" property="expirationTime"/>
+        <result column="user_id" property="userId"/>
+        <result column="expiration_status" property="expirationStatus"/>
+        <result column="delete_flag" property="deleteFlag"/>
+    </resultMap>
+
+    <!-- 插入试用申请 -->
+    <insert id="insertApply" parameterType="com.huake.erp.user.entity.SysTrialApply">
+        INSERT INTO sys_trial_apply (id, company_name, employees_num, name, sex, post, phone, email, pv_id,
+                                     audit_status, create_time, duration, expiration_time)
+        VALUES (#{id}, #{companyName}, #{employeesNum}, #{name}, #{sex}, #{post}, #{phone}, #{email}, #{pvId},
+                #{auditStatus}, #{createTime}, #{duration}, #{expirationTime})
+    </insert>
+    <update id="updateExpireStatus">
+        UPDATE sys_trial_apply
+        SET expiration_status = 1
+        WHERE id in (
+        <foreach item="id" collection="applyIds" separator=",">
+            #{id}
+        </foreach>
+        )
+    </update>
+
+    <!-- 根据手机号/邮箱 + 版本 获取申请 -->
+    <select id="getAppliesByPhoneOrMail" resultMap="BaseResultMap">
+        SELECT * FROM sys_trial_apply
+        <where>
+            (phone = #{phone} OR email = #{email}) AND pv_id = #{pvId} and delete_flag = 0
+            <if test="auditStatusList != null and auditStatusList.size() > 0">
+                and audit_status IN
+                <foreach collection="auditStatusList" item="auditStatus" open="(" close=")" separator=",">
+                    #{auditStatus}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getApplyByUserId" resultType="com.huake.erp.user.entity.SysTrialApply">
+        SELECT *
+        FROM sys_trial_apply
+        WHERE user_id = #{userId}
+          and delete_flag = 0
+    </select>
+    <select id="getExpireApplies" resultType="com.huake.erp.user.vo.resp.SysTrialExpireUserVo">
+        SELECT sta.*, su.account_id
+        FROM sys_trial_apply sta
+                 inner join sys_user su on sta.user_id = su.user_id
+        WHERE sta.expiration_status = 0
+          and sta.delete_flag = 0
+          and expiration_time &lt;= now()
+    </select>
+</mapper>

@@ -1,0 +1,1113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.BizSaleReconciliationMapper">
+
+    <resultMap id="SaleReconciliationMap" type="com.huake.erp.business.vo.resp.report.BizSaleReconciliationPageVo">
+        <!-- 主表字段 -->
+        <id property="saleOrderId" column="sale_order_id"/>
+        <result property="id" column="id"/>
+        <result property="saleOrderCode" column="sale_order_code"/>
+        <result property="saleOrderDate" column="sale_order_date"/>
+        <result property="saleOrderStatus" column="sale_order_status"/>
+        <result property="orderType" column="order_type"/>
+        <result property="saleType" column="sale_type"/>
+        <result property="currencyId" column="currency_id"/>
+        <result property="currencyName" column="currency_name"/>
+        <result property="totalOrderAmount" column="total_order_amount"/>
+        <result property="baseCurrencyTotalAmount" column="base_currency_total_amount"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createName" column="create_name"/>
+        <result property="deptId" column="dept_id"/>
+        <result property="deptName" column="dept_name"/>
+        <result property="tax" column="tax"/>
+        <result property="declareCustoms" column="declare_customs"/>
+        <result property="totalExpenseOrderAmount" column="total_expense_order_amount"/>
+        <result property="totalSupplyOrderAmount" column="total_supply_order_amount"/>
+        <result property="totalExchangeSettlementAmount" column="total_exchange_settlement_amount"/>
+        <result property="grossProfit" column="gross_profit"/>
+        <result property="grossProfitRate" column="gross_profit_rate"/>
+        <result property="orgId" column="org_id"/>
+        <result property="tenantId" column="tenant_id"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+
+        <!-- 收款信息集合 -->
+        <collection property="collectionClaimList" ofType="com.huake.erp.business.vo.resp.report.BizSaleReconciliationPageVo$CollectionClaimVo">
+            <id property="orderId" column="claim_order_id"/>
+            <result property="orderCode" column="claim_order_code"/>
+            <result property="receiveDate" column="receive_date"/>
+            <result property="isFullReceipt" column="is_full_receipt"/>
+            <result property="receiptAccountId" column="receipt_account_id"/>
+            <result property="receiptAccountName" column="receipt_account_name"/>
+            <result property="exchangeSettlementAmount" column="exchange_settlement_amount"/>
+            <result property="claimantId" column="claimant_id"/>
+            <result property="claimantName" column="claimant_name"/>
+        </collection>
+
+        <!-- 供货信息集合 -->
+        <collection property="supplyOrderList" ofType="com.huake.erp.business.vo.resp.report.BizSaleReconciliationPageVo$SupplyOrderVo">
+            <result property="supplyOrderId" column="supply_order_id"/>
+            <result property="supplyOrderCode" column="supply_order_code"/>
+            <result property="supplyOrderType" column="supply_order_type"/>
+            <result property="supplyOrderAmount" column="supply_order_amount"/>
+        </collection>
+
+        <!-- 费用信息集合 -->
+        <collection property="fmsExpenseList" ofType="com.huake.erp.business.vo.resp.report.BizSaleReconciliationPageVo$FmsExpenseVo">
+            <result property="expenseOrderId" column="expense_order_id"/>
+            <result property="expenseOrderCode" column="expense_order_code"/>
+            <result property="expenseOrderType" column="expense_order_type"/>
+            <result property="expenseOrderAmount" column="expense_order_amount"/>
+        </collection>
+    </resultMap>
+
+    <sql id="where_sql_domestic">
+        <if test="condition.timeType == 1">
+            <if test="condition.startTime != null">
+                AND bdob.order_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND bdob.order_date &lt;= #{condition.endTime}
+            </if>
+        </if>
+        <if test="condition.tax != null">
+            AND ifnull(bdof.is_tax, 0) = #{condition.tax}
+        </if>
+        <if test="condition.declareCustomsList != null and condition.declareCustomsList.size() > 0 and condition.declareCustomsList.contains(2)">
+            and true
+        </if>
+        <if test="condition.declareCustomsList != null and condition.declareCustomsList.size() > 0 and !condition.declareCustomsList.contains(2)">
+            and false
+        </if>
+        <if test="condition.deptIds !=null and condition.deptIds.size()>0">
+            and bdob.sale_department_id in
+            <foreach collection="condition.deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="condition.saleOrderStatusList !=null and condition.saleOrderStatusList.size()>0">
+            and bdob.order_status in
+            <foreach collection="condition.saleOrderStatusList" item="saleOrderStatus" open="(" close=")" separator=",">
+                #{saleOrderStatus}
+            </foreach>
+        </if>
+        <if test="condition.saleTypeList !=null and condition.saleTypeList.size()>0">
+            and bdob.sale_type in
+            <foreach collection="condition.saleTypeList" item="saleType" open="(" close=")" separator=",">
+                #{saleType}
+            </foreach>
+        </if>
+        <if test="condition.currencyIds != null and condition.currencyIds.size()>0">
+            and bdob.currency_type_id in
+            <foreach collection="condition.currencyIds" item="currencyId" open="(" close=")" separator=",">
+                #{currencyId}
+            </foreach>
+        </if>
+        <if test="condition.creators != null and condition.creators.size()>0">
+            and bdob.prepared_by in
+            <foreach collection="condition.creators" item="creater" open="(" close=")" separator=",">
+                #{creater}
+            </foreach>
+        </if>
+    </sql>
+
+    <sql id="where_sql_export">
+        <if test="condition.timeType == 1">
+            <if test="condition.startTime != null">
+                AND beob.document_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND beob.document_date &lt;= #{condition.endTime}
+            </if>
+        </if>
+        <if test="condition.tax != null">
+            AND ifnull(beof.is_tax, 0) = #{condition.tax}
+        </if>
+        <if test="condition.declareCustomsList != null and condition.declareCustomsList.size() > 0 ">
+            and beot.is_declare_customs in
+            <foreach collection="condition.declareCustomsList" item="declareCustoms" open="(" close=")" separator=",">
+                #{declareCustoms}
+            </foreach>
+        </if>
+        <if test="condition.deptIds !=null and condition.deptIds.size()>0">
+            and beob.dept_id in
+            <foreach collection="condition.deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="condition.saleTypeList !=null and condition.saleTypeList.size()>0">
+            and beob.sale_type in
+            <foreach collection="condition.saleTypeList" item="saleType" open="(" close=")" separator=",">
+                #{saleType}
+            </foreach>
+        </if>
+        <if test="condition.saleOrderStatusList !=null and condition.saleOrderStatusList.size()>0">
+            and beob.document_status in
+            <foreach collection="condition.saleOrderStatusList" item="saleOrderStatus" open="(" close=")" separator=",">
+                #{saleOrderStatus}
+            </foreach>
+        </if>
+        <if test="condition.currencyIds != null and condition.currencyIds.size()>0">
+            and beob.currency_id in
+            <foreach collection="condition.currencyIds" item="currencyId" open="(" close=")" separator=",">
+                #{currencyId}
+            </foreach>
+        </if>
+        <if test="condition.creators !=null and condition.creators.size()>0">
+            and beob.create_by in
+            <foreach collection="condition.creators" item="creater" open="(" close=")" separator=",">
+                #{creater}
+            </foreach>
+        </if>
+    </sql>
+
+
+    <sql id="order_sql">
+        <trim suffixOverrides="union all">
+            <if test="condition.orderTypeList.size() == 0 || condition.orderTypeList.contains(12)">
+                SELECT
+                bdob.order_id as sale_order_id,
+                bdob.tenant_id as tenant_id,
+                bdob.org_id as org_id,
+                bdob.order_code as sale_order_code,
+                bdob.order_date as sale_order_date,
+                bdob.create_time AS create_time,
+                bdob.order_status as sale_order_status,
+                12 as order_type,
+                bdob.sale_type as sale_type,
+                bdob.currency_type_id as currency_id,
+                bdob.currency_type as currency_name,
+                bdob.total_order_amount as total_order_amount,
+                COALESCE(bdob.base_currency_total_order_amount, ROUND(bdob.total_order_amount *
+                    <include refid="legacy_order_rate">
+                        <property name="currency" value="bdob.currency_type"/>
+                        <property name="fixedRate" value="bdob.submit_date_rate"/>
+                    </include>, 2), 0) as base_currency_total_amount,
+                bdob.prepared_by as create_by,
+                bdob.prepared_name as create_name,
+                bdob.sale_department_id as dept_id,
+                bdob.sale_department as dept_name,
+                ifnull(bdof.is_tax, 0) as tax,
+                2 as declare_customs
+                FROM biz_domestic_order_base bdob
+                left join biz_domestic_order_financial_info bdof on bdof.order_id = bdob.order_id
+                LEFT JOIN region_temp dr ON dr.currency_name_en = bdob.currency_type
+                    AND dr.rate_date = DATE(bdob.submit_date)
+                LEFT JOIN region_temp br ON br.currency_name_en = #{baseCurrency}
+                    AND br.rate_date = DATE(bdob.submit_date)
+                <where>
+                    bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3, 4, 8) AND bdob.org_id = #{condition.orgId}
+                </where>
+                UNION ALL
+            </if>
+            <if test="condition.orderTypeList.size() == 0 || condition.orderTypeList.contains(13)">
+                SELECT
+                beob.id as sale_order_id,
+                beob.tenant_id as tenant_id,
+                beob.org_id as org_id,
+                beob.code as sale_order_code,
+                beob.document_date as sale_order_date,
+                beob.create_time AS create_time,
+                beob.document_status as sale_order_status,
+                13 as order_type,
+                beob.sale_type as sale_type,
+                beob.currency_id as currency_id,
+                beob.currency_name as currency_name,
+                beob.total_order_amount as total_order_amount,
+                COALESCE(beob.base_currency_order_amount, ROUND(beob.total_order_amount *
+                    <include refid="legacy_order_rate">
+                        <property name="currency" value="beob.currency_name"/>
+                        <property name="fixedRate" value="beob.submit_date_rate"/>
+                    </include>, 2), 0) as base_currency_total_amount,
+                beob.prepared_by as create_by,
+                beob.prepared_name as create_name,
+                beob.dept_id as dept_id,
+                beob.dept_name as dept_name,
+                ifnull(beof.is_tax, 0) as tax,
+                beot.is_declare_customs as declare_customs
+                FROM biz_export_order_base beob
+                left join biz_export_order_finance beof on beof.export_od_id = beob.id
+                left join biz_export_order_trade beot on beot.export_od_id = beob.id
+                LEFT JOIN region_temp dr ON dr.currency_name_en = beob.currency_name
+                    AND dr.rate_date = DATE(beob.submit_date)
+                LEFT JOIN region_temp br ON br.currency_name_en = #{baseCurrency}
+                    AND br.rate_date = DATE(beob.submit_date)
+                <where>
+                    beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3, 4, 8) AND beob.org_id = #{condition.orgId}
+                </where>
+            </if>
+        </trim>
+    </sql>
+
+    <!--收款sql 已认领+已完成-->
+    <sql id="claim_sql">
+        WITH region_temp AS (SELECT a.related_order_id, round(SUM(a.remittance_amount) / MAX(a.order_amount), 6) AS payment_rate
+                             FROM fms_collection_claim_relate a
+                                      left join fms_collection_claim b on a.order_id = b.order_id
+                             where b.order_type = 34
+                             GROUP BY a.related_order_id)
+        select fccr.related_order_id,
+               fcc.order_id     as claim_order_id,
+               fcc.order_code   as claim_order_code,
+               fcc.receive_date,
+               fcc.receipt_account_id,
+               fcc.account_name as receipt_account_name,
+               case
+                   WHEN fccr.related_order_id IS NULL THEN NULL
+                   WHEN pr.payment_rate >= #{condition.claimRangeFloor} THEN 1
+                   ELSE 2 end   as is_full_receipt,
+               fccr.exchange_settlement_amount,
+               fccr.claimant_id,
+               fccr.claimant_name
+        from fms_collection_claim fcc
+                 inner join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+                 LEFT JOIN region_temp pr ON pr.related_order_id = fccr.related_order_id
+        where fcc.delete_flag = 0
+          and fcc.order_status = 3
+          and fcc.org_id = #{condition.orgId}
+          and fcc.order_type = 34
+    </sql>
+    <sql id="claim_where_sql">
+        <if test="condition.receiptAccountIdList != null and condition.receiptAccountIdList.size()>0">
+            and fcc.receipt_account_id in
+            <foreach collection="condition.receiptAccountIdList" item="receiptAccountId" open="(" close=")" separator=",">
+                #{receiptAccountId}
+            </foreach>
+        </if>
+        <if test="condition.claimantIds != null and condition.claimantIds.size() > 0 ">
+            and fccr.claimant_id in
+            <foreach collection="condition.claimantIds" item="claimantId" open="(" close=")" separator=",">
+                #{claimantId}
+            </foreach>
+        </if>
+    </sql>
+
+
+    <!--供货单sql-->
+    <sql id="supply_sql">
+        <trim suffixOverrides="union all">
+            <if test="condition.supplyOrderTypeList.size() == 0 || condition.supplyOrderTypeList.contains(3)">
+                <!-- 新金额缺失时用原币订单总额及原提交率，缺少提交率再按历史牌价折算。 -->
+                SELECT
+                a.sale_order_id,
+                a.order_id AS supply_order_id,
+                a.order_code AS supply_order_code,
+                3 AS supply_order_type,
+                COALESCE(a.base_currency_amount, ROUND(a.total_order_amount *
+                    <include refid="legacy_order_rate">
+                        <property name="currency" value="a.currency_name"/>
+                        <property name="fixedRate" value="a.submit_date_rate"/>
+                    </include>, 2)) as total_order_amount
+                FROM
+                biz_purchase_order_base a
+                LEFT JOIN region_temp dr ON dr.currency_name_en = a.currency_name
+                    AND dr.rate_date = DATE(a.submit_date)
+                LEFT JOIN region_temp br ON br.currency_name_en = #{baseCurrency}
+                    AND br.rate_date = DATE(a.submit_date)
+                where a.delete_flag = 0 and a.order_status in (2, 3) and a.org_id = #{condition.orgId} and a.source_order_type != 112 and a.sale_order_id is not null
+                union all
+            </if>
+            <if test="condition.supplyOrderTypeList.size() == 0 || condition.supplyOrderTypeList.contains(7)">
+                <!-- 新本位币成本缺失时依次回退历史入库成本和旧版成本金额。 -->
+                select t1.sale_id as sale_order_id, t1.id as supply_order_id, t1.order_code as supply_order_code,
+                7 as supply_order_type,
+                sum(COALESCE(t2.base_currency_product_amount, t2.warehouse_cost, t2.order_amount)) as total_order_amount
+                from biz_production_order_base t1
+                left join biz_production_order_product t2 on t2.order_id = t1.id
+                where t1.delete_flag = 0 and t1.order_status in (2, 3) and t1.org_id = #{condition.orgId}
+                group by t1.sale_id, t1.id, t1.order_code
+                union all
+            </if>
+            <!--库存供货已改为 WMS 实际出库 + ERP 成本结转口径，由 Service 层补充；仅筛选库存时其余供货分支不拼接，返回空集占位保证子查询语法完整。占位须 FROM 带 tenant_id 列的真实表：租户插件会向 WHERE 追加 tenant_id 条件，dual 无该列会直接报错-->
+            <if test="condition.supplyOrderTypeList.contains(69)">
+                select null as sale_order_id, null as supply_order_id, null as supply_order_code,
+                null as supply_order_type, null as total_order_amount
+                from biz_purchase_order_base where 1 = 0
+            </if>
+        </trim>
+    </sql>
+
+    <!--费用sql-->
+    <sql id="expense_sql">
+        <trim suffixOverrides="union all">
+            <if test="condition.expenseOrderTypeList.size() == 0 || condition.expenseOrderTypeList.contains(26)">
+                <include refid="settlement_apply_sql"/>
+                union all
+                <include refid="settlement_entry_apply_sql"/>
+                union all
+                <include refid="settlement_outbound_apply_sql"/>
+                union all
+                <include refid="sale_apply_sql"/>
+                union all
+                <include refid="expense_apply_sql"/>
+                union all
+            </if>
+            <if test="condition.expenseOrderTypeList.size() == 0 || condition.expenseOrderTypeList.contains(44)">
+                <include refid="settlement_expense_sql"/>
+                union all
+                <include refid="settlement_entry_expense_sql"/>
+                union all
+                <include refid="after_sales_entry_expense_sql"/>
+                union all
+                <include refid="settlement_outbound_expense_sql"/>
+                union all
+            </if>
+            <if test="condition.expenseOrderTypeList.size() == 0 || condition.expenseOrderTypeList.contains(51)">
+                select baso.source_bill_id as order_id,
+                frabb.bill_id AS expense_order_id,
+                frabb.bill_code AS expense_order_code,
+                51 AS expense_order_type,
+                sum(frabb.base_currency_amount) AS expense_order_amount
+                from biz_after_sales_order baso
+                left join fms_refund_apply_bill_base frabb on frabb.source_order_id = baso.id and frabb.org_id = baso.org_id
+                where baso.delete_flag = 0 and frabb.delete_flag = 0 and frabb.bill_status = 3
+                and baso.org_id = #{condition.orgId}
+                group by baso.source_bill_id, frabb.bill_id
+            </if>
+        </trim>
+    </sql>
+
+
+    <!-- 1-付款申请单-销售订单关联的物流结算单生成的付款申请单 -->
+    <sql id="settlement_apply_sql">
+        SELECT wsro.order_id,
+               fpaba.bill_id           AS expense_order_id,
+               fpaba.bill_code         AS expense_order_code,
+               26                      AS expense_order_type,
+               sum(fabro.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_relate_orders wsro
+                 LEFT JOIN wms_settlement_base wsb ON wsb.settlement_id = wsro.settlement_id
+                 LEFT JOIN fms_apply_bill_relation_order fabro ON fabro.relation_id = wsb.settlement_id
+                 left join fms_payment_apply_bill_base fpaba ON fabro.bill_id = fpaba.bill_id and wsb.org_id = fpaba.org_id
+        WHERE wsb.delete_flag = 0
+          and fpaba.bill_status = 3
+          AND wsb.org_id = #{condition.orgId}
+          AND wsro.order_type IN (12, 13)
+        GROUP BY wsro.order_id, fpaba.bill_id
+    </sql>
+
+    <!-- 1-费用报销单-销售订单关联的物流结算单生成的费用报销单-->
+    <sql id="settlement_expense_sql">
+        SELECT wsro.order_id,
+               fea.apply_id          AS expense_order_id,
+               fea.apply_code        AS expense_order_code,
+               44                    AS expense_order_type,
+               sum(feai.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_relate_orders wsro
+                 LEFT JOIN wms_settlement_base wsb ON wsb.settlement_id = wsro.settlement_id
+                 LEFT JOIN fms_expense_apply_item feai ON feai.source_bill_id = wsb.settlement_id
+                 left join fms_expense_apply fea ON feai.apply_id = fea.apply_id and wsb.org_id = fea.org_id
+        WHERE wsb.delete_flag = 0
+          and fea.delete_flag = 0
+          and fea.apply_status = 3
+          AND wsb.org_id = #{condition.orgId}
+          AND wsro.order_type IN (12, 13)
+        GROUP BY wsro.order_id, fea.apply_id
+    </sql>
+
+    <!-- 2-付款申请单- 新增的物流结算单关联了销售订单下游的入库单生成的物流结算单生成的付款申请单 + 售后服务单生成的入库单生成的物流结算单生成的付款申请单-->
+    <sql id="settlement_entry_apply_sql">
+        SELECT web.sale_order_id,
+               fpaba.bill_id           AS expense_order_id,
+               fpaba.bill_code         AS expense_order_code,
+               26                      AS expense_order_type,
+               sum(fabro.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_base wsb
+                 left join wms_entry_base web on web.entry_id = wsb.source_bill_id
+                 LEFT JOIN fms_apply_bill_relation_order fabro ON fabro.relation_id = wsb.settlement_id
+                 left join fms_payment_apply_bill_base fpaba ON fabro.bill_id = fpaba.bill_id and wsb.org_id = fpaba.org_id
+        WHERE wsb.delete_flag = 0
+          and fpaba.bill_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY web.sale_order_id, fpaba.bill_id
+        union all
+        SELECT baso.sale_id            AS order_id,
+               fpaba.bill_id           AS expense_order_id,
+               fpaba.bill_code         AS expense_order_code,
+               26                      AS expense_order_type,
+               sum(fabro.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_base wsb
+                 LEFT JOIN wms_sale_return_entry web ON web.entry_id = wsb.source_bill_id
+                 LEFT JOIN biz_sale_return_order baso ON baso.id = web.source_bill_id
+                 LEFT JOIN fms_apply_bill_relation_order fabro ON fabro.relation_id = wsb.settlement_id
+                 left join fms_payment_apply_bill_base fpaba
+                           ON fabro.bill_id = fpaba.bill_id and wsb.org_id = fpaba.org_id
+                               AND wsb.org_id = fpaba.org_id
+        WHERE wsb.delete_flag = 0
+          AND fpaba.bill_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY baso.sale_id, fpaba.bill_id
+    </sql>
+
+    <!-- 2-费用报销单-新增的物流结算单关联了销售订单下游的入库单生成的物流结算单生成的费用报销单 + 销售退货单关联的入库单生成的物流结算单生成的费用报销单-->
+    <sql id="settlement_entry_expense_sql">
+        SELECT web.sale_order_id,
+               fea.apply_id          AS expense_order_id,
+               fea.apply_code        AS expense_order_code,
+               44                    AS expense_order_type,
+               sum(feai.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_base wsb
+                 LEFT JOIN wms_entry_base web ON web.entry_id = wsb.source_bill_id
+                 LEFT JOIN fms_expense_apply_item feai ON feai.source_bill_id = wsb.settlement_id
+                 LEFT JOIN fms_expense_apply fea ON feai.apply_id = fea.apply_id AND wsb.org_id = fea.org_id
+        WHERE wsb.delete_flag = 0
+          AND fea.delete_flag = 0
+          AND fea.apply_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY web.sale_order_id, fea.apply_id
+        union
+        SELECT baso.sale_id          as order_id,
+               fea.apply_id          AS expense_order_id,
+               fea.apply_code        AS expense_order_code,
+               44                    AS expense_order_type,
+               sum(feai.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_base wsb
+                 left join wms_sale_return_entry web on web.entry_id = wsb.source_bill_id
+                 LEFT JOIN biz_sale_return_order baso on baso.id = web.source_bill_id
+                 LEFT JOIN fms_expense_apply_item feai ON feai.source_bill_id = wsb.settlement_id
+                 LEFT JOIN fms_expense_apply fea ON feai.apply_id = fea.apply_id AND wsb.org_id = fea.org_id
+        WHERE wsb.delete_flag = 0
+          and fea.delete_flag = 0
+          and fea.apply_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY baso.sale_id, fea.apply_id
+    </sql>
+
+
+    <!-- 03-费用报销单-销售退货单关联的入库单生成的物流结算单生成的费用报销单-->
+    <sql id="after_sales_entry_expense_sql">
+        SELECT baso.sale_id          as order_id,
+               fea.apply_id          AS expense_order_id,
+               fea.apply_code        AS expense_order_code,
+               44                    AS expense_order_type,
+               sum(feai.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_relate_orders wsro
+                 LEFT JOIN wms_settlement_base wsb ON wsb.settlement_id = wsro.settlement_id
+                 left join wms_sale_return_entry web on web.entry_id = wsb.source_bill_id
+                 LEFT JOIN biz_sale_return_order baso on baso.id = web.source_bill_id
+                 LEFT JOIN fms_expense_apply_item feai ON feai.source_bill_id = wsb.settlement_id
+                 LEFT JOIN fms_expense_apply fea ON feai.apply_id = fea.apply_id AND wsb.org_id = fea.org_id
+        WHERE wsb.delete_flag = 0
+          and fea.delete_flag = 0
+          and fea.apply_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY wsro.order_id, fea.apply_id
+    </sql>
+
+    <!--3 销售订单关联的出库单生成的物流结算单生成的付款申请单-->
+    <sql id="settlement_outbound_apply_sql">
+        SELECT wodb.order_id,
+               fpaba.bill_id           AS expense_order_id,
+               fpaba.bill_code         AS expense_order_code,
+               26                      AS expense_order_type,
+               sum(fabro.base_currency_amount) AS expense_order_amount
+        FROM wms_settlement_relate_orders wsro
+                 LEFT JOIN wms_settlement_base wsb ON wsb.settlement_id = wsro.settlement_id
+                 LEFT JOIN wms_outbound_delivery_base wodb ON wodb.bill_id = wsb.source_bill_id
+                 LEFT JOIN fms_apply_bill_relation_order fabro ON fabro.relation_id = wsb.settlement_id
+                 left join fms_payment_apply_bill_base fpaba ON fabro.bill_id = fpaba.bill_id and wsb.org_id = fpaba.org_id
+        WHERE wsb.delete_flag = 0
+          and fpaba.bill_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY wsro.order_id, fpaba.bill_id
+        union
+        select baso.source_bill_id     AS order_id,
+               fpaba.bill_id           AS expense_order_id,
+               fpaba.bill_code         AS expense_order_code,
+               26                      AS expense_order_type,
+               sum(fabro.base_currency_amount) AS expense_order_amount
+        from fms_payment_apply_bill_base fpaba
+                 left join fms_apply_bill_relation_order fabro on fabro.bill_id = fpaba.bill_id
+                 left join wms_settlement_base wsb on wsb.settlement_id = fabro.relation_id and wsb.org_id = fpaba.org_id
+                 left join wms_outbound_delivery_base wodb on wodb.bill_id = wsb.source_bill_id
+                 left join biz_after_sales_order baso on baso.id = wodb.order_id and wsb.org_id = baso.org_id
+        WHERE fpaba.delete_flag = 0
+          and wsb.delete_flag = 0
+          and fpaba.bill_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY baso.source_bill_id, fpaba.bill_id
+    </sql>
+
+    <!-- 4 销售订单关联的付款申请单-->
+    <sql id="sale_apply_sql">
+        SELECT fabro.relation_id       as order_id,
+               fpaba.bill_id           AS expense_order_id,
+               fpaba.bill_code         AS expense_order_code,
+               26                      AS expense_order_type,
+               sum(fabro.base_currency_amount) AS expense_order_amount
+        FROM fms_apply_bill_relation_order fabro
+                 left join fms_payment_apply_bill_base fpaba ON fabro.bill_id = fpaba.bill_id
+        WHERE fpaba.delete_flag = 0
+          and fpaba.bill_status = 3
+          AND fabro.relation_bill_type IN (12, 13)
+        GROUP BY fabro.relation_id, fpaba.bill_id
+    </sql>
+
+    <!-- 5 销售订单关联的费用报销单-->
+    <sql id="expense_apply_sql">
+        SELECT feai.source_bill_id            as order_id,
+               fea.apply_id                   AS expense_order_id,
+               fea.apply_code                 AS expense_order_code,
+               44                             AS expense_order_type,
+               sum(feai.base_currency_amount) AS expense_order_amount
+        FROM fms_expense_apply_item feai
+                 left join fms_expense_apply fea ON feai.apply_id = fea.apply_id
+        WHERE fea.delete_flag = 0
+          and fea.apply_status = 3
+          and fea.bill_type = 44
+          AND feai.source_bill_type IN (12, 13)
+        GROUP BY feai.source_bill_id, fea.apply_id
+    </sql>
+
+    <!--销售订单关联的出库单生成的物流结算单生成的费用报销单 + 新增的出运计划单选择出库单生成的费用报销单-->
+    <sql id="settlement_outbound_expense_sql">
+        SELECT wodb.order_id         AS order_id,
+               fea.apply_id          AS expense_order_id,
+               fea.apply_code        AS expense_order_code,
+               44                    AS expense_order_type,
+               sum(feai.base_currency_amount) AS expense_order_amount
+        FROM fms_expense_apply fea
+                 LEFT JOIN fms_expense_apply_item feai ON feai.apply_id = fea.apply_id
+                 LEFT JOIN wms_settlement_base wsb ON wsb.settlement_id = feai.source_bill_id AND wsb.org_id = fea.org_id
+                 LEFT JOIN wms_outbound_delivery_base wodb ON wodb.bill_id = wsb.source_bill_id
+        WHERE fea.delete_flag = 0
+          AND wsb.delete_flag = 0
+          AND fea.apply_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY wodb.order_id, fea.apply_id
+        union
+        select baso.source_bill_id   AS order_id,
+               fea.apply_id          AS expense_order_id,
+               fea.apply_code        AS expense_order_code,
+               44                    AS expense_order_type,
+               sum(feai.base_currency_amount) AS expense_order_amount
+        from fms_expense_apply fea
+                 LEFT JOIN fms_expense_apply_item feai ON feai.apply_id = fea.apply_id
+                 left join wms_settlement_base wsb on wsb.settlement_id = feai.source_bill_id and wsb.org_id = fea.org_id
+                 left join wms_outbound_delivery_base wodb on wodb.bill_id = wsb.source_bill_id
+                 left join biz_after_sales_order baso on baso.id = wodb.order_id and wsb.org_id = baso.org_id
+        WHERE fea.delete_flag = 0
+          and wsb.delete_flag = 0
+          and fea.apply_status = 3
+          AND wsb.org_id = #{condition.orgId}
+        GROUP BY baso.source_bill_id, fea.apply_id
+    </sql>
+
+    <insert id="saveData">
+        INSERT INTO biz_sale_reconciliation (
+        id, sale_order_id, sale_order_code, sale_order_date, sale_order_status,
+        order_type, sale_type, currency_id, currency_name, total_order_amount, base_currency_total_amount,
+        create_by, create_name, dept_id, dept_name, declare_customs, tax,
+        order_id, receive_date, order_code, is_full_receipt, receipt_account_id, receipt_account_name,
+        exchange_settlement_amount, total_exchange_settlement_amount, claimant_id, claimant_name,
+        supply_order_id, supply_order_code, supply_order_type, supply_order_amount, total_supply_order_amount,
+        expense_order_id, expense_order_code, expense_order_type, expense_order_amount, total_expense_order_amount,
+        gross_profit, gross_profit_rate, create_time, update_time, org_id, tenant_id
+        ) VALUES
+        <foreach collection="records" item="record" separator=",">
+            (
+            #{record.id}, #{record.saleOrderId}, #{record.saleOrderCode}, #{record.saleOrderDate}, #{record.saleOrderStatus},
+            #{record.orderType}, #{record.saleType}, #{record.currencyId}, #{record.currencyName}, #{record.totalOrderAmount}, #{record.baseCurrencyTotalAmount},
+            #{record.createBy}, #{record.createName}, #{record.deptId}, #{record.deptName}, #{record.declareCustoms}, #{record.tax},
+            #{record.orderId}, #{record.receiveDate}, #{record.orderCode}, #{record.isFullReceipt}, #{record.receiptAccountId}, #{record.receiptAccountName},
+            #{record.exchangeSettlementAmount}, #{record.totalExchangeSettlementAmount}, #{record.claimantId}, #{record.claimantName},
+            #{record.supplyOrderId}, #{record.supplyOrderCode}, #{record.supplyOrderType}, #{record.supplyOrderAmount}, #{record.totalSupplyOrderAmount},
+            #{record.expenseOrderId}, #{record.expenseOrderCode}, #{record.expenseOrderType}, #{record.expenseOrderAmount}, #{record.totalExpenseOrderAmount},
+            #{record.grossProfit}, #{record.grossProfitRate}, #{record.createTime}, #{record.updateTime}, #{record.orgId}, #{record.tenantId}
+            )
+        </foreach>
+    </insert>
+    <delete id="deleteData">
+        DELETE
+        FROM biz_sale_reconciliation
+        WHERE org_id = #{orgId}
+    </delete>
+
+    <!--清空业务对账数据-->
+    <delete id="emptyData">
+        truncate table biz_sale_reconciliation
+    </delete>
+
+    <!-- 金额快照优先，历史回退按原币兑本位币提交率或同日交叉牌价计算，缺牌价沿用旧金额。 -->
+    <sql id="legacy_order_rate">
+        CASE WHEN ${currency} = #{baseCurrency} THEN 1
+             WHEN ${fixedRate} &gt; 0 THEN ${fixedRate}
+             ELSE COALESCE(
+                 (CASE WHEN ${currency} = 'CNY' THEN 1 WHEN dr.close_rate &gt; 0 THEN dr.close_rate END)
+                 / NULLIF(CASE WHEN #{baseCurrency} = 'CNY' THEN 1 WHEN br.close_rate &gt; 0 THEN br.close_rate END, 0),
+                 1)
+        END
+    </sql>
+
+    <!--业务对账sql -->
+    <select id="queryOrgAllSales" resultMap="SaleReconciliationMap">
+        <!-- 公共汇率临时表沿用租户拦截器已识别的名称，避免关联时追加不存在的租户列。 -->
+        WITH region_temp AS (
+            SELECT currency_name_en, DATE(update_time) AS rate_date, close_rate
+            FROM (
+                SELECT currency_name_en, update_time, close_rate,
+                       ROW_NUMBER() OVER(PARTITION BY currency_name_en, DATE(update_time)
+                           ORDER BY update_time DESC) AS rn
+                FROM sys_exchange_rate
+            ) latest_rates
+            WHERE rn = 1
+        ), base_orders AS (
+        <include refid="order_sql"/>
+        )
+        SELECT o.*,
+        ccr.claim_order_id,
+        ccr.claim_order_code,
+        ccr.receive_date,
+        ccr.receipt_account_id,
+        ccr.receipt_account_name,
+        ccr.is_full_receipt,
+        ccr.exchange_settlement_amount,
+        ccr.claimant_id,
+        ccr.claimant_name,
+
+        supply.supply_order_id,
+        supply.supply_order_code,
+        supply.supply_order_type,
+        supply.total_order_amount as supply_order_amount,
+
+        sett.expense_order_id,
+        sett.expense_order_code,
+        sett.expense_order_type,
+        sett.expense_order_amount
+
+        FROM base_orders o
+        left join (<include refid="claim_sql"/>) ccr on ccr.related_order_id = o.sale_order_id
+        left join (<include refid="supply_sql"/>) supply on supply.sale_order_id = o.sale_order_id
+        LEFT JOIN (<include refid="expense_sql"/>) sett on sett.order_id = o.sale_order_id
+    </select>
+
+
+    <sql id="where_sql">
+        <if test="condition.isFullReceipt != null">
+            and ccr.is_full_receipt = #{condition.isFullReceipt}
+        </if>
+        <if test="condition.keyword != null and condition.keyword != ''">
+            AND (
+            o.sale_order_code = #{condition.keyword} or
+            supply.supply_order_code = #{condition.keyword} or
+            ccr.claim_order_code = #{condition.keyword} or
+            sett.expense_order_code = #{condition.keyword}
+            )
+        </if>
+        <if test="condition.timeType == 2">
+            <if test="condition.startTime != null">
+                AND ccr.receive_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND ccr.receive_date &lt;= #{condition.endTime}
+            </if>
+        </if>
+        <if test="condition.receiptAccountIdList != null and condition.receiptAccountIdList.size()>0">
+            and ccr.receipt_account_id in
+            <foreach collection="condition.receiptAccountIdList" item="receiptAccountId" open="(" close=")" separator=",">
+                #{receiptAccountId}
+            </foreach>
+        </if>
+        <if test="condition.claimantIds != null and condition.claimantIds.size() > 0 ">
+            and (
+            <foreach collection="condition.claimantIds" item="claimantId" separator=" or ">
+                <if test="claimantId == -1">
+                    ccr.claimant_id is null
+                </if>
+                <if test="claimantId != -1">
+                    ccr.claimant_id = #{claimantId}
+                </if>
+            </foreach>
+            )
+        </if>
+        <if test="condition.supplyOrderTypeList != null and condition.supplyOrderTypeList.size() > 0">
+            and supply.supply_order_type in
+            <foreach collection="condition.supplyOrderTypeList" item="supplyOrderType" open="(" close=")" separator=",">
+                #{supplyOrderType}
+            </foreach>
+        </if>
+        <if test="condition.expenseOrderTypeList != null and condition.expenseOrderTypeList.size() > 0">
+            and sett.expense_order_type in
+            <foreach collection="condition.expenseOrderTypeList" item="expenseOrderType" open="(" close=")" separator=",">
+                #{expenseOrderType}
+            </foreach>
+        </if>
+    </sql>
+
+
+    <sql id="order_creator_sql">
+        <trim suffixOverrides="union all">
+            <if test="condition.orderTypeList.size() == 0 || condition.orderTypeList.contains(12)">
+                SELECT
+                bdob.order_id as sale_order_id
+                FROM biz_domestic_order_base bdob
+                <where>
+                    bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3, 4, 8) AND bdob.org_id = #{condition.orgId}
+                    <if test="condition.startTime != null">
+                        AND bdob.order_date &gt;= #{condition.startTime}
+                    </if>
+                    <if test="condition.endTime != null">
+                        AND bdob.order_date &lt;= #{condition.endTime}
+                    </if>
+                    <if test="condition.deptIds !=null and condition.deptIds.size()>0">
+                        and bdob.sale_department_id in
+                        <foreach collection="condition.deptIds" item="deptId" open="(" close=")" separator=",">
+                            #{deptId}
+                        </foreach>
+                    </if>
+                    <if test="condition.creators != null and condition.creators.size()>0">
+                        and bdob.prepared_by in
+                        <foreach collection="condition.creators" item="creater" open="(" close=")" separator=",">
+                            #{creater}
+                        </foreach>
+                    </if>
+                </where>
+                UNION ALL
+            </if>
+            <if test="condition.orderTypeList.size() == 0 || condition.orderTypeList.contains(13)">
+                SELECT
+                beob.id as sale_order_id
+                FROM biz_export_order_base beob
+                <where>
+                    beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3, 4, 8) AND beob.org_id = #{condition.orgId}
+                    <if test="condition.startTime != null">
+                        AND beob.document_date &gt;= #{condition.startTime}
+                    </if>
+                    <if test="condition.endTime != null">
+                        AND beob.document_date &lt;= #{condition.endTime}
+                    </if>
+                    <if test="condition.deptIds !=null and condition.deptIds.size()>0">
+                        and beob.dept_id in
+                        <foreach collection="condition.deptIds" item="deptId" open="(" close=")" separator=",">
+                            #{deptId}
+                        </foreach>
+                    </if>
+                    <if test="condition.creators !=null and condition.creators.size()>0">
+                        and beob.create_by in
+                        <foreach collection="condition.creators" item="creater" open="(" close=")" separator=",">
+                            #{creater}
+                        </foreach>
+                    </if>
+                </where>
+            </if>
+        </trim>
+    </sql>
+
+
+    <!--收款认领人列表-->
+    <select id="getClaimantUsers" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT distinct ccr.claimant_id as id, ccr.claimant_name as `value`
+        FROM (<include refid="order_creator_sql"/>) o
+        left join (
+        select
+        fccr.related_order_id,
+        fccr.claimant_id,
+        fccr.claimant_name
+        from fms_collection_claim fcc
+        inner join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+        where fcc.delete_flag = 0 and fcc.org_id = #{condition.orgId} and fcc.order_type = 34
+        ) ccr on ccr.related_order_id = o.sale_order_id
+        where ccr.claimant_id is not null
+    </select>
+
+    <!--销售制单人列表-->
+    <select id="getSalesCreators" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT id, `value` FROM (
+        SELECT
+        bdob.prepared_by as id,
+        su.real_name as `value`
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN sys_user su on bdob.prepared_by = su.user_id
+        <where>
+            bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="condition.startTime != null">
+                AND bdob.order_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND bdob.order_date &lt;= #{condition.endTime}
+            </if>
+            <if test="condition.orgId != null">
+                AND bdob.org_id = #{condition.orgId}
+            </if>
+        </where>
+        UNION ALL
+        SELECT
+        beob.prepared_by as id,
+        su.real_name as `value`
+        FROM biz_export_order_base beob
+        LEFT JOIN sys_user su on beob.prepared_by = su.user_id
+        <where>
+            beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="condition.startTime != null">
+                AND beob.document_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND beob.document_date &lt;= #{condition.endTime}
+            </if>
+            <if test="condition.orgId != null">
+                AND beob.org_id = #{condition.orgId}
+            </if>
+        </where>
+        ) res
+    </select>
+
+    <!--销售部门列表-->
+    <select id="getSalesDepts" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT id, `value` FROM (
+        SELECT
+        bdob.sale_department_id as id,
+        bdob.sale_department as `value`,
+        bdob.create_by as create_by
+        FROM biz_domestic_order_base bdob
+        <where>
+            bdob.delete_flag = 0 AND bdob.order_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="condition.startTime != null">
+                AND bdob.order_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND bdob.order_date &lt;= #{condition.endTime}
+            </if>
+            <if test="condition.orgId != null">
+                AND bdob.org_id = #{condition.orgId}
+            </if>
+        </where>
+        UNION ALL
+        SELECT
+        beob.dept_id as id,
+        beob.dept_name as `value`,
+        beob.create_by as create_by
+        FROM biz_export_order_base beob
+        <where>
+            beob.delete_flag = 0 AND beob.document_status IN (-2, -1, 2, 3, 4, 8)
+            <if test="condition.startTime != null">
+                AND beob.document_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND beob.document_date &lt;= #{condition.endTime}
+            </if>
+            <if test="condition.orgId != null">
+                AND beob.org_id = #{condition.orgId}
+            </if>
+        </where>
+        ) res
+    </select>
+
+
+    <select id="getCountByOrgId" resultType="java.lang.Long">
+        select count(*)
+        from biz_sale_reconciliation
+        where org_id = #{orgId}
+    </select>
+
+    <!-- 空结果时按全组织源单判断是否需要重建，状态及删除标志沿用 order_sql 统计口径。 -->
+    <select id="hasSourceOrdersByOrgId" resultType="java.lang.Boolean">
+        SELECT EXISTS (SELECT 1
+                       FROM biz_domestic_order_base bdob
+                       WHERE bdob.org_id = #{orgId}
+                         AND bdob.delete_flag = 0
+                         AND bdob.order_status IN (-2, -1, 2, 3, 4, 8)) OR EXISTS (SELECT 1
+                                                                                   FROM biz_export_order_base beob
+                                                                                   WHERE beob.org_id = #{orgId}
+                                                                                     AND beob.delete_flag = 0
+                                                                                     AND beob.document_status IN (-2, -1, 2, 3, 4, 8))
+    </select>
+
+    <sql id="all_column">
+        id
+        ,
+        sale_order_id,
+        sale_order_code,
+        sale_order_date,
+        sale_order_status,
+        order_type,
+        sale_type,
+        currency_id,
+        currency_name,
+        total_order_amount,
+        base_currency_total_amount,
+        create_by,
+        create_name,
+        dept_id,
+        dept_name,
+        declare_customs,
+        tax,
+        order_id as claim_order_id,
+        receive_date,
+        order_code as claim_order_code,
+        is_full_receipt,
+        receipt_account_id,
+        receipt_account_name,
+        exchange_settlement_amount,
+        total_exchange_settlement_amount,
+        claimant_id,
+        claimant_name,
+        supply_order_id,
+        supply_order_code,
+        supply_order_type,
+        supply_order_amount,
+        total_supply_order_amount,
+        expense_order_id,
+        expense_order_code,
+        expense_order_type,
+        expense_order_amount,
+        total_expense_order_amount,
+        gross_profit,
+        gross_profit_rate,
+        create_time,
+        update_time,
+        org_id,
+        tenant_id
+    </sql>
+
+    <!--分页查询-->
+    <select id="getData" resultMap="SaleReconciliationMap">
+        select
+        <include refid="all_column"/>
+        from biz_sale_reconciliation
+        where sale_order_id in (
+        select sale_order_id from biz_sale_reconciliation<include refid="where_page_sql"/>)
+        <choose>
+            <when test="condition.sorts != null and condition.sorts.size > 0">
+                order by
+                <foreach collection="condition.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'saleOrderDate'">
+                        sale_order_date ${sort.sortValue}, create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'receiveDate'">
+                        receive_date ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by sale_order_date desc, create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <!--查询总数-->
+    <select id="getPageCount" resultType="java.lang.Integer">
+        select count(DISTINCT sale_order_id)
+        from biz_sale_reconciliation
+        <include refid="where_page_sql"/>
+    </select>
+
+    <!--带where标签条件sql-->
+    <sql id="where_page_sql">
+        <where>
+            <include refid="page_sql"/>
+        </where>
+    </sql>
+
+    <!--纯条件sql-->
+    <sql id="page_sql">
+        <if test="condition.orgId != null">
+            and org_id = #{condition.orgId}
+        </if>
+        <if test="condition.timeType == 1">
+            <if test="condition.startTime != null">
+                AND sale_order_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND sale_order_date &lt;= #{condition.endTime}
+            </if>
+        </if>
+        <if test="condition.timeType == 2">
+            <if test="condition.startTime != null">
+                AND receive_date &gt;= #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                AND receive_date &lt;= #{condition.endTime}
+            </if>
+        </if>
+        <if test="condition.tax != null">
+            AND ifnull(tax, 0) = #{condition.tax}
+        </if>
+        <if test="condition.declareCustomsList != null and condition.declareCustomsList.size()">
+            and declare_customs in
+            <foreach collection="condition.declareCustomsList" item="declareCustoms" open="(" close=")" separator=",">
+                #{declareCustoms}
+            </foreach>
+        </if>
+        <if test="condition.deptIds !=null and condition.deptIds.size()>0">
+            and dept_id in
+            <foreach collection="condition.deptIds" item="deptId" open="(" close=")" separator=",">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="condition.saleOrderStatusList !=null and condition.saleOrderStatusList.size()>0">
+            and sale_order_status in
+            <foreach collection="condition.saleOrderStatusList" item="saleOrderStatus" open="(" close=")" separator=",">
+                #{saleOrderStatus}
+            </foreach>
+        </if>
+        <if test="condition.saleTypeList !=null and condition.saleTypeList.size()>0">
+            and sale_type in
+            <foreach collection="condition.saleTypeList" item="saleType" open="(" close=")" separator=",">
+                #{saleType}
+            </foreach>
+        </if>
+        <if test="condition.orderTypeList != null and condition.orderTypeList.size()>0">
+            and order_type in
+            <foreach collection="condition.orderTypeList" item="orderType" open="(" close=")" separator=",">
+                #{orderType}
+            </foreach>
+        </if>
+        <if test="condition.currencyIds != null and condition.currencyIds.size()>0">
+            and currency_id in
+            <foreach collection="condition.currencyIds" item="currencyId" open="(" close=")" separator=",">
+                #{currencyId}
+            </foreach>
+        </if>
+        <if test="condition.creators != null and condition.creators.size()>0">
+            and create_by in
+            <foreach collection="condition.creators" item="creater" open="(" close=")" separator=",">
+                #{creater}
+            </foreach>
+        </if>
+        <if test="condition.isFullReceipt != null">
+            and is_full_receipt = #{condition.isFullReceipt}
+        </if>
+        <if test="condition.keyword != null and condition.keyword != ''">
+            AND (
+            sale_order_code = #{condition.keyword} or
+            supply_order_code = #{condition.keyword} or
+            order_code = #{condition.keyword} or
+            expense_order_code = #{condition.keyword}
+            )
+        </if>
+        <if test="condition.receiptAccountIdList != null and condition.receiptAccountIdList.size()>0">
+            and receipt_account_id in
+            <foreach collection="condition.receiptAccountIdList" item="receiptAccountId" open="(" close=")" separator=",">
+                #{receiptAccountId}
+            </foreach>
+        </if>
+        <if test="condition.claimantIds != null and condition.claimantIds.size() > 0 ">
+            and (
+            <foreach collection="condition.claimantIds" item="claimantId" separator=" or ">
+                <if test="claimantId == -1">
+                    claimant_id is null
+                </if>
+                <if test="claimantId != -1">
+                    claimant_id = #{claimantId}
+                </if>
+            </foreach>
+            )
+        </if>
+        <if test="condition.supplyOrderTypeList != null and condition.supplyOrderTypeList.size() > 0">
+            and supply_order_type in
+            <foreach collection="condition.supplyOrderTypeList" item="supplyOrderType" open="(" close=")" separator=",">
+                #{supplyOrderType}
+            </foreach>
+        </if>
+        <if test="condition.expenseOrderTypeList != null and condition.expenseOrderTypeList.size() > 0">
+            and expense_order_type in
+            <foreach collection="condition.expenseOrderTypeList" item="expenseOrderType" open="(" close=")" separator=",">
+                #{expenseOrderType}
+            </foreach>
+        </if>
+    </sql>
+
+
+</mapper>
+

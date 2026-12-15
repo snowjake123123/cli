@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.report.dao.BizPdPurchaseStatisticMapper">
+
+
+    <sql id="selectRoot">
+        SELECT pc.category_id, pc.parent_id
+        FROM pd_category pc
+        <if test="reqVo.isOrgGeneralManager == false">
+            LEFT JOIN doc_category_authorize dca ON pc.category_id = dca.obj_id AND dca.obj_type=4
+        </if>
+        where pc.org_id =#{reqVo.orgId}
+        <if test="reqVo.isOrgGeneralManager == false">
+            AND (dca.id IS NULL OR (
+            ( dca.dept_or_user = 0 AND dca.dept_or_user_id = #{reqVo.userId} )
+            OR (
+            dca.dept_or_user = 1
+            AND dca.dept_or_user_id IN ( SELECT dept_id FROM sys_user_dept WHERE user_id = #{reqVo.userId} ))) )
+        </if>
+    </sql>
+
+    <sql id="auth_category_id">
+        WITH recursive region_temp AS (
+        SELECT
+        t1.category_id,
+        t1.parent_id
+        FROM (<include refid="selectRoot"/>)
+        t1
+        WHERE
+        t1.parent_id = 0
+        UNION ALL
+        SELECT
+        t2.category_id,
+        t2.parent_id
+        FROM (<include refid="selectRoot"/>) t2
+        INNER JOIN region_temp vc ON t2.parent_id = vc.category_id
+        )
+    </sql>
+
+    <!-- 查询权限产品ID集 -->
+    <select id="queryPermissionPdIdList" resultType="java.lang.Long">
+        <include refid="auth_category_id"/>
+        SELECT
+        DISTINCT pis.`pd_id`
+        FROM
+        `pd_info_spu` pis
+        left join pd_base_category pbc on pbc.`pd_id` = pis.`pd_id`
+        left join region_temp r on r.category_id = pbc.category_id
+        <where>
+            pis.`org_id` = #{orgId} AND pis.`delete_flag` = 0
+            AND pis.`pd_type` = 0
+        </where>
+    </select>
+
+    <sql id="queryPermissionPdIdList">
+        INNER JOIN pd_info_spu pis on pis.pd_id = bpss.pd_id
+        AND pis.`org_id` = #{reqVo.orgId} AND pis.`delete_flag` = 0 AND pis.`pd_type` = 0
+        LEFT JOIN (
+        SELECT
+        pd_id,
+        category_id
+        FROM (
+        -- 按产品分组，取每个产品的最新一条分类记录（按创建时间）
+        SELECT
+        pd_id,
+        category_id,
+        ROW_NUMBER() OVER (PARTITION BY pd_id ORDER BY create_time DESC) AS rn
+        FROM pd_base_category
+        ) t
+        WHERE rn = 1  -- 只保留每个产品的第一条记录（最新分类）
+        ) pbc ON pbc.pd_id = pis.pd_id
+        INNER JOIN (SELECT DISTINCT category_id FROM region_temp) r on r.category_id = pbc.category_id
+    </sql>
+
+    <sql id="common_where">
+        bpob.order_status in (2, 3, 4, -1, -2, 8)
+        and bpob.delete_flag = 0
+        and bpob.is_sub_bill = false
+        <if test="reqVo.orgId != null">
+            AND bpob.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.startDate != null">
+            AND bpob.order_date &gt;= #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            AND bpob.order_date &lt;= #{reqVo.endDate}
+        </if>
+        <include refid="advanced_where"/>
+    </sql>
+    <sql id="advanced_where">
+        <if test="reqVo.pdCnName != null and reqVo.pdCnName != ''">
+            AND bpss.pd_cn_name like concat('%', #{reqVo.pdCnName}, '%')
+        </if>
+        <if test="reqVo.specsCnName != null and reqVo.specsCnName != ''">
+            AND bpss.specs_cn_name like concat('%', #{reqVo.specsCnName}, '%')
+        </if>
+        <if test="reqVo.pdCnModel != null and reqVo.pdCnModel != ''">
+            AND bpss.pd_cn_model like concat('%', #{reqVo.pdCnModel}, '%')
+        </if>
+        <if test="reqVo.supplierName != null and reqVo.supplierName != ''">
+            AND bsab.supplier_name like concat('%', #{reqVo.supplierName}, '%')
+        </if>
+    </sql>
+
+    <sql id="funnel_query_where">
+        <choose>
+            <when test="reqVo.brandContainNull == true">
+                AND (bpss.brand_id is null
+                <if test="reqVo.brandIds != null and reqVo.brandIds.size > 0">
+                    OR bpss.brand_id IN
+                    <foreach collection="reqVo.brandIds" item="brandId" open="(" separator="," close=")">
+                        #{brandId}
+                    </foreach>
+                </if>)
+            </when>
+            <otherwise>
+                <if test="reqVo.brandIds != null and reqVo.brandIds.size > 0">
+                    AND bpss.brand_id IN
+                    <foreach collection="reqVo.brandIds" item="brandId" open="(" separator="," close=")">
+                        #{brandId}
+                    </foreach>
+                </if>
+            </otherwise>
+        </choose>
+        <choose>
+            <when test="reqVo.supplierContainNull == true">
+                AND (bpob.supplier_id is null
+                <if test="reqVo.supplierIds != null and reqVo.supplierIds.size > 0">
+                    OR bpob.supplier_id IN
+                    <foreach collection="reqVo.supplierIds" item="supplierId" open="(" separator="," close=")">
+                        #{supplierId}
+                    </foreach>
+                </if>)
+            </when>
+            <otherwise>
+                <if test="reqVo.supplierIds != null and reqVo.supplierIds.size > 0">
+                    AND bpob.supplier_id IN
+                    <foreach collection="reqVo.supplierIds" item="supplierId" open="(" separator="," close=")">
+                        #{supplierId}
+                    </foreach>
+                </if>
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="keyword_sql">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+                bpss.pd_code like concat('%', #{reqVo.keyword}, '%')
+                or bpss.pd_cn_name like concat('%', #{reqVo.keyword}, '%')
+                or bpss.specs_cn_name like concat('%', #{reqVo.keyword}, '%')
+                or bpss.pd_cn_model like concat('%', #{reqVo.keyword}, '%')
+                or bsab.supplier_name like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <sql id="sort_sql">
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                order by
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'purchaseNum'">
+                        purchaseNum ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'purchaseAmount'">
+                        purchaseAmount ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'purchaseCount'">
+                        purchaseCount ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'avgPrice'">
+                        avgPrice ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'avgPurchaseNum'">
+                        avgPurchaseNum ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'returnNum'">
+                        returnNum ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'returnRate'">
+                        returnRate ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by purchaseAmount desc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="sumStatistic" resultType="com.huake.erp.business.vo.resp.BizPurchaseReportSumResp">
+        <include refid="auth_category_id"/>
+        select
+        SUM(bpop.base_currency_product_amount) AS purchaseAmount,
+        SUM(bpop.purchase_num) AS purchaseNum,
+        SUM(retrun.returnsCount) as returnNum,
+        NULLIF(count(distinct bpob.order_id),0) AS purchaseCount
+        FROM biz_purchase_order_product bpop
+        INNER JOIN biz_purchase_order_base bpob ON bpop.purchase_id = bpob.order_id
+        INNER JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = bpob.supplier_id
+        LEFT JOIN (
+            SELECT
+        batch.sku_snapshot_id,
+        SUM(batch.return_qty) returnsCount,
+                bro.source_bill_id
+        FROM biz_supply_return_batch batch
+        INNER JOIN biz_supply_return bro ON batch.bill_id = bro.id
+            where
+        batch.bill_type = 42
+                AND bro.delete_flag = 0
+                AND bro.bill_status IN (2, 3)
+                AND bro.source_bill_type = 3
+                and bro.org_id = #{reqVo.orgId}
+        GROUP BY bro.source_bill_id, batch.sku_snapshot_id
+        ) retrun ON retrun.source_bill_id = bpop.purchase_id
+        and bpop.sku_snapshot_id = retrun.sku_snapshot_id
+        <include refid="queryPermissionPdIdList"/>
+        <where>
+            <include refid="common_where"/>
+            <include refid="funnel_query_where"/>
+            <include refid="keyword_sql"/>
+        </where>
+    </select>
+    <select id="pagePurchasePdSpuStatistic" resultType="com.huake.erp.business.vo.resp.BizPurchaseReportSpuResp">
+        <include refid="auth_category_id"/>
+        select
+        bpss.pd_id AS pdId,
+        bpss.pd_code AS pdCode,
+        bpss.pd_cn_name AS pdCnName,
+        bpss.brand_id AS brandId,
+        sb.brand_name_cn AS brandNameCn,
+        bpss.pd_cn_model AS pdCnModel,
+        bpss.specs_cn_name AS specsCnName,
+        MAX(bpop.base_currency_unit_price) maxPrice,
+        MIN(bpop.base_currency_unit_price) minPrice,
+        SUM(bpop.purchase_num) AS purchaseNum,
+        SUM(bpop.base_currency_product_amount) AS purchaseAmount,
+        count(distinct bpob.order_id) AS purchaseCount,
+        SUM(bpop.base_currency_product_amount)/ NULLIF(SUM(bpop.purchase_num),0) AS avgPrice,
+        SUM(bpop.purchase_num) / NULLIF(count(distinct bpob.order_id),0) AS avgPurchaseNum,
+        SUM(retrun.returnsCount) as returnNum,
+        ROUND(SUM(retrun.returnsCount)/ NULLIF(SUM(bpop.purchase_num),0) * 100, 2 ) AS returnRate
+        FROM biz_purchase_order_product bpop
+        INNER JOIN biz_purchase_order_base bpob ON bpop.purchase_id = bpob.order_id
+        INNER JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = bpob.supplier_id
+        left join sys_brand sb on sb.brand_id = bpss.brand_id
+        LEFT JOIN (
+            SELECT
+        batch.sku_snapshot_id,
+        SUM(batch.return_qty) returnsCount,
+                bro.source_bill_id
+        FROM biz_supply_return_batch batch
+        INNER JOIN biz_supply_return bro ON batch.bill_id = bro.id
+            where
+        batch.bill_type = 42
+                AND bro.delete_flag = 0
+                AND bro.bill_status IN (2, 3)
+                AND bro.source_bill_type = 3
+                and bro.org_id = #{reqVo.orgId}
+        GROUP BY bro.source_bill_id, batch.sku_snapshot_id
+        ) retrun ON retrun.source_bill_id = bpop.purchase_id
+        and bpop.sku_snapshot_id = retrun.sku_snapshot_id
+        <include refid="queryPermissionPdIdList"/>
+        <where>
+            <include refid="common_where"/>
+            <include refid="funnel_query_where"/>
+            <include refid="keyword_sql"/>
+        </where>
+        group by bpss.pd_id
+        <include refid="sort_sql"/>
+    </select>
+
+    <select id="listPurchaseBySupplierStatistic" resultType="com.huake.erp.business.vo.resp.BizPurchaseReportBaseResp">
+        select
+        bpss.pd_id,
+        bpob.supplier_id AS supplierId,
+        bsab.supplier_name AS supplierName,
+        MAX(bpop.base_currency_unit_price) maxPrice,
+        MIN(bpop.base_currency_unit_price) minPrice,
+        SUM(bpop.purchase_num) AS purchaseNum,
+        SUM(bpop.base_currency_product_amount) AS purchaseAmount,
+        count(distinct bpob.order_id) AS purchaseCount,
+        SUM(bpop.base_currency_product_amount)/ NULLIF(SUM(bpop.purchase_num),0) AS avgPrice,
+        SUM(bpop.purchase_num) / NULLIF(count(distinct bpob.order_id),0) AS avgPurchaseNum,
+        SUM(retrun.returnsCount) as returnNum,
+        ROUND(SUM(retrun.returnsCount)/ NULLIF(SUM(bpop.purchase_num),0) * 100, 2 ) AS returnRate
+        FROM biz_purchase_order_product bpop
+        INNER JOIN biz_purchase_order_base bpob ON bpop.purchase_id = bpob.order_id
+        INNER JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = bpob.supplier_id
+        LEFT JOIN (
+            SELECT
+        batch.sku_snapshot_id,
+        SUM(batch.return_qty) returnsCount,
+                bro.source_bill_id
+        FROM biz_supply_return_batch batch
+            INNER JOIN biz_supply_return bro
+        ON batch.bill_id = bro.id
+            where
+        batch.bill_type = 42
+                AND bro.delete_flag = 0
+                AND bro.bill_status IN (2, 3)
+                AND bro.source_bill_type = 3
+                and bro.org_id = #{reqVo.orgId}
+        GROUP BY bro.source_bill_id, batch.sku_snapshot_id
+        ) retrun ON retrun.source_bill_id = bpop.purchase_id
+        and bpop.sku_snapshot_id = retrun.sku_snapshot_id
+        <where>
+            <include refid="common_where"/>
+            <if test="reqVo.pdId != null">
+                AND bpss.pd_id = #{reqVo.pdId}
+            </if>
+            <if test="reqVo.pdIds != null  and reqVo.pdIds.size() > 0">
+                AND bpss.pd_id in
+                <foreach item="item" collection="reqVo.pdIds" separator="," close=")" open="(" index="index">
+                    #{item}
+                </foreach>
+            </if>
+            <include refid="funnel_query_where"/>
+            <include refid="keyword_sql"/>
+        </where>
+        group by bpss.pd_id, bpob.supplier_id
+        <include refid="sort_sql"/>
+    </select>
+    <select id="funnelBrand" resultType="com.huake.erp.model.base.vo.DownListVo">
+        <include refid="auth_category_id"/>
+        select bpss.brand_id AS id, sb.brand_name_cn AS value
+        FROM biz_purchase_order_product bpop
+        INNER JOIN biz_purchase_order_base bpob ON bpop.purchase_id = bpob.order_id
+        INNER JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join sys_brand sb on sb.brand_id = bpss.brand_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = bpob.supplier_id
+        <include refid="queryPermissionPdIdList"/>
+        <where>
+            <include refid="common_where"/>
+            <include refid="keyword_sql"/>
+            and bpss.brand_id is not null
+        </where>
+        group by bpss.brand_id
+    </select>
+
+    <select id="funnelSupplier" resultType="com.huake.erp.model.base.vo.DownListVo">
+        <include refid="auth_category_id"/>
+        select bpob.supplier_id AS id, bsab.supplier_name AS value
+        FROM biz_purchase_order_product bpop
+        INNER JOIN biz_purchase_order_base bpob ON bpop.purchase_id = bpob.order_id
+        INNER JOIN biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = bpob.supplier_id
+        <include refid="queryPermissionPdIdList"/>
+        <where>
+            <include refid="common_where"/>
+            <include refid="keyword_sql"/>
+            and bpob.supplier_id is not null
+        </where>
+        group by bpob.supplier_id
+    </select>
+
+</mapper>
+

@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInQualityInspectionMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsInQualityInspection">
+        <!--@Table wms_in_quality_inspection-->
+        <id property="inspectionId" column="inspection_id" jdbcType="BIGINT"/>
+        <result property="inspectionCode" column="inspection_code" jdbcType="VARCHAR"/>
+        <result property="inspectionStatus" column="inspection_status" jdbcType="INTEGER"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="INTEGER"/>
+        <result property="inspectionType" column="inspection_type" jdbcType="INTEGER"/>
+        <result property="inspectionResult" column="inspection_result" jdbcType="INTEGER"/>
+        <result property="inspectorId" column="inspector_id" jdbcType="BIGINT"/>
+        <result property="inspectorName" column="inspector_name" jdbcType="VARCHAR"/>
+        <result property="approvalStatus" column="approval_status" jdbcType="INTEGER"/>
+        <result property="orderRemarks" column="order_remarks" jdbcType="VARCHAR"/>
+        <result property="sourceBillId" column="source_bill_id" jdbcType="BIGINT"/>
+        <result property="sourceBillCode" column="source_bill_code" jdbcType="VARCHAR"/>
+        <result property="sourceBillType" column="source_bill_type" jdbcType="INTEGER"/>
+        <result property="sourceBillUserName" column="source_bill_user_name" jdbcType="VARCHAR"/>
+        <result property="instanceId" column="instance_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="INTEGER"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        select wiqi.inspection_id,
+               wiqi.inspection_code,
+               wiqi.inspection_status,
+               wiqi.order_freeze_status,
+               wiqi.inspection_type,
+               wiqi.inspection_result,
+               wiqi.inspector_id,
+               wiqi.inspector_name,
+               wiqi.order_remarks,
+               wiqi.source_bill_id,
+               wiqi.source_bill_code,
+               wiqi.source_bill_type,
+               wiqi.source_bill_user_name,
+               wiqi.instance_id,
+               wiqi.approval_status,
+               wiqi.delete_flag,
+               wiqi.create_by,
+               wiqi.create_time,
+               wiqi.update_by,
+               wiqi.update_time,
+               wiqi.org_id,
+               wiqi.tenant_id
+        from wms_in_quality_inspection wiqi
+        where wiqi.inspection_id = #{inspectionId}
+          and wiqi.delete_flag = 0
+    </select>
+
+    <!--查询入库检验单-->
+    <select id="getInspectionList" resultMap="BaseResultMap">
+        select
+        wiqi.inspection_id,
+        wiqi.inspection_code,
+        wiqi.inspection_status,
+        wiqi.order_freeze_status,
+        wiqi.inspection_type,
+        wiqi.inspection_result,
+        wiqi.inspector_id,
+        wiqi.inspector_name,
+        wiqi.order_remarks,
+        wiqi.source_bill_id,
+        wiqi.source_bill_code,
+        wiqi.source_bill_type,
+        wiqi.source_bill_user_name,
+        wiqi.instance_id,
+        wiqi.approval_status,
+        wiqi.delete_flag,
+        wiqi.create_by,
+        wiqi.create_time,
+        wiqi.update_by,
+        wiqi.update_time,
+        wiqi.org_id,
+        wiqi.tenant_id
+        from wms_in_quality_inspection wiqi
+        <where>
+            wiqi.org_id = #{condition.orgId}
+            and wiqi.delete_flag = 0
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (wiqi.source_bill_user_name like concat('%',#{condition.keyword},'%') or
+                wiqi.inspection_code like concat('%',#{condition.keyword},'%') or
+                wiqi.source_bill_code like concat('%',#{condition.keyword},'%') or
+                wiqi.inspector_name like concat('%', #{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.inspectionResult != null and condition.inspectionResult.size() > 0">
+                and wiqi.inspection_result in
+                <foreach collection="condition.inspectionResult" item="inspectionResult" open="(" separator=","
+                         close=")">
+                    #{inspectionResult}
+                </foreach>
+            </if>
+            <if test="condition.approvalStatus != null and condition.approvalStatus.size() > 0">
+                and (
+                    <foreach collection="condition.approvalStatus" item="approvalStatus" separator=" OR ">
+                        <if test="approvalStatus == -1">
+                            wiqi.approval_status IS NULL
+                        </if>
+                        <if test="approvalStatus != -1">
+                            wiqi.approval_status = #{approvalStatus}
+                        </if>
+                    </foreach>
+                )
+            </if>
+            <if test="condition.inspectionType != null and condition.inspectionType.size() > 0">
+                and wiqi.inspection_type in
+                <foreach collection="condition.inspectionType" item="inspectionType" open="(" separator="," close=")">
+                    #{inspectionType}
+                </foreach>
+            </if>
+            <if test="condition.sourceBillType != null and condition.sourceBillType.size() > 0">
+                and wiqi.source_bill_type in
+                <foreach collection="condition.sourceBillType" item="sourceBillType" open="(" separator="," close=")">
+                    #{sourceBillType}
+                </foreach>
+            </if>
+            <if test="condition.inspectorId != null and condition.inspectorId.size() > 0">
+                and wiqi.inspector_id in
+                <foreach collection="condition.inspectorId" item="inspectorId" open="(" separator="," close=")">
+                    #{inspectorId}
+                </foreach>
+            </if>
+            <!-- 数据范围过滤 -->
+            ${condition.params.dataScope}
+            <if test="condition.sourceBillUserIds != null and condition.sourceBillUserIds.size() > 0 ">
+                and wiqi.source_bill_user_id in
+                <foreach collection="condition.sourceBillUserIds" item="sourceBillUserId" open="(" separator=","
+                         close=")">
+                    #{sourceBillUserId}
+                </foreach>
+            </if>
+            <if test="condition.inspectionStatus != null and condition.inspectionStatus.size() > 0 ">
+                and wiqi.inspection_status in
+                <foreach collection="condition.inspectionStatus" item="inspectionStatus" open="(" separator=","
+                         close=")">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            <if test="condition.startTime != null">
+                and wiqi.create_time <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wiqi.create_time <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+        </where>
+        order by
+        <choose>
+            <when test="condition.createDateSort != null and condition.createDateSort != '' and condition.createDateSort == 'desc' ">
+                wiqi.create_time desc
+            </when>
+            <when test="condition.createDateSort != null and condition.createDateSort != '' and condition.createDateSort == 'asc' ">
+                wiqi.create_time asc
+            </when>
+            <otherwise>
+                wiqi.inspection_status asc, wiqi.update_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <!--查询当前组织所有的入库检验单制单人-->
+    <select id="getInspectorList" resultMap="BaseResultMap">
+        select distinct wiqi.inspector_id,
+        su.real_name as inspector_name
+        from wms_in_quality_inspection wiqi
+        left join sys_user su on su.user_id = wiqi.inspector_id
+        <where>
+            wiqi.org_id = #{orgId}
+            <if test="condition.inspectionStatus != null and condition.inspectionStatus.size() > 0 ">
+                and wiqi.inspection_status in
+                <foreach collection="condition.inspectionStatus" item="inspectionStatus" open="(" separator=","
+                         close=")">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            ${condition.params.dataScope}
+        </where>
+        group by wiqi.inspector_id
+        order by wiqi.inspector_id
+    </select>
+
+
+    <!--查询当前组织所有的入库检验单源制单人-->
+    <select id="getSourceInspectorList" resultMap="BaseResultMap">
+        select distinct wiqi.source_bill_user_id, su.real_name as source_bill_user_name
+        from wms_in_quality_inspection wiqi
+        left join sys_user su on wiqi.source_bill_user_id = su.user_id
+        <where>
+            wiqi.org_id = #{orgId}
+            <if test="condition.inspectionStatus != null and condition.inspectionStatus.size() > 0 ">
+                and wiqi.inspection_status in
+                <foreach collection="condition.inspectionStatus" item="inspectionStatus" open="(" separator=","
+                         close=")">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            ${condition.params.dataScope}
+            group by wiqi.source_bill_user_id
+            order by wiqi.source_bill_user_id
+        </where>
+    </select>
+    <select id="getInspectionAppList"
+            resultType="com.huake.erp.wms.vo.resp.quality.WmsAppInQualityInspectionPageRespVo">
+        select
+        wiqi.inspection_id,
+        wiqi.inspection_code,
+        wiqi.inspection_status,
+        wiqi.order_freeze_status,
+        wiqi.inspection_result,
+        wiqi.inspector_name,
+        wiqi.source_bill_code,
+        wiqi.source_bill_user_name,
+        wiqi.approval_status,
+        wiqi.create_time
+        from wms_in_quality_inspection wiqi
+        <where>
+            wiqi.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (wiqi.source_bill_user_name like concat('%',#{condition.keyword},'%') or
+                wiqi.inspection_code like concat('%',#{condition.keyword},'%') or
+                wiqi.source_bill_code like concat('%',#{condition.keyword},'%') or
+                wiqi.inspector_name like concat('%', #{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.inspectionResult != null and condition.inspectionResult.size() > 0">
+                and wiqi.inspection_result in
+                <foreach collection="condition.inspectionResult" item="inspectionResult" open="(" separator=","
+                         close=")">
+                    #{inspectionResult}
+                </foreach>
+            </if>
+            <if test="condition.approvalStatus != null and condition.approvalStatus.size() > 0">
+                and wiqi.approval_status in
+                <foreach collection="condition.approvalStatus" item="approvalStatus" open="(" separator="," close=")">
+                    #{approvalStatus}
+                </foreach>
+            </if>
+            <!-- 数据范围过滤 -->
+            ${condition.params.dataScope}
+            <if test="condition.inspectionStatus != null and condition.inspectionStatus.size() > 0 ">
+                and wiqi.inspection_status in
+                <foreach collection="condition.inspectionStatus" item="inspectionStatus" open="(" separator=","
+                         close=")">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            <if test="condition.startTime != null">
+                and wiqi.create_time <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wiqi.create_time <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+        </where>
+        order by
+        wiqi.inspection_status asc,
+        wiqi.update_time desc,
+        wiqi.`create_time`
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_in_quality_inspection wiqi
+        <where>
+            wiqi.inspection_id = #{condition.orderId}
+            and wiqi.org_id = #{condition.orgId}
+            ${condition.params.dataScope}
+            and wiqi.delete_flag = 0
+        </where>
+    </select>
+
+
+</mapper>

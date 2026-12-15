@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmOutsourcingEntryMapper">
+    <select id="selectPd" resultType="com.huake.erp.pm.entity.PmOutsourcingEntryProduct">
+        SELECT poop.order_id as sourceOrderId,
+        poop.sku_snapshot_id,
+        poop.spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.pd_cn_model,
+        bpss.meter_unit_name,
+        bpsk.sku_pd_id,
+        bpsk.sku_pd_code,
+        bpsk.replenish_specs,
+        'CNY' currency_name,
+        poop.production_num,
+        poop.receipt_quantity entry_in_count,
+        if(poop.production_num - ifnull(poop.receipt_quantity, 0) &lt; 0,
+        0, poop.production_num - ifnull(poop.receipt_quantity, 0)) as un_entry_count,
+        -- 改为入库成本
+        ifnull(poop.warehouse_cost, 0) as production_cost,
+        0 need_freeze_num
+        FROM pm_outsourcing_order_product poop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = poop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = poop.sku_snapshot_id and
+        bpss.spu_snapshot_id = bpsk.spu_snapshot_id
+        where poop.order_id = #{reqVo.sourceOrderId}
+        <if test="reqVo.keyword != null and reqVo.keyword !='' ">
+            and (
+            bpss.pd_code like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.pd_cn_name like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.pd_en_name like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.pd_cn_model like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.specs_cn_name like concat('%', #{reqVo.keyword},'%')
+            or
+            bpsk.sku_pd_code like concat('%', #{reqVo.keyword},'%')
+            )
+        </if>
+    </select>
+    <sql id="selectPageVo">
+        select poe.entry_id,
+               poe.bill_code,
+               poe.bill_date,
+               poe.entry_type,
+               poe.bill_status,
+               poe.entry_date,
+               poe.pro_dept_id,
+               poe.pro_dept_name,
+               poe.estimated_delivery_date,
+               poe.inspection_status,
+               poe.prepared_by,
+               poe.create_by,
+               poe.prepared_name,
+               poe.create_time,
+               u2.real_name AS create_name,
+               poe.source_bill_prepared_name,
+               poe.source_bill_prepared_id,
+               poe.remarks,
+               poe.source_bill_id,
+               poe.source_bill_code,
+               poe.source_bill_type,
+               poe.warehouse_id,
+               poe.warehouse_name,
+               poe.flow_state,
+               poe.source,
+               poe.sale_order_id,
+               poe.sale_order_code,
+               poe.sale_order_create_name,
+               poe.update_time,
+               poe.order_freeze_status,
+               poe.cooperation_by,
+               u3.real_name cooperation_name,
+               poe.supplier_id,
+               poe.supplier_name
+        from pm_outsourcing_entry poe
+                 left join sys_user u1 on poe.prepared_by = u1.user_id
+                 left join sys_user u2 on poe.create_by = u2.user_id
+                 left join sys_user u3 on poe.cooperation_by = u3.user_id
+                 left join sys_user u4 on poe.source_bill_prepared_id = u4.user_id
+    </sql>
+    <sql id="permission_sql">
+        <if test="(req.userIdsPermission != null and req.userIdsPermission.size() > 0)">
+            and (
+                (
+                    poe.create_by in
+                    <foreach collection="req.userIdsPermission" open="(" close=")" separator="," item="userId">
+                        #{userId}
+                    </foreach>
+                    and poe.create_by != -1
+                )
+                or
+                poe.prepared_by in
+                <foreach collection="req.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                <if test="req.userId != null">
+                    or poe.cooperation_by = #{req.userId}
+                </if>
+            )
+        </if>
+    </sql>
+    <sql id="base_sel_sql">
+        <if test="req.orgId != null">
+            and poe.org_id = #{req.orgId}
+        </if>
+        <if test="req.createTimeStart != null">
+            and poe.bill_date <![CDATA[ >= ]]> #{req.createTimeStart}
+        </if>
+        <if test="req.createTimeEnd != null">
+            and poe.bill_date <![CDATA[ <= ]]> #{req.createTimeEnd}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            and (poe.bill_code like concat('%', #{req.keyword}, '%')
+            or poe.source_bill_code like concat('%', #{req.keyword}, '%')
+            or poe.sale_order_code like concat('%', #{req.keyword}, '%')
+            or poe.prepared_name like concat('%', #{req.keyword}, '%')
+            or poe.supplier_name like concat('%', #{req.keyword}, '%')
+            or poe.source_bill_prepared_name like concat('%', #{req.keyword}, '%')
+            )
+        </if>
+        <!-- 数据范围过滤 -->
+        <include refid="permission_sql"/>
+    </sql>
+    <select id="getOutsourcingEntryByList" resultType="com.huake.erp.pm.vo.resp.PmOutsourcingEntryPageRespVo">
+        select * from (
+        <include refid="selectPageVo"/>
+        <where>
+            poe.delete_flag = 0
+            <!-- base查询过滤，包括数据权限 -->
+            <include refid="base_sel_sql"/>
+            <if test="req.preparedList != null and req.preparedList.size() > 0">
+                and poe.prepared_by in
+                <foreach collection="req.preparedList" item="prepared" open="(" separator="," close=")">
+                    #{prepared}
+                </foreach>
+            </if>
+            <if test="req.cooperatorList != null and req.cooperatorList.size() > 0">
+                and poe.cooperation_by in
+                <foreach collection="req.cooperatorList" item="cooperator" open="(" separator="," close=")">
+                    #{cooperator}
+                </foreach>
+            </if>
+            <if test="req.creatorList != null and req.creatorList.size() > 0">
+                and poe.create_by in
+                <foreach collection="req.creatorList" item="creator" open="(" separator="," close=")">
+                    #{creator}
+                </foreach>
+            </if>
+            <if test="req.sourcePrepareList != null and req.sourcePrepareList.size() > 0">
+                and poe.source_bill_prepared_id in
+                <foreach collection="req.sourcePrepareList" item="sourcePrepare" open="(" separator="," close=")">
+                    #{sourcePrepare}
+                </foreach>
+            </if>
+            <if test="req.entryTypes != null and req.entryTypes.size() > 0">
+                and poe.entry_type in
+                <foreach collection="req.entryTypes" item="entryType" open="(" separator="," close=")">
+                    #{entryType}
+                </foreach>
+            </if>
+            <if test="req.inspectionStatusList != null and req.inspectionStatusList.size() > 0">
+                and poe.inspection_status in
+                <foreach collection="req.inspectionStatusList" item="inspectionStatus" open="(" separator="," close=")">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            <if test="req.processStatuses != null and req.processStatuses.size() > 0">
+                and poe.flow_state in
+                <foreach collection="req.processStatuses" item="processStatus" open="(" separator="," close=")">
+                    #{processStatus}
+                </foreach>
+            </if>
+            <if test="req.billStatuses != null and req.billStatuses.size() > 0">
+                and poe.bill_status in
+                <foreach collection="req.billStatuses" item="billStatus" open="(" separator="," close=")">
+                    #{billStatus}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY poe.entry_id
+        ) as result
+        order by
+        <if test="req.billDateSort == 1">
+            result.`bill_date` asc,
+        </if>
+        <if test="req.billDateSort == 0">
+            result.`bill_date` desc,
+        </if>
+        <if test="req.estimatedDeliveryDateSort == 1">
+            result.`estimated_delivery_date` asc,
+        </if>
+        <if test="req.estimatedDeliveryDateSort == 0">
+            result.`estimated_delivery_date` desc,
+        </if>
+        <if test="req.entryDateSort == 1">
+            result.`entry_date` asc,
+        </if>
+        <if test="req.entryDateSort == 0">
+            result.`entry_date` desc,
+        </if>
+        <if test="req.createDateSort == 1">
+            result.`create_time` asc,
+        </if>
+        <if test="req.createDateSort == 0">
+            result.`create_time` desc,
+        </if>
+        result.bill_status asc,
+        result.update_time desc,
+        result.`bill_date`
+    </select>
+    <select id="creator" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT poe.create_by userId, u2.real_name realName
+        from pm_outsourcing_entry poe
+        left join sys_user u1 on poe.prepared_by = u1.user_id
+        left join sys_user u2 on poe.create_by = u2.user_id
+        left join sys_user u3 on poe.cooperation_by = u3.user_id
+        left join sys_user u4 on poe.source_bill_prepared_id = u4.user_id
+        <where>
+            poe.delete_flag = 0
+            <include refid="base_sel_sql"/>
+        </where>
+        GROUP BY poe.create_by
+        ORDER BY poe.create_by
+    </select>
+    <select id="getPrepared" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT poe.prepared_by userId, IF(poe.prepared_by = -1, '空', ifnull(u1.real_name, poe.prepared_name))
+        realName
+        from pm_outsourcing_entry poe
+        left join sys_user u1 on poe.prepared_by = u1.user_id
+        left join sys_user u2 on poe.create_by = u2.user_id
+        left join sys_user u3 on poe.cooperation_by = u3.user_id
+        left join sys_user u4 on poe.source_bill_prepared_id = u4.user_id
+        WHERE poe.delete_flag = 0
+        and poe.org_id = #{req.orgId}
+        <include refid="base_sel_sql"/>
+        GROUP BY poe.prepared_by
+        ORDER BY poe.prepared_by
+    </select>
+    <select id="getSourceCreate" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT poe.source_bill_prepared_id userId, ifnull(ifnull(u4.real_name,
+        poe.source_bill_prepared_name),'空') realName
+        from pm_outsourcing_entry poe
+        left join sys_user u1 on poe.prepared_by = u1.user_id
+        left join sys_user u2 on poe.create_by = u2.user_id
+        left join sys_user u3 on poe.cooperation_by = u3.user_id
+        left join sys_user u4 on poe.source_bill_prepared_id = u4.user_id
+        WHERE poe.delete_flag = 0
+        and poe.org_id = #{req.orgId}
+        <include refid="base_sel_sql"/>
+        GROUP BY poe.source_bill_prepared_id
+        ORDER BY poe.source_bill_prepared_id
+    </select>
+    <select id="cooper" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT poe.cooperation_by userId, ifnull(u3.real_name,'空') realName
+        from pm_outsourcing_entry poe
+        left join sys_user u1 on poe.prepared_by = u1.user_id
+        left join sys_user u2 on poe.create_by = u2.user_id
+        left join sys_user u3 on poe.cooperation_by = u3.user_id
+        left join sys_user u4 on poe.source_bill_prepared_id = u4.user_id
+        WHERE poe.delete_flag = 0
+        and poe.org_id = #{req.orgId}
+        <include refid="base_sel_sql"/>
+        GROUP BY poe.cooperation_by
+        ORDER BY poe.cooperation_by
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        from pm_outsourcing_entry poe
+        <where>
+            <if test="req.orderId != null">
+                AND poe.entry_id = #{req.orderId}
+            </if>
+            <if test="req.orgId != null">
+                AND poe.org_id = #{req.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            and poe.delete_flag = 0
+        </where>
+    </select>
+</mapper>

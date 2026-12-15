@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizOaAnnouncementReadMapper">
+
+    <!-- 批量插入接收人/已读记录 -->
+    <insert id="batchInsert">
+        INSERT INTO biz_oa_announcement_read
+        (id, announcement_id, publish_version, user_id, real_name, read_flag, read_time, first_read_time, source_type, confirm_flag, confirm_by, confirm_time,
+         delete_flag, tenant_id, create_by, create_time, update_by, update_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            ( #{item.id}, #{item.announcementId}, #{item.publishVersion}, #{item.userId}, #{item.realName},
+              #{item.readFlag}, #{item.readTime}, #{item.firstReadTime}, #{item.sourceType}, #{item.confirmFlag}, #{item.confirmBy}, #{item.confirmTime},
+              #{item.deleteFlag}, #{item.tenantId}, #{item.createBy}, #{item.createTime},
+              #{item.updateBy}, #{item.updateTime} )
+        </foreach>
+        ON DUPLICATE KEY UPDATE update_time = NOW()
+    </insert>
+    <delete id="physicalDeleteByAnnouncementIds">
+        delete from biz_oa_announcement_read
+        WHERE announcement_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <!-- 当前发布版本接收人快照的已读、未读人数 -->
+    <select id="readSummary" resultType="com.huake.erp.business.vo.resp.BizOaAnnouncementReadSummaryRespVo">
+        SELECT COUNT(CASE WHEN read_flag = 1 THEN 1 END) AS readCount,
+               COUNT(CASE WHEN read_flag = 0 THEN 1 END) AS unreadCount
+        FROM biz_oa_announcement_read
+        WHERE announcement_id = #{announcementId}
+          AND publish_version = #{publishVersion}
+          AND delete_flag = 0
+    </select>
+</mapper>

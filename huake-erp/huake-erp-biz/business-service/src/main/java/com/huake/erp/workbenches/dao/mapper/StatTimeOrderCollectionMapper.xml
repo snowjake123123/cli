@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workbenches.dao.StatTimeOrderCollectionMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.workbenches.entity.StatTimeOrderCollection">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="user_name" property="userName"/>
+        <result column="sale_order_id" property="saleOrderId"/>
+        <result column="sale_order_type" property="saleOrderType"/>
+        <result column="sale_order_code" property="saleOrderCode"/>
+        <result column="sale_order_create_by" property="saleOrderCreateBy"/>
+        <result column="sale_order_create_name" property="saleOrderCreateName"/>
+        <result column="sale_order_customer_name" property="saleOrderCustomerName"/>
+        <result column="country_name" property="countryName"/>
+        <result column="dept_id" property="deptId"/>
+        <result column="dept_name" property="deptName"/>
+        <result column="remittance_amount" property="remittanceAmount"/>
+        <result column="currency_name" property="currencyName"/>
+        <result column="arrival_amount" property="arrivalAmount"/>
+        <result column="standard_currency_name" property="standardCurrencyName"/>
+        <result column="collection_claim_order_date" property="collectionClaimOrderDate"/>
+        <result column="collection_claim_order_id" property="collectionClaimOrderId"/>
+        <result column="collection_claim_order_code" property="collectionClaimOrderCode"/>
+        <result column="receive_date" property="receiveDate"/>
+        <result column="sale_type" property="saleType"/>
+        <result column="submit_time" property="submitTime"/>
+        <result column="create_time" property="createTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+        <result column="original_customer_id" property="originalCustomerId" />
+    </resultMap>
+
+    <sql id="table_name">`stat_time_order_collection`</sql>
+    <sql id="list_where">
+        and is_cancel = 0
+        <if test="condition.keyword != null and condition.keyword != ''">
+            AND (`sale_order_code` LIKE CONCAT('%', #{condition.keyword}, '%')
+            OR `sale_order_customer_name` LIKE CONCAT('%', #{condition.keyword}, '%')
+            OR `country_name` LIKE CONCAT('%', #{condition.keyword}, '%')
+            OR `user_name` LIKE CONCAT('%', #{condition.keyword}, '%')
+            OR `collection_claim_order_code` LIKE CONCAT('%', #{condition.keyword}, '%')
+            )
+        </if>
+        <if test="condition.orderDateStart != null">
+            AND `receive_date` <![CDATA[ >= ]]> #{condition.orderDateStart}
+        </if>
+        <if test="condition.orderDateEnd != null">
+            AND `receive_date` <![CDATA[ <= ]]> #{condition.orderDateEnd}
+        </if>
+        <if test="condition.sourceOrderTypes != null and condition.sourceOrderTypes.size() > 0">
+            AND (`sale_order_type` IN
+            <foreach collection="condition.sourceOrderTypes" item="sourceOrderType" open="(" separator="," close=")">
+                #{sourceOrderType}
+            </foreach>
+            OR (`sale_order_type` = 40 AND `source_true_sale_order_type` IN
+            <foreach collection="condition.sourceOrderTypes" item="sourceOrderType" open="(" separator="," close=")">
+                #{sourceOrderType}
+            </foreach>)
+            )
+        </if>
+        <if test="condition.createIds != null and condition.createIds.size() > 0">
+            AND `sale_order_create_by` IN
+            <foreach collection="condition.createIds" item="createById" open="(" separator="," close=")">
+                #{createById}
+            </foreach>
+        </if>
+        <if test="condition.saleOrderCustomerNames != null and condition.saleOrderCustomerNames.size() > 0">
+            AND `sale_order_customer_name` IN
+            <foreach collection="condition.saleOrderCustomerNames" item="saleOrderCustomerName" open="(" separator=","
+                     close=")">
+                #{saleOrderCustomerName}
+            </foreach>
+        </if>
+        <if test="condition.countryNames != null and condition.countryNames.size() > 0">
+            AND `country_name` IN
+            <foreach collection="condition.countryNames" item="countryName" open="(" separator="," close=")">
+                #{countryName}
+            </foreach>
+        </if>
+        <if test="condition.deptIds != null and condition.deptIds.size() > 0">
+            AND `dept_id` IN
+            <foreach collection="condition.deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="condition.claimantIds != null and condition.claimantIds.size() > 0">
+            AND (
+                <foreach collection="condition.claimantIds" item="claimantId" separator=" or ">
+                    <if test="claimantId == -1">
+                        `user_id` is null
+                    </if>
+                    <if test="claimantId != -1">
+                        `user_id` = #{claimantId}
+                    </if>
+                </foreach>
+            )
+        </if>
+        AND is_cancel is false
+    </sql>
+
+    <!-- list 条件查询 -->
+    <select id="list" resultMap="BaseResultMap">
+        select id,
+        user_id,
+        user_name,
+        sale_order_id,
+        sale_order_type,
+        sale_order_code,
+        sale_order_create_by,
+        sale_order_create_name,
+        sale_order_customer_name,
+        country_name,
+        dept_id,
+        dept_name,
+        remittance_amount,
+        currency_name,
+        arrival_amount,
+        standard_currency_name,
+        collection_claim_order_date,
+        collection_claim_order_id,
+        collection_claim_order_code,
+        receive_date,
+        sale_type,
+        submit_time,
+        create_time,
+        tenant_id,
+        org_id
+        FROM stat_time_order_collection
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 条件获取结汇总金额 -->
+    <select id="totalArrivalAmount" resultType="java.math.BigDecimal">
+        SELECT SUM(`arrival_amount`) FROM <include refid="table_name" />
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 条件获取收款认领单id列表 -->
+    <select id="listCollectionClaimOrderId" resultType="java.lang.Long">
+        SELECT DISTINCT `collection_claim_order_id` FROM <include refid="table_name" />
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 收款认领统计-漏斗【认领人】 -->
+    <select id="listClaimantIdName" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT `user_id`, `user_name` AS `realName` FROM <include refid="table_name" />
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 收款认领统计-漏斗【所属部门】 -->
+    <select id="listDept" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        SELECT DISTINCT `dept_id`, `dept_name` FROM <include refid="table_name" />
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 收款认领统计-漏斗【国家】 -->
+    <select id="listCountryName" resultType="java.lang.String">
+        SELECT DISTINCT `country_name` FROM <include refid="table_name" />
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 收款认领统计-漏斗【客户名称】 -->
+    <select id="listSaleOrderCustomerName" resultType="java.lang.String">
+        SELECT DISTINCT `sale_order_customer_name` FROM <include refid="table_name" />
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <!-- 通用查询结果列 -->
+    <select id="selectDailyOrderCollection" resultMap="BaseResultMap">
+        SELECT id,
+        user_id,
+        sale_order_id,
+        sale_order_type,
+        arrival_amount,
+        dept_id,
+        receive_date,
+        sale_type,
+        create_time,
+        tenant_id,
+        org_id
+        FROM stat_time_order_collection
+        WHERE submit_time >= #{startDate}
+        AND submit_time <![CDATA[ <= ]]> #{endDate}
+        and is_cancel is false
+        AND tenant_id in
+        <foreach collection="tenantIds" item="tenantId" index="index" open="(" close=")" separator=",">
+            #{tenantId}
+        </foreach>
+    </select>
+
+    <select id="collectionClaim" resultMap="BaseResultMap">
+        select id,
+        user_id,
+        user_name,
+        sale_order_id,
+        sale_order_type,
+        sale_order_code,
+        sale_order_create_by,
+        sale_order_create_name,
+        sale_order_customer_id,
+        original_customer_id,
+        sale_order_customer_name,
+        country_name,
+        dept_id,
+        dept_name,
+        remittance_amount,
+        currency_name,
+        arrival_amount,
+        standard_currency_name,
+        collection_claim_order_date,
+        collection_claim_order_id,
+        collection_claim_order_code,
+        receive_date,
+        sale_type,
+        submit_time,
+        create_time,
+        tenant_id,
+        org_id
+        FROM stat_time_order_collection
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where" />
+            ${condition.params.dataScope}
+        </where>
+        order by
+        <if test="condition.receiveDateSort == 1">
+            receive_date asc
+        </if>
+        <if test="condition.receiveDateSort == 0">
+            receive_date desc
+        </if>
+        <if test="condition.remittanceAmountSort == 1">
+            `remittance_amount` ASC
+        </if>
+        <if test="condition.remittanceAmountSort == 0">
+            `remittance_amount` DESC
+        </if>
+        <if test="condition.arrivalAmountSort == 1">
+            `arrival_amount` ASC
+        </if>
+        <if test="condition.arrivalAmountSort == 0">
+            `arrival_amount` DESC
+        </if>
+    </select>
+
+    <select id="createUser" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select
+        distinct `sale_order_create_by` As `user_id`,
+        `sale_order_create_name` as `real_name`
+        FROM stat_time_order_collection
+        <where>
+            `org_id` = #{condition.orgId}
+            <include refid="list_where"/>
+            ${condition.params.dataScope}
+        </where>
+    </select>
+
+    <select id="getDeptBySaleOrder" resultType="com.huake.erp.workbenches.entity.StatTimeOrderCollection">
+        select *
+        from (select bdob.prepared_by                      user_id,
+                     bdob.prepared_name                    user_name,
+                     bdob.order_id                         sale_order_id,
+                     12                                    sale_order_type,
+                     bdob.order_code                       sale_order_code,
+                     bdob.prepared_by                      sale_order_create_by,
+                     bdob.prepared_name                    sale_order_create_name,
+                     bdob.customer_name                    sale_order_customer_name,
+                     '中国'                                country_name,
+                     bdob.sale_department_id               dept_id,
+                     bdob.sale_department                  dept_name,
+                     bdob.total_order_amount               remittance_amount,
+                     bdob.currency_type                    currency_name,
+                     bdob.base_currency_total_order_amount arrival_amount,
+                     'CNY'                                 standard_currency_name,
+                     bdob.submit_date                      collection_claim_order_date,
+                     bdob.submit_date                      receive_date,
+                     bdob.submit_date                      submit_time,
+                     bdob.sale_type,
+                     bdob.org_id,
+                     bdob.order_status
+              from biz_domestic_order_base bdob
+              union
+              select beob.prepared_by                user_id,
+                     beob.prepared_name              user_name,
+                     beob.id                         sale_order_id,
+                     13                              sale_order_type,
+                     beob.code                       sale_order_code,
+                     beob.prepared_by                sale_order_create_by,
+                     beob.prepared_name              sale_order_create_name,
+                     beob.customer_name              sale_order_customer_name,
+                     '中国'                          country_name,
+                     beob.dept_id                    dept_id,
+                     beob.dept_name                  dept_name,
+                     beob.total_order_amount         remittance_amount,
+                     beob.currency_name              currency_name,
+                     beob.base_currency_order_amount arrival_amount,
+                     'CNY'                           standard_currency_name,
+                     beob.submit_date                collection_claim_order_date,
+                     beob.submit_date                receive_date,
+                     beob.submit_date                submit_time,
+                     beob.sale_type,
+                     beob.org_id,
+                     beob.document_status as         order_status
+              from biz_export_order_base beob) as w
+        where w.receive_date <![CDATA[ >= ]]> #{start}
+          and w.receive_date <![CDATA[ <= ]]> #{end}
+          and w.org_id = #{orgId}
+          and w.order_status in (2, 3)
+    </select>
+</mapper>

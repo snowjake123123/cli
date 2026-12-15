@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysTenantExpansionMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysTenantExpansion">
+        <!--@Table sys_tenant_expansion-->
+        <result property="tenantId" column="tenant_id" jdbcType="INTEGER"/>
+        <result property="pvId" column="pv_id" jdbcType="INTEGER"/>
+        <result property="expirationTime" column="expiration_time" jdbcType="TIMESTAMP"/>
+        <result property="startTime" column="start_time" jdbcType="TIMESTAMP"/>
+        <result property="orgCount" column="org_count" jdbcType="INTEGER"/>
+        <result property="userCount" column="user_count" jdbcType="INTEGER"/>
+        <result property="userThresholds" column="user_thresholds" jdbcType="INTEGER"/>
+        <result property="onlineNum" column="online_num" jdbcType="INTEGER"/>
+        <result property="deployType" column="deploy_type" jdbcType="INTEGER"/>
+        <result property="deployDate" column="deploy_date" jdbcType="TIMESTAMP"/>
+        <result property="publicNetworkIp" column="public_network_ip" jdbcType="VARCHAR"/>
+        <result property="loginSite" column="login_site" jdbcType="VARCHAR"/>
+        <result property="softwareVersion" column="software_version" jdbcType="VARCHAR"/>
+        <result property="databaseClearingTime" column="database_clearing_time" jdbcType="TIMESTAMP"/>
+        <result property="initialCapacityGb" column="initial_capacity_gb" jdbcType="DECIMAL"/>
+        <result property="usedCapacityMb" column="used_capacity_mb" jdbcType="DECIMAL"/>
+        <result property="dbCapacityMb" column="db_capacity_mb" jdbcType="DECIMAL"/>
+        <result property="fileCapacityMb" column="file_capacity_mb" jdbcType="DECIMAL"/>
+    </resultMap>
+    <update id="batchUpdateUsedCapacity">
+        <foreach collection="expansions" item="expansion" separator=";">
+            update sys_tenant_expansion
+            set used_capacity_mb = #{expansion.usedCapacityMb},
+                db_capacity_mb = #{expansion.dbCapacityMb},
+                file_capacity_mb = #{expansion.fileCapacityMb}
+            where tenant_id = #{expansion.tenantId}
+        </foreach>
+    </update>
+    <select id="getById" resultMap="BaseResultMap">
+        select *
+        from sys_tenant_expansion
+        where tenant_id = #{tenantId}
+    </select>
+
+
+    <select id="getUserByTenantId" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT * FROM sys_user
+        WHERE tenant_id = #{tenantId}
+    </select>
+    <select id="selectUsedCapacityByTenantId" resultMap="BaseResultMap">
+        SELECT tenant_id, initial_capacity_gb, used_capacity_mb FROM sys_tenant_expansion
+        WHERE tenant_id = #{tenantId}
+    </select>
+
+    <select id="getTableNamesHasTenantId" resultType="java.lang.String">
+        SELECT TABLE_NAME FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = #{schemaName} AND COLUMN_NAME = 'tenant_id'
+        GROUP BY TABLE_NAME;
+    </select>
+    <select id="getTableCapacity" resultType="com.huake.erp.model.base.vo.TableCapacity">
+        SELECT TABLE_NAME AS tableName,
+        ROUND((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024, 2) AS tableSize
+        FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = #{schemaName}
+        AND TABLE_NAME IN
+        <foreach item="item" collection="tableNames" separator="," open="(" close=")" index="">
+            #{item}
+        </foreach>
+    </select>
+    <select id="getSingleTableRows" resultType="java.util.Map">
+        SELECT tenant_id as tenantId, count(1) as rowCount FROM ${tableName}
+        group by tenant_id
+    </select>
+
+    <select id="staticsFileSize" resultType="java.util.Map">
+        select file.tenant_id as tenantId, ROUND(SUM(file.file_bytes) / 1048576, 2) AS fileSize
+        from
+        (SELECT DISTINCT
+             r.tenant_id,
+             r.file_id,
+             r.file_bytes
+         FROM sys_file_related r INNER JOIN sys_file f on r.file_id = f.file_id and f.delete_flag = 0
+            where r.tenant_id !=-1
+        ) as file
+        GROUP BY file.tenant_id
+    </select>
+
+    <select id="getTenantInitCapacityList" resultType="com.huake.erp.user.entity.SysTenantExpansion">
+        SELECT tenant_id, initial_capacity_gb FROM sys_tenant_expansion
+    </select>
+
+    <!-- 查询租户的智能沟通最大账号数配额 -->
+    <select id="getChatQuotaMaxCount" resultType="java.lang.Integer">
+        SELECT max_account_count
+        FROM tenant_chat_quota
+        WHERE tenant_id = #{tenantId}
+          AND account_type = #{accountType}
+    </select>
+
+    <!-- 查询租户的所有智能沟通账号配额列表 -->
+    <select id="getChatQuotaList" resultType="java.util.Map">
+        SELECT account_type, max_account_count
+        FROM tenant_chat_quota
+        WHERE tenant_id = #{tenantId}
+    </select>
+
+    <!-- 根据到期日期查询租户列表 -->
+    <select id="getTenantsByExpirationDate" resultMap="BaseResultMap">
+        SELECT *
+        FROM sys_tenant_expansion
+        WHERE DATE(expiration_time) = DATE(#{expirationDate})
+    </select>
+</mapper>
+

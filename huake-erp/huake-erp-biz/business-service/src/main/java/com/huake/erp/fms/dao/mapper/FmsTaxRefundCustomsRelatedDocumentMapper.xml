@@ -1,0 +1,347 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundCustomsRelatedDocumentMapper">
+
+    <resultMap id="relatedDocumentMap" type="com.huake.erp.fms.customs.vo.resp.CustomsRelatedDocumentRespVo">
+        <id property="id" column="id"/>
+        <result property="declarationId" column="customs_declaration_id"/>
+        <result property="relationType" column="relation_type"/>
+        <result property="relationId" column="relation_id"/>
+        <result property="relationNo" column="relation_no"/>
+        <result property="sourceDocumentId" column="source_document_id"/>
+        <result property="sourceSalesOrderId" column="source_sales_order_id"/>
+        <result property="sourceContractNo" column="source_contract_no"/>
+        <result property="sortNo" column="sort_no"/>
+    </resultMap>
+
+    <resultMap id="relatedDocumentEntityMap"
+               type="com.huake.erp.fms.customs.entity.FmsTaxRefundCustomsRelatedDocument">
+        <id property="id" column="id"/>
+        <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="customsDeclarationId" column="customs_declaration_id"/>
+        <result property="relationType" column="relation_type"/>
+        <result property="relationId" column="relation_id"/>
+        <result property="sourceDocumentId" column="source_document_id"/>
+        <result property="relationNo" column="relation_no"/>
+        <result property="sourceSalesOrderId" column="source_sales_order_id"/>
+        <result property="sourceContractNo" column="source_contract_no"/>
+        <result property="sortNo" column="sort_no"/>
+        <result property="deleteFlag" column="delete_flag"/>
+    </resultMap>
+
+    <!--
+        关联关系以出口订单为入口统一构建：
+        1. 出口订单 -> WMS 系统报关单证；
+        2. 出口订单 -> 销项发票 -> 发票存根；
+        3. 出口订单 -> 采购订单 -> 进项发票关联订单 -> 发票存根。
+           采购订单同时支持直接关联销售订单和库存微服务回溯采购入库单两种来源
+           （后者以 stockEntrySources 映射传入，不再直查库存流水表）。
+        发票存根优先按 source_bill_id + source_biz_type 关联业务发票，
+        发票号码仅用于兼容历史存根，避免发票信息尚未完整时丢失关联。
+        不依赖商品快照 ID，也不因商品匹配失败而丢失单据级关联。
+    -->
+    <select id="findByContractNos" resultMap="relatedDocumentMap">
+        select relation_type, relation_id, relation_no, source_document_id,
+               source_sales_order_id, source_contract_no, min(sort_no) sort_no, min(id) id
+        from (
+            select 'SYSTEM_CUSTOMS_DOCUMENT' relation_type,
+                   doc.document_id relation_id,
+                   doc.document_code relation_no,
+                   doc.document_id source_document_id,
+                   rel.sale_order_id source_sales_order_id,
+                   sale.code source_contract_no,
+                   10 sort_no,
+                   null id
+            from biz_export_order_base sale
+            inner join wms_declaration_documents_sale_rel rel
+                    on rel.sale_order_id = sale.id
+                   and rel.org_id = #{orgId}
+            inner join wms_declaration_documents_base doc
+                    on doc.document_id = rel.document_id
+                   and doc.org_id = #{orgId}
+            where sale.org_id = #{orgId}
+              and sale.delete_flag = 0
+              and doc.document_code is not null
+              and trim(doc.document_code) &lt;&gt; ''
+              <choose>
+                  <when test="salesOrderIds != null and salesOrderIds.size() > 0">
+                      and sale.id in
+                      <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+                          #{salesOrderId}
+                      </foreach>
+                  </when>
+                  <otherwise>
+                      and sale.code in
+                      <foreach collection="contractNos" item="contractNo" open="(" separator="," close=")">
+                          #{contractNo}
+                      </foreach>
+                  </otherwise>
+              </choose>
+
+            union all
+
+            select 'OUTPUT_INVOICE_STUB' relation_type,
+                   stub.invoice_stub_id relation_id,
+                   stub.invoice_num relation_no,
+                   output_invoice.invoice_id source_document_id,
+                   sale.id source_sales_order_id,
+                   sale.code source_contract_no,
+                   20 sort_no,
+                   null id
+            from biz_export_order_base sale
+            inner join fms_output_invoice output_invoice
+                    on output_invoice.sale_order_id = sale.id
+                   and output_invoice.sale_order_type = 13
+                   and output_invoice.org_id = #{orgId}
+                   and output_invoice.delete_flag = 0
+            left join fms_invoice_stub_write_off_detail fiswod ON fiswod.source_invoice_id = output_invoice.invoice_id
+                AND fiswod.source_order_id = sale.id
+                AND fiswod.source_invoice_type = 2
+                AND fiswod.offset_flag = 0
+                and fiswod.org_id = #{orgId}
+            inner join fms_invoice_stub stub
+                    on stub.org_id = #{orgId}
+                   and stub.invoice_type = 2
+                   and fiswod.invoice_stub_id = stub.invoice_stub_id
+            where sale.org_id = #{orgId}
+              and sale.delete_flag = 0
+              <choose>
+                  <when test="salesOrderIds != null and salesOrderIds.size() > 0">
+                      and sale.id in
+                      <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+                          #{salesOrderId}
+                      </foreach>
+                  </when>
+                  <otherwise>
+                      and sale.code in
+                      <foreach collection="contractNos" item="contractNo" open="(" separator="," close=")">
+                          #{contractNo}
+                      </foreach>
+                  </otherwise>
+              </choose>
+
+            union all
+
+            select 'INPUT_INVOICE_STUB' relation_type,
+                   stub.invoice_stub_id relation_id,
+                   stub.invoice_num relation_no,
+                   input_invoice.invoice_id source_document_id,
+                   sale.id source_sales_order_id,
+                   sale.code source_contract_no,
+                   30 sort_no,
+                   null id
+            from biz_export_order_base sale
+            inner join biz_purchase_order_base purchase_order
+                    on purchase_order.sale_order_id = sale.id
+                   and purchase_order.org_id = #{orgId}
+                   and purchase_order.delete_flag = 0
+
+            inner join fms_input_invoice input_invoice
+                    on input_invoice.rel_order_id = purchase_order.order_id
+                   and input_invoice.org_id = #{orgId}
+                   and input_invoice.delete_flag = 0
+
+            LEFT JOIN fms_invoice_stub_write_off_detail fiswod on fiswod.source_invoice_id = input_invoice.invoice_id
+                    and fiswod.source_order_id = purchase_order.order_id
+                    and fiswod.source_invoice_type = 1
+                    and fiswod.offset_flag = 0
+                    and fiswod.org_id = #{orgId}
+
+            inner join fms_invoice_stub stub
+                    on stub.org_id = #{orgId}
+                   and stub.invoice_type = 1
+                    AND fiswod.invoice_stub_id = stub.invoice_stub_id
+            where sale.org_id = #{orgId}
+              and sale.delete_flag = 0
+              <choose>
+                  <when test="salesOrderIds != null and salesOrderIds.size() > 0">
+                      and sale.id in
+                      <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+                          #{salesOrderId}
+                      </foreach>
+                  </when>
+                  <otherwise>
+                      and sale.code in
+                      <foreach collection="contractNos" item="contractNo" open="(" separator="," close=")">
+                          #{contractNo}
+                      </foreach>
+                  </otherwise>
+              </choose>
+
+            <if test="stockEntrySources != null and stockEntrySources.size() > 0">
+                union all
+
+                <!--
+                    库存采购不一定有 sale_order_id。此处使用库存微服务按出口销售订单回溯的
+                    （销售订单, 采购入库单）映射（stockEntrySources）关联采购入库单与采购订单，
+                    再关联进项发票存根。库存服务拆分后不再直查库存流水表。
+                -->
+                select distinct 'INPUT_INVOICE_STUB' relation_type,
+                       stub.invoice_stub_id relation_id,
+                       stub.invoice_num relation_no,
+                       input_invoice.invoice_id source_document_id,
+                       sale.id source_sales_order_id,
+                       sale.code source_contract_no,
+                       30 sort_no,
+                       null id
+                from (
+                    select distinct source_union.sales_order_id,
+                                    source_union.entry_bill_id
+                    from (
+                        <foreach collection="stockEntrySources" item="source" separator=" union all ">
+                            select #{source.salesOrderId} sales_order_id,
+                                   #{source.entryBillId}   entry_bill_id
+                        </foreach>
+                    ) source_union
+                ) stock_entry_source
+                inner join biz_export_order_base sale
+                        on sale.id = stock_entry_source.sales_order_id
+                       and sale.org_id = #{orgId}
+                       and sale.delete_flag = 0
+                inner join wms_entry_base stock_entry
+                        on stock_entry.entry_id = stock_entry_source.entry_bill_id
+                       and stock_entry.source_bill_type = 3
+                       and stock_entry.org_id = #{orgId}
+                       and stock_entry.delete_flag = 0
+                inner join biz_purchase_order_base purchase_order
+                        on purchase_order.order_id = stock_entry.source_bill_id
+                       and purchase_order.org_id = #{orgId}
+                       and purchase_order.delete_flag = 0
+                inner join fms_input_invoice input_invoice
+                        on input_invoice.rel_order_id = purchase_order.order_id
+                       and input_invoice.org_id = #{orgId}
+                       and input_invoice.delete_flag = 0
+                inner join fms_invoice_stub_write_off_detail fiswod
+                        on fiswod.source_invoice_id = input_invoice.invoice_id
+                       and fiswod.source_order_id = purchase_order.order_id
+                       and fiswod.source_invoice_type = 1
+                       and fiswod.offset_flag = 0
+                       and fiswod.org_id = #{orgId}
+                inner join fms_invoice_stub stub
+                        on stub.org_id = #{orgId}
+                       and stub.invoice_type = 1
+                       and fiswod.invoice_stub_id = stub.invoice_stub_id
+            </if>
+        ) source
+        group by relation_type, relation_id, relation_no, source_document_id,
+                 source_sales_order_id, source_contract_no
+        order by sort_no, relation_no, relation_id
+    </select>
+
+    <select id="selectByDeclarationId" resultMap="relatedDocumentMap">
+        select id,
+               relation_type,
+               relation_id,
+               relation_no,
+               source_document_id,
+               source_sales_order_id,
+               source_contract_no,
+               sort_no
+        from fms_tax_refund_customs_related_document
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+          and delete_flag = 0
+        order by sort_no, relation_no, relation_id
+    </select>
+
+    <select id="selectAllByDeclarationId" resultMap="relatedDocumentEntityMap">
+        select id,
+               tenant_id,
+               org_id,
+               customs_declaration_id,
+               relation_type,
+               relation_id,
+               source_document_id,
+               relation_no,
+               source_sales_order_id,
+               source_contract_no,
+               sort_no,
+               delete_flag
+        from fms_tax_refund_customs_related_document
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+        order by delete_flag, id desc
+    </select>
+
+    <select id="selectByDeclarationIds" resultMap="relatedDocumentMap">
+        select id, customs_declaration_id, relation_type, relation_id, source_document_id, relation_no,
+               source_sales_order_id, source_contract_no, sort_no
+        from fms_tax_refund_customs_related_document
+        where org_id = #{orgId}
+          and delete_flag = 0
+          and customs_declaration_id in
+        <foreach collection="declarationIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        order by customs_declaration_id, sort_no, relation_no, relation_id
+    </select>
+
+    <update id="logicalDeleteByDeclarationId">
+        update fms_tax_refund_customs_related_document
+        set delete_flag = 1,
+            update_time = now()
+        where org_id = #{orgId}
+          and customs_declaration_id = #{declarationId}
+          and delete_flag = 0
+    </update>
+
+    <update id="logicalDeleteByDeclarationIds">
+        update fms_tax_refund_customs_related_document
+        set delete_flag = 1,
+            update_time = now()
+        where org_id = #{orgId}
+          and customs_declaration_id in
+        <foreach collection="declarationIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          and delete_flag = 0
+    </update>
+
+    <update id="logicalDeleteByIds">
+        update fms_tax_refund_customs_related_document
+        set delete_flag = 1,
+            update_time = now()
+        where org_id = #{orgId}
+          and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          and delete_flag = 0
+    </update>
+
+    <delete id="physicalDeleteByIds">
+        delete from fms_tax_refund_customs_related_document
+        where org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <update id="restoreById">
+        update fms_tax_refund_customs_related_document
+        set relation_no = #{entity.relationNo},
+            source_document_id = #{entity.sourceDocumentId},
+            source_sales_order_id = #{entity.sourceSalesOrderId},
+            source_contract_no = #{entity.sourceContractNo},
+            sort_no = #{entity.sortNo},
+            delete_flag = 0,
+            update_time = now()
+        where id = #{entity.id}
+          and tenant_id = #{entity.tenantId}
+          and org_id = #{entity.orgId}
+          and delete_flag = 1
+    </update>
+
+    <delete id="physicalDeleteByDeclarationIds">
+        delete from fms_tax_refund_customs_related_document
+        where org_id = #{orgId}
+          and tenant_id = #{tenantId}
+          and customs_declaration_id in
+        <foreach collection="declarationIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

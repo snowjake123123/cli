@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizEcommerceOutboundBaseMapper">
+
+    <resultMap id="pageResultMap" type="com.huake.erp.business.vo.resp.BizEcommerceOutboundPageRespVo">
+        <id property="billId" column="billId"/>
+        <result property="billDate" column="billDate"/>
+        <result property="billCode" column="billCode"/>
+        <result property="preparedBy" column="preparedBy"/>
+        <result property="preparedName" column="preparedName"/>
+        <result property="sourceBillId" column="sourceBillId"/>
+        <result property="sourceBillType" column="sourceBillType"/>
+        <result property="sourceBillTypeName" column="sourceBillTypeName"/>
+        <result property="sourceBillCode" column="sourceBillCode"/>
+        <result property="sourcePreparedName" column="sourcePreparedName"/>
+        <result property="submitDate" column="submitDate"/>
+        <result property="flowStatus" column="flowStatus"/>
+        <result property="receiptStatus" column="receiptStatus"/>
+        <result property="remark" column="remark"/>
+        <result property="billStatus" column="billStatus"/>
+        <result property="todoUser" column="todoUser"/>
+    </resultMap>
+
+    <sql id="permission_sql">
+        <choose>
+            <when test="reqVo.permissionScope == 1 and reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                AND base.prepared_by IN
+                <foreach collection="reqVo.userIdsPermission" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </when>
+            <when test="reqVo.permissionScope == 1 and reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() == 0">
+                AND 1 = 0
+            </when>
+            <otherwise>
+                ${reqVo.params.dataScope}
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="base_funnel_where_sql">
+        base.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND base.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+            AND base.bill_id IN
+            <foreach collection="reqVo.ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.billTimeStart != null">
+            AND base.bill_date <![CDATA[ >= ]]> #{reqVo.billTimeStart}
+        </if>
+        <if test="reqVo.billTimeEnd != null">
+            AND base.bill_date <![CDATA[ <= ]]> #{reqVo.billTimeEnd}
+        </if>
+        <if test="reqVo.billStatusList != null and reqVo.billStatusList.size() > 0">
+            AND base.bill_status IN
+            <foreach collection="reqVo.billStatusList" item="billStatus" open="(" separator="," close=")">
+                #{billStatus}
+            </foreach>
+        </if>
+        <if test="reqVo.sourceBillTypeList != null and reqVo.sourceBillTypeList.size() > 0">
+            AND base.source_bill_type IN
+            <foreach collection="reqVo.sourceBillTypeList" item="sourceBillType" open="(" separator="," close=")">
+                #{sourceBillType}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+            AND base.flow_status IN
+            <foreach collection="reqVo.flowStatusList" item="flowStatus" open="(" separator="," close=")">
+                #{flowStatus}
+            </foreach>
+        </if>
+        <if test="reqVo.receiptStatusList != null and reqVo.receiptStatusList.size() > 0">
+            AND base.receipt_status IN
+            <foreach collection="reqVo.receiptStatusList" item="receiptStatus" open="(" separator="," close=")">
+                #{receiptStatus}
+            </foreach>
+        </if>
+        <include refid="permission_sql"/>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            base.bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR base.source_bill_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <sql id="base_where_sql">
+        <include refid="base_funnel_where_sql"/>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            AND base.prepared_by IN
+            <foreach collection="reqVo.preparedByList" item="preparedBy" open="(" separator="," close=")">
+                #{preparedBy}
+            </foreach>
+        </if>
+        <if test="reqVo.sourcePreparedByList != null and reqVo.sourcePreparedByList.size() > 0">
+            AND base.source_prepared_by IN
+            <foreach collection="reqVo.sourcePreparedByList" item="sourcePreparedBy" open="(" separator="," close=")">
+                #{sourcePreparedBy}
+            </foreach>
+        </if>
+    </sql>
+
+    <sql id="page_order_by_sql">
+        ORDER BY
+        <choose>
+            <when test="reqVo.billDateSortMark != null or reqVo.submitDateSortMark != null">
+                <trim suffixOverrides=",">
+                    <if test="reqVo.billDateSortMark != null">
+                        base.bill_date
+                        <choose>
+                            <when test="reqVo.billDateSortMark == 1">ASC</when>
+                            <otherwise>DESC</otherwise>
+                        </choose>
+                        ,
+                    </if>
+                    <if test="reqVo.submitDateSortMark != null">
+                        base.submit_date
+                        <choose>
+                            <when test="reqVo.submitDateSortMark == 1">ASC</when>
+                            <otherwise>DESC</otherwise>
+                        </choose>
+                        ,
+                    </if>
+                </trim>
+                , base.update_time DESC
+            </when>
+            <otherwise>
+                 base.bill_status ASC,
+                 base.update_time DESC
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="page" resultMap="pageResultMap">
+        SELECT
+        base.bill_id AS billId,
+        base.bill_date AS billDate,
+        base.bill_code AS billCode,
+        base.prepared_by AS preparedBy,
+        base.prepared_name AS preparedName,
+        base.source_bill_id AS sourceBillId,
+        base.source_bill_type AS sourceBillType,
+        base.source_bill_type_name AS sourceBillTypeName,
+        base.source_bill_code AS sourceBillCode,
+        base.source_prepared_name AS sourcePreparedName,
+        base.submit_date AS submitDate,
+        base.flow_status AS flowStatus,
+        base.receipt_status AS receiptStatus,
+        base.remark AS remark,
+        base.bill_status AS billStatus
+        FROM biz_ecommerce_outbound_base base
+        WHERE
+        <include refid="base_where_sql"/>
+        <include refid="page_order_by_sql"/>
+    </select>
+
+    <select id="listTodoUsersByBillIds" resultType="com.huake.erp.business.vo.resp.BizEcommerceOutboundTodoUserVo">
+        SELECT
+        form_id AS billId,
+        GROUP_CONCAT(user_name SEPARATOR ',') AS todoUser
+        FROM pcs_ru_assignee
+        WHERE form_id IN
+        <foreach collection="billIds" item="billId" open="(" separator="," close=")">
+            #{billId}
+        </foreach>
+        AND approve_result = 0
+        AND is_enabled = 1
+        GROUP BY form_id
+    </select>
+
+    <select id="funnelPrepared" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT
+        base.prepared_by AS userId,
+        prepared.real_name AS realName
+        FROM biz_ecommerce_outbound_base base
+        LEFT JOIN sys_user prepared ON prepared.user_id = base.prepared_by
+        <where>
+            <include refid="base_funnel_where_sql"/>
+            AND base.prepared_by IS NOT NULL
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and (prepared.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                or base.prepared_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%'))
+            </if>
+        </where>
+        GROUP BY base.prepared_by, prepared.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN base.prepared_by IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                base.prepared_by = -1 DESC, prepared.real_name ASC, base.prepared_by ASC
+            </when>
+            <otherwise>
+                base.prepared_by = -1 DESC, prepared.real_name ASC, base.prepared_by ASC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelSourcePrepared" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT
+        base.source_prepared_by AS userId,
+        sourcePrepared.real_name AS realName
+        FROM biz_ecommerce_outbound_base base
+        LEFT JOIN sys_user sourcePrepared ON sourcePrepared.user_id = base.source_prepared_by
+        <where>
+            <include refid="base_funnel_where_sql"/>
+            AND base.source_prepared_by IS NOT NULL
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sourcePrepared.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY base.source_prepared_by, sourcePrepared.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN base.source_prepared_by IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                sourcePrepared.real_name ASC, base.source_prepared_by ASC
+            </when>
+            <otherwise>
+                sourcePrepared.real_name ASC, base.source_prepared_by ASC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT COUNT(*) > 0
+        FROM biz_ecommerce_outbound_base base
+        <where>
+            <if test="reqVo.orderId != null">
+                AND base.bill_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND base.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                AND (
+                base.prepared_by = -1
+                OR base.prepared_by IN
+                <foreach collection="reqVo.userIdsPermission" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+                )
+            </if>
+            AND base.delete_flag = 0
+        </where>
+    </select>
+
+    <update id="batchUpdateReceiptStatusByBillId">
+        <foreach collection="list" item="item" separator=";">
+            UPDATE biz_ecommerce_outbound_base
+            SET receipt_status = #{item.receiptStatus}
+            WHERE bill_id = #{item.billId}
+            AND delete_flag = 0
+        </foreach>
+    </update>
+</mapper>

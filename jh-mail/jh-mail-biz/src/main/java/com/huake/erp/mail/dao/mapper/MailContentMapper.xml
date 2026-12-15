@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailContentMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailContent">
+        <result property="mailId" column="mail_id" jdbcType="BIGINT"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="uid" column="uid" jdbcType="BIGINT"/>
+        <result property="content" column="content" jdbcType="VARCHAR"/>
+        <result property="storageType" column="storage_type" jdbcType="INTEGER"/>
+        <result property="ossPath" column="oss_path" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+
+    <!--批量插入邮件正文-->
+    <insert id="saveMailContents">
+        insert into mail_content(mail_id, account_id, uid, content, storage_type, oss_path, delete_flag, org_id, tenant_id)
+        values
+        <foreach collection="records" item="entity" separator=",">
+            (#{entity.mailId}, #{entity.accountId}, #{entity.uid}, #{entity.content},
+             #{entity.storageType}, #{entity.ossPath},
+             #{entity.deleteFlag}, #{entity.orgId}, #{entity.tenantId})
+        </foreach>
+    </insert>
+
+    <!--批量修改邮件正文-->
+    <update id="updateMailContents">
+        <foreach collection="records" item="record" separator=";">
+            update mail_content
+            set content = #{record.content},
+                storage_type = #{record.storageType},
+                oss_path = #{record.ossPath},
+            where mail_id = #{record.mailId}
+        </foreach>
+    </update>
+
+    <!--物理删除邮件信息-->
+    <delete id="physicsDelMailsByMailIds">
+        delete from mail_content where mail_id in
+        <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+            #{mailId}
+        </foreach>
+    </delete>
+
+
+    <select id="selectByMailIds" resultMap="BaseResultMap">
+        select mail_id, account_id, uid, content, storage_type, oss_path,delete_flag, org_id, tenant_id
+        from mail_content
+        <where>
+            <if test="mailIds != null and mailIds.size() > 0 ">
+                mail_id in
+                <foreach collection="mailIds" item="mailId" separator="," open="(" close=")">
+                    #{mailId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!--查询待迁移到OSS的邮件内容（过滤掉账号不存在的邮件）-->
+    <select id="selectPendingMigrationBatch" resultMap="BaseResultMap">
+        SELECT mc.mail_id, mc.account_id, mc.uid, mc.content, mc.storage_type,
+               mc.oss_path, mc.delete_flag, mc.org_id, mc.tenant_id
+        FROM mail_content mc
+        INNER JOIN mail_account mai ON mc.account_id = mai.account_id
+        WHERE mc.storage_type = #{storageType}
+          AND mc.content IS NOT NULL
+          AND mai.delete_flag = 0
+          AND mai.account_type != -1
+          AND mc.oss_path is null
+        LIMIT #{limit}
+    </select>
+
+
+</mapper>
+

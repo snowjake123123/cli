@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundCustomsGoodsDeclarationMapper">
+
+    <!-- 货物报关单列表/漏斗通用筛选条件（R-12 日期类型切换、R-13 关键字三字段 OR、R-11 漏斗）。
+         漏斗筛选项为独立字段（对齐 FmsInputInvoiceQueryVo 先例），-99 代表空值：
+         文本列=NULL 或空串（IS NULL OR =''），币别=未匹配基础资料置空（currency_id IS NULL）；
+         逐项 OR 拼接（-99 与具体值可同时勾选，OR 并集） -->
+    <sql id="goodsWhere">
+        g.delete_flag = 0
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (g.customs_no LIKE CONCAT('%', #{req.keyword}, '%')
+            OR g.contract_no LIKE CONCAT('%', #{req.keyword}, '%')
+            OR g.overseas_consignor LIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        <choose>
+            <when test="req.dateType == 'declareDate'">
+                <if test="req.dateStart != null">AND g.declare_date &gt;= #{req.dateStart}</if>
+                <if test="req.dateEnd != null">AND g.declare_date &lt;= #{req.dateEnd}</if>
+            </when>
+            <otherwise>
+                <if test="req.dateStart != null">AND g.export_date &gt;= #{req.dateStart}</if>
+                <if test="req.dateEnd != null">AND g.export_date &lt;= #{req.dateEnd}</if>
+            </otherwise>
+        </choose>
+        <if test="req.transportModes != null and req.transportModes.size() > 0">
+            AND (
+            <foreach collection="req.transportModes" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.transport_mode IS NULL OR g.transport_mode = '')</when>
+                    <otherwise>g.transport_mode = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.superviseModes != null and req.superviseModes.size() > 0">
+            AND (
+            <foreach collection="req.superviseModes" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.supervise_mode IS NULL OR g.supervise_mode = '')</when>
+                    <otherwise>g.supervise_mode = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.customsStatuses != null and req.customsStatuses.size() > 0">
+            AND (
+            <foreach collection="req.customsStatuses" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.customs_status IS NULL OR g.customs_status = '')</when>
+                    <otherwise>g.customs_status = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.ieFlags != null and req.ieFlags.size() > 0">
+            AND (
+            <foreach collection="req.ieFlags" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.ie_flag IS NULL OR g.ie_flag = '')</when>
+                    <otherwise>g.ie_flag = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.dealModes != null and req.dealModes.size() > 0">
+            AND (
+            <foreach collection="req.dealModes" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.deal_mode IS NULL OR g.deal_mode = '')</when>
+                    <otherwise>g.deal_mode = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.tradeCountries != null and req.tradeCountries.size() > 0">
+            AND (
+            <foreach collection="req.tradeCountries" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.trade_country IS NULL OR g.trade_country = '')</when>
+                    <otherwise>g.trade_country = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.declareUnits != null and req.declareUnits.size() > 0">
+            AND (
+            <foreach collection="req.declareUnits" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.declare_unit IS NULL OR g.declare_unit = '')</when>
+                    <otherwise>g.declare_unit = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.operateUnits != null and req.operateUnits.size() > 0">
+            AND (
+            <foreach collection="req.operateUnits" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.operate_unit IS NULL OR g.operate_unit = '')</when>
+                    <otherwise>g.operate_unit = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="req.overseasConsignors != null and req.overseasConsignors.size() > 0">
+            AND (
+            <foreach collection="req.overseasConsignors" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == '-99'">(g.overseas_consignor IS NULL OR g.overseas_consignor = '')</when>
+                    <otherwise>g.overseas_consignor = #{item}</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <!-- 币别取商品行币制（R-11/AC-27）：按币别基础资料ID筛选（来自 /funnelCurrency 选项 id），
+             票内任一商品行命中即入选；-99=该票所有商品行币别均未匹配（currency_id 全空） -->
+        <if test="req.currencyIds != null and req.currencyIds.size() > 0">
+            AND (
+            <foreach collection="req.currencyIds" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == null or item == -99">NOT EXISTS (SELECT 1 FROM fms_tax_refund_customs_goods_item i
+                    WHERE i.declaration_id = g.id AND i.currency_id IS NOT NULL)</when>
+                    <otherwise>EXISTS (SELECT 1 FROM fms_tax_refund_customs_goods_item i
+                    WHERE i.declaration_id = g.id AND i.currency_id = #{item})</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <!-- 单证原件漏斗（R-15，可多选 OR 关系）：UPLOADED-已上传 / NONE-未上传；
+             原件关系存 sys_file_related（objType=204 货物报关单单证原件，objId=报关单主键），
+             sys_file_related 为物理删除无软删列，文件有效性过滤 sys_file.delete_flag -->
+        <if test="req.originalFilters != null and req.originalFilters.size() > 0">
+            AND (
+            <foreach collection="req.originalFilters" item="item" separator=" OR ">
+                <choose>
+                    <when test="item == 'UPLOADED'">
+                        EXISTS (SELECT 1 FROM sys_file_related o
+                        JOIN sys_file sf ON sf.file_id = o.file_id AND sf.delete_flag = 0
+                        WHERE o.obj_id = g.id AND o.obj_type = 228)
+                    </when>
+                    <when test="item == 'NONE'">
+                        NOT EXISTS (SELECT 1 FROM sys_file_related o
+                        JOIN sys_file sf ON sf.file_id = o.file_id AND sf.delete_flag = 0
+                        WHERE o.obj_id = g.id AND o.obj_type = 228)
+                    </when>
+                    <otherwise>1 = 1</otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <!-- 货物报关单列表分页（26 列 + 创建人/创建时间默认隐藏列；排序白名单 R-11，无排序条件时默认出口日期倒序） -->
+    <select id="selectGoodsPage" resultType="com.huake.erp.fms.customsgoods.vo.resp.FmsTaxRefundCustomsGoodsPageRespVo">
+        SELECT g.id,
+               g.customs_no,
+               g.contract_no,
+               g.export_date,
+               g.declare_date,
+               g.total_amount,
+               g.currency,
+               g.goods_count,
+               g.container_count,
+               g.bill_no,
+               g.transport_mode,
+               g.transport_name,
+               g.voyage_no,
+               g.supervise_mode,
+               g.deal_mode,
+               g.trade_country,
+               g.declare_unit,
+               g.operate_unit,
+               g.overseas_consignor,
+               g.customs_status,
+               g.ie_flag,
+               g.district_customs,
+               g.record_no,
+               g.create_by,
+               g.create_time,
+               u.real_name AS create_name
+        FROM fms_tax_refund_customs_goods_declaration g
+                 LEFT JOIN sys_user u ON u.user_id = g.create_by
+        WHERE <include refid="goodsWhere"/>
+        <!-- 主键集合过滤（导出所选）：仅列表查询使用，不放入 goodsWhere（漏斗选项查询不按勾选收窄） -->
+        <if test="req.ids != null and req.ids.size() > 0">
+            AND g.id IN
+            <foreach collection="req.ids" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <!-- 排序：系统统一 sorts 数组（PageVO.sorts，SortVO.sortKey/sortValue），对齐广告台账先例；
+             sortKey 白名单映射表头列（防注入，service 层已归一 sortValue 为 asc/desc）；
+             无 sorts 或 sortKey 不在白名单时默认出口日期倒序 -->
+        <choose>
+            <when test="req.sorts != null and req.sorts.size > 0">
+                ORDER BY
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'exportDate'">g.export_date ${sort.sortValue}</when>
+                        <when test="sort.sortKey == 'declareDate'">g.declare_date ${sort.sortValue}</when>
+                        <when test="sort.sortKey == 'totalAmount'">g.total_amount ${sort.sortValue}</when>
+                        <when test="sort.sortKey == 'goodsCount'">g.goods_count ${sort.sortValue}</when>
+                        <otherwise>g.export_date DESC</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>ORDER BY g.export_date DESC</otherwise>
+        </choose>
+    </select>
+
+    <!-- 动态漏斗选项去重分页（R-11，5 个表头列漏斗共用：成交方式/贸易国/申报单位/境内收发货人/境外收发货人）：
+         funnelColumn 为 service 层硬编码列名（防注入）；分页由 MyBatis-Plus 分页插件物理分页；
+         空值（NULL/空串）物化为 '-99' 选项返回（前端展示"空"，勾选回传 -99 可筛出空值行，对齐发票进项漏斗先例）；
+         funnelKeyword 对漏斗字段文本模糊匹配（空值选项不参与搜索）；
+         funnelSorts（已勾选的选项值，-99=空值）SQL 层置顶，未勾选时空值排在普通选项前（9999/10000，同先例）；
+         派生表写法：DISTINCT 查询的 ORDER BY 表达式须在 SELECT 列表内（MySQL 3065），排序统一作用于物化后的选项列 -->
+    <!-- 通用漏斗选项（key/value 结构,FmsTaxRefundCustomsGoodsFunnelOptionVo）：id=库内存储值（原样,
+         字典类为标准 code / 自由文本类为原文 / -99 为空选项,前端勾选回传后按库内原值精确筛选),
+         空选项的 value 为 NULL，其余选项的 value 由 service 层按海关字典翻译（未命中保留原值）;
+         派生表写法：DISTINCT 查询的 ORDER BY 表达式须在 SELECT 列表内（MySQL 3065） -->
+    <select id="selectFunnel" resultType="com.huake.erp.fms.customsgoods.vo.resp.FmsTaxRefundCustomsGoodsFunnelOptionVo">
+        SELECT t.opt AS id, NULLIF(t.opt, '-99') AS value
+        FROM (
+            SELECT DISTINCT CASE WHEN ${funnelColumn} IS NULL OR ${funnelColumn} = '' THEN '-99' ELSE ${funnelColumn} END AS opt
+            FROM fms_tax_refund_customs_goods_declaration g
+            WHERE <include refid="goodsWhere"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND ${funnelColumn} LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+        ) t
+        ORDER BY
+        CASE
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            <foreach collection="req.funnelSorts" item="sv">
+                <if test="sv == '-99'">
+                    WHEN t.opt = '-99' THEN 0
+                </if>
+                <if test="sv != '-99'">
+                    WHEN t.opt = #{sv} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN t.opt = '-99' THEN 9999
+        ELSE 10000
+        END,
+        t.opt
+    </select>
+
+    <!-- 币别漏斗分页（R-11/AC-27 币别取商品行币制）：币别已做基础资料匹配（m_base_data Currency），
+         选项按 currency_id 分组返回 DownListVo（id=币别基础资料ID，value=币别文本展示；
+         同一币别的原文大小写差异如 USD/usd 归并为一个选项）；
+         以表头 LEFT JOIN 已匹配商品行：票内无任何已匹配行（批量导入无商品行/全部未匹配/不一致整票置空）
+         物化为 id=-99 的"空"选项——与筛选侧 -99 = NOT EXISTS(已匹配行) 口径一致；
+         funnelKeyword 对币别文本模糊匹配（空值选项不参与搜索）；
+         funnelSorts（已勾选的 id，-99=空）SQL 层置顶，非 -99 项 CAST 为整型比较（BIGINT 与字符串比较按 DOUBLE 会丢 19 位 ID 精度） -->
+    <select id="selectFunnelCurrency" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT t.id, t.value
+        FROM (
+            SELECT IFNULL(i.currency_id, -99) AS id, MIN(i.currency) AS value
+            FROM fms_tax_refund_customs_goods_declaration g
+                     LEFT JOIN fms_tax_refund_customs_goods_item i
+                               ON i.declaration_id = g.id AND i.currency_id IS NOT NULL
+            WHERE <include refid="goodsWhere"/>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                AND i.currency LIKE CONCAT('%', #{req.funnelKeyword}, '%')
+            </if>
+            GROUP BY IFNULL(i.currency_id, -99)
+        ) t
+        ORDER BY
+        CASE
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            <foreach collection="req.funnelSorts" item="sv">
+                <if test="sv == '-99'">
+                    WHEN t.id = -99 THEN 0
+                </if>
+                <if test="sv != '-99'">
+                    WHEN t.id = CAST(#{sv} AS SIGNED) THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN t.id = -99 THEN 9999
+        ELSE 10000
+        END,
+        t.value
+    </select>
+</mapper>

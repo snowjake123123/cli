@@ -1,0 +1,430 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsInvoiceProductMapper">
+
+    <resultMap id="WmsInvoiceProductMap" type="com.huake.erp.wms.entity.WmsInvoiceProduct" autoMapping="true">
+        <id column="invoice_product_id" property="invoiceProductId"/>
+        <collection property="skuList" ofType="com.huake.erp.wms.entity.WmsInvoiceProductSku" autoMapping="true">
+            <id column="invoice_product_sku_id" property="invoiceProductSkuId"/>
+            <result column="isku_sku_snapshot_id" property="skuSnapshotId"/>
+            <result column="isku_stock_up" property="stockUp"/>
+            <result column="sku_normal_quantity" property="skuNormalQuantity"/>
+            <result column="sku_giveaway_quantity" property="skuGiveawayQuantity"/>
+            <result column="normal_quantity" property="normalQuantity"/>
+            <result column="giveaway_quantity" property="giveawayQuantity"/>
+            <result column="isku_direct_delivery_num" property="directDeliveryNum"/>
+            <result column="isku_non_direct_delivery_num" property="nonDirectDeliveryNum"/>
+            <result column="isku_sku_freeze_direct_delivery_num" property="skuFreezeDirectDeliveryNum"/>
+            <result column="isku_sku_freeze_non_direct_delivery_num" property="skuFreezeNonDirectDeliveryNum"/>
+            <result column="isku_amount" property="amount"/>
+            <result column="isku_bc_amount" property="bcAmount"/>
+            <result column="isku_org_id" property="orgId"/>
+            <result column="isku_tenant_id" property="tenantId"/>
+        </collection>
+    </resultMap>
+
+    <select id="queryNewPdList" resultMap="WmsInvoiceProductMap">
+        SELECT
+            ipd.invoice_id,
+            ipd.invoice_product_id,
+        ipd.source_invoice_id,
+        ipd.sale_id,
+        ipd.sale_code,
+        ipd.sale_type,
+        ipd.sale_prepared_by,
+        ipd.sale_prepared_name,
+        ipd.spu_snapshot_id,
+        ipd.sku_snapshot_id,
+        isku.invoice_product_sku_id,
+        isku.sku_snapshot_id as isku_sku_snapshot_id,
+        isku.stock_up as isku_stock_up,
+        isku.sku_order_num,
+        isku.sku_freeze_count,
+        isku.sku_freeze_direct_delivery_num as isku_sku_freeze_direct_delivery_num,
+        isku.sku_freeze_non_direct_delivery_num as isku_sku_freeze_non_direct_delivery_num,
+        isku.sku_sent_count,
+        isku.sku_should_be_count,
+        isku.sku_planned_shipment_count,
+        isku.direct_delivery_num as isku_direct_delivery_num,
+        isku.non_direct_delivery_num as isku_non_direct_delivery_num,
+        isku.amount as isku_amount,
+        isku.bc_amount as isku_bc_amount,
+        isku.org_id as isku_org_id,
+        isku.tenant_id as isku_tenant_id,
+        spu.pd_id,
+        spu.pd_code,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        sku.replenish_specs,
+        sku.supply_grade,
+        spu.pd_cn_name,
+        spu.pd_en_name,
+        spu.pd_cn_model,
+        spu.pd_en_model,
+        spu.specs_cn_name,
+        spu.specs_en_name,
+        ipd.order_num,
+        ipd.stock_up,
+        spu.meter_unit_name,
+        0 freeze_count,
+        t.planned_shipment_count sent_count,
+        IF(ipd.order_num - t.planned_shipment_count &lt; 0, 0, ipd.order_num - t.planned_shipment_count) should_be_count,
+        ipd.price,
+        0 amount,
+        0 bc_amount,
+        ipd.org_id
+        FROM wms_invoice_product ipd
+        INNER JOIN biz_product_spu_snapshot spu ON ipd.spu_snapshot_id = spu.spu_snapshot_id
+        INNER join wms_invoice_product_sku isku on ipd.invoice_product_id = isku.invoice_product_id
+        INNER JOIN biz_product_sku_snapshot sku ON isku.sku_snapshot_id = sku.sku_snapshot_id
+        INNER JOIN (
+            SELECT sku.sku_pd_id,
+            sum(pd.planned_shipment_count) planned_shipment_count,
+            sum(pd.should_be_count) should_be_count,
+            sum(pd.sent_count) sent_count
+            FROM wms_invoice_product pd
+            INNER JOIN biz_product_sku_snapshot sku ON pd.sku_snapshot_id = sku.sku_snapshot_id
+            INNER join wms_invoice_product_sku isku on pd.invoice_product_id = isku.invoice_product_id
+            INNER JOIN wms_invoice_base ib ON ib.invoice_id = pd.invoice_id
+            <where>
+                <if test="sourceOrderType == 40">
+                    ib.source_order_id = #{sourceOrderId} AND ib.source_order_type = 40
+                </if>
+                <if test="sourceOrderType == null or sourceOrderType != 40">
+                    ib.sale_id = #{saleId} AND ib.source_order_type != 40
+                </if>
+                AND ib.invoice_type = 0
+                AND (ib.flow_state IN (1, 6) OR pd.invoice_id = #{invoiceId})
+            </where>
+            GROUP BY sku.sku_pd_id
+        ) t ON sku.sku_pd_id = t.sku_pd_id
+        <where>
+            ipd.sale_id = #{saleId}
+            AND ipd.invoice_id = #{invoiceId}
+        </where>
+    </select>
+    <select id="pageByOrderId" resultType="com.huake.erp.wms.entity.WmsInvoiceProduct">
+        select
+            product.invoice_product_id
+        from wms_invoice_product product
+        inner join biz_product_spu_snapshot spu on product.spu_snapshot_id = spu.spu_snapshot_id
+        <where>
+            invoice_id = #{invoiceId}
+            <if test="filterSendEmptyNum">
+                and exists(
+                    select 1
+                    from wms_invoice_product_sku sku
+                    <where>
+                        sku.invoice_product_id = product.invoice_product_id
+                        and sku.sku_planned_shipment_count > 0
+                    </where>
+                )
+            </if>
+        </where>
+    </select>
+
+
+    <resultMap id="ProductOutboundMap" type="com.huake.erp.business.vo.resp.trace.BizProductOutboundTraceVo">
+        <id column="pd_id" property="pdId"/>
+        <result column="pd_code" property="pdCode"/>
+        <result column="sku_pd_id" property="skuPdId"/>
+        <result column="sku_pd_code" property="skuPdCode"/>
+        <result column="pd_en_name" property="pdEnName"/>
+        <result column="pd_en_model" property="pdEnModel"/>
+        <result column="specs_en_name" property="specsEnName"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="pd_cn_model" property="pdCnModel"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result column="order_num" property="orderNum" jdbcType="DECIMAL"/>
+        <collection property="invoiceOutboundList" ofType="com.huake.erp.business.vo.resp.trace.BizInvoiceOutboundTraceVo">
+            <id column="invoice_id" property="invoiceId" jdbcType="BIGINT"/>
+            <result property="billCode" column="bill_code" jdbcType="VARCHAR"/>
+            <result property="billDate" column="bill_date" jdbcType="TIMESTAMP"/>
+            <result property="billStatus" column="bill_status" jdbcType="INTEGER"/>
+            <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+            <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+            <result property="shouldBeCount" column="should_be_count" jdbcType="DECIMAL"/>
+
+            <result property="outBillId" column="out_bill_id" jdbcType="VARCHAR"/>
+            <result property="outBillCode" column="out_bill_code" jdbcType="BIGINT"/>
+            <result property="outBillDate" column="out_bill_date" jdbcType="INTEGER"/>
+            <result property="outBillStatus" column="out_bill_status" jdbcType="INTEGER"/>
+            <result property="shippingDate" column="shipping_date" jdbcType="TIMESTAMP"/>
+            <result property="outBillCreateBy" column="out_bill_create_by" jdbcType="BIGINT"/>
+            <result property="outBillCreateName" column="out_bill_create_name" jdbcType="VARCHAR"/>
+            <result property="packingNum" column="packing_num" jdbcType="DECIMAL"/>
+            <result property="sentCount" column="out_sent_count" jdbcType="DECIMAL"/>
+        </collection>
+    </resultMap>
+
+    <!--内销、出口订单共用出货记录-->
+    <select id="getInvoiceOutboundRecord" resultMap="ProductOutboundMap">
+        SELECT t6.`pd_id`,
+               t6.`pd_code`,
+               t7.sku_pd_id,
+               t7.sku_pd_code,
+               t6.`pd_cn_name`,
+               t6.`pd_en_name`,
+               t6.`pd_cn_model`,
+               t6.`pd_en_model`,
+               t6.`specs_cn_name`,
+               t6.`specs_en_name`,
+               t6.`meter_unit_name`,
+               t1.`order_num`,
+               <!-- 按产品和出运计划单独立汇总全部SKU，避免分组丢数或打包、出库关联放大数量。 -->
+               coalesce((select sum(sku.sku_should_be_count)
+                         from wms_invoice_product product
+                                  left join biz_product_spu_snapshot spu on product.spu_snapshot_id = spu.spu_snapshot_id
+                                  left join wms_invoice_product_sku sku on product.invoice_product_id = sku.invoice_product_id
+                         where product.sale_id = #{orderId}
+                           and product.invoice_id = t1.invoice_id
+                           and spu.pd_id = t6.pd_id), 0)             as should_be_count,
+
+               t2.invoice_id,
+               t2.bill_code,
+               FROM_UNIXTIME(left(t2.bill_date,10), '%Y-%m-%d %T') as bill_date,
+               t2.bill_status,
+               t2.create_by,
+               t2.create_name,
+
+               t4.`bill_id`                                        AS `out_bill_id`,
+               t4.`bill_code`                                      as `out_bill_code`,
+               t4.`bill_date`                                      as `out_bill_date`,
+               t4.`bill_status`                                    AS `out_bill_status`,
+               t4.`actual_shipping_date` AS `shipping_date`,
+               t4.prepared_by   as out_bill_create_by,
+               t4.prepared_name as out_bill_create_name,
+               case
+                   when t4.`bill_id` is null or t4.bill_status = 1 then 0
+                   when t4.bill_status = 3 then isku.sku_planned_shipment_count
+                   else 0 end                                      as out_sent_count,
+               if(t4.`bill_id` is null, 0, t5.packing_num)         as packing_num
+        FROM `wms_invoice_product` t1
+                 LEFT JOIN biz_product_spu_snapshot t6 on t1.spu_snapshot_id = t6.spu_snapshot_id
+                 LEFT join wms_invoice_product_sku isku on t1.invoice_product_id = isku.invoice_product_id
+                 LEFT JOIN biz_product_sku_snapshot t7 on isku.sku_snapshot_id = t7.sku_snapshot_id
+                 LEFT JOIN `wms_invoice_base` t2 ON t1.`invoice_id` = t2.`invoice_id`
+                 LEFT JOIN `wms_packing_base` t3 ON t3.`source_order_id` = t2.`invoice_id`
+                 LEFT JOIN `wms_outbound_delivery_base` t4 ON t4.`source_bill_id` = t3.`packing_id` and t4.delete_flag = 0
+                 LEFT JOIN `wms_packing_product` t5 ON t5.`packing_id` = t3.`packing_id` and t1.`spu_snapshot_id` = t5.`spu_snapshot_id`
+        where t2.delete_flag = 0
+          and t1.sale_id = #{orderId}
+        group by t6.pd_id, t7.sku_pd_id, t1.`invoice_id`
+        order by t6.pd_id, t7.sku_pd_id, t1.`invoice_id`
+    </select>
+
+    <select id="queryByInvoiceProductSelVo" resultMap="WmsInvoiceProductMap">
+        select
+            invProduct.*,
+            spu.pd_id, spu.pd_code, spu.pd_cn_name, spu.pd_en_name, spu.pd_cn_model, spu.pd_en_model,
+            spu.specs_cn_name, spu.specs_en_name, spu.meter_unit_name,spu.meter_unit_symbol,
+            isku.invoice_product_sku_id,
+            isku.sku_snapshot_id as isku_sku_snapshot_id,
+            isku.stock_up as isku_stock_up,
+            isku.sku_order_num,
+            isku.sku_normal_quantity,
+            isku.sku_giveaway_quantity,
+            isku.sku_freeze_count,
+            isku.sku_freeze_direct_delivery_num as isku_sku_freeze_direct_delivery_num,
+            isku.sku_freeze_non_direct_delivery_num as isku_sku_freeze_non_direct_delivery_num,
+            isku.sku_sent_count,
+            isku.sku_sent_normal_quantity,
+            isku.sku_sent_giveaway_quantity,
+            isku.sku_should_be_count,
+            isku.sku_planned_shipment_count,
+            isku.direct_delivery_num as isku_direct_delivery_num,
+            isku.non_direct_delivery_num as isku_non_direct_delivery_num,
+            isku.normal_quantity,
+            isku.giveaway_quantity,
+            isku.amount as isku_amount,
+            isku.bc_amount as isku_bc_amount,
+            isku.org_id as isku_org_id,
+            isku.tenant_id as isku_tenant_id,
+            sku.*
+        from wms_invoice_product invProduct
+        inner join biz_product_spu_snapshot spu on invProduct.spu_snapshot_id = spu.spu_snapshot_id
+        left join wms_invoice_product_sku isku on invProduct.invoice_product_id = isku.invoice_product_id
+        left join biz_product_sku_snapshot sku on isku.sku_snapshot_id = sku.sku_snapshot_id
+        <where>
+            <if test="selVo.orgId != null">
+                invProduct.org_id = #{selVo.orgId}
+            </if>
+            <if test="selVo.invoiceIdList != null and selVo.invoiceIdList.size() > 0">
+                and invProduct.invoice_id in
+                <foreach collection="selVo.invoiceIdList" item="invoiceId" open="(" separator="," close=")">
+                    #{invoiceId}
+                </foreach>
+            </if>
+            <if test="selVo.pdIdList != null and selVo.pdIdList.size() > 0">
+                and spu.pd_id in
+                <foreach collection="selVo.pdIdList" item="pdId" open="(" separator="," close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+            <if test="selVo.skuPdIdList != null and selVo.skuPdIdList.size() > 0">
+                and sku.sku_pd_id in
+                <foreach collection="selVo.skuPdIdList" item="skuPdId" open="(" separator="," close=")">
+                    #{skuPdId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="getAllProductByOrderIds" resultType="com.huake.erp.wms.entity.WmsInvoiceProduct">
+        SELECT wip.invoice_id,
+                wip.source_invoice_id,
+                wip.sale_id,
+                bpsps.pd_id,
+                isku.sku_snapshot_id,
+                bpsks.sku_pd_id,
+                wip.spu_snapshot_id
+        FROM wms_invoice_product wip
+        LEFT JOIN biz_product_spu_snapshot bpsps on wip.spu_snapshot_id = bpsps.spu_snapshot_id
+        INNER join wms_invoice_product_sku isku on wip.invoice_product_id = isku.invoice_product_id
+        LEFT JOIN biz_product_sku_snapshot bpsks on isku.sku_snapshot_id = bpsks.sku_snapshot_id
+        WHERE wip.invoice_id in
+        <foreach collection="invoiceIds" item="invoiceId" open="(" separator="," close=")">
+            #{invoiceId}
+        </foreach>
+    </select>
+
+    <select id="queryOtherEffectiveSourceShipmentSummary"
+            resultType="com.huake.erp.wms.internal.model.WmsInvoiceShipmentSummary">
+        SELECT spu.pd_id                                         AS pdId,
+               sku.sku_pd_id                                     AS skuPdId,
+               isku.stock_up                                     AS stockUpType,
+               COALESCE(SUM(isku.direct_delivery_num), 0)        AS directQty,
+               COALESCE(SUM(isku.non_direct_delivery_num), 0)    AS nonDirectQty,
+               COALESCE(SUM(isku.sku_planned_shipment_count), 0) AS plannedQty,
+               COALESCE(SUM(isku.normal_quantity), 0)            AS sentNormalQty,
+               COALESCE(SUM(isku.giveaway_quantity), 0)          AS sentGiveawayQty
+        FROM wms_invoice_base ib
+                 INNER JOIN wms_invoice_product ip
+                            ON ip.invoice_id = ib.invoice_id
+                 INNER JOIN wms_invoice_product_sku isku
+                            ON isku.invoice_product_id = ip.invoice_product_id
+                 INNER JOIN biz_product_spu_snapshot spu
+                            ON spu.spu_snapshot_id = ip.spu_snapshot_id
+                 INNER JOIN biz_product_sku_snapshot sku
+                            ON sku.sku_snapshot_id = isku.sku_snapshot_id
+        WHERE ib.source_order_type = #{sourceOrderType}
+          AND ib.source_order_id = #{sourceOrderId}
+          AND ib.invoice_id != #{invoiceId}
+          AND ib.invoice_type = 0
+          AND ib.delete_flag = 0
+          AND (ib.bill_status IN (2, 3) OR ib.flow_state = 0)
+        GROUP BY spu.pd_id, sku.sku_pd_id, isku.stock_up
+    </select>
+
+    <!-- 执行中已审批(2)按本单已发承载（为0不占位），已完成(3)按实际出库承载、为空的历史单退回计划口径 -->
+    <select id="queryAllEffectiveSourceShipmentSummary"
+            resultType="com.huake.erp.wms.internal.model.WmsInvoiceShipmentSummary">
+        SELECT spu.pd_id                                         AS pdId,
+               sku.sku_pd_id                                     AS skuPdId,
+               isku.stock_up                                     AS stockUpType,
+               COALESCE(SUM(isku.direct_delivery_num), 0)        AS directQty,
+               COALESCE(SUM(isku.non_direct_delivery_num), 0)    AS nonDirectQty,
+               COALESCE(SUM(isku.sku_planned_shipment_count), 0) AS plannedQty,
+               COALESCE(SUM(isku.normal_quantity), 0)            AS sentNormalQty,
+               COALESCE(SUM(isku.giveaway_quantity), 0)          AS sentGiveawayQty,
+               COALESCE(SUM(
+                   CASE
+                       WHEN ib.bill_status = 2
+                           THEN COALESCE(isku.normal_quantity, 0) + COALESCE(isku.giveaway_quantity, 0)
+                       WHEN ib.bill_status = 3
+                           AND COALESCE(isku.normal_quantity, 0) + COALESCE(isku.giveaway_quantity, 0) > 0
+                           THEN COALESCE(isku.normal_quantity, 0) + COALESCE(isku.giveaway_quantity, 0)
+                       WHEN ib.bill_status = 3
+                           AND COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0) > 0
+                           THEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0)
+                       WHEN ib.bill_status = 3
+                           THEN COALESCE(isku.sku_planned_shipment_count, 0)
+                       WHEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0) > 0
+                           THEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0)
+                       ELSE COALESCE(isku.sku_planned_shipment_count, 0)
+                   END
+               ), 0)                                             AS carriedQty,
+               COALESCE(SUM(
+                   CASE
+                       WHEN ib.bill_status = 2
+                           THEN COALESCE(isku.normal_quantity, 0)
+                       WHEN ib.bill_status = 3
+                           AND COALESCE(isku.normal_quantity, 0) + COALESCE(isku.giveaway_quantity, 0) > 0
+                           THEN COALESCE(isku.normal_quantity, 0)
+                       ELSE LEAST(
+                           CASE
+                               WHEN ib.bill_status = 3
+                                   AND COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0) > 0
+                                   THEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0)
+                               WHEN ib.bill_status = 3
+                                   THEN COALESCE(isku.sku_planned_shipment_count, 0)
+                               WHEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0) > 0
+                                   THEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0)
+                               ELSE COALESCE(isku.sku_planned_shipment_count, 0)
+                           END,
+                           COALESCE(isku.sku_normal_quantity, 0))
+                   END
+               ), 0)                                             AS carriedNormalQty,
+               COALESCE(SUM(
+                   CASE
+                       WHEN ib.bill_status = 2
+                           THEN COALESCE(isku.giveaway_quantity, 0)
+                       WHEN ib.bill_status = 3
+                           AND COALESCE(isku.normal_quantity, 0) + COALESCE(isku.giveaway_quantity, 0) > 0
+                           THEN COALESCE(isku.giveaway_quantity, 0)
+                       ELSE GREATEST(
+                           CASE
+                               WHEN ib.bill_status = 3
+                                   AND COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0) > 0
+                                   THEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0)
+                               WHEN ib.bill_status = 3
+                                   THEN COALESCE(isku.sku_planned_shipment_count, 0)
+                               WHEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0) > 0
+                                   THEN COALESCE(isku.direct_delivery_num, 0) + COALESCE(isku.non_direct_delivery_num, 0)
+                               ELSE COALESCE(isku.sku_planned_shipment_count, 0)
+                           END - COALESCE(isku.sku_normal_quantity, 0), 0)
+                   END
+               ), 0)                                             AS carriedGiveawayQty
+        FROM wms_invoice_base ib
+                 INNER JOIN wms_invoice_product ip
+                            ON ip.invoice_id = ib.invoice_id
+                 INNER JOIN wms_invoice_product_sku isku
+                            ON isku.invoice_product_id = ip.invoice_product_id
+                 INNER JOIN biz_product_spu_snapshot spu
+                            ON spu.spu_snapshot_id = ip.spu_snapshot_id
+                 INNER JOIN biz_product_sku_snapshot sku
+                            ON sku.sku_snapshot_id = isku.sku_snapshot_id
+        WHERE ib.source_order_type = #{sourceOrderType}
+          AND ib.source_order_id = #{sourceOrderId}
+          AND ib.invoice_type = 0
+          AND ib.delete_flag = 0
+          AND (ib.bill_status IN (2, 3) OR ib.flow_state = 0)
+        GROUP BY spu.pd_id, sku.sku_pd_id, isku.stock_up
+    </select>
+
+    <select id="queryAllSourceAssignedSkuTotal"
+            resultType="com.huake.erp.wms.internal.model.WmsInvoiceSpuAssignedTotal">
+        SELECT t.pd_id           AS pdId,
+               SUM(t.bucket_qty) AS assignedQty
+        FROM (SELECT spu.pd_id,
+                     MAX(isku.sku_order_num) AS bucket_qty
+              FROM wms_invoice_base ib
+                       INNER JOIN wms_invoice_product ip
+                                  ON ip.invoice_id = ib.invoice_id
+                       INNER JOIN wms_invoice_product_sku isku
+                                  ON isku.invoice_product_id = ip.invoice_product_id
+                       INNER JOIN biz_product_spu_snapshot spu
+                                  ON spu.spu_snapshot_id = ip.spu_snapshot_id
+                       INNER JOIN biz_product_sku_snapshot sku
+                                  ON sku.sku_snapshot_id = isku.sku_snapshot_id
+              WHERE ib.source_order_type = #{sourceOrderType}
+                AND ib.source_order_id = #{sourceOrderId}
+                AND ib.invoice_type = 0
+                AND ib.delete_flag = 0
+                AND (ib.bill_status IN (2, 3) OR ib.flow_state = 0)
+              GROUP BY spu.pd_id, sku.sku_pd_id, isku.stock_up) t
+        GROUP BY t.pd_id
+    </select>
+
+</mapper>

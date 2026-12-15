@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsTaxRefundCustomsDeclarationBatchRelMapper">
+
+    <!-- 结果形状对齐 toSimpleDocuments 入参：declarationId 分组键，relationId/relationNo 供前端跳转。 -->
+    <select id="selectByDeclarationIds" resultType="com.huake.erp.fms.customs.vo.resp.CustomsRelatedDocumentRespVo">
+        select id,
+               customs_declaration_id              as declaration_id,
+               batch_id                            as relation_id,
+               batch_no                            as relation_no,
+               'TAX_REFUND_DECLARATION_BATCH'      as relation_type
+        from fms_tax_refund_customs_declaration_batch
+        where delete_flag = 0
+          and org_id = #{orgId}
+          and customs_declaration_id in
+        <foreach collection="declarationIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        order by customs_declaration_id, batch_no
+    </select>
+
+    <!-- 整表重建用：物理删除，避免逻辑删除累积后撞 uk_declaration_batch 唯一键。 -->
+    <delete id="deleteByDeclarationIds">
+        delete from fms_tax_refund_customs_declaration_batch
+        where org_id = #{orgId}
+          and customs_declaration_id in
+        <foreach collection="declarationIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </delete>
+
+    <!-- 整表重建用：多值批量插入，审计字段由调用方填充 -->
+    <insert id="insertBatch">
+        insert into fms_tax_refund_customs_declaration_batch
+            (id, tenant_id, org_id, customs_declaration_id, batch_id, batch_no, tax_period,
+             delete_flag, create_by, create_time, update_by, update_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.tenantId}, #{item.orgId}, #{item.customsDeclarationId}, #{item.batchId},
+             #{item.batchNo}, #{item.taxPeriod}, 0, #{item.createBy}, #{item.createTime},
+             #{item.updateBy}, #{item.updateTime})
+        </foreach>
+    </insert>
+</mapper>

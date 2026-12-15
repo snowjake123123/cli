@@ -1,0 +1,414 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.CrmFollowedUpCommonMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.entity.CrmCustomerBase">
+        <id column="customer_id" jdbcType="BIGINT" property="customerId"/>
+        <result column="tenant_id" jdbcType="BIGINT" property="tenantId"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result column="customer_code" jdbcType="VARCHAR" property="customerCode"/>
+        <result column="customer_name" jdbcType="VARCHAR" property="customerName"/>
+        <result column="customer_short_name" jdbcType="VARCHAR" property="customerShortName"/>
+        <result column="deal_status" jdbcType="VARCHAR" property="dealStatus"/>
+        <result column="trace_status" jdbcType="VARCHAR" property="traceStatus"/>
+        <result column="customer_level" jdbcType="INTEGER" property="customerLevel"/>
+        <result column="customer_source" jdbcType="BIGINT" property="customerSource"/>
+        <result column="customer_type" jdbcType="VARCHAR" property="customerType"/>
+        <result column="delete_date" jdbcType="TIMESTAMP" property="deleteDate"/>
+        <result column="contact_time" jdbcType="TIMESTAMP" property="contactTime"/>
+        <result column="deal_time" jdbcType="TIMESTAMP" property="dealTime"/>
+        <result column="business_type" jdbcType="BIGINT" property="businessType"/>
+        <result column="customer_status" jdbcType="BIGINT" property="customerStatus"/>
+        <result column="recycle_type" jdbcType="INTEGER" property="recycleType"/>
+        <result column="delete_flag" jdbcType="INTEGER" property="deleteFlag"/>
+        <result column="create_by" jdbcType="BIGINT" property="createBy"/>
+        <result column="create_time" jdbcType="TIMESTAMP" property="createTime"/>
+        <result column="update_by" jdbcType="BIGINT" property="updateBy"/>
+        <result column="update_time" jdbcType="TIMESTAMP" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="BaseChargeUserResultMap" type="com.huake.erp.crm.entity.CrmChargeUser">
+        <id column="id" jdbcType="BIGINT" property="id"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result column="customer_id" jdbcType="BIGINT" property="customerId"/>
+        <result column="user_id" jdbcType="BIGINT" property="userId"/>
+
+        <result column="contact_time" jdbcType="TIMESTAMP" property="contactTime"/>
+        <result column="calculated_contact_time" jdbcType="TIMESTAMP" property="calculatedContactTime"/>
+        <result column="deal_time" jdbcType="TIMESTAMP" property="dealTime"/>
+        <result column="calculated_deal_time" jdbcType="TIMESTAMP" property="calculatedDealTime"/>
+        <result column="is_followed_up" jdbcType="BIT" property="followedUp"/>
+        <result column="followed_up_type" jdbcType="INTEGER" property="followedUpType"/>
+        <result column="followed_up_reason" jdbcType="VARCHAR" property="followedUpReason"/>
+
+        <result column="free_reason" jdbcType="VARCHAR" property="freeReason"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result column="delete_flag" jdbcType="INTEGER" property="deleteFlag"/>
+        <result column="create_by" jdbcType="BIGINT" property="createBy"/>
+        <result column="create_time" jdbcType="TIMESTAMP" property="createTime"/>
+        <result column="update_by" jdbcType="BIGINT" property="updateBy"/>
+        <result column="update_time" jdbcType="TIMESTAMP" property="updateTime"/>
+        <result column="release_date" jdbcType="TIMESTAMP" property="releaseDate"/>
+    </resultMap>
+
+    <update id="updateContactTime">
+        update crm_customer_base
+        <set>
+            <if test="customerBase.contactTime != null">
+                contact_time = #{customerBase.contactTime},
+            </if>
+        </set>
+        <where>
+            <if test="customerIds != null and customerIds.size() > 0">
+                and customer_id in
+                <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                    #{customerId}
+                </foreach>
+            </if>
+            and (contact_time <![CDATA[ < ]]> #{customerBase.contactTime} or contact_time is null)
+            and delete_flag = 0
+        </where>
+    </update>
+
+    <select id="getCustomerBaseByCustomerIds" resultMap="BaseResultMap">
+        select
+        customer_id, customer_code, deal_status, org_id, tenant_id
+        from
+        crm_customer_base
+        <where>
+            customer_id in
+            <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="listNewCustomer" resultMap="BaseChargeUserResultMap">
+        select
+        cu.id, cu.calculated_contact_time, cu.user_id, cu.customer_id
+        from
+        crm_customer_base base, crm_charge_user cu
+        <where>
+            base.customer_id = cu.customer_id
+            <if test="customerIds != null and customerIds.size() > 0">
+                and base.customer_id in
+                <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                    #{customerId}
+                </foreach>
+            </if>
+            <if test="userIds != null and userIds.size() > 0">
+                and cu.user_id in
+                <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            and base.create_time = cu.calculated_contact_time
+            and base.customer_status = 0
+            and base.delete_flag = 0
+            and cu.delete_flag = 0
+        </where>
+    </select>
+    <select id="selectChargeUserByCustomerIdAndUserId" resultMap="BaseChargeUserResultMap">
+        select
+        cu.id, cu.calculated_contact_time, cu.calculated_deal_time, cu.customer_id,
+        cu.user_id, cu.followed_up_type, cu.is_followed_up
+        from
+        crm_customer_base base, crm_charge_user cu
+        <where>
+            base.customer_id = cu.customer_id
+            and base.customer_id in
+            <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+            <if test="userIds!= null and userIds.size() > 0">
+                and cu.user_id in
+                <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            and base.customer_status = 0
+            and base.delete_flag = 0
+            and cu.delete_flag = 0
+        </where>
+    </select>
+    <select id="findPrivateCustomerIds" resultType="java.lang.Long">
+        select customer_id
+        from
+        crm_customer_base
+        <where>
+            customer_status = 0
+            and delete_flag = 0
+            and org_id = #{orgId}
+        </where>
+    </select>
+    <select id="findPrivateCustomerUserIds" resultType="java.lang.Long">
+        select
+        distinct user_id
+        from
+        crm_charge_user
+        <where>
+            and customer_id in
+            <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="selectSpecialChargeUserByIds" resultMap="BaseChargeUserResultMap">
+        select
+        *
+        from
+        crm_charge_user
+        <where>
+            id in
+            <foreach collection="chargeUserIds" item="chargeUserId" open="(" separator="," close=")">
+                #{chargeUserId}
+            </foreach>
+            and is_followed_up = 1 and followed_up_type in (5, 6, 7)
+            and delete_flag = 0
+        </where>
+    </select>
+    <select id="getCustomerByChargeUserOrgId" resultType="com.huake.erp.crm.entity.CrmChargeUser">
+        select * from crm_charge_user
+        <where>
+            org_id = #{orgId} and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="selectFollowUpScheduleData" resultType="com.huake.erp.crm.entity.CrmChargeUser">
+        select *
+        from crm_charge_user us, crm_customer_base base
+        <where>
+            us.customer_id = base.customer_id
+            and base.customer_id = #{crmScheduleHandler.customerId}
+            and us.user_id in
+            <foreach collection="crmScheduleHandler.userIdList" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            and base.delete_flag = 0 and base.customer_status = 0
+            and us.delete_flag = 0 and us.is_followed_up = 1 and us.followed_up_type = #{crmScheduleHandler.followedUpType}
+        </where>
+    </select>
+
+    <update id="updateByPrimaryKeySelective" parameterType="com.huake.erp.crm.entity.CrmCustomerBase">
+        update crm_customer_base
+        <set>
+            <if test="record.customerCode != null">
+                customer_code = #{record.customerCode,jdbcType=VARCHAR},
+            </if>
+            <if test="record.customerName != null">
+                customer_name = #{record.customerName,jdbcType=VARCHAR},
+            </if>
+            <if test="record.customerShortName != null">
+                customer_short_name = #{record.customerShortName,jdbcType=VARCHAR},
+            </if>
+            <if test="record.dealStatus != null">
+                deal_status = #{record.dealStatus,jdbcType=VARCHAR},
+            </if>
+            <if test="record.traceStatus != null">
+                trace_status = #{record.traceStatus,jdbcType=VARCHAR},
+            </if>
+            <if test="record.customerStatus != null">
+                customer_status = #{record.customerStatus,jdbcType=VARCHAR},
+            </if>
+            <if test="record.customerLevel != null">
+                customer_level = #{record.customerLevel,jdbcType=INTEGER},
+            </if>
+            <if test="record.customerSource != null">
+                customer_source = #{record.customerSource,jdbcType=BIGINT},
+            </if>
+
+            <if test="record.customerType != null">
+                customer_type = #{record.customerType,jdbcType=VARCHAR},
+            </if>
+            <if test="record.businessType != null">
+                business_type = #{record.businessType,jdbcType=BIGINT},
+            </if>
+            <if test="record.deleteDate != null">
+                delete_date = #{record.deleteDate,jdbcType=TIMESTAMP},
+            </if>
+            <if test="record.recycleType != null">
+                recycle_type = #{record.recycleType,jdbcType=INTEGER},
+            </if>
+            <if test="record.deleteFlag != null">
+                delete_flag = #{record.deleteFlag,jdbcType=INTEGER},
+            </if>
+            <if test="record.createBy != null">
+                create_by = #{record.createBy,jdbcType=BIGINT},
+            </if>
+            <if test="record.createTime != null">
+                create_time = #{record.createTime,jdbcType=TIMESTAMP},
+            </if>
+            <if test="record.updateBy != null">
+                update_by = #{record.updateBy,jdbcType=BIGINT},
+            </if>
+            <if test="record.updateTime != null">
+                update_time = #{record.updateTime,jdbcType=TIMESTAMP},
+            </if>
+        </set>
+        <where>
+            and customer_id in
+            <foreach collection="customerIds" item="customerId" open="(" close=")" separator=",">
+                #{customerId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+    </update>
+
+    <update id="updateTime">
+        update crm_customer_base
+        <set>
+            <if test="record.contactTime != null">
+                contact_time = #{record.contactTime,jdbcType=TIMESTAMP},
+            </if>
+            <if test="record.dealTime != null">
+                deal_time = #{record.dealTime,jdbcType=TIMESTAMP},
+            </if>
+        </set>
+        <where>
+            and customer_id in
+            <foreach collection="customerIds" item="customerId" open="(" close=")" separator=",">
+                #{customerId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+
+    </update>
+
+    <update id="updateChargeUserContactTime">
+        update crm_charge_user
+        <set>
+            <if test="record.followedUp != null">
+                is_followed_up = #{record.followedUp},
+            </if>
+            <if test="record.followedUpReason != null">
+                followed_up_reason = #{record.followedUpReason},
+            </if>
+            <if test="record.followedUpType != null">
+                followed_up_type = #{record.followedUpType},
+            </if>
+            <if test="record.contactTime != null">
+                contact_time = #{record.contactTime},
+            </if>
+            <if test="record.calculatedContactTime != null">
+                calculated_contact_time = #{record.calculatedContactTime},
+            </if>
+        </set>
+        <where>
+            <if test="customerIds != null and customerIds.size() > 0">
+                customer_id in
+                <foreach collection="customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+            <if test="userId!= null">
+                and user_id = #{userId}
+            </if>
+            and contact_time <![CDATA[ < ]]> #{contactTime}
+            and delete_flag = 0
+        </where>
+
+    </update>
+    <update id="updateChargeUserInfo">
+        update crm_charge_user
+        <set>
+            <if test="record.followedUp != null">
+                is_followed_up = #{record.followedUp},
+            </if>
+            <if test="record.followedUpReason != null">
+                followed_up_reason = #{record.followedUpReason},
+            </if>
+            <if test="record.followedUpReasonI18n != null">
+                followed_up_reason_i18n =
+                #{record.followedUpReasonI18n,typeHandler=com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler},
+            </if>
+            <if test="record.followedUpType != null">
+                followed_up_type = #{record.followedUpType},
+            </if>
+            <if test="record.releaseDate != null">
+                release_date = #{record.releaseDate},
+            </if>
+        </set>
+        <where>
+            id = #{record.id} and delete_flag = 0
+        </where>
+    </update>
+    <update id="updateFollowUpdCustomer">
+        update crm_charge_user
+        <set>
+            <if test="record.followedUp != null">
+                is_followed_up = #{record.followedUp},
+            </if>
+            <if test="record.followedUpReason != null">
+                followed_up_reason = #{record.followedUpReason},
+            </if>
+            <if test="record.followedUpReasonI18n != null">
+                followed_up_reason_i18n =
+                #{record.followedUpReasonI18n,typeHandler=com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler},
+            </if>
+            <if test="record.followedUpType != null">
+                followed_up_type = #{record.followedUpType},
+            </if>
+            <if test="record.updateTime != null">
+                update_time = #{record.updateTime},
+            </if>
+        </set>
+        <where>
+            id in
+            <foreach collection="dbIds" item="dbId" open="(" close=")" separator=",">
+                #{dbId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+    </update>
+    <update id="updateChargeUserInfoDate">
+        update crm_charge_user
+        <set>
+            calculated_contact_time = now(),
+            calculated_deal_time = now()
+        </set>
+        <where>
+            org_id = #{orgId} and delete_flag = 0
+        </where>
+    </update>
+
+    <!--将客户从待跟进移出去-->
+    <update id="updateChargeUserFollowedUp">
+        update crm_charge_user
+        <set>
+            is_followed_up = 0
+        </set>
+        <where>
+            <if test="updateVo.orgId != null">
+                and org_id = #{updateVo.orgId}
+            </if>
+            <if test="updateVo.userId != null">
+                and user_id = #{updateVo.userId}
+            </if>
+            <if test="updateVo.customerIdList != null and updateVo.customerIdList.size() > 0">
+                and customer_id in
+                <foreach collection="updateVo.customerIdList" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+            and delete_flag = 0
+        </where>
+    </update>
+
+    <update id="updateFollowUpFalseByIdList">
+        update crm_charge_user
+        <set>
+            is_followed_up = 0, update_time = now()
+        </set>
+        <where>
+            id in
+            <foreach collection="chargeUserIdList" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            and delete_flag = 0
+        </where>
+    </update>
+</mapper>
+

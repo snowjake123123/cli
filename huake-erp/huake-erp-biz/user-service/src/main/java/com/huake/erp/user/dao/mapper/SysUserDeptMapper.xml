@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysUserDeptMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysUserDept">
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <insert id="insertUserDept">
+        insert into sys_user_dept (user_id, dept_id, tenant_id) values
+        <foreach item="item" index="index" collection="list" separator=",">
+            (#{item.userId},#{item.deptId},#{item.tenantId})
+        </foreach>
+    </insert>
+
+    <!--刪除用户角色-->
+    <delete id="deleteUserDept">
+        delete from sys_user_dept
+        <where>
+            user_id = #{userId}
+            <if test="orgIds != null and orgIds.size > 0">
+                and dept_id in (select dept_id from (
+                SELECT sud.dept_id FROM sys_user_dept sud
+                left join sys_dept st on sud.dept_id = st.dept_id
+                WHERE sud.user_id = #{userId}
+                AND st.org_id in
+                <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">
+                    #{orgId}
+                </foreach>
+                ) a )
+            </if>
+        </where>
+    </delete>
+
+    <!--刪除用户角色-->
+    <delete id="deleteUsersDept">
+        delete from sys_user_dept
+        <where>
+            user_id in
+            <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            <if test="orgIds != null and orgIds.size > 0">
+                and dept_id in (select dept_id from (
+                SELECT sud.dept_id FROM sys_user_dept sud
+                left join sys_dept st on sud.dept_id = st.dept_id
+                WHERE sud.user_id in
+                <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+                AND st.org_id in
+                <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">
+                    #{orgId}
+                </foreach>
+                ) a )
+            </if>
+        </where>
+    </delete>
+
+    <!--根据用户id获取部门-->
+    <select id="getDeptByUserIds" resultType="com.huake.erp.user.entity.SysDept">
+        select distinct sd.dept_id as deptId, sd.dept_name as deptName, sd.dept_code as deptCode
+        from sys_dept sd
+        inner join sys_user_dept sud on sd.dept_id = sud.dept_id
+        inner join sys_user su on su.user_id = sud.user_id and su.org_id = sd.org_id
+        where sd.delete_flag = 0 and su.delete_flag = 0
+        and sud.user_id in
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+    </select>
+
+
+    <!--查询组织下所有人员部门关联信息-->
+    <select id="getUsersByOrgId" resultType="com.huake.erp.user.entity.SysUserDept">
+        select sud.*
+        from sys_user_dept sud
+                 inner join sys_user su on su.user_id = sud.user_id and su.delete_flag = 0 and su.org_id = #{orgId}
+                 left join sys_dept sd on sd.dept_id = sud.dept_id and sd.org_id = #{orgId}
+    </select>
+
+    <select id="getAuthUserDeptInfos" resultType="com.huake.erp.user.vo.resp.SysUserAndDeptStrVo">
+        SELECT su.user_id,
+               su.user_code,
+               su.real_name,
+               su.user_en_name,
+               sd.dept_id,
+               sd.dept_name,
+               sd.org_id
+        FROM sys_user su
+                 left join sys_user_dept sdu on sdu.user_id = su.user_id
+                 left join sys_dept sd on sd.dept_id = sdu.dept_id
+        where sd.org_id = #{orgId} ${condition.params.dataScope}
+    </select>
+
+    <select id="getUserDeptInfos" resultType="com.huake.erp.user.vo.resp.SysUserAndDeptStrVo">
+        SELECT
+        su.user_id,
+        su.user_code,
+        su.real_name,
+        su.user_en_name,
+        sd.dept_id,
+        sd.dept_name,
+        sd.org_id
+        FROM sys_user su
+        left join sys_user_dept sud on sud.user_id = su.user_id
+        left join sys_dept sd on sd.dept_id = sud.dept_id
+        where sd.org_id = #{orgId}
+        and su.user_id in
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+    </select>
+    <!--批量查询人员部门结构信息-->
+    <resultMap id="deptResultMap" type="com.huake.erp.user.vo.resp.SysUserDeptVo">
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <collection property="dept" ofType="com.huake.erp.user.entity.SysDept">
+            <id property="deptId" column="dept_id" jdbcType="BIGINT"/>
+            <result property="deptName" column="dept_name" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+
+    <!--查询部门下所有用户ids-->
+    <select id="getUserIdsByDeptIds" resultType="java.lang.Long">
+        SELECT
+        distinct u.user_id
+        FROM
+        sys_user_dept ud
+        INNER JOIN sys_user u ON ud.user_id = u.user_id
+        INNER JOIN sys_dept d ON d.dept_id = ud.dept_id and u.org_id = d.org_id
+        <where>
+            u.delete_flag = 0 and d.delete_flag = 0 and ud.dept_id in
+            <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="getUsersByDeptIds" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+            su.*
+        FROM sys_user su
+        INNER JOIN sys_user_dept sud ON sud.user_id = su.user_id
+        WHERE su.delete_flag = 0
+        AND sud.dept_id IN
+        <foreach collection="idList" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <resultMap id="userResultMap" type="com.huake.erp.user.vo.resp.SysDeptUserVo">
+        <result property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="deptName" column="dept_name" jdbcType="BIGINT"/>
+        <collection property="users" ofType="com.huake.erp.user.entity.SysUser">
+            <id property="userId" column="user_id" jdbcType="BIGINT"/>
+        </collection>
+    </resultMap>
+
+    <select id="getUserDeptByUserIds" resultMap="userResultMap">
+        SELECT
+            sd.dept_id,
+            sd.dept_name,
+            sud.user_id
+        FROM sys_dept sd
+        INNER JOIN sys_user_dept sud ON sud.dept_id = sd.dept_id
+        WHERE sd.delete_flag = 0 AND sd.org_id = #{orgId}
+        AND sud.user_id IN
+        <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+    </select>
+
+    <insert id="batchInsertUserDept">
+        insert into sys_user_dept (user_id, dept_id, tenant_id) values
+        <foreach item="item" index="index" collection="list" separator=",">
+            (#{item.userId},#{item.deptId},#{item.tenantId})
+        </foreach>
+    </insert>
+
+    <select id="getUserDeptStrByUserIds" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        su.user_id as id,
+        GROUP_CONCAT(sd.dept_name) as value
+        FROM sys_dept sd
+        LEFT JOIN sys_user_dept sud on sd.dept_id = sud.dept_id
+        LEFT JOIN sys_user su on sud.user_id = su.user_id
+        WHERE sd.delete_flag = 0 AND sd.org_id = #{orgId}
+        AND sud.user_id IN
+        <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+            #{userId}
+        </foreach>
+        GROUP BY su.user_id
+    </select>
+</mapper>

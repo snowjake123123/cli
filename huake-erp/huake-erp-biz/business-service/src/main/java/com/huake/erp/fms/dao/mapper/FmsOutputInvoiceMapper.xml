@@ -1,0 +1,921 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsOutputInvoiceMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.fms.vo.resp.FmsOutputInvoicePageVo">
+        <id property="invoiceId" column="invoiceId" jdbcType="BIGINT"/>
+        <result property="isUrgent" column="is_urgent" jdbcType="INTEGER"/>
+        <result property="isAbnormal" column="is_abnormal" jdbcType="INTEGER"/>
+        <result property="saleOrderCode" column="saleOrderCode" jdbcType="VARCHAR"/>
+        <result property="saleOrderDate" column="saleOrderDate" jdbcType="DATE"/>
+        <result property="saleOrderType" column="saleOrderType" jdbcType="INTEGER"/>
+        <result property="saleOrderStatus" column="saleOrderStatus" jdbcType="INTEGER"/>
+        <result property="saleOrderCreateBy" column="saleOrderCreateBy" jdbcType="BIGINT"/>
+        <result property="saleOrderCreateName" column="saleOrderCreateName" jdbcType="VARCHAR"/>
+        <result property="customerName" column="customerName" jdbcType="VARCHAR"/>
+        <result property="orderAmount" column="orderAmount" jdbcType="DECIMAL"/>
+        <result property="orderCurrency" column="orderCurrency" jdbcType="VARCHAR"/>
+        <result property="baseCurrencyAmount" column="baseCurrencyAmount" jdbcType="DECIMAL"/>
+        <result property="baseCurrency" column="baseCurrency" jdbcType="VARCHAR"/>
+        <result property="receiveStatus" column="receiveStatus" jdbcType="INTEGER"/>
+        <result property="receivedAmount" column="receivedAmount" jdbcType="DECIMAL"/>
+        <result property="unreceivedAmount" column="unreceivedAmount" jdbcType="DECIMAL"/>
+        <result property="invoiceName" column="invoiceName" jdbcType="VARCHAR"/>
+        <result property="invoiceStatus" column="invoiceStatus" jdbcType="INTEGER"/>
+        <result property="invoicedAmount" column="invoicedAmount" jdbcType="DECIMAL"/>
+        <result property="unInvoicedAmount" column="unInvoicedAmount" jdbcType="DECIMAL"/>
+    </resultMap>
+
+    <select id="getInvoicePage" resultMap="BaseResultMap">
+        SELECT  foi.invoice_id             AS invoiceId,
+                foi.is_urgent,
+                foi.is_abnormal,
+                foi.sale_order_id,
+                foi.sale_order_code        AS saleOrderCode,
+                CASE foi.sale_order_type
+                    WHEN 12 THEN bdob.order_date
+                    WHEN 13 THEN beob.document_date
+                END                    AS saleOrderDate,
+                foi.sale_order_type        AS saleOrderType,
+                CASE foi.sale_order_type
+                    WHEN 12 THEN bdob.order_status
+                    WHEN 13 THEN beob.document_status
+                END                    AS saleOrderStatus,
+                foi.sale_order_create_by   AS saleOrderCreateBy,
+                foi.sale_order_create_name AS saleOrderCreateName,
+                foi.customer_name          AS customerName,
+                foi.order_amount           AS orderAmount,
+                foi.order_currency         AS orderCurrency,
+                foi.base_currency_amount   AS baseCurrencyAmount,
+                foi.base_currency          AS baseCurrency,
+                CASE foi.sale_order_type
+                    WHEN 12 THEN bdob.receipt_status
+                    WHEN 13 THEN beob.receipt_status
+                END                    AS receiveStatus,
+                CASE foi.sale_order_type
+                    WHEN 12 THEN bdob.receipt_amount
+                    WHEN 13 THEN beob.receipt_amount
+                END                    AS receivedAmount,
+                CASE foi.sale_order_type
+                WHEN 12 THEN GREATEST(IFNULL(foi.order_amount, 0) - IFNULL(bdob.receipt_amount, 0), 0)
+                WHEN 13 THEN GREATEST(IFNULL(foi.order_amount, 0) - IFNULL(beob.receipt_amount, 0), 0)
+                END AS unreceivedAmount,
+                foi.invoice_name           AS invoiceName,
+                CASE foi.sale_order_type
+                    WHEN 12 THEN bdob.invoiced_status
+                    WHEN 13 THEN beob.invoiced_status
+                END                    AS invoiceStatus,
+                foi.invoiced_amount        AS invoicedAmount,
+                foi.un_invoiced_amount     AS unInvoicedAmount
+        FROM fms_output_invoice foi
+        LEFT JOIN biz_domestic_order_base bdob
+        ON foi.sale_order_id = bdob.order_id AND foi.sale_order_type = 12
+        LEFT JOIN biz_export_order_base beob
+        ON foi.sale_order_id = beob.id AND foi.sale_order_type = 13
+        LEFT JOIN crm_charge_user ccu on ccu.customer_id = foi.customer_id and ccu.delete_flag = 0
+        <where>
+            foi.delete_flag = 0
+            <if test="queryReq.orgId != null">
+                AND foi.org_id = #{queryReq.orgId}
+            </if>
+            <if test="queryReq.orderTimeStart != null">
+                AND CASE foi.sale_order_type
+                WHEN 12 THEN bdob.order_date
+                WHEN 13 THEN beob.document_date
+                END &gt;= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND CASE foi.sale_order_type
+                WHEN 12 THEN bdob.order_date
+                WHEN 13 THEN beob.document_date
+                END &lt;= #{queryReq.orderTimeEnd}
+            </if>
+            <!--单据类型 saleOrderTypeList -->
+            <if test="queryReq.saleOrderTypeList != null and queryReq.saleOrderTypeList.size() > 0">
+                AND foi.sale_order_type IN
+                <foreach collection="queryReq.saleOrderTypeList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+
+            <!--单据状态 saleOrderStatusList：订单状态，case when取出 -->
+            <if test="queryReq.saleOrderStatusList != null and queryReq.saleOrderStatusList.size() > 0">
+                AND CASE foi.sale_order_type
+                WHEN 12 THEN bdob.order_status
+                WHEN 13 THEN beob.document_status
+                END IN
+                <foreach collection="queryReq.saleOrderStatusList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+
+            <!--制单人 creators：销项发票制单人 foi.sale_order_create_by -->
+            <if test="queryReq.creators != null and queryReq.creators.size() > 0">
+                <choose>
+                    <!--集合只有‑99，只查null-->
+                    <when test="queryReq.creators.size() == 1 and queryReq.creators.contains(-99L)">
+                        AND foi.sale_order_create_by IS NULL
+                    </when>
+                    <!--包含‑99并且还有其他制单人id-->
+                    <when test="queryReq.creators.contains(-99L)">
+                        AND (
+                        foi.sale_order_create_by IN
+                        <foreach collection="queryReq.creators" item="item" open="(" separator="," close=")">
+                            <if test="item != -99L">
+                                #{item}
+                            </if>
+                        </foreach>
+                        OR foi.sale_order_create_by IS NULL
+                        )
+                    </when>
+                    <!--普通制单人筛选-->
+                    <otherwise>
+                        AND foi.sale_order_create_by IN
+                        <foreach collection="queryReq.creators" item="item" open="(" separator="," close=")">
+                            #{item}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+
+            <!--客户id customerIds -->
+            <if test="queryReq.customerIds != null and queryReq.customerIds.size() > 0">
+                AND foi.customer_id IN
+                <foreach collection="queryReq.customerIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!--订单币别 currencyIds -->
+            <if test="queryReq.currencyIds != null and queryReq.currencyIds.size() > 0">
+                <choose>
+                    <!-- 集合只有 "-99"，只查null -->
+                    <when test="queryReq.currencyIds.size() == 1 and queryReq.currencyIds.contains('-99')">
+                        AND foi.order_currency IS NULL
+                    </when>
+                    <!-- 包含 "-99" 并且还有其他币别字符串 -->
+                    <when test="queryReq.currencyIds.contains('-99')">
+                        AND (
+                        foi.order_currency IN
+                        <foreach collection="queryReq.currencyIds" item="item" open="(" separator="," close=")">
+                            <if test="item != '-99'">
+                                #{item}
+                            </if>
+                        </foreach>
+                        OR foi.order_currency IS NULL
+                        )
+                    </when>
+                    <!-- 普通币别筛选，无特殊标记 -->
+                    <otherwise>
+                        AND foi.order_currency IN
+                        <foreach collection="queryReq.currencyIds" item="item" open="(" separator="," close=")">
+                            #{item}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            <!--开票人 invoiceByIds，替换成你真实的发票表开票人字段 -->
+            <if test="queryReq.invoiceByIds != null and queryReq.invoiceByIds.size() > 0">
+                <choose>
+                    <!--集合只有‑99，只查null-->
+                    <when test="queryReq.invoiceByIds.size() == 1 and queryReq.invoiceByIds.contains(-99L)">
+                        AND foi.invoice_by IS NULL
+                    </when>
+                    <!--包含‑99并且还有其他开票人id-->
+                    <when test="queryReq.invoiceByIds.contains(-99L)">
+                        AND (
+                        foi.invoice_by IN
+                        <foreach collection="queryReq.invoiceByIds" item="item" open="(" separator="," close=")">
+                            <if test="item != -99L">
+                                #{item}
+                            </if>
+                        </foreach>
+                        OR foi.invoice_by IS NULL
+                        )
+                    </when>
+                    <!--普通开票人筛选-->
+                    <otherwise>
+                        AND foi.invoice_by IN
+                        <foreach collection="queryReq.invoiceByIds" item="item" open="(" separator="," close=")">
+                            #{item}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+            <!--开票状态 invoiceStatus：订单维度开票状态 orderInvoicedStatus，case when -->
+            <if test="queryReq.invoiceStatus != null and queryReq.invoiceStatus.size() > 0">
+                AND CASE foi.sale_order_type
+                WHEN 12 THEN bdob.invoiced_status
+                WHEN 13 THEN beob.invoiced_status
+                END IN
+                <foreach collection="queryReq.invoiceStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!--收款状态 receiptStatus：【发票自身收款状态】foi.receipt_status；如果业务要过滤订单收款状态，这里改成case‑when表达式 -->
+            <if test="queryReq.receiptStatus != null and queryReq.receiptStatus.size() > 0">
+                AND CASE foi.sale_order_type
+                WHEN 12 THEN bdob.receipt_status
+                WHEN 13 THEN beob.receipt_status
+                END IN
+                <foreach collection="queryReq.receiptStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND (
+                foi.sale_order_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+                OR foi.sale_order_create_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+                OR foi.customer_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+                OR foi.customer_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+                OR EXISTS (
+                    SELECT 1
+                    FROM fms_output_rel_apply rel
+                    WHERE rel.output_invoice_id = foi.invoice_id
+                    AND rel.invoicing_application_no LIKE CONCAT('%',#{queryReq.keyword},'%'))
+                )
+            </if>
+                ${queryReq.params.dataScope}
+        </where>
+        GROUP BY foi.invoice_id
+        <choose>
+            <when test="queryReq.sorts != null and queryReq.sorts.size > 0">
+                ORDER BY
+                <foreach collection="queryReq.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != ''">
+                        <choose>
+                            <!--单据日期 sale_order_date -->
+                            <when test="sort.sortKey == 'sale_order_date'">
+                                CASE foi.sale_order_type
+                                WHEN 12 THEN bdob.order_date
+                                WHEN 13 THEN beob.document_date
+                                END ${sort.sortValue}
+                            </when>
+                            <!--已收款金额 received_amount -->
+                            <when test="sort.sortKey == 'received_amount'">
+                                CASE foi.sale_order_type
+                                WHEN 12 THEN bdob.receipt_amount
+                                WHEN 13 THEN beob.receipt_amount
+                                END ${sort.sortValue}
+                            </when>
+                            <when test="sort.sortKey == 'unreceived_amount'">
+                                unreceivedAmount ${sort.sortValue}
+                            </when>
+                            <!--订单状态 sale_order_status -->
+                            <when test="sort.sortKey == 'sale_order_status'">
+                                CASE foi.sale_order_type
+                                WHEN 12 THEN bdob.order_status
+                                WHEN 13 THEN beob.document_status
+                                END ${sort.sortValue}
+                            </when>
+                            <!--收款状态 receive_status -->
+                            <when test="sort.sortKey == 'receive_status'">
+                                CASE foi.sale_order_type
+                                WHEN 12 THEN bdob.receipt_status
+                                WHEN 13 THEN beob.receipt_status
+                                END ${sort.sortValue}
+                            </when>
+                            <!--开票状态 invoice_status -->
+                            <when test="sort.sortKey == 'invoice_status'">
+                                CASE foi.sale_order_type
+                                WHEN 12 THEN bdob.invoiced_status
+                                WHEN 13 THEN beob.invoiced_status
+                                END ${sort.sortValue}
+                            </when>
+                            <!--主表真实字段：订单金额、本位币、已开票、未开票等 -->
+                            <otherwise>
+                                foi.${sort.sortKey} ${sort.sortValue}
+                            </otherwise>
+                        </choose>
+                    </if>
+                </foreach>
+                , foi.is_abnormal DESC, foi.is_urgent DESC, foi.update_time DESC
+            </when>
+            <otherwise>
+                ORDER BY
+                foi.is_abnormal DESC,
+                foi.is_urgent DESC,
+                invoiceStatus ASC,
+                foi.update_time DESC,
+                foi.invoice_id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectCreators" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT  DISTINCT IFNULL(foi.sale_order_create_by, -99)   AS userId,
+                IFNULL(su.real_name, foi.sale_order_create_name ) AS realName
+        FROM fms_output_invoice foi
+            LEFT JOIN sys_user su on su.user_id = foi.sale_order_create_by
+            LEFT JOIN biz_domestic_order_base bdob ON foi.sale_order_id = bdob.order_id AND foi.sale_order_type = 12
+            LEFT JOIN biz_export_order_base beob ON foi.sale_order_id = beob.id AND foi.sale_order_type = 13
+            LEFT JOIN crm_charge_user ccu on ccu.customer_id = foi.customer_id and ccu.delete_flag = 0
+        WHERE foi.delete_flag = 0
+        <if test="queryReq.orgId != null">
+            AND foi.org_id = #{queryReq.orgId}
+        </if>
+        <if test="queryReq.orderTimeStart != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &gt;= #{queryReq.orderTimeStart}
+        </if>
+        <if test="queryReq.orderTimeEnd != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &lt;= #{queryReq.orderTimeEnd}
+        </if>
+        <if test="queryReq.keyword != null and queryReq.keyword != ''">
+            AND (
+            foi.sale_order_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.sale_order_create_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR EXISTS (
+            SELECT 1
+            FROM fms_output_rel_apply rel
+            WHERE rel.output_invoice_id = foi.invoice_id
+            AND rel.invoicing_application_no LIKE CONCAT('%',#{queryReq.keyword},'%'))
+            )
+        </if>
+        <if test="queryReq.funnelKeyword != null and queryReq.funnelKeyword != ''">
+            AND su.real_name LIKE CONCAT('%', #{queryReq.funnelKeyword}, '%')
+        </if>
+          ${queryReq.params.dataScope}
+        ORDER BY
+        case
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN foi.sale_order_create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end, foi.sale_order_create_by ASC
+    </select>
+
+    <select id="selectCustomers" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT foi.customer_id   AS id,
+                         IFNULL(ccb.customer_name, foi.create_name ) AS value
+        FROM fms_output_invoice foi
+                 LEFT JOIN crm_customer_base ccb on ccb.customer_id = foi.customer_id
+                LEFT JOIN biz_domestic_order_base bdob ON foi.sale_order_id = bdob.order_id AND foi.sale_order_type = 12
+                LEFT JOIN biz_export_order_base beob ON foi.sale_order_id = beob.id AND foi.sale_order_type = 13
+                 LEFT JOIN crm_charge_user ccu on ccu.customer_id = foi.customer_id and ccu.delete_flag = 0
+        WHERE foi.delete_flag = 0
+        <if test="queryReq.orgId != null">
+            AND foi.org_id = #{queryReq.orgId}
+        </if>
+        <if test="queryReq.orderTimeStart != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &gt;= #{queryReq.orderTimeStart}
+        </if>
+        <if test="queryReq.orderTimeEnd != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &lt;= #{queryReq.orderTimeEnd}
+        </if>
+        <if test="queryReq.keyword != null and queryReq.keyword != ''">
+            AND (
+            foi.sale_order_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.sale_order_create_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR EXISTS (
+            SELECT 1
+            FROM fms_output_rel_apply rel
+            WHERE rel.output_invoice_id = foi.invoice_id
+            AND rel.invoicing_application_no LIKE CONCAT('%',#{queryReq.keyword},'%'))
+            )
+        </if>
+        <if test="queryReq.funnelKeyword != null and queryReq.funnelKeyword != ''">
+            AND ccb.customer_name LIKE CONCAT('%', #{queryReq.funnelKeyword}, '%')
+        </if>
+            ${queryReq.params.dataScope}
+        ORDER BY
+        case
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(ccb.customer_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN foi.customer_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(ccb.customer_name, '') = '' then 9999 else 10000 end, foi.customer_id ASC
+    </select>
+
+    <select id="selectCurrencies" resultType="java.lang.String">
+        SELECT  DISTINCT IFNULL(foi.order_currency, -99)
+        FROM fms_output_invoice foi
+        LEFT JOIN biz_domestic_order_base bdob ON foi.sale_order_id = bdob.order_id AND foi.sale_order_type = 12
+        LEFT JOIN biz_export_order_base beob ON foi.sale_order_id = beob.id AND foi.sale_order_type = 13
+        LEFT JOIN crm_charge_user ccu on ccu.customer_id = foi.customer_id and ccu.delete_flag = 0
+        WHERE foi.delete_flag = 0
+        <if test="queryReq.orgId != null">
+            AND foi.org_id = #{queryReq.orgId}
+        </if>
+        <if test="queryReq.orderTimeStart != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &gt;= #{queryReq.orderTimeStart}
+        </if>
+        <if test="queryReq.orderTimeEnd != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &lt;= #{queryReq.orderTimeEnd}
+        </if>
+        <if test="queryReq.keyword != null and queryReq.keyword != ''">
+            AND (
+            foi.sale_order_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.sale_order_create_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR EXISTS (
+            SELECT 1
+            FROM fms_output_rel_apply rel
+            WHERE rel.output_invoice_id = foi.invoice_id
+            AND rel.invoicing_application_no LIKE CONCAT('%',#{queryReq.keyword},'%'))
+            )
+        </if>
+        <if test="queryReq.funnelKeyword != null and queryReq.funnelKeyword != ''">
+            AND foi.order_currency LIKE CONCAT('%', #{queryReq.funnelKeyword}, '%')
+        </if>
+        ${queryReq.params.dataScope}
+        ORDER BY
+        CASE
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="item" index="idx">
+                <if test="item == '-99'">
+                    WHEN foi.order_currency IS NULL OR foi.order_currency = '' THEN 0
+                </if>
+                <if test="item != '-99'">
+                    WHEN foi.order_currency = #{item} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN foi.order_currency IS NULL OR foi.order_currency = '' THEN 9999
+        ELSE 10000
+        END,
+        foi.order_currency ASC
+    </select>
+
+    <select id="selectInvoiceBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT  DISTINCT IFNULL(foi.invoice_by, -99) as id,
+                IFNULL(su.real_name, foi.invoice_name) AS value
+        FROM fms_output_invoice foi
+        LEFT JOIN sys_user su on foi.invoice_by = su.user_id
+        LEFT JOIN biz_domestic_order_base bdob ON foi.sale_order_id = bdob.order_id AND foi.sale_order_type = 12
+        LEFT JOIN biz_export_order_base beob ON foi.sale_order_id = beob.id AND foi.sale_order_type = 13
+        LEFT JOIN crm_charge_user ccu on ccu.customer_id = foi.customer_id and ccu.delete_flag = 0
+        WHERE foi.delete_flag = 0
+        <if test="queryReq.orgId != null">
+            AND foi.org_id = #{queryReq.orgId}
+        </if>
+        <if test="queryReq.orderTimeStart != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &gt;= #{queryReq.orderTimeStart}
+        </if>
+        <if test="queryReq.orderTimeEnd != null">
+            AND CASE foi.sale_order_type
+            WHEN 12 THEN bdob.order_date
+            WHEN 13 THEN beob.document_date
+            END &lt;= #{queryReq.orderTimeEnd}
+        </if>
+        <if test="queryReq.keyword != null and queryReq.keyword != ''">
+            AND (
+            foi.sale_order_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.sale_order_create_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_name LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR foi.customer_code LIKE CONCAT('%',#{queryReq.keyword},'%')
+            OR EXISTS (
+            SELECT 1
+            FROM fms_output_rel_apply rel
+            WHERE rel.output_invoice_id = foi.invoice_id
+            AND rel.invoicing_application_no LIKE CONCAT('%',#{queryReq.keyword},'%'))
+            )
+        </if>
+        <if test="queryReq.funnelKeyword != null and queryReq.funnelKeyword != ''">
+            AND su.real_name LIKE CONCAT('%', #{queryReq.funnelKeyword}, '%')
+        </if>
+        ${queryReq.params.dataScope}
+        ORDER BY
+        CASE
+        <if test="queryReq.funnelSorts != null and queryReq.funnelSorts.size() > 0">
+            <foreach collection="queryReq.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(su.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN foi.invoice_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(su.real_name, '') = '' then 9999 else 10000 end, foi.invoice_by ASC
+    </select>
+
+    <select id="selectTotalWrittenOffAmountWithInvoiceNums"
+            resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceInfoAmountVo">
+        SELECT foii.invoice_num, SUM(foii.written_off_amount)
+        FROM fms_output_invoice_info foii
+        LEFT JOIN fms_output_invoice foi
+        ON foii.invoice_id = foi.invoice_id
+        WHERE invoice_source = 49 AND foi.org_id = #{orgId} AND foi.delete_flag = 0
+        <if test="invoiceNums != null and invoiceNums.size() != 0">
+            AND foii.invoice_num in
+            <foreach collection="invoiceNums" item="invoiceNum" index="index" open="(" close=")" separator=",">
+                #{invoiceNum}
+            </foreach>
+        </if>
+        group by invoice_num;
+    </select>
+
+
+    <select id="getRelatedOrdersNoTenant" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceRelationOrder">
+        select i.invoice_id,
+               o.order_id,
+               o.order_code,
+               12 as order_type,
+               d.prepared_by,
+               d.prepared_name,
+               i.invoicing_amount,
+               d.currency_type,
+               d.total_order_amount,
+               i.org_id
+        from fms_output_invoice i
+                 left join fms_invoicing_order o on i.source_order_id = o.application_id
+                 left join biz_domestic_order_base d on o.order_id = d.order_id
+        where i.delete_flag = 0
+    </select>
+    <select id="getOrderNoTenant" resultType="com.huake.erp.fms.entity.FmsOutputInvoice">
+        select *
+        from fms_output_invoice
+        where delete_flag = 0;
+    </select>
+    <select id="queryByOrderIdList" resultType="java.lang.Long">
+        SELECT product.order_id
+        FROM fms_output_invoice foi
+        LEFT JOIN fms_output_invoice_info foii on foi.invoice_id = foii.invoice_id
+        LEFT JOIN fms_invoicing_application fia on fia.application_id = foi.source_order_id
+        left join fms_output_invoice_relation_order_product product on product.invoice_id = foi.invoice_id
+        <where>
+            foi.delete_flag = 0
+            <if test="orderIdList != null and orderIdList.size() > 0">
+                and product.order_id in
+                <foreach collection="orderIdList" item="orderId" index="index" open="(" close=")" separator=",">
+                    #{orderId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM fms_output_invoice foi
+        LEFT JOIN fms_invoicing_application fia on fia.application_id = foi.source_order_id
+        <where>
+            foi.invoice_id = #{queryReq.orderId}
+            AND foi.org_id = #{queryReq.orgId}
+            ${queryReq.params.dataScope}
+            and foi.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getViewBaseInfo" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceViewBaseVo">
+        select foi.invoice_id,
+               foi.is_urgent,
+               foi.is_abnormal,
+               foi.sale_order_id,
+               foi.sale_order_code,
+               foi.sale_order_type,
+               CASE
+                   WHEN foi.sale_order_type = 12 THEN bdob.order_date
+                   WHEN foi.sale_order_type = 13 THEN beob.document_date
+                   END AS saleOrderDate,
+               foi.sale_order_type,
+               CASE
+                   WHEN foi.sale_order_type = 12 THEN bdob.order_status
+                   WHEN foi.sale_order_type = 13 THEN beob.document_status
+                   END AS saleOrderStatus,
+               foi.sale_submit_date_rate,
+               foi.sale_order_create_name,
+               foi.customer_name,
+               foi.order_amount,
+               foi.order_currency,
+               foi.invoiced_amount,
+               foi.un_invoiced_amount
+        from fms_output_invoice foi
+                 LEFT JOIN biz_domestic_order_base bdob on foi.sale_order_id = bdob.order_id
+                 LEFT JOIN biz_export_order_base beob on foi.sale_order_id = beob.id
+        where foi.delete_flag = 0 and foi.invoice_id = #{invoiceId}
+          and foi.org_id = #{orgId};
+    </select>
+
+    <select id="selectRelOrdersByCustomerId" resultType="com.huake.erp.fms.vo.resp.FmsOutputRelatedDocsEditVo">
+        SELECT DISTINCT t.*
+        FROM (
+        -- 内销订单 12
+        SELECT
+        foi.invoice_id AS invoice_order_id,
+        12 AS order_type,
+        foi.order_freeze_status,
+        bdo.order_id AS sale_order_id,
+        bdo.order_code AS sale_order_code,
+        bdo.order_date AS sale_order_date,
+        bdo.order_status AS document_status,
+        bdo.total_order_amount AS order_amount,
+        bdo.currency_type_id              AS order_currency_id,
+        bdo.currency_type AS order_currency,
+        bdo.base_currency_total_order_amount AS base_currency_order_amount,
+        bdo.receipt_status,
+        IFNULL(bdo.receipt_amount, 0) as receipt_amount,
+        bdo.invoiced_status,
+        foi.un_invoiced_amount
+        FROM biz_domestic_order_base bdo
+        INNER JOIN fms_output_invoice foi
+        ON bdo.order_id = foi.sale_order_id
+        AND foi.sale_order_type = 12
+        AND foi.delete_flag = 0
+        AND foi.customer_id = #{query.customerId}
+        AND foi.org_id = #{query.orgId}
+
+        UNION ALL
+
+        -- 出口订单 13
+        SELECT
+        foi.invoice_id AS invoice_order_id,
+        13 AS order_type,
+        foi.order_freeze_status,
+        beo.id                         AS sale_order_id,
+        beo.code                       AS sale_order_code,
+        beo.document_date                       AS sale_order_date,
+        beo.document_status,
+        beo.total_order_amount AS order_amount,
+        beo.currency_id              AS order_currency_id,
+        beo.currency_name AS order_currency,
+        beo.base_currency_order_amount AS base_currency_order_amount,
+        beo.receipt_status,
+        IFNULL(beo.receipt_amount, 0)  as receipt_amount,
+        beo.invoiced_status,
+        foi.un_invoiced_amount
+        FROM biz_export_order_base beo
+        INNER JOIN fms_output_invoice foi
+        ON beo.id = foi.sale_order_id
+        AND foi.sale_order_type = 13
+        AND foi.delete_flag = 0
+        AND foi.customer_id = #{query.customerId}
+        AND foi.org_id = #{query.orgId}
+        ) t
+        <where> t.order_freeze_status = 0
+            <!-- 缺陷：相关单据需过滤掉已开票订单（0未开票 1部分开票 2已开票） -->
+            AND IFNULL(t.invoiced_status, 0) != 2
+            <if test="query.orderType != null and query.orderType.size() > 0">
+                AND t.order_type IN
+                <foreach collection="query.orderType" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.documentStatus != null and query.documentStatus.size() > 0">
+                AND t.document_status IN
+                <foreach collection="query.documentStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.orderCurrency != null and query.orderCurrency.size() > 0">
+                AND t.order_currency_id IN
+                <foreach collection="query.orderCurrency" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.invoicedStatus != null and query.invoicedStatus.size() > 0">
+                AND t.invoiced_status IN
+                <foreach collection="query.invoicedStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 排除已经选中的销售订单ID -->
+            <if test="query.selectedSaleOrderIds != null and query.selectedSaleOrderIds.size() > 0">
+                AND t.sale_order_id NOT IN
+                <foreach collection="query.selectedSaleOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="query.receiptStatus != null and query.receiptStatus.size() > 0">
+                AND t.receipt_status IN
+                <foreach collection="query.receiptStatus" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+        <!-- SQL可排序白名单：3个数据库字段 -->
+        <choose>
+            <when test="query.sortField == 'saleOrderDate'">
+                ORDER BY t.sale_order_date
+                <if test="query.sortOrder != null and query.sortOrder == 'asc'">ASC</if>
+                <if test="query.sortOrder != null and query.sortOrder == 'desc'">DESC</if>
+            </when>
+            <when test="query.sortField == 'orderAmount'">
+                ORDER BY t.order_amount
+                <if test="query.sortOrder != null and query.sortOrder == 'asc'">ASC</if>
+                <if test="query.sortOrder != null and query.sortOrder == 'desc'">DESC</if>
+            </when>
+            <when test="query.sortField == 'baseCurrencyOrderAmount'">
+                ORDER BY t.base_currency_order_amount
+                <if test="query.sortOrder != null and query.sortOrder == 'asc'">ASC</if>
+                <if test="query.sortOrder != null and query.sortOrder == 'desc'">DESC</if>
+            </when>
+            <when test="query.sortField == 'receiptAmount'">
+                ORDER BY t.receipt_amount
+                <if test="query.sortOrder != null and query.sortOrder == 'asc'">ASC</if>
+                <if test="query.sortOrder != null and query.sortOrder == 'desc'">DESC</if>
+            </when>
+            <when test="query.sortField == 'unInvoicedAmount'">
+                ORDER BY t.un_invoiced_amount
+                <if test="query.sortOrder != null and query.sortOrder == 'asc'">ASC</if>
+                <if test="query.sortOrder != null and query.sortOrder == 'desc'">DESC</if>
+            </when>
+            <otherwise>
+                ORDER BY t.sale_order_date DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectOrderCurrencyDownList" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+        bdo.currency_type_id AS id,
+        bdo.currency_type AS value
+        FROM biz_domestic_order_base bdo
+        INNER JOIN fms_output_invoice foi
+        ON bdo.order_id = foi.sale_order_id
+        AND foi.sale_order_type = 12
+        AND foi.delete_flag = 0
+        AND foi.customer_id = #{query.customerId}
+        <where>
+            <if test="query.selectedSaleOrderIds != null and query.selectedSaleOrderIds.size() > 0">
+                bdo.order_id NOT IN
+                <foreach collection="query.selectedSaleOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+
+        UNION
+
+        SELECT DISTINCT
+        beo.currency_id AS id,
+        beo.currency_name AS value
+        FROM biz_export_order_base beo
+        INNER JOIN fms_output_invoice foi
+        ON beo.id = foi.sale_order_id
+        AND foi.sale_order_type = 13
+        AND foi.delete_flag = 0
+        AND foi.customer_id = #{query.customerId}
+        <where>  foi.order_freeze_status = 0
+            <if test="query.selectedSaleOrderIds != null and query.selectedSaleOrderIds.size() > 0">
+                AND beo.id NOT IN
+                <foreach collection="query.selectedSaleOrderIds" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        case
+        <if test="query.funnelSorts != null and query.funnelSorts.size() > 0">
+            <foreach collection="query.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(value, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(value, '') = '' then 9999 else 10000 end, id ASC
+    </select>
+
+    <select id="allInvoiceStubDrawerFunnelList" resultType="java.lang.String">
+        SELECT DISTINCT IFNULL(fis.drawer_name, -99)
+        FROM fms_invoice_stub fis
+        <where>
+            fis.invoice_type = 2
+            AND fis.unwritten_off_amount &gt; 0
+            <if test="query.orgId != null">
+                AND fis.org_id = #{query.orgId}
+            </if>
+            <if test="query.keyword != null and query.keyword != ''">
+                AND (
+                fis.invoice_num LIKE CONCAT('%',#{query.keyword},'%')
+                OR fis.seller_name LIKE CONCAT('%',#{query.keyword},'%')
+                OR fis.buyer_name LIKE CONCAT('%',#{query.keyword},'%')
+                )
+            </if>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                AND fis.drawer_name like concat('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="query.funnelSorts != null and query.funnelSorts.size() > 0">
+            <foreach collection="query.funnelSorts" item="item" index="idx">
+                <if test="item == '-99'">
+                    WHEN fis.drawer_name IS NULL OR fis.drawer_name = '' THEN 0
+                </if>
+                <if test="item != '-99'">
+                    WHEN fis.drawer_name = #{item} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN fis.drawer_name IS NULL OR fis.drawer_name = '' THEN 9999
+        ELSE 10000
+        END,
+        fis.drawer_name ASC
+    </select>
+
+    <select id="allInvoiceStubSellerFunnelList" resultType="java.lang.String">
+        SELECT DISTINCT IFNULL(fis.seller_name, -99)
+        FROM fms_invoice_stub fis
+        <where>
+            fis.invoice_type = 2
+            AND fis.unwritten_off_amount &gt; 0
+            <if test="query.orgId != null">
+                AND fis.org_id = #{query.orgId}
+            </if>
+            <if test="query.keyword != null and query.keyword != ''">
+                AND (
+                fis.invoice_num LIKE CONCAT('%',#{query.keyword},'%')
+                OR fis.seller_name LIKE CONCAT('%',#{query.keyword},'%')
+                OR fis.buyer_name LIKE CONCAT('%',#{query.keyword},'%')
+                )
+            </if>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                AND fis.seller_name like concat('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="query.funnelSorts != null and query.funnelSorts.size() > 0">
+            <foreach collection="query.funnelSorts" item="item" index="idx">
+                <if test="item == '-99'">
+                    WHEN fis.seller_name IS NULL OR fis.seller_name = '' THEN 0
+                </if>
+                <if test="item != '-99'">
+                    WHEN fis.seller_name = #{item} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN fis.seller_name IS NULL OR fis.seller_name = '' THEN 9999
+        ELSE 10000
+        END,
+        fis.seller_name ASC
+    </select>
+
+    <select id="allInvoiceStubBuyerFunnelList" resultType="java.lang.String">
+        SELECT DISTINCT IFNULL(fis.buyer_name, -99)
+        FROM fms_invoice_stub fis
+        <where>
+            fis.invoice_type = 2
+            AND fis.unwritten_off_amount &gt; 0
+            <if test="query.orgId != null">
+                AND fis.org_id = #{query.orgId}
+            </if>
+            <if test="query.keyword != null and query.keyword != ''">
+                AND (
+                fis.invoice_num LIKE CONCAT('%',#{query.keyword},'%')
+                OR fis.seller_name LIKE CONCAT('%',#{query.keyword},'%')
+                OR fis.buyer_name LIKE CONCAT('%',#{query.keyword},'%')
+                )
+            </if>
+            <if test="query.funnelKeyword != null and query.funnelKeyword != ''">
+                AND fis.buyer_name like concat('%', #{query.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="query.funnelSorts != null and query.funnelSorts.size() > 0">
+            <foreach collection="query.funnelSorts" item="item" index="idx">
+                <if test="item == '-99'">
+                    WHEN fis.buyer_name IS NULL OR fis.buyer_name = '' THEN 0
+                </if>
+                <if test="item != '-99'">
+                    WHEN fis.buyer_name = #{item} THEN 1
+                </if>
+            </foreach>
+        </if>
+        WHEN fis.buyer_name IS NULL OR fis.buyer_name = '' THEN 9999
+        ELSE 10000
+        END,
+        fis.buyer_name ASC
+    </select>
+
+</mapper>

@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsApplyBillRelationOrderMapper">
+
+    <resultMap id="list_apply_relation_bill" type="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="billId" column="bill_id" jdbcType="BIGINT"/>
+        <result property="relationId" column="relation_id" jdbcType="BIGINT"/>
+        <result property="relationCode" column="relation_code" jdbcType="VARCHAR"/>
+        <result property="relationBy" column="relation_by" jdbcType="VARCHAR"/>
+        <result property="relationAmount" column="relation_amount" jdbcType="DECIMAL"/>
+        <result property="relationBillType" column="relation_bill_type" jdbcType="INTEGER"/>
+        <result property="relationCurrency" column="relation_currency" jdbcType="VARCHAR"/>
+        <result property="saleOrderId" column="sale_order_id" jdbcType="BIGINT"/>
+        <result property="saleOrderCode" column="sale_order_code" jdbcType="VARCHAR"/>
+        <result property="saleOrderType" column="sale_order_type" jdbcType="INTEGER"/>
+        <result property="applyAmount" column="apply_amount" jdbcType="DECIMAL"/>
+        <result property="baseCurrencyAmount" column="base_currency_amount" jdbcType="DECIMAL"/>
+        <result property="tax" column="is_tax" jdbcType="BIT"/>
+        <result property="isCancel" column="is_cancel" jdbcType="BIT"/>
+        <result property="isRedFlush" column="is_red_flush" jdbcType="INTEGER"/>
+        <result property="actualPaymentStatus" column="actual_payment_status" jdbcType="INTEGER"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="BIT"/>
+        <collection property="relationExpenses" ofType="com.huake.erp.fms.entity.FmsApplyBillRelationExpense">
+            <id property="expenseId" column="expense_id" jdbcType="BIGINT"/>
+            <result property="applyBillId" column="apply_bill_id" jdbcType="BIGINT"/>
+            <result property="relationBillId" column="relation_bill_id" jdbcType="BIGINT"/>
+            <result property="expenseTypeId" column="expense_type_id" jdbcType="BIGINT"/>
+            <result property="expenseTypeName" column="expense_type_name" jdbcType="VARCHAR"/>
+            <result property="paymentMethodId" column="payment_method_id" jdbcType="BIGINT"/>
+            <result property="paymentMethodName" column="payment_method_name" jdbcType="VARCHAR"/>
+            <result property="abbreviation" column="abbreviation" jdbcType="VARCHAR"/>
+            <result property="collectionUnit" column="collection_unit" jdbcType="VARCHAR"/>
+            <result property="amount" column="amount" jdbcType="DECIMAL"/>
+            <result property="remark" column="remark" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <!-- 更新关联订单已付款的申请本位币总金额 -->
+    <update id="updateBatchNoTenant">
+        <foreach collection="items" item="item" index="index" separator=";">
+            UPDATE fms_apply_bill_relation_order
+            SET base_currency_amount = #{item.baseCurrencyAmount}
+            WHERE id = #{item.id}
+        </foreach>
+    </update>
+
+    <!-- 根据关联订单ids查询关联订单已付款的申请总金额 -->
+    <select id="listTotalApplyAmountByRelationIds" resultType="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        SELECT fparb.relation_id AS relationId,
+        fparb.relation_amount AS relationAmount,
+        fparb.base_currency_amount as baseCurrencyAmount,
+        sum(fparb.apply_amount) AS applyAmount
+        FROM fms_payment_apply_bill_base fpabb
+        LEFT JOIN fms_apply_bill_relation_order fparb ON fpabb.bill_id = fparb.bill_id
+        WHERE fpabb.delete_flag = 0
+        AND fpabb.payment_status = 1
+        <if test="relationBillType != null and relationBillType == 3">
+            AND fparb.is_pur_expense = true
+        </if>
+        <if test="relationIds != null and relationIds.size() > 0">
+            AND fparb.relation_id IN
+            <foreach collection="relationIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        GROUP BY fparb.relation_id, fparb.relation_amount
+    </select>
+
+    <!-- 根据付款申请单id查询所关联订单信息和费用信息 -->
+    <select id="listApplyRelationBillByBillId" resultMap="list_apply_relation_bill">
+        SELECT fabro.id,
+        fabro.bill_id,
+        fabro.relation_id,
+        fabro.relation_code,
+        fabro.relation_by,
+        fabro.relation_by_id,
+        fabro.relation_amount,
+        fabro.apply_amount,
+        fabro.base_currency_amount,
+        fabro.is_tax,
+        fabro.relation_bill_type,
+        fabro.relation_currency,
+        fabre.expense_id,
+        fabre.apply_bill_id,
+        fabre.relation_bill_id,
+        fabro.sale_order_id,
+        fabro.sale_order_code,
+        fabro.sale_order_type,
+        fabre.expense_type_id,
+        fabre.expense_type_name,
+        fabre.payment_method_id,
+        fabre.payment_method_name,
+        fabre.abbreviation,
+        fabre.collection_unit,
+        fabre.amount,
+        fabre.remark,
+        fabro.is_cancel,
+        fabro.actual_payment_status,
+        case fabro.actual_payment_status
+        when 3 then true
+        else false
+        end AS is_red_flush
+        FROM fms_apply_bill_relation_order fabro
+        LEFT JOIN fms_apply_bill_relation_expense fabre ON fabro.id = fabre.relation_bill_id
+        WHERE fabro.delete_flag = 0
+        AND fabro.org_id = #{orgId}
+        <if test="id != null">
+            AND fabro.bill_id = #{id}
+        </if>
+    </select>
+
+    <!-- 根据付款申请单id查询所关联订单信息和费用信息 -->
+    <select id="listApplyRelationBillByBillIds" resultMap="list_apply_relation_bill">
+        SELECT fabro.id,
+        fabro.bill_id,
+        fabro.relation_id,
+        fabro.relation_code,
+        fabro.relation_by,
+        fabro.relation_by_id,
+        fabro.relation_amount,
+        fabro.apply_amount,
+        fabro.base_currency_amount,
+        fabro.is_tax,
+        fabro.relation_bill_type,
+        fabro.relation_currency,
+        fabre.expense_id,
+        fabre.apply_bill_id,
+        fabre.relation_bill_id,
+        fabro.sale_order_id,
+        fabro.sale_order_code,
+        fabro.sale_order_type,
+        fabre.expense_type_id,
+        fabre.expense_type_name,
+        fabre.payment_method_id,
+        fabre.payment_method_name,
+        fabre.abbreviation,
+        fabre.collection_unit,
+        fabre.amount,
+        fabre.remark,
+        fabro.is_cancel,
+        fabro.actual_payment_status,
+        case fabro.actual_payment_status
+        when 3 then true
+        else false
+        end AS is_red_flush
+        FROM fms_apply_bill_relation_order fabro
+        LEFT JOIN fms_apply_bill_relation_expense fabre ON fabro.id = fabre.relation_bill_id
+        WHERE fabro.delete_flag = 0
+        AND fabro.org_id = #{orgId}
+        <if test="ids != null and ids.size() > 0">
+            AND fabro.bill_id IN
+            <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+    </select>
+    <select id="listRefundApplyRelationBillByBillId" resultType="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        SELECT fabro.id,
+               fabro.bill_id,
+               fabro.relation_id,
+               fabro.relation_bill_type,
+               fabro.relation_code,
+               fabro.relation_by,
+               fabro.relation_amount,
+               fabro.apply_amount,
+               fabro.base_currency_amount,
+               case
+                   when fabro.relation_bill_type = 12 then bdob.receipt_amount
+                   else beob.receipt_amount end AS receivedAmount,
+               fabro.is_tax                     as tax,
+               fabro.bill_type,
+               fabro.refund_explain,
+               fabro.relation_currency,
+               fabro.relation_customer_id,
+               fabro.original_customer_id,
+               fabro.actual_payment_status,
+               case fabro.actual_payment_status
+                   when 3 then true
+                   else false
+                   end                          AS is_red_flush
+        FROM fms_apply_bill_relation_order fabro
+        LEFT JOIN biz_domestic_order_base bdob ON fabro.relation_id = bdob.order_id
+        LEFT JOIN biz_export_order_base beob ON fabro.relation_id = beob.id
+        <where>
+            fabro.bill_id = #{id}
+            AND fabro.delete_flag = 0
+        </where>
+
+    </select>
+
+    <!-- 获取销售订单退款总额 -->
+    <select id="getSalesOrderRefundAmount" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT relation_id AS id,
+               sum(apply_amount) AS `value`
+        FROM fms_apply_bill_relation_order fabro
+        INNER JOIN fms_refund_apply_bill_base frabb ON fabro.bill_id = frabb.bill_id
+        WHERE fabro.delete_flag = 0
+        AND frabb.refund_status = 1
+        AND fabro.relation_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        GROUP BY fabro.relation_id
+    </select>
+    <select id="getFmsApplyRelationBills" resultType="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        SELECT fabro.*
+        FROM fms_apply_bill_relation_order fabro
+                 LEFT JOIN fms_payment_apply_bill_base fpabb ON fabro.bill_id = fpabb.bill_id
+        <where>
+            fabro.delete_flag = 0
+            AND fabro.is_cancel = 0
+            AND fpabb.delete_flag = 0
+            AND fpabb.bill_status in (1, 2, 3)
+            <if test="relationIds != null and relationIds.size() > 0">
+                AND fabro.relation_id IN
+                <foreach collection="relationIds" item="relationId" open="(" close=")" separator=",">
+                    #{relationId}
+                </foreach>
+            </if>
+            <if test="orderIds != null and orderIds.size() > 0">
+                AND fabro.bill_id IN
+                <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                    #{orderId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getSourceBillTypeByApplyBillId" resultType="java.lang.Integer">
+        SELECT DISTINCT fabro.relation_bill_type
+        FROM fms_apply_bill_relation_order fabro
+        WHERE fabro.bill_id = #{billId}
+    </select>
+
+    <select id="getCompletedFmsApplyRelationBills" resultType="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        SELECT fabro.*
+        FROM fms_apply_bill_relation_order fabro
+        LEFT JOIN fms_payment_apply_bill_base fpabb ON fabro.bill_id = fpabb.bill_id
+        <where>
+            fabro.delete_flag = 0
+            AND fabro.is_cancel = 0
+            AND fpabb.delete_flag = 0
+            AND fpabb.bill_status = 3
+            <if test="relationIds != null and relationIds.size() > 0">
+                AND fabro.relation_id IN
+                <foreach collection="relationIds" item="relationId" open="(" close=")" separator=",">
+                    #{relationId}
+                </foreach>
+            </if>
+            <if test="orderIds != null and orderIds.size() > 0">
+                AND fabro.bill_id IN
+                <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+                    #{orderId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="selectRelationOrderNoTenant" resultType="com.huake.erp.fms.entity.FmsApplyBillRelationOrder">
+        SELECT *
+        FROM fms_apply_bill_relation_order
+        where delete_flag = 0
+    </select>
+
+    <!-- 根据付款申请单id删除所有关联订单及费用信息 -->
+    <delete id="deleteByApplyBillIds">
+        DELETE FROM fms_apply_bill_relation_order
+        WHERE bill_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+    <delete id="deleteByIds">
+        DELETE FROM fms_apply_bill_relation_order
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </delete>
+
+</mapper>

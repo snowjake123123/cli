@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.ProductMainIndustryMapper">
+
+    <resultMap id="PageResultMap" type="com.huake.erp.product.vo.resp.ProductIndustryPageRespVo">
+        <id property="industryId" column="industry_id" jdbcType="BIGINT"/>
+        <result property="industryCode" column="industry_code" jdbcType="VARCHAR"/>
+        <result property="industryVersion" column="industry_version" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="introduction" column="introduction" jdbcType="VARCHAR"/>
+        <result property="cnRelatedId" column="cn_related_id" jdbcType="BIGINT"/>
+        <result property="enRelatedId" column="en_related_id" jdbcType="BIGINT"/>
+        <result property="relatedProductNum" column="related_product_num" jdbcType="INTEGER"/>
+        <result property="relatedConsumerNum" column="related_consumer_num" jdbcType="INTEGER"/>
+        <result property="relatedSupplierNum" column="related_supplier_num" jdbcType="INTEGER"/>
+        <result property="enabledDisabled" column="enabled_disabled" jdbcType="INTEGER"/>
+        <result property="enabledDisabledName" column="enabled_disabled_name" jdbcType="VARCHAR"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="DATE"/>
+        <result property="brandId" column="brand_id" jdbcType="BIGINT"/>
+        <result property="brandName" column="brand_name" jdbcType="VARCHAR"/>
+        <collection property="categoryNames" ofType="java.lang.String">
+            <result column="category_name"/>
+        </collection>
+    </resultMap>
+
+
+    <resultMap id="DetailResultMap" type="com.huake.erp.product.vo.resp.ProductIndustryDetailRespVo">
+        <id property="industryId" column="industry_id" jdbcType="BIGINT"/>
+        <result property="industryCode" column="industry_code" jdbcType="VARCHAR"/>
+        <result property="industryVersion" column="industry_version" jdbcType="VARCHAR"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="introduction" column="introduction" jdbcType="VARCHAR"/>
+        <result property="cnRelatedId" column="cn_related_id" jdbcType="BIGINT"/>
+        <result property="enRelatedId" column="en_related_id" jdbcType="BIGINT"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="DATE"/>
+        <result property="brandId" column="brand_id" jdbcType="BIGINT"/>
+        <result property="brandName" column="brand_name" jdbcType="VARCHAR"/>
+        <collection property="categoryIds" ofType="java.lang.Long">
+            <result column="category_id"/>
+        </collection>
+    </resultMap>
+
+
+    <select id="pageIndustry" resultMap="PageResultMap">
+        SELECT
+        *
+        FROM (SELECT pmi.industry_id, pmi.industry_code, pmi.industry_version,
+        pmi.name,
+        pmi.introduction,
+        GROUP_CONCAT(DISTINCT pic.category_id) category_id,
+        GROUP_CONCAT(DISTINCT pic.category_cn_name) category_name,
+        COUNT(DISTINCT bsi.supplier_id) related_supplier_num,
+        COUNT(DISTINCT pdi.pd_id) related_product_num,
+        COUNT(DISTINCT cbi.customer_id) related_consumer_num,
+        su.real_name,
+        pmi.create_time,
+        pmi.enabled_disabled,
+        IF(pmi.enabled_disabled = 0, '启用', '禁用') as enabled_disabled_name,
+        pmi.cn_related_id,
+        pmi.en_related_id,
+        pmi.brand_id,
+        sb.brand_name_cn AS brand_name
+        FROM pd_main_industry pmi
+        LEFT JOIN pd_industry_category_relation picr ON pmi.industry_id = picr.industry_id
+        LEFT JOIN pd_industry_category pic ON picr.category_id = pic.category_id
+        LEFT JOIN bp_supplier_industry bsi ON bsi.industry_id = pmi.industry_id
+        LEFT JOIN pd_base_industry pdi ON pdi.industry_id = pmi.industry_id
+        LEFT JOIN crm_base_industry cbi ON cbi.industry_id = pmi.industry_id
+        LEFT JOIN sys_user su ON su.user_id = pmi.create_by
+        LEFT JOIN sys_brand sb ON sb.brand_id = pmi.brand_id
+        WHERE pmi.org_id = #{reqVo.orgId}
+        AND pmi.delete_flag = 0
+        <if test="reqVo.industryIds != null and reqVo.industryIds.size() > 0">
+            AND pmi.industry_id IN
+            <foreach collection="reqVo.industryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.enabledDisabled != null">
+            AND pmi.enabled_disabled = #{reqVo.enabledDisabled}
+        </if>
+        GROUP BY pmi.industry_id, pmi.create_time
+        ORDER by pmi.create_time DESC) res
+        <where>
+            <if test="reqVo.keyword !=null and reqVo.keyword !=''">
+                and CONCAT_WS(res.name, res.introduction, res.category_name) like
+                CONCAT('%',#{reqVo.keyword},'%')
+            </if>
+            <if test="reqVo.createTimeStart != null">
+                and res.create_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                and res.create_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+            <if test="reqVo.enabledDisabled !=null">
+                and res.enabled_disabled = #{reqVo.enabledDisabled}
+            </if>
+            <if test="reqVo.brandIdList != null and reqVo.brandIdList.size()>0">
+                and (res.brand_id IN
+                <foreach collection="reqVo.brandIdList" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                <if test="reqVo.brandIdList.contains(null)">
+                    or res.brand_id IS NULL
+                </if>)
+            </if>
+        </where>
+    </select>
+
+
+    <select id="selectSubset" resultType="java.lang.Long">
+        with recursive p as
+                           (select t1.category_id, t1.tenant_id
+                            from pd_industry_category t1
+                            WHERE t1.category_id = #{categoryId}
+                              AND t1.tenant_id = #{tenantId}
+                              AND t1.org_id = #{orgId}
+                            union all
+                            select t2.category_id, t2.tenant_id
+                            from pd_industry_category t2
+                                     inner join p on t2.parent_id = p.category_id
+                                AND t2.tenant_id = #{tenantId} AND p.tenant_id = #{tenantId})
+        select category_id
+        from p
+        Where p.tenant_id = #{tenantId}
+    </select>
+
+    <select id="getIndustryDetailById" resultMap="DetailResultMap">
+        SELECT pmi.industry_id,
+               pmi.industry_code,
+               pmi.industry_version,
+               pmi.name,
+               pmi.introduction,
+               pmi.cn_related_id,
+               pmi.en_related_id,
+               pmi.create_time,
+               picr.category_id,
+               su.real_name,
+               pmi.brand_id,
+               sb.brand_name_cn AS brand_name
+        FROM pd_main_industry pmi
+                 LEFT JOIN pd_industry_category_relation picr ON picr.industry_id = pmi.industry_id
+                 LEFT JOIN sys_user su ON su.user_id = pmi.create_by
+                 LEFT JOIN sys_brand sb ON sb.brand_id = pmi.brand_id
+        WHERE pmi.industry_id = #{id}
+          AND pmi.org_id = #{orgId}
+    </select>
+
+    <select id="downList" resultType="com.huake.erp.product.vo.resp.ProductIndustryDownListVo">
+        SELECT pmi.industry_id,
+        pmi.industry_code,
+        pmi.industry_version,
+        pmi.name,
+        pmi.brand_id,
+        sb.brand_name_cn AS brand_name
+        FROM pd_main_industry pmi
+        LEFT JOIN sys_brand sb ON sb.brand_id = pmi.brand_id
+        WHERE pmi.enabled_disabled = 0
+        AND pmi.delete_flag = 0
+        AND pmi.org_id = #{orgId}
+        <if test="brandId != null">
+            AND pmi.brand_id = #{brandId}
+        </if>
+        GROUP BY pmi.industry_id, pmi.create_time
+        ORDER BY pmi.create_time DESC
+    </select>
+
+    <select id="industries" resultMap="PageResultMap">
+        SELECT pmi.industry_id,
+               pmi.industry_code,
+               pmi.industry_version,
+               pmi.name,
+               GROUP_CONCAT(DISTINCT pic.category_cn_name) category_name
+        FROM pd_main_industry pmi
+                 LEFT JOIN pd_industry_category_relation picr ON pmi.industry_id = picr.industry_id
+                 LEFT JOIN pd_industry_category pic ON picr.category_id = pic.category_id
+        WHERE pmi.enabled_disabled = 0
+          AND pmi.delete_flag = 0
+          AND pmi.org_id = #{orgId}
+        GROUP BY pmi.industry_id, pmi.create_time
+        ORDER BY pmi.create_time DESC
+    </select>
+
+    <select id="productUsed" resultType="java.lang.Integer">
+        SELECT count(*) FROM pd_info_detail WHERE
+        <foreach collection="idList" item="id" separator="or">
+            industry_ids LIKE CONCAT('%',#{id},'%')
+        </foreach>
+    </select>
+
+    <select id="supplierUsed" resultType="java.lang.Integer">
+        SELECT count(*) FROM bp_supplier_industry WHERE
+        industry_id IN
+        <foreach collection="idList" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="customerUsed" resultType="java.lang.Integer">
+        select count(*) from crm_base_industry
+        <where>
+            <if test="idList != null and idList.size() > 0">
+                and industry_id IN
+                <foreach collection="idList" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="brandDownList" resultType="com.huake.erp.model.system.entity.SysBrand">
+        SELECT distinct pmi.brand_id, if(pmi.brand_id is null or pmi.brand_id = 0, '空', sb.brand_name_cn) AS
+        brand_name_cn
+        from pd_main_industry pmi
+        LEFT JOIN sys_brand sb ON sb.brand_id = pmi.brand_id
+
+        LEFT JOIN pd_industry_category_relation picr ON pmi.industry_id = picr.industry_id
+        LEFT JOIN pd_industry_category pic ON picr.category_id = pic.category_id
+        <where>
+            pmi.enabled_disabled = 0
+            AND pmi.delete_flag = 0
+            AND pmi.org_id = #{reqVo.orgId}
+            <if test="reqVo.keyword !=null and reqVo.keyword !=''">
+                and CONCAT_WS(pmi.name, pmi.introduction, pic.category_name) like CONCAT('%',#{reqVo.keyword},'%')
+            </if>
+            <if test="reqVo.createTimeStart != null">
+                and pmi.create_time >= #{reqVo.createTimeStart}
+            </if>
+            <if test="reqVo.createTimeEnd != null">
+                and pmi.create_time <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+            </if>
+        </where>
+        GROUP BY pmi.brand_id
+        order by pmi.brand_id
+    </select>
+
+    <select id="listMainIndustryByPdIds" resultType="com.huake.erp.product.entity.ProductMainIndustry">
+        SELECT
+            pmi.*,
+            pbi.pd_id
+        FROM pd_main_industry pmi
+        INNER JOIN pd_base_industry pbi ON pmi.industry_id = pbi.industry_id
+        WHERE pbi.pd_id IN
+        <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+
+
+</mapper>

@@ -1,0 +1,453 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmFollowUpRecordMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.vo.resp.CrmFollowUpRecordRespVo">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="create_by" property="createBy" jdbcType="BIGINT"/>
+        <result column="subject" property="subject" jdbcType="VARCHAR"/>
+        <result column="is_seen" property="isSeen" jdbcType="BOOLEAN"/>
+        <result column="red_flag" property="redFlag" jdbcType="BOOLEAN"/>
+        <result column="has_attachment" property="hasAttachment" jdbcType="BOOLEAN"/>
+        <result column="record_type" property="recordType" jdbcType="INTEGER"/>
+        <result column="is_into" property="isInto" jdbcType="INTEGER"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="follow_up_name" property="followUpName" jdbcType="VARCHAR"/>
+        <result column="remarks" property="remarks" jdbcType="VARCHAR"/>
+        <result column="is_dispense" property="isDispense" jdbcType="BOOLEAN"/>
+        <result column="dispense_type" property="dispenseType" jdbcType="INTEGER"/>
+        <result column="is_be_dispense" property="isBeDispense" jdbcType="BOOLEAN"/>
+        <result column="be_dispense_type" property="beDispenseType" jdbcType="INTEGER"/>
+        <result column="is_merger" property="isMerger" jdbcType="BOOLEAN"/>
+        <result column="priority" property="priority" jdbcType="VARCHAR"/>
+        <result column="contact_name" property="contactName" jdbcType="VARCHAR"/>
+        <result column="number" property="number" jdbcType="VARCHAR"/>
+        <result column="chat_number" property="chatNumber" jdbcType="VARCHAR"/>
+        <result column="charge_user_names" property="chargeUserNames" jdbcType="VARCHAR"/>
+        <result column="account_type" property="accountType" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <select id="page" resultMap="BaseResultMap">
+        select
+            distinct id, subject, is_seen, red_flag, has_attachment, record_type, is_into, create_time, follow_up_name, remarks, is_dispense, dispense_type, is_be_dispense, be_dispense_type, is_merger, create_by, priority, contact_name,account_type,number,chat_number,charge_user_names
+        from
+        (
+        <trim suffixOverrides="union all">
+            <if test="record.mail != null">
+                <include refid="mail_sql"/>
+            </if>
+            <if test="record.mergeMail != null">
+                <include refid="merger_sql"/>
+            </if>
+            <if test="record.contactRecord != null">
+                <include refid="contact_record_sql"/>
+            </if>
+            <if test="record.suggestion != null">
+                <include refid="suggestion_sql"/>
+            </if>
+            <if test="record.clueContactRecord != null">
+                <include refid="clue_contact_record_sql"/>
+            </if>
+            <if test="record.chatRecord != null">
+                <include refid="chat_record_sql"/>
+            </if>
+        </trim>
+        ) record
+        order by red_flag desc, create_time desc
+    </select>
+    <select id="suggestionCreatorList" resultType="com.huake.erp.crm.vo.resp.CrmFollowUpRecordRespVo">
+        select
+        r.suggestion_id as id, r.theme as `subject`, 0 as is_seen, 0 as red_flag, 0 as has_attachment,
+        3 as record_type, null as is_into, r.create_time, '' as follow_up_name, '' as remarks,
+        false as is_dispense, null as dispense_type, false as is_merger, r.create_by, null as priority,
+        r.mentor as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from crm_guiding_suggestion r
+        <where>
+            <if test="record.customerId != null">
+                and r.customer_id = #{record.customerId}
+            </if>
+            and r.delete_flag = 0
+        </where>
+        group by r.mentor
+    </select>
+
+
+    <!--邮箱跟进记录-->
+    <sql id="merger_sql">
+        <if test="record.isInto == null || record.isInto == 1">
+            <include refid="mail_merge_sql"/>
+            union all
+            <include refid="mail_dispense_merge_sql"/>
+            union all
+        </if>
+    </sql>
+
+    <sql id="mail_contacts_sql">
+        select
+        info.mail_id as id, info.`subject`,
+        case WHEN info.folder_type = 2 THEN 1 when account.user_id = #{record.currentUserId} then IF(info.is_seen, 1, 0) else 0 end as is_seen,
+        info.red_flag, info.has_attachment, 1 as record_type,
+        case when info.folder_type in (1, 6) then 1 else 2 end AS is_into,
+        <!-- 有效时间：收件取实际接收时间，避免对方 MIME Date 偏差导致跟进时间线倒挂 -->
+        COALESCE(info.received_date, info.send_date) as create_time,
+        (case
+        when LENGTH(info.from_person)>0
+        then CONCAT(info.from_person, ' &lt;', info.from_address, '&gt;')
+        else info.from_address end) AS follow_up_name,
+        info.remarks, info.is_dispense, info.dispense_type,
+        info.is_be_dispense as is_be_dispense, info.be_dispense_type as be_dispense_type,
+        false as is_merger, info.create_by, info.priority,'' as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from ${erp_mail}.mail_info info
+        inner join ${erp_mail}.mail_account account on info.account_id = account.account_id and account.delete_flag = 0
+        inner JOIN ${erp_mail}.mail_contacts mrc ON mrc.mail_id = info.mail_id
+        inner join crm_mail_relation mcr on mcr.mail_id = info.mail_id and mcr.customer_id = #{record.customerId}
+        <where>
+            info.org_id = #{record.orgId}
+            and info.is_recycle = 0 and info.delete_flag = 0 and info.is_deprecated = false and info.dispense_type != 3
+            <choose>
+                <when test="record.isInto == 1">
+                    and info.folder_type in (1, 6)
+                </when>
+                <when test="record.isInto == 2">
+                    and info.folder_type = 2
+                </when>
+                <otherwise>
+                    and info.folder_type in (1, 2, 6)
+                </otherwise>
+            </choose>
+            <if test="record.mail.personChargeEmailAccountIds != null and record.mail.personChargeEmailAccountIds.size() > 0">
+                and info.account_id in
+                <foreach collection="record.mail.personChargeEmailAccountIds" item="emailAccountId" separator=","
+                         open="(" close=")">
+                    #{emailAccountId}
+                </foreach>
+            </if>
+            <!-- 联系人筛选：选中联系人时按该联系人邮箱（常用/备用）过滤收发邮件，未选联系人保持客户维度（与 master 一致） -->
+            <if test="record.contactId != null and record.mail.customerEmails != null and record.mail.customerEmails.size() > 0">
+                and mrc.contact_address in
+                <foreach collection="record.mail.customerEmails" item="email" separator=", " open="(" close=")">
+                    #{email}
+                </foreach>
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (mrc.contact_address like CONCAT('%', #{record.keyword}, '%') or info.subject like CONCAT('%', #{record.keyword}, '%'))
+            </if>
+            <if test="record.remarksStatus == 1">
+                and (info.remarks is null or trim(info.remarks) = '')
+            </if>
+            <if test="record.remarksStatus == 2">
+                and info.remarks is not null and trim(info.remarks) != ''
+            </if>
+            <if test="record.remarksContent != null and record.remarksContent != ''">
+                and info.remarks like CONCAT('%', #{record.remarksContent}, '%')
+            </if>
+        </where>
+    </sql>
+
+    <sql id="mail_dispense_contacts_sql">
+        select
+        mrd.dispense_id as id, info.`subject`, mrd.is_seen, mrd.red_flag, info.has_attachment, 1 as record_type, 1 as
+        is_into,
+        <!-- 分发记录展示源邮件实际接收时间，保持客户时间线一致；源邮件缺失回退分发时间 -->
+        COALESCE(info.received_date, mrd.send_date) as create_time,
+        (case
+        when LENGTH(info.from_person)>0
+        then CONCAT(info.from_person, ' &lt;', mrd.from_address, '&gt;')
+        else mrd.from_address end) AS follow_up_name,
+        mrd.remarks, true as is_dispense, 1 as dispense_type,
+        false as is_be_dispense, null as be_dispense_type,
+        false as is_merger, mrd.create_by,info.priority,'' as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from ${erp_mail}.mail_receive_dispense mrd
+        inner join ${erp_mail}.mail_info info on info.mail_id = mrd.source_mail_id
+        inner join ${erp_mail}.mail_account account on mrd.dispense_account_id = account.account_id and account.delete_flag = 0
+        inner JOIN ${erp_mail}.mail_contacts mrc ON mrc.mail_id = info.mail_id
+        <where>
+            mrd.org_id = #{record.orgId}
+            and info.is_recycle = 0 and info.delete_flag = 0 and info.is_deprecated = false and info.dispense_type != 3 and info.folder_type = 1
+            <if test="record.mail.personChargeEmailAccountIds != null and record.mail.personChargeEmailAccountIds.size() > 0">
+                and mrd.dispense_account_id in
+                <foreach collection="record.mail.personChargeEmailAccountIds" item="emailAccountId" separator=","
+                         open="(" close=")">
+                    #{emailAccountId}
+                </foreach>
+            </if>
+            <if test="record.mail.customerEmails != null and record.mail.customerEmails.size() > 0">
+                and mrc.contact_address in
+                <foreach collection="record.mail.customerEmails" item="email" separator=", " open="(" close=")">
+                    #{email}
+                </foreach>
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (mrc.contact_address like CONCAT('%', #{record.keyword}, '%') or info.subject like CONCAT('%', #{record.keyword}, '%'))
+            </if>
+            <if test="record.remarksStatus == 1">
+                and (mrd.remarks is null or trim(mrd.remarks) = '')
+            </if>
+            <if test="record.remarksStatus == 2">
+                and mrd.remarks is not null and trim(mrd.remarks) != ''
+            </if>
+            <if test="record.remarksContent != null and record.remarksContent != ''">
+                and mrd.remarks like CONCAT('%', #{record.remarksContent}, '%')
+            </if>
+        </where>
+    </sql>
+
+
+    <!--归并邮件处理-->
+    <sql id="mail_merge_sql">
+        select
+        info.mail_id as id, info.`subject`, info.is_seen, info.red_flag, info.has_attachment, 1 as record_type,
+        1 as is_into,
+        <!-- 有效时间：收件取实际接收时间，避免对方 MIME Date 偏差导致跟进时间线倒挂 -->
+        COALESCE(info.received_date, info.send_date) as create_time,
+        info.from_address as follow_up_name, info.remarks, info.is_dispense, info.dispense_type,
+        false as is_be_dispense, null as be_dispense_type,
+        true as is_merger, info.create_by, info.priority,'' as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from ${erp_mail}.mail_merger mer
+        inner join ${erp_mail}.mail_info info on info.mail_id = mer.mail_id
+        inner join ${erp_mail}.mail_account account on info.account_id = account.account_id and account.delete_flag = 0
+        <where>
+            info.org_id = #{record.orgId} and info.is_recycle = 0
+            and info.delete_flag = 0 and info.is_deprecated = false
+            and mer.source_bill_id = #{record.customerId}
+            and mer.source_bill_type = #{record.sourceBillType}
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                info.`subject` like CONCAT('%', #{record.keyword}, '%')
+                or exists(select 1 from ${erp_mail}.mail_contacts mc where mc.mail_id = info.mail_id and mc.contact_address like CONCAT('%', #{record.keyword}, '%'))
+                )
+            </if>
+            <if test="record.remarksStatus == 1">
+                and (info.remarks is null or trim(info.remarks) = '')
+            </if>
+            <if test="record.remarksStatus == 2">
+                and info.remarks is not null and trim(info.remarks) != ''
+            </if>
+            <if test="record.remarksContent != null and record.remarksContent != ''">
+                and info.remarks like CONCAT('%', #{record.remarksContent}, '%')
+            </if>
+            <!-- 联系人筛选：选中联系人时，归并邮件同样按该联系人邮箱（常用/备用）过滤 -->
+            <if test="record.contactId != null and record.mail != null and record.mail.customerEmails != null and record.mail.customerEmails.size() > 0">
+                and exists(select 1 from ${erp_mail}.mail_contacts mce where mce.mail_id = info.mail_id
+                and mce.contact_address in
+                <foreach collection="record.mail.customerEmails" item="email" separator=", " open="(" close=")">
+                    #{email}
+                </foreach>
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!--归并分发邮件处理-->
+    <sql id="mail_dispense_merge_sql">
+        select
+        mrd.dispense_id as id, info.`subject`, mrd.is_seen, mrd.red_flag, info.has_attachment, 1 as record_type,
+        1 as is_into,
+        <!-- 分发记录展示源邮件实际接收时间，保持客户时间线一致；源邮件缺失回退分发时间 -->
+        COALESCE(info.received_date, mrd.send_date) as create_time,
+        mrd.from_address as follow_up_name, mrd.remarks, true as is_dispense, 1 as dispense_type,
+        false as is_be_dispense, null as be_dispense_type,
+        true as is_merger,
+        mrd.create_by, info.priority,'' as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from ${erp_mail}.mail_merger mer
+        inner join ${erp_mail}.mail_receive_dispense mrd on mrd.dispense_id = mer.mail_id
+        inner join ${erp_mail}.mail_info info on info.mail_id = mrd.source_mail_id and info.org_id = mrd.org_id
+        inner join ${erp_mail}.mail_account account on info.account_id = account.account_id and account.delete_flag = 0
+        <where>
+            info.org_id = #{record.orgId}
+            and info.delete_flag = 0
+            and mer.source_bill_id = #{record.customerId}
+            and mer.source_bill_type = #{record.sourceBillType}
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                info.`subject` like CONCAT('%', #{record.keyword}, '%')
+                or exists(select 1 from ${erp_mail}.mail_contacts mc where mc.mail_id = info.mail_id and mc.contact_address like CONCAT('%', #{record.keyword}, '%'))
+                )
+            </if>
+            <if test="record.remarksStatus == 1">
+                and (mrd.remarks is null or trim(mrd.remarks) = '')
+            </if>
+            <if test="record.remarksStatus == 2">
+                and mrd.remarks is not null and trim(mrd.remarks) != ''
+            </if>
+            <if test="record.remarksContent != null and record.remarksContent != ''">
+                and mrd.remarks like CONCAT('%', #{record.remarksContent}, '%')
+            </if>
+            <!-- 联系人筛选：选中联系人时，归并分发邮件同样按该联系人邮箱（常用/备用）过滤 -->
+            <if test="record.contactId != null and record.mail != null and record.mail.customerEmails != null and record.mail.customerEmails.size() > 0">
+                and exists(select 1 from ${erp_mail}.mail_contacts mce where mce.mail_id = info.mail_id
+                and mce.contact_address in
+                <foreach collection="record.mail.customerEmails" item="email" separator=", " open="(" close=")">
+                    #{email}
+                </foreach>
+                )
+            </if>
+        </where>
+    </sql>
+
+
+    <!--邮箱跟进记录-->
+    <sql id="mail_sql">
+        <include refid="mail_contacts_sql"/>
+        union all
+        <if test="record.isInto == null or record.isInto == 1">
+            <include refid="mail_dispense_contacts_sql"/>
+            union all
+        </if>
+    </sql>
+
+    <!--联系记录数据查询-->
+    <sql id="contact_record_sql">
+        select
+        r.record_id as id, r.record_theme as `subject`, 0 as is_seen, r.red_flag, r.has_attachment,
+        2 as record_type, is_into, r.create_time, r.create_name as follow_up_name, '' as remarks,
+        false as is_dispense, null as dispense_type,
+        false as is_be_dispense, null as be_dispense_type,
+        false as is_merger, r.create_by, null as priority,
+        ifnull(contact.contact_name, r.contact_name) as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from crm_contact_record r
+        left join sys_contact contact on r.contact_id = contact.contact_id
+        <where>
+            <if test="record.contactRecord.customerId != null">
+                and r.customer_id = #{record.contactRecord.customerId}
+            </if>
+            <if test="record.contactRecord.contactId != null">
+                and r.contact_id = #{record.contactRecord.contactId}
+            </if>
+            <if test="record.contactRecord.createBy != null">
+                and r.create_by = #{record.contactRecord.createBy}
+            </if>
+            <if test="record.isInto != null">
+                and r.is_into = #{record.isInto}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and r.record_theme like CONCAT('%', #{record.keyword}, '%')
+            </if>
+            and r.delete_flag = 0
+        </where>
+        union all
+    </sql>
+
+    <!--指导建议查询-->
+    <sql id="suggestion_sql">
+        select
+        r.suggestion_id as id, r.theme as `subject`, 0 as is_seen, r.red_flag, 0 as has_attachment,
+        3 as record_type, null as is_into, r.create_time, '' as follow_up_name, '' as remarks,
+        false as is_dispense, null as dispense_type,
+        false as is_be_dispense, null as be_dispense_type,
+        false as is_merger, r.create_by, null as priority,
+        '' as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from crm_guiding_suggestion r
+        join crm_guiding_suggestion_charge_user scu on scu.suggestion_id=r.suggestion_id
+        <where>
+            <if test="record.suggestion.customerId != null">
+                and r.customer_id = #{record.suggestion.customerId}
+            </if>
+            <if test="record.isInto != null">
+                and false
+            </if>
+            <if test="record.suggestion.userIdList != null and record.suggestion.userIdList.size() > 0">
+                and scu.user_id in
+                <foreach collection="record.suggestion.userIdList" item="userId" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <if test="record.suggestion.createByIdList != null and record.suggestion.createByIdList.size() > 0">
+                and r.create_by in
+                <foreach collection="record.suggestion.createByIdList" item="createById" separator="," open="(" close=")">
+                    #{createById}
+                </foreach>
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and(r.theme like CONCAT('%', #{record.keyword}, '%')
+                or r.content like CONCAT('%', #{record.keyword}, '%'))
+            </if>
+            and r.delete_flag = 0
+        </where>
+        union all
+    </sql>
+
+    <!--线索联系记录查询-->
+    <sql id="clue_contact_record_sql">
+        select
+        r.id as id, r.theme as `subject`, 0 as is_seen, r.red_flag, 0 as has_attachment,
+        4 as record_type, 2 as is_into, r.create_time, r.create_name as follow_up_name, '' as remarks,
+        false as is_dispense, null as dispense_type,
+        false as is_be_dispense, null as be_dispense_type,
+        false as is_merger, r.create_by, null as priority,
+        '' as contact_name,
+        NULL AS account_type,NULL AS number,NULL AS chat_number,'' AS charge_user_names
+        from bo_clue_contact_records r
+        left join bo_clue_base bcb on bcb.clue_id=r.clue_id
+        <where>
+            <if test="record.clueContactRecord.customerId != null">
+                and bcb.customer_id = #{record.clueContactRecord.customerId}
+            </if>
+            <if test="record.clueContactRecord.contactId != null">
+                and bcb.contact_id = #{record.clueContactRecord.contactId}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and r.theme like CONCAT('%', #{record.keyword}, '%')
+            </if>
+            and r.delete_flag = 0 and bcb.delete_flag = 0
+        </where>
+        union all
+    </sql>
+
+    <sql id="chat_record_sql">
+    select
+    r.id as id, CONCAT('与', r.contact_name, '沟通',r.message_count,'条消息') as `subject`, 0 as is_seen, 0 as red_flag, 0 as has_attachment,
+    5 as record_type, null as is_into, r.last_message_time as create_time, r.last_message as follow_up_name, '' as remarks,
+    false as is_dispense, null as dispense_type,
+    false as is_be_dispense, null as be_dispense_type,
+    false as is_merger, null as create_by, null as priority,
+    r.contact_name as contact_name,r.account_type,r.number,r.chat_number,IFNULL(charge_group.charge_user_names, '') as charge_user_names
+    from archive_main_chat_relation r
+    left join (
+    -- 子查询：按account_id分组，拼接分管人名称
+    select
+    ac.account_id,
+    GROUP_CONCAT(DISTINCT su.real_name SEPARATOR ',') as charge_user_names
+    from
+    ${erp_chat}.account_charge ac
+    left join sys_user su on ac.charge_user_id = su.user_id
+    and ac.tenant_id = su.tenant_id  -- 租户隔离
+    group by
+    ac.account_id  -- 按账号ID分组聚合
+    ) charge_group on r.account_id = charge_group.account_id
+    <where>
+        <if test="record.chatRecord.contactName != null and record.chatRecord.contactName != ''">
+            AND r.contact_name LIKE CONCAT('%',#{record.chatRecord.contactName},'%')
+        </if>
+        <if test="record.chatRecord.contactId != null and record.chatRecord.contactId != ''">
+            AND r.archive_contact_id = #{record.chatRecord.contactId}
+        </if>
+        <if test="record.chatRecord.accountType != null and record.chatRecord.accountType != ''">
+            AND r.account_type = #{record.chatRecord.accountType}
+        </if>
+        <if test="record.chatRecord.chatNumber != null and record.chatRecord.chatNumber != ''">
+            AND r.chat_number LIKE CONCAT('%',#{record.chatRecord.chatNumber},'%')
+        </if>
+        <if test="record.chatRecord.billType != null">
+            AND r.bill_type = #{record.chatRecord.billType}
+        </if>
+        <if test="record.chatRecord.billId != null">
+            AND r.bill_id = #{record.chatRecord.billId}
+        </if>
+        <if test="record.keyword != null and record.keyword != ''">
+            and (r.contact_name like concat('%', #{record.keyword},'%')
+            or r.account_type like concat('%', #{record.keyword},'%')
+            or r.chat_number like concat('%', #{record.keyword},'%')
+            )
+        </if>
+    </where>
+    union all
+</sql>
+</mapper>

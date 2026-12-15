@@ -1,0 +1,837 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsCollectionClaimMapper">
+    <update id="updateOrderFreezeStatusBySaleId">
+        update fms_collection_claim fcc
+            inner join fms_collection_claim_relate fccr
+            on fcc.order_id = fccr.order_id
+        set fcc.order_freeze_status = #{flag}
+        where fccr.related_order_id = #{saleId}
+          and fcc.order_type = 34
+    </update>
+
+    <!-- 根据源单ID集获取数据 -->
+    <select id="listOrderIdsBySourceBillIds" resultType="com.huake.erp.fms.entity.FmsCollectionClaim">
+        SELECT * FROM `fms_collection_claim`
+        <where>
+            `delete_flag` = 0 AND `source_bill_id` IN
+            <foreach collection="sourceBillIds" item="sourceBillId" open="(" separator="," close=")">
+                #{sourceBillId}
+            </foreach>
+        </where>
+    </select>
+
+    <!-- 根据收款认领单ID集统计到账人民币总金额 -->
+    <select id="totalReceivedAmountRmb" resultType="java.math.BigDecimal">
+        SELECT SUM(`received_amount_rmb`) FROM `fms_collection_claim`
+        <where>
+            `order_type` = 34 AND `delete_flag` = 0 AND `order_id` IN
+            <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+                #{orderId}
+            </foreach>
+        </where>
+    </select>
+
+    <sql id="selectDetailVo">
+        select fcc.order_id,
+               fcc.create_time,
+               fcc.org_id,
+               fcc.tenant_id,
+               fcc.order_date,
+               fcc.order_status,
+               fcc.bank_receipt,
+               IFNULL((select sf.file_path from sys_file sf where fcc.bank_receipt = sf.file_id),
+                      null)            bank_receipt_path,
+               fcc.receive_date,
+               fcc.arrival_amount,
+               fcc.order_type,
+               fcc.currency_id,
+               fcc.currency_name,
+               fcc.receipt_account_id,
+               fcc.payment_country,
+               fcc.payment_country_name,
+               <!-- 付款名称（客户名称冗余快照）兜底：客户掉入公海后前端回写为空时，回查客户档案补齐 -->
+               IFNULL(NULLIF(fcc.payment_name, ''), cc.customer_name) payment_name,
+               fcc.payment_account_id,
+               fcc.payment_account,
+               fcc.payment_bank,
+               fcc.payment_remarks,
+               fcc.received_amount_rmb receivedAmountCNY,
+               fcc.exchange_settlement_amount_sum,
+               fcc.order_count,
+               fcc.claim_count,
+               fcc.current_rate,
+               fcc.is_publish,
+               fcc.create_by,
+               fcc.create_name,
+               fcc.order_code,
+               fcc.submit_by,
+               fcc.submit_time,
+               fcc.submit_name,
+               fcc.order_freeze_status,
+               fcc.is_abnormal,
+               sba.account_name        receipt_name,
+               sba.bank_account_type   account_name,
+               sba.bank_account        receipt_account_no,
+               sba.bank_name
+        from fms_collection_claim fcc
+                 left join sys_bank_account sba on fcc.receipt_account_id = sba.account_id
+                 left join crm_customer_base cc on cc.customer_id = fcc.payment_account_id
+    </sql>
+    <select id="getSaleList" resultType="com.huake.erp.fms.vo.resp.FmsSaleListVo">
+        select * from (
+        <include refid="selSaleCol"/>
+        ) as a
+        <where>
+            <include refid="selCondition"/>
+        </where>
+        order by a.source_order_date desc, a.related_order_id desc
+    </select>
+    <sql id="selSaleCol">
+        select beob.id                    related_order_id,
+               beob.code                  source_order_code,
+               beob.document_date         source_order_date,
+               13                         source_order_type,
+               beob.total_order_amount order_amount,
+               beob.prepared_name      source_order_create_name,
+               beob.prepared_by        source_order_create_by,
+               beob.create_by             source_create_by,
+               beob.cooperation_by     source_order_cooperation_by,
+               beob.customer_country_name country_name,
+               beob.customer_name,
+               beob.customer_id,
+               beob.original_customer_id,
+               beob.receipt_status,
+               beob.customer_code,
+               beob.currency_id,
+               beob.currency_name,
+               beob.update_time,
+               beob.org_id,
+               beob.flow_state            flow_status,
+               beob.document_status       order_status,
+               beob.delete_flag
+        from biz_export_order_base beob
+        union all
+        SELECT bdob.order_id           related_order_id,
+               bdob.order_code         source_order_code,
+               bdob.order_date         source_order_date,
+               12                      source_order_type,
+               bdob.total_order_amount order_amount,
+               bdob.prepared_name      source_order_create_name,
+               bdob.prepared_by        source_order_create_by,
+               bdob.create_by      source_create_by,
+               bdob.cooperation_by source_order_cooperation_by,
+               '中国'                  country_name,
+               bdob.customer_name,
+               bdob.customer_id,
+               bdob.original_customer_id,
+               bdob.receipt_status,
+               bdob.customer_code,
+               bdob.currency_type_id   currency_id,
+               bdob.currency_type      currency_name,
+               bdob.update_time,
+               bdob.org_id,
+               bdob.flow_status,
+               bdob.order_status,
+               bdob.delete_flag
+        FROM biz_domestic_order_base bdob
+        union all
+        select beob.order_id           related_order_id,
+               beob.order_code         source_order_code,
+               beob.order_date         source_order_date,
+               beob.order_type         source_order_type,
+               beob.total_order_amount order_amount,
+               beob.prepared_name      source_order_create_name,
+               beob.prepared_by        source_order_create_by,
+               beob.create_by          source_create_by,
+               beob.cooperation_by     source_order_cooperation_by,
+               case
+                   when beob.order_type = 135 then beob.country_name
+                   else '中国'
+                   end                 country_name,
+               beob.customer_name,
+               beob.customer_id,
+               beob.original_customer_id,
+               beob.receipt_status,
+               beob.customer_code,
+               beob.currency_id        currency_id,
+               beob.currency_name      currency_name,
+               beob.update_time,
+               beob.org_id,
+               beob.flow_status,
+               beob.order_status,
+               beob.delete_flag
+        from biz_ecommerce_order_base beob
+        where beob.order_type in (135, 136)
+        union all
+        SELECT baso.id                         related_order_id,
+               baso.bill_code                  source_order_code,
+               baso.bill_date                  source_order_date,
+               40                              source_order_type,
+               IFNULL(sub.sum_wait_receive, 0) order_amount,
+               baso.create_name                source_order_create_name,
+               baso.create_by                  source_order_create_by,
+               baso.create_by                  source_create_by,
+               NULL                            source_order_cooperation_by,
+               CASE baso.source_bill_type
+                   WHEN 12 THEN '中国'
+                   WHEN 13 THEN beob.customer_country_name
+                   ELSE NULL
+                   END                         country_name,
+               baso.customer_name,
+               baso.customer_id,
+               baso.original_customer_id,
+               baso.receipt_status,
+               baso.customer_code,
+               baso.currency_id,
+               baso.currency_name,
+               baso.update_time,
+               baso.org_id,
+               baso.flow_state                 flow_status,
+               baso.bill_status                order_status,
+               baso.delete_flag
+        FROM biz_after_sales_order baso
+                 LEFT JOIN biz_export_order_base beob
+                           ON baso.source_bill_type = 13
+                               AND baso.source_bill_id = beob.id
+                 LEFT JOIN (
+            SELECT bill_id, SUM(wait_receive_amount) sum_wait_receive
+            FROM biz_after_sales_order_product_sku
+            GROUP BY bill_id
+        ) sub ON baso.id = sub.bill_id
+        WHERE bill_status in (2, 3) and baso.delete_flag = 0
+    </sql>
+    <sql id="col">
+        select fcc.order_id,
+               fcc.order_code,
+               fcc.order_date,
+               fcc.order_type,
+               fcc.order_status,
+               fcc.receive_date,
+               fcc.arrival_amount,
+               fcc.currency_name,
+               fcc.is_publish,
+               fcc.receipt_account_id,
+               fcc.payment_country_name,
+               fcc.received_amount_rmb                                          receivedAmountCNY,
+               fcc.receipt_name,
+               fcc.bank_name,
+               fcc.account_name,
+               fcc.receipt_account_no,
+               fcc.create_name,
+               fcc.create_by,
+               group_concat(DISTINCT fccr.claimant_name SEPARATOR ',')          claimant_names,
+               group_concat(DISTINCT fccr.standard_currency_name SEPARATOR ',') standard_currency_name,
+               fcc.org_id,
+               fcc.update_time,
+               fcc.order_freeze_status,
+               fcc.is_abnormal
+        from fms_collection_claim fcc
+                 left join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+    </sql>
+    <sql id="condition">
+        and fcc.order_type=34
+        and fcc.delete_flag = 0
+        <if test="reqVo.claimantIds != null and reqVo.claimantIds.size() > 0">
+            and (
+            <foreach collection="reqVo.claimantIds" item="claimantId" separator=" or ">
+                <if test="claimantId == -1">
+                    fccr.claimant_id is null
+                </if>
+                <if test="claimantId != -1">
+                    fccr.claimant_id = #{claimantId}
+                </if>
+            </foreach>
+            )
+        </if>
+        <!-- 单据编号、制单人、付款国家、关联单据-->
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (fcc.order_code like concat('%', #{reqVo.keyword}, '%')
+            or fcc.create_name like concat('%', #{reqVo.keyword}, '%')
+            or fcc.payment_country_name like concat('%', #{reqVo.keyword}, '%')
+            or fccr.source_order_code like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        <if test="reqVo.createIds != null and reqVo.createIds.size() > 0">
+            and fcc.create_by in
+            <foreach collection="reqVo.createIds" item="prepared" open="(" separator="," close=")">
+                #{prepared}
+            </foreach>
+        </if>
+        <if test="reqVo.orgId != null">
+            and fcc.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.orderStatuses != null and reqVo.orderStatuses.size() > 0">
+            and fcc.order_status in
+            <foreach collection="reqVo.orderStatuses" item="billStatus" open="(" separator="," close=")">
+                #{billStatus}
+            </foreach>
+        </if>
+        <if test="reqVo.receiptAccountIds != null and reqVo.receiptAccountIds.size() > 0">
+            and fcc.receipt_account_id in
+            <foreach collection="reqVo.receiptAccountIds" item="receiptAccountId" open="(" separator="," close=")">
+                #{receiptAccountId}
+            </foreach>
+        </if>
+
+        <if test="reqVo.orderDateStart != null">
+            and fcc.order_date >= #{reqVo.orderDateStart}
+        </if>
+        <if test="reqVo.orderDateEnd != null">
+            and fcc.order_date <![CDATA[ < ]]> #{reqVo.orderDateEnd}
+        </if>
+        <include refid="advancedSearch"/>
+    </sql>
+    <select id="getPage" resultType="com.huake.erp.fms.vo.resp.FmsCollectionClaimPageVo">
+        select *
+        from
+        (
+        <include refid="col"/>
+        <where>
+            fcc.order_status = 6
+            <include refid="condition"/>
+        </where>
+        GROUP BY
+        fcc.order_id
+        union all
+        <include refid="col"/>
+        <where>
+            fcc.order_status != 6
+            <include refid="condition"/>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        GROUP BY
+        fcc.order_id
+        ) as a
+        GROUP BY a.order_id
+        order by
+        <if test="reqVo.orderDateSort == 1">
+            a.`order_date` asc,
+        </if>
+        <if test="reqVo.orderDateSort == 0">
+            a.`order_date` desc,
+        </if>
+        <if test="reqVo.receiveDateSort == 1">
+            a.`receive_date` asc,
+        </if>
+        <if test="reqVo.receiveDateSort == 0">
+            a.`receive_date` desc,
+        </if>
+        is_abnormal desc,
+        find_in_set(a.order_status,#{reqVo.statusSort}),
+        a.update_time desc,
+        a.`order_date`
+    </select>
+
+    <!-- ===================== 高级搜索公共片段 ===================== -->
+    <sql id="advancedSearch">
+        <if test="reqVo.advances != null and reqVo.advances.size() > 0">
+            <foreach collection="reqVo.advances" item="adv" separator="AND " open="AND">
+                <choose>
+                    <!-- 单据日期 -->
+                    <when test="adv.name == 'orderDate'">
+                        <include refid="advCondition">
+                            <property name="col" value="fcc.order_date"/>
+                        </include>
+                    </when>
+                    <!-- 到账日期 -->
+                    <when test="adv.name == 'receiveDate'">
+                        <include refid="advCondition">
+                            <property name="col" value="fcc.receive_date"/>
+                        </include>
+                    </when>
+                    <!-- 到账金额 -->
+                    <when test="adv.name == 'arrivalAmount'">
+                        <include refid="advCondition">
+                            <property name="col" value="fcc.arrival_amount"/>
+                        </include>
+                    </when>
+                    <!-- 实收金额 -->
+                    <when test="adv.name == 'receivedAmountCNY'">
+                        <include refid="advCondition">
+                            <property name="col" value="fcc.received_amount_rmb"/>
+                        </include>
+                    </when>
+                </choose>
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 运算符通用片段 -->
+    <sql id="advCondition">
+        <choose>
+            <when test="adv.values.size() == 1">
+                <choose>
+                    <when test="adv.symbol == 1">
+                        ${col} = #{adv.values[0]}
+                    </when>
+                    <when test="adv.symbol == 2">
+                        ${col} &gt; #{adv.values[0]}
+                    </when>
+                    <when test="adv.symbol == 3">
+                        ${col} &lt; #{adv.values[0]}
+                    </when>
+                    <when test="adv.symbol == 4">
+                        ${col} &gt;= #{adv.values[0]}
+                    </when>
+                    <otherwise>
+                        ${col} &lt;= #{adv.values[0]}
+                    </otherwise>
+                </choose>
+            </when>
+            <when test="adv.symbol == 6 and adv.values.size() == 2 ">
+                ${col} BETWEEN #{adv.values[0]} AND #{adv.values[1]}
+            </when>
+        </choose>
+
+    </sql>
+
+    <select id="getClaimantUsers" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+
+        select distinct ifnull(a.claimant_id,-1) as user_id, su.real_name from (
+
+        select fccr.claimant_id
+        from fms_collection_claim fcc
+        left join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+        <where>
+            fcc.order_status = 6
+            <include refid="condition"/>
+        </where>
+        union all
+        select fccr.claimant_id
+        from fms_collection_claim fcc
+        left join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+        <where>
+            fcc.order_status != 6
+            <include refid="condition"/>
+            <!-- 数据范围过滤 -->
+            ${reqVo.params.dataScope}
+        </where>
+        ) as a
+        left join sys_user su on a.claimant_id = su.user_id
+        group by a.claimant_id
+        order by a.claimant_id
+    </select>
+    <select id="getDetailById" resultType="com.huake.erp.fms.entity.FmsCollectionClaim">
+        <include refid="selectDetailVo"/>
+        where fcc.order_id=#{id} and fcc.delete_flag = 0 and fcc.org_id = #{orgId}
+    </select>
+    <select id="getCreateUsers" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select fcc.create_by as user_id,su.real_name
+        from fms_collection_claim fcc
+        left join sys_user su on fcc.create_by = su.user_id
+        left join fms_collection_claim_relate fccr on fccr.order_id = fcc.order_id
+        where fcc.org_id=#{orgId} and fcc.order_type = 34 and fcc.delete_flag = 0 and fcc.create_by is not NULL
+        <!-- 数据范围过滤 -->
+        ${reqVo.params.dataScope}
+        group by fcc.create_by
+    </select>
+    <select id="getPublishList" resultType="com.huake.erp.fms.vo.resp.FmsCollectionClaimPublishListVo">
+        select order_id, order_code, receive_date, currency_name, arrival_amount, account_name, payment_country_name
+        from fms_collection_claim
+        where is_publish is true
+          and order_status = 6
+          and delete_flag = 0
+          and org_id = #{orgId}
+          and order_type = 34
+        order by receive_date desc
+    </select>
+    <select id="getOverdueFiles" resultType="java.lang.Long">
+        select bank_receipt
+        from fms_collection_claim
+        where org_id = #{orgId}
+          and order_date <![CDATA[ <= ]]> #{date}
+          and bank_receipt is not null
+    </select>
+    <select id="getSaleListCreateUsers" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        select distinct source_order_create_by userId,
+        su.real_name
+        from (
+        <include refid="selSaleCol"/>
+        ) as a
+        left join sys_user su on a.source_order_create_by = su.user_id
+        <where>
+            a.order_amount is not null
+            and a.delete_flag = 0
+            and a.flow_status in (1,6)
+            and a.org_id=#{orgId}
+            and a.order_status in (2,3)
+            -- and a.receipt_status in (0,1)
+            ${paramVo.params.dataScope}
+        </where>
+        group by a.source_order_create_by
+        order by a.source_order_create_by
+    </select>
+    <select id="getSaleListCustomers" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select distinct a.customer_id id,
+        ifnull(c.customer_name,a.customer_name) value
+        from (
+        <include refid="selSaleCol"/>
+        ) as a
+        left join crm_customer_base c on a.customer_id = c.customer_id
+        <where>
+            a.order_amount is not null
+            and a.delete_flag = 0
+            and a.flow_status in (1,6)
+            and a.org_id=#{orgId}
+            and a.order_status in (2,3)
+            -- and a.receipt_status in (0,1)
+            ${paramVo.params.dataScope}
+        </where>
+        group by a.customer_id
+        order by a.customer_id
+    </select>
+    <select id="getSaleListCountries" resultType="java.lang.String">
+        select distinct country_name
+        from (
+        <include refid="selSaleCol"/>
+        ) as a
+        <where>
+            a.order_amount is not null
+            and a.country_name != ''
+            and a.country_name is not null
+            and a.delete_flag = 0
+            and a.flow_status in (1,6)
+            and a.org_id=#{orgId}
+            and a.order_status in (2,3)
+            -- and a.receipt_status in (0,1)
+            ${paramVo.params.dataScope}
+        </where>
+    </select>
+    <sql id="selCondition">
+        a.order_amount is not null
+        and a.delete_flag = 0
+        and a.order_status in (2,3,4)
+        and a.flow_status in (1,6)
+        and a.org_id=#{reqVo.orgId}
+        -- 产品说先不加
+        -- and a.order_amount > 0
+        -- 产品说已收款也可以收款，所以先注掉原先收款状态的限制
+        -- and a.receipt_status in (0,1)
+        <if test="reqVo.customerIds !=null and reqVo.customerIds.size() >0 ">
+            and a.customer_id in
+            <foreach collection="reqVo.customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+            and a.order_status = 2
+            and a.receipt_status in (0,1)
+            and a.order_amount > 0
+        </if>
+        <if test="reqVo.orderTypes !=null and reqVo.orderTypes.size() >0 ">
+            and a.source_order_type in
+            <foreach collection="reqVo.orderTypes" item="orderType" open="(" separator="," close=")">
+                #{orderType}
+            </foreach>
+        </if>
+        <if test="reqVo.receiptStatus !=null and reqVo.receiptStatus.size() >0 ">
+            and a.receipt_status in
+            <foreach collection="reqVo.receiptStatus" item="receiptStatu" open="(" separator="," close=")">
+                #{receiptStatu}
+            </foreach>
+        </if>
+        <if test="reqVo.createIds !=null and reqVo.createIds.size() >0 ">
+            and a.source_order_create_by in
+            <foreach collection="reqVo.createIds" item="createId" open="(" separator="," close=")">
+                #{createId}
+            </foreach>
+        </if>
+        <if test="reqVo.countryNames !=null and reqVo.countryNames.size() >0 ">
+            and a.country_name in
+            <foreach collection="reqVo.countryNames" item="countryName" open="(" separator="," close=")">
+                #{countryName}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword !=null and reqVo.keyword !='' ">
+            and (
+            a.source_order_code like concat('%',#{reqVo.keyword},'%') or
+            a.customer_code like concat('%',#{reqVo.keyword},'%') or
+            a.customer_name like concat('%',#{reqVo.keyword},'%') or
+            a.country_name like concat('%',#{reqVo.keyword},'%')
+            )
+        </if>
+        <if test="reqVo.orderDateStart != null">
+            and a.source_order_date >= #{reqVo.orderDateStart}
+        </if>
+        <if test="reqVo.orderDateEnd != null">
+            and a.source_order_date <![CDATA[ < ]]> #{reqVo.orderDateEnd}
+        </if>
+        <include refid="sale_permission_sql"/>
+    </sql>
+    <sql id="sale_permission_sql">
+        <if test="(reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0)">
+            and (
+            (a.source_create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            and a.source_create_by != -1
+            )
+            or
+            a.source_order_create_by in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            <if test="reqVo.userId != null">
+                or a.source_order_cooperation_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+    </sql>
+    <select id="selectClaimAndArrivesInfosBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizClaimAndArrivesInfosForSaleProfitDTO">
+        SELECT fcc.order_id,
+        fcc.order_type,
+        fccr.id as claimRelateId,
+        fccr.related_order_id,
+        COALESCE(fcc.receive_date, fcc.create_time) as submit_time,
+        CASE WHEN fcc.order_type = 34 THEN fccr.standard_currency_name ELSE 'CNY' END as currency_name,
+        CASE WHEN fcc.order_type = 34 THEN fccr.trouble_charge END as fee,
+        CASE
+            WHEN fcc.order_type = 34 THEN CASE
+                WHEN COALESCE(fccr.foreign_exchange_collection_fee, 0) = 0 THEN 0
+                WHEN fccr.current_rate &gt; 0 THEN TRUNCATE(
+                    fccr.foreign_exchange_collection_fee * fccr.current_rate, 7)
+                ELSE NULL
+            END
+            WHEN fcc.order_type = 35 THEN CASE
+                WHEN COALESCE(fccr.foreign_exchange_settlement_fee, 0) = 0 THEN 0
+                WHEN fccr.exchange_settlement_rate &gt; 0 THEN TRUNCATE(
+                    fccr.foreign_exchange_settlement_fee * fccr.exchange_settlement_rate, 7)
+                ELSE NULL
+            END
+        END as legacyFee
+        FROM fms_collection_claim fcc
+        LEFT JOIN fms_collection_claim_relate fccr ON fcc.order_id = fccr.order_id
+        where fcc.order_type in (34, 35)
+        and fcc.delete_flag = 0
+        and fcc.order_status in (2, 3, 4)
+        <foreach collection="saleIds" item="saleId" open="and fccr.related_order_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+
+    <select id="selectReceiptAndArrivesInfosBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizClaimAndArrivesInfosForSaleProfitDTO">
+        SELECT fcc.order_id,
+        order_date,
+        order_type,
+        COALESCE(fcc.submit_time, fcc.order_date, fcc.create_time) as submit_time,
+        fccr.related_order_id,
+        fccr.source_order_code,
+        fccr.currency_name,
+        fccr.real_income_amount as actualStandardCurrencyAmount
+        FROM fms_collection_claim fcc
+        LEFT JOIN fms_collection_claim_relate fccr ON fcc.order_id = fccr.order_id
+        where order_type in (35, 36)
+        and delete_flag = 0
+        and order_status in (2, 3, 4)
+        <foreach collection="saleIds" item="saleId" open="and fccr.related_order_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+
+    <select id="getCollectionClaimTraceVoBySaleOrderId"
+            resultType="com.huake.erp.business.vo.resp.trace.BizCollectionRecordTraceVo$CollectionClaimTraceVo">
+        SELECT fcc.order_id,
+               fcc.order_code,
+               fcc.order_type,
+               fcc.order_status,
+               fcc.order_date,
+               fcc.account_name,
+               fcc.create_name,
+               fcc.bank_receipt,
+               fcc.is_red_bill,
+               fccr.foreign_exchange_collection_fee,
+               fccr.currency_name          foreign_exchange_collection_fee_currency_name,
+               fccr.remittance_amount,
+               fccr.currency_name          remittance_amount_currency_name,
+               fccr.foreign_exchange_settlement_fee,
+               fccr.currency_name          foreign_exchange_settlement_fee_currency_name,
+               fccr.exchange_settlement_amount,
+               fccr.standard_currency_name exchange_settlement_amount_currency_name,
+               fccr.exchange_gain_or_loss,
+               fccr.standard_currency_name exchange_gain_or_loss_currency_name,
+               fccr.real_income_amount,
+               fccr.standard_currency_name real_income_amount_currency_name,
+               fccr.claimant_name
+        FROM fms_collection_claim_relate fccr
+                 LEFT JOIN fms_collection_claim fcc on fccr.order_id = fcc.order_id
+        where fcc.delete_flag = 0
+          and fcc.order_type = 34
+          and source_order_type = #{orderType}
+          and fccr.related_order_id = #{orderId};
+    </select>
+
+    <select id="getForeignTraceVoBySaleOrderId"
+            resultType="com.huake.erp.business.vo.resp.trace.BizCollectionRecordTraceVo$ForeignExchangeToBillTraceVo">
+        SELECT fcc.order_id,
+               fcc.order_code,
+               fcc.order_status,
+               fcc.order_date,
+               fcc.create_name,
+               fcc.is_red_bill,
+               fccr.foreign_exchange_settlement_fee,
+               fccr.currency_name          foreign_exchange_settlement_fee_currency_name,
+               fccr.exchange_settlement_amount,
+               fccr.standard_currency_name exchange_settlement_amount_currency_name,
+               fccr.exchange_gain_or_loss,
+               fccr.standard_currency_name exchange_gain_or_loss_currency_name,
+               fccr.real_income_amount,
+               fccr.standard_currency_name real_income_amount_currency_name,
+               fcc.source_bill_id          collection_claim_id
+        FROM fms_collection_claim_relate fccr
+                 LEFT JOIN fms_collection_claim fcc on fccr.order_id = fcc.order_id
+        where fcc.delete_flag = 0
+          and fcc.order_type = 35
+          and source_order_type = #{orderType}
+          and fccr.related_order_id = #{orderId};
+    </select>
+
+    <select id="getCollectionOrderTraceVoBySaleOrderId"
+            resultType="com.huake.erp.business.vo.resp.trace.BizCollectionRecordTraceVo$CollectionTraceVo">
+        SELECT fcc.order_id,
+               fcc.order_code,
+               fcc.order_status,
+               fcc.order_date,
+               fcc.create_name,
+               fcc.account_name,
+               fcc.receive_date,
+               fcc.is_red_bill,
+               fccr.is_cancel,
+               fccr.trouble_charge,
+               fccr.standard_currency_name trouble_charge_currency_name,
+               fccr.real_income_amount,
+               fccr.standard_currency_name real_income_amount_currency_name
+        FROM fms_collection_claim_relate fccr
+                 LEFT JOIN fms_collection_claim fcc on fccr.order_id = fcc.order_id
+        where fcc.delete_flag = 0
+          and fcc.order_type = 36
+          and source_order_type = #{orderType}
+          and fccr.related_order_id = #{orderId};
+    </select>
+    <select id="queryCollectedCount" resultType="java.lang.Long">
+        SELECT count(1)
+        FROM fms_collection_claim fcc
+                 left join fms_collection_claim_relate fccr on fcc.order_id = fccr.order_id
+        WHERE fcc.delete_flag = 0
+          and fcc.order_status = 3
+          and fcc.order_type = 34
+          and fccr.is_cancel = 0
+          and fccr.related_order_id = #{sourceOrderId}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from
+        (
+        <include refid="col"/>
+        <where>
+            fcc.order_status = 6
+            and fcc.order_type=34
+            and fcc.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND fcc.org_id = #{reqVo.orgId}
+            </if>
+        </where>
+        GROUP BY
+        fcc.order_id
+        union all
+        <include refid="col"/>
+        <where>
+            fcc.order_status != 6
+            and fcc.order_type=34
+            and fcc.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                AND fcc.org_id = #{reqVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            <include refid="permission"/>
+        </where>
+        GROUP BY
+        fcc.order_id
+        ) as a
+        <where>
+            <if test="reqVo.orderId != null">
+                AND a.order_id = #{reqVo.orderId}
+            </if>
+        </where>
+    </select>
+    <sql id="permission">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            fcc.create_by in
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                #{id}
+            </foreach>
+            or
+            fccr.claimant_id in
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            or
+            (
+            fccr.source_order_create_by in
+            <foreach collection="reqVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+            )
+            <if test="reqVo.userId != null">
+                OR fcc.create_by = #{reqVo.userId}
+                OR fccr.claimant_id = #{reqVo.userId}
+                OR fccr.source_order_create_by = #{reqVo.userId}
+            </if>
+            )
+        </if>
+    </sql>
+    <select id="getRelClaimBySaleOrderIds" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceReceiveRecordVo">
+        SELECT fcc.order_id as receiveId,
+               fcc.order_code as receiveCode,
+               fcc.receive_date,
+               IFNULL(fccr.remittance_amount, 0)
+                   + CASE WHEN fccr.source_order_type = 13 THEN IFNULL(fccr.foreign_exchange_collection_fee, 0) ELSE 0 END AS receiveAmount,
+               CASE fccr.source_order_type
+                   WHEN 12 THEN bdob.currency_type
+                   WHEN 13 THEN beob.currency_name
+               END AS currencyName,
+               fccr.standard_currency_name real_income_amount_currency_name,
+               fccr.remarks as receiveRemark
+        FROM fms_collection_claim_relate fccr
+                 LEFT JOIN fms_collection_claim fcc on fccr.order_id = fcc.order_id
+                 LEFT JOIN biz_domestic_order_base bdob on fccr.related_order_id = bdob.order_id AND fccr.source_order_type = 12
+                 LEFT JOIN biz_export_order_base beob on fccr.related_order_id = beob.id AND fccr.source_order_type = 13
+        where fcc.delete_flag = 0
+          and fcc.order_type = 34
+          AND fcc.order_status = 3
+          and source_order_type = #{saleOrderType}
+          and fccr.related_order_id = #{saleOrderId};;
+    </select>
+
+    <select id="getRelClaimByOutputInvoices" resultType="com.huake.erp.fms.vo.resp.FmsOutputInvoiceReceiveRecordVo">
+        SELECT fcc.order_id as receiveId,
+        fcc.order_code as receiveCode,
+        fcc.receive_date,
+        IFNULL(fccr.remittance_amount, 0)
+            + CASE WHEN fccr.source_order_type = 13 THEN IFNULL(fccr.foreign_exchange_collection_fee, 0) ELSE 0 END AS receiveAmount,
+        CASE fccr.source_order_type
+            WHEN 12 THEN bdob.currency_type
+            WHEN 13 THEN beob.currency_name
+        END AS currencyName,
+        fccr.standard_currency_name AS realIncomeAmountCurrencyName,
+        fccr.remarks as receiveRemark,
+        fccr.related_order_id,
+        fccr.source_order_type
+        FROM fms_collection_claim_relate fccr
+        LEFT JOIN fms_collection_claim fcc on fccr.order_id = fcc.order_id
+        LEFT JOIN biz_domestic_order_base bdob on fccr.related_order_id = bdob.order_id AND fccr.source_order_type = 12
+        LEFT JOIN biz_export_order_base beob on fccr.related_order_id = beob.id AND fccr.source_order_type = 13
+        <where>
+            fcc.delete_flag = 0
+            AND fcc.order_type = 34
+            AND fcc.order_status = 3
+            AND
+            <foreach collection="pairList" item="item" open="(" separator="OR" close=")">
+                (fccr.related_order_id = #{item.saleOrderId} AND fccr.source_order_type = #{item.saleOrderType})
+            </foreach>
+        </where>
+    </select>
+</mapper>

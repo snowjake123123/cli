@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizEcommerceOrderProductMapper">
+
+    <sql id="productMainColumns">
+        product.id,
+        product.order_id,
+        product.product_type,
+        product.spu_snapshot_id,
+        snapshot.pd_id,
+        snapshot.pd_code,
+        snapshot.pd_cn_name,
+        snapshot.pd_cn_model,
+        snapshot.specs_cn_name,
+        snapshot.meter_unit_name,
+        product.count,
+        product.unit_price,
+        product.order_amount,
+        product.remark,
+        <choose>
+            <when test="queryLiveOffShelfFlag">
+                CASE
+                    WHEN spu.pd_id IS NULL THEN product.off_shelf_flag_snapshot
+                    WHEN spu.pd_type = #{offShelfType} THEN 1
+                    ELSE 0
+                END AS off_shelf_flag_snapshot
+            </when>
+            <otherwise>
+                product.off_shelf_flag_snapshot
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="productMainFromWhere">
+        FROM biz_ecommerce_order_product product
+        LEFT JOIN biz_product_spu_snapshot snapshot ON snapshot.spu_snapshot_id = product.spu_snapshot_id
+        LEFT JOIN pd_info_spu spu ON spu.pd_id = snapshot.pd_id
+        <where>
+            product.order_id = #{orderId}
+        </where>
+    </sql>
+
+    <select id="listWithSnapshotByOrderId" resultType="com.huake.erp.business.entity.BizEcommerceOrderProduct">
+        SELECT
+        <include refid="productMainColumns"/>
+        <include refid="productMainFromWhere"/>
+        ORDER BY product.id ASC
+    </select>
+
+    <select id="pageWithSnapshotByOrderId" resultType="com.huake.erp.business.entity.BizEcommerceOrderProduct">
+        SELECT
+        <include refid="productMainColumns"/>
+        <include refid="productMainFromWhere"/>
+        ORDER BY product.id ASC
+    </select>
+
+    <select id="findProductNumsByOrderIds" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        SELECT
+        order_id,
+        COALESCE(SUM(count), CAST(0 AS DECIMAL(30, 6))) AS product_count
+        FROM biz_ecommerce_order_product
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        GROUP BY order_id
+    </select>
+
+    <select id="findHitProductNum" resultType="com.huake.erp.business.vo.resp.BizSaleOrderProductCountVo">
+        SELECT
+        product.order_id,
+        COALESCE(SUM(product.order_amount), CAST(0 AS DECIMAL(30, 6))) AS order_currency_amount,
+        COALESCE(SUM(product.count), CAST(0 AS DECIMAL(30, 6))) AS product_count
+        FROM biz_ecommerce_order_product product
+        LEFT JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = product.spu_snapshot_id
+        WHERE product.order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" close=")" separator=",">
+            #{orderId}
+        </foreach>
+        <if test="advanced.pdCode != null and advanced.pdCode != ''">
+            AND spu.pd_code LIKE CONCAT('%', #{advanced.pdCode}, '%')
+        </if>
+        <if test="advanced.pdCnName != null and advanced.pdCnName != ''">
+            AND spu.pd_cn_name LIKE CONCAT('%', #{advanced.pdCnName}, '%')
+        </if>
+        <if test="advanced.pdCnModel != null and advanced.pdCnModel != ''">
+            AND spu.pd_cn_model LIKE CONCAT('%', #{advanced.pdCnModel}, '%')
+        </if>
+        GROUP BY product.order_id
+    </select>
+</mapper>

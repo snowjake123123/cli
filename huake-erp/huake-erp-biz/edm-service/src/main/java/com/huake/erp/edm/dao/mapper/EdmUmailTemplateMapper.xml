@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.dao.umail.EdmUmailTemplateMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.model.edm.entity.umail.EdmUmailTemplate">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="name" column="name" jdbcType="VARCHAR"/>
+        <result property="subject" column="subject" jdbcType="VARCHAR"/>
+        <result property="type" column="type" jdbcType="INTEGER"/>
+        <result property="content" column="content" jdbcType="LONGVARCHAR"/>
+        <result property="description" column="description" jdbcType="VARCHAR"/>
+        <result property="estimatedPoints" column="estimated_points" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, name, subject, type, content, description, estimated_points, delete_flag, tenant_id,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <!-- 关键词搜索：模板名称 -->
+    <sql id="keyword_sql">
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (eut.name LIKE CONCAT('%', #{req.keyword}, '%')
+            <if test="req.queryType != null and req.queryType == 2">
+                OR su.real_name LIKE CONCAT('%', #{req.keyword}, '%')
+            </if>)
+        </if>
+    </sql>
+
+    <!-- 查询类型：1我的 2团队 3推荐 -->
+    <sql id="query_type_sql">
+        <choose>
+            <when test="req.queryType != null and req.queryType == 1">
+                AND eut.create_by = #{req.userId}
+            </when>
+            <when test="req.queryType != null and req.queryType == 2">
+                <if test="req.userIdsPermission != null and req.userIdsPermission.size() > 0">
+                    and (
+                        eut.create_by in
+                        <foreach collection="req.userIdsPermission" open="(" close=")" separator="," item="userId">
+                            #{userId}
+                        </foreach>
+                        or uts.user_id = #{req.userId}
+                    )
+                </if>
+            </when>
+        </choose>
+    </sql>
+
+    <sql id="is_my_and_sub_sql">
+        <if test="req.queryType != null and req.queryType == 2">
+            ,<choose >
+                <when test="req.userIdsPermission != null and req.userIdsPermission.size() > 0">
+                    case when eut.create_by in
+                    <foreach collection="req.userIdsPermission" open="(" close=")" separator="," item="userId">
+                        #{userId}
+                    </foreach>
+                    then 1 else 0 end AS is_my_and_sub
+                </when>
+                <otherwise>
+                    1 AS is_my_and_sub
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 分页查询模板列表 -->
+    <select id="getPage" resultType="com.huake.erp.model.edm.vo.umail.resp.EdmUmailTemplatePageResp">
+        SELECT eut.id, eut.name, eut.subject, eut.type, eut.description, eut.estimated_points,
+               eut.create_by, eut.create_time, su.real_name AS create_name
+               <include refid="is_my_and_sub_sql"/>
+        FROM edm_umail_template eut left join sys_user su ON eut.create_by = su.user_id
+        left join edm_umail_template_share uts on uts.template_id = eut.id
+        <where>
+            eut.org_id = #{req.orgId}
+            <if test="req.type != null">
+                AND eut.type = #{req.type}
+            </if>
+            <include refid="query_type_sql"/>
+            <include refid="keyword_sql"/>
+        </where>
+        group by eut.id
+        ORDER BY eut.create_time DESC
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM edm_umail_template eut
+        left join sys_user su ON eut.create_by = su.user_id
+        left join edm_umail_template_share uts on uts.template_id = eut.id
+        <where>
+            <if test="req.idList != null and req.idList.size() > 0">
+                AND eut.id in
+                <foreach collection="req.idList" open="(" close=")" separator="," item="id">
+                    #{id}
+                </foreach>
+            </if>
+            AND eut.org_id = #{req.orgId}
+            <include refid="query_type_sql"/>
+        </where>
+    </select>
+</mapper>

@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.saga.dao.SagaInstanceMapper">
+
+    <sql id="InstanceColumns">
+        id, business_event_type, business_type, business_id, root_business_id, business_code,
+        saga_code, saga_payload_digest, saga_status, current_step_id, critical_step_no, critical_at,
+        rollback_requested, active_business_key, old_state_payload, step_count, retry_count,
+        next_retry_at, owner, lease_until, last_error_code, last_error_message, last_query_error_code, last_query_error_message, completed_at,
+        version, delete_flag, create_time, update_by, create_by, update_time, org_id, tenant_id
+    </sql>
+
+    <!-- 查询未知不得覆盖已经保存的稳定业务拒绝；两组错误可独立回查。 -->
+    <sql id="ErrorAssignments">
+        last_query_error_code = CASE WHEN #{errorCode} IN ('WMS_RESULT_UNKNOWN', 'WMS_EMPTY_RESPONSE')
+            THEN #{errorCode} ELSE last_query_error_code END,
+        last_query_error_message = CASE WHEN #{errorCode} IN ('WMS_RESULT_UNKNOWN', 'WMS_EMPTY_RESPONSE')
+            THEN #{errorMessage} ELSE last_query_error_message END,
+        last_error_message = CASE WHEN #{errorCode} IN ('WMS_RESULT_UNKNOWN', 'WMS_EMPTY_RESPONSE')
+            AND last_error_code IS NOT NULL THEN last_error_message ELSE #{errorMessage} END,
+        last_error_code = CASE WHEN #{errorCode} IN ('WMS_RESULT_UNKNOWN', 'WMS_EMPTY_RESPONSE')
+            AND last_error_code IS NOT NULL THEN last_error_code ELSE #{errorCode} END,
+    </sql>
+
+    <select id="selectForRebuild" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/> FROM wms_saga_instance
+        WHERE id = #{id} AND org_id = #{orgId} AND delete_flag = 0
+        FOR UPDATE
+    </select>
+
+    <update id="stopForRebuild">
+        UPDATE wms_saga_instance SET saga_status = 8, active_business_key = NULL,
+            owner = NULL, lease_until = NULL, completed_at = NOW(), version = version + 1, update_time = NOW()
+        WHERE id = #{saga.id} AND org_id = #{saga.orgId} AND version = #{saga.version}
+          AND saga_status = 2 AND critical_at IS NULL AND rollback_requested = 0
+          AND (lease_until IS NULL OR lease_until &lt; NOW()) AND delete_flag = 0
+    </update>
+
+    <select id="selectByActiveKey" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE active_business_key = #{activeBusinessKey}
+          AND org_id = #{orgId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdIgnoreTenant" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE id = #{id}
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectByIdsIgnoreTenant" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND delete_flag = 0
+    </select>
+
+    <update id="resetRepairToRunning">
+        UPDATE wms_saga_instance
+        SET saga_status = 0,
+            owner = NULL,
+            lease_until = NULL,
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{sagaInstanceId}
+          AND saga_status = 2
+          AND (lease_until IS NULL OR lease_until &lt; #{now})
+          AND delete_flag = 0
+    </update>
+
+    <select id="selectByActiveKeyCurrent" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE active_business_key = #{activeBusinessKey}
+          AND org_id = #{orgId}
+          AND delete_flag = 0
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectByActiveKeys" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE active_business_key IN
+        <foreach collection="activeKeys" item="activeKey" open="(" separator="," close=")">
+            #{activeKey}
+        </foreach>
+          AND org_id = #{orgId}
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectActiveByBusinessRoot" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE business_type = #{businessType}
+          AND root_business_id = #{rootBusinessId}
+          AND org_id = #{orgId}
+          AND active_business_key IS NOT NULL
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectActiveByBusinessRoots" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE business_type = #{businessType}
+          AND root_business_id IN
+        <foreach collection="rootBusinessIds" item="rootBusinessId" open="(" separator="," close=")">
+            #{rootBusinessId}
+        </foreach>
+          AND org_id = #{orgId}
+          AND active_business_key IS NOT NULL
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectActiveByBusinessRootsExcludeId" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE business_type = #{businessType}
+          AND root_business_id IN
+        <foreach collection="rootBusinessIds" item="rootBusinessId" open="(" separator="," close=")">
+            #{rootBusinessId}
+        </foreach>
+          AND org_id = #{orgId}
+          AND active_business_key IS NOT NULL
+        <!-- excludeSagaId 为空时不排除任何实例：SQL 里 id != NULL 恒为假，会使活动门禁对普通入口整体失效 -->
+        <if test="excludeSagaId != null">
+            AND id != #{excludeSagaId}
+        </if>
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectActiveByBusinessRootsExcludeIds" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE business_type = #{businessType}
+          AND root_business_id IN
+        <foreach collection="rootBusinessIds" item="rootBusinessId" open="(" separator="," close=")">
+            #{rootBusinessId}
+        </foreach>
+          AND org_id = #{orgId}
+          AND active_business_key IS NOT NULL
+        <!-- excludeSagaIds 为空集合时不排除任何实例，语义与普通活动门禁一致 -->
+        <if test="excludeSagaIds != null and excludeSagaIds.size() > 0">
+            AND id NOT IN
+            <foreach collection="excludeSagaIds" item="excludeSagaId" open="(" separator="," close=")">
+                #{excludeSagaId}
+            </foreach>
+        </if>
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectDueInstancesIgnoreTenant" resultType="com.huake.erp.saga.entity.SagaInstance">
+        SELECT <include refid="InstanceColumns"/>
+        FROM wms_saga_instance
+        WHERE saga_status IN (0, 1, 2, 5, 7)
+          AND (next_retry_at IS NULL OR next_retry_at &lt;= #{now})
+          AND (lease_until IS NULL OR lease_until &lt; #{now})
+          AND delete_flag = 0
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countRepairRequiredIgnoreTenant" resultType="long">
+        SELECT COUNT(1)
+        FROM wms_saga_instance
+        WHERE saga_status IN (2, 6, 7)
+          AND delete_flag = 0
+    </select>
+
+    <select id="countStuckRunningIgnoreTenant" resultType="long">
+        SELECT COUNT(1)
+        FROM wms_saga_instance
+        WHERE saga_status IN (0, 1, 2, 5, 7)
+          AND (next_retry_at IS NULL OR next_retry_at &lt;= #{now})
+          AND (lease_until IS NULL OR lease_until &lt; #{now})
+          AND COALESCE(update_time, create_time) &lt; #{stuckBefore}
+          AND delete_flag = 0
+    </select>
+
+    <update id="claimLease">
+        UPDATE wms_saga_instance
+        SET owner = #{owner},
+            lease_until = #{leaseUntil},
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 1, 2, 5, 7)
+          AND (lease_until IS NULL OR lease_until &lt; #{now})
+          AND delete_flag = 0
+    </update>
+
+    <update id="advanceAfterStepSuccess">
+        UPDATE wms_saga_instance
+        SET saga_status = CASE
+                WHEN saga_status IN (2, 5, 7) AND rollback_requested = 1 THEN 1
+                WHEN saga_status IN (2, 5, 7) THEN 0
+                ELSE saga_status
+            END,
+            current_step_id = #{stepId},
+            critical_step_no = CASE WHEN #{criticalStepNo} IS NULL THEN critical_step_no ELSE #{criticalStepNo} END,
+            critical_at = CASE WHEN #{criticalStepNo} IS NULL THEN critical_at ELSE #{now} END,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = NULL,
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 1, 2, 5, 7)
+          AND delete_flag = 0
+    </update>
+
+    <update id="markCompleted">
+        UPDATE wms_saga_instance
+        SET saga_status = 3,
+            active_business_key = NULL,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = NULL,
+            completed_at = #{now},
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status = 0
+          AND delete_flag = 0
+    </update>
+
+    <update id="markRolledBack">
+        UPDATE wms_saga_instance
+        SET saga_status = 9,
+            active_business_key = NULL,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = NULL,
+            completed_at = #{now},
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status = 1
+          AND delete_flag = 0
+    </update>
+
+    <update id="markUnknown">
+        UPDATE wms_saga_instance
+        SET saga_status = CASE WHEN saga_status = 1 THEN 1 ELSE 5 END,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = #{nextRetryAt},
+            <include refid="ErrorAssignments"/>
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 1, 2, 5, 7)
+          AND delete_flag = 0
+    </update>
+
+    <!-- 稳定失败进入补偿：UNKNOWN(5) 是查询已确认稳定拒绝后的合法入口；跨关键节点或补偿方向禁止重复进入 -->
+    <update id="enterCompensating">
+        UPDATE wms_saga_instance
+        SET saga_status = 1,
+            rollback_requested = 1,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = NULL,
+            <include refid="ErrorAssignments"/>
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 5)
+          AND critical_step_no IS NULL
+          AND delete_flag = 0
+    </update>
+
+    <update id="markRepairRequired">
+        UPDATE wms_saga_instance
+        SET saga_status = 2,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = NULL,
+            <include refid="ErrorAssignments"/>
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 1, 2, 5, 7)
+          AND delete_flag = 0
+    </update>
+
+    <update id="markCriticalRepairRequired">
+        UPDATE wms_saga_instance
+        SET saga_status = 7,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = NULL,
+            <include refid="ErrorAssignments"/>
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 1, 2, 5, 7)
+          AND delete_flag = 0
+    </update>
+
+    <update id="scheduleRetry">
+        UPDATE wms_saga_instance
+        SET retry_count = retry_count + 1,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = #{nextRetryAt},
+            <include refid="ErrorAssignments"/>
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 1, 2, 5, 7)
+          AND delete_flag = 0
+    </update>
+
+    <!-- 业务失败收尾完成后的终态失败：释放活动门禁键，允许业务重新发起；补偿方向(1)禁止走此迁移 -->
+    <update id="markFailedTerminal">
+        UPDATE wms_saga_instance
+        SET saga_status = 8,
+            active_business_key = NULL,
+            owner = NULL,
+            lease_until = NULL,
+            next_retry_at = NULL,
+            <include refid="ErrorAssignments"/>
+            completed_at = #{now},
+            version = version + 1,
+            update_time = #{now}
+        WHERE id = #{id}
+          AND version = #{version}
+          AND saga_status IN (0, 2, 5, 7)
+          AND critical_step_no IS NULL
+          AND delete_flag = 0
+    </update>
+</mapper>

@@ -1,0 +1,350 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wecom.dao.WecomExternalCustomerRelationMapper">
+
+    <sql id="relationColumns">
+        relation_id
+        , org_bind_id, external_customer_id, archive_type, archive_id,
+        archive_contact_id, matched_mobile, archive_code, archive_name, archive_contact_name,
+        relation_source, primary_status, relation_status, match_time, match_by, invalid_time,
+        invalid_reason, delete_flag, tenant_id, create_by, create_time, update_by, update_time
+    </sql>
+
+    <sql id="qualifiedRelationColumns">
+        relation
+        .
+        relation_id
+        , relation.org_bind_id, relation.external_customer_id, relation.archive_type, relation.archive_id,
+        relation.archive_contact_id, relation.matched_mobile, relation.archive_code, relation.archive_name,
+        relation.archive_contact_name, relation.relation_source, relation.primary_status,
+        relation.relation_status, relation.match_time, relation.match_by, relation.invalid_time,
+        relation.invalid_reason, relation.delete_flag, relation.tenant_id, relation.create_by,
+        relation.create_time, relation.update_by, relation.update_time
+    </sql>
+
+    <select id="selectByExternalCustomer" resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE org_bind_id = #{orgBindId}
+          AND external_customer_id = #{externalCustomerId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY relation_status ASC, primary_status DESC, archive_type ASC, match_time DESC
+    </select>
+
+    <select id="selectActiveByExternalCustomerAndArchiveType"
+            resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE org_bind_id = #{orgBindId}
+          AND external_customer_id = #{externalCustomerId}
+          AND archive_type = #{archiveType}
+          AND relation_status = 1
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY primary_status DESC, match_time DESC, relation_id DESC
+    </select>
+
+    <select id="selectByExternalCustomers" resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE org_bind_id = #{orgBindId} and relation_status = 1
+          AND external_customer_id IN
+        <foreach collection="externalCustomerIds" item="externalCustomerId"
+                 open="(" separator="," close=")">
+            #{externalCustomerId}
+        </foreach>
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY external_customer_id, relation_status ASC, primary_status DESC,
+                 archive_type ASC, match_time DESC
+    </select>
+
+    <select id="selectActiveByArchiveContact" resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE archive_contact_id = #{archiveContactId}
+          AND relation_status = 1
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY org_bind_id, external_customer_id, relation_id
+    </select>
+
+    <select id="selectActivePrimaryCustomerRelation" resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE org_bind_id = #{orgBindId}
+          AND external_customer_id = #{externalCustomerId}
+          AND archive_type = 'CUSTOMER'
+          AND primary_status = 1
+          AND relation_status = 1
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectActivePrimaryCustomerRelations" resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE org_bind_id = #{orgBindId}
+          AND external_customer_id IN
+        <foreach collection="externalCustomerIds" item="externalCustomerId"
+                 open="(" separator="," close=")">
+            #{externalCustomerId}
+        </foreach>
+          AND archive_type = 'CUSTOMER'
+          AND primary_status = 1
+          AND relation_status = 1
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY external_customer_id
+    </select>
+
+    <select id="selectActivePrimaryCustomerRelationsByArchiveIds"
+            resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE org_bind_id = #{orgBindId}
+        <foreach collection="archiveIds" item="archiveId"
+                 open="AND archive_id IN (" separator="," close=")">
+            #{archiveId}
+        </foreach>
+          AND archive_type = 'CUSTOMER'
+          AND primary_status = 1
+          AND relation_status = 1
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        ORDER BY archive_id, external_customer_id
+    </select>
+
+    <select id="selectActivePrimaryCustomerRelationsByArchiveIdsAndInternalUserId"
+            resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="qualifiedRelationColumns"/>
+        FROM wecom_external_customer_relation relation
+        INNER JOIN wecom_external_customer_follow follow
+                ON follow.external_customer_id = relation.external_customer_id
+               AND follow.internal_user_id = #{internalUserId}
+               AND follow.follow_status = 0
+               AND follow.tenant_id = #{tenantId}
+               AND follow.delete_flag = 0
+        INNER JOIN wecom_external_customer external_customer
+                ON external_customer.external_customer_id = relation.external_customer_id
+               AND external_customer.external_status = 0
+               AND external_customer.tenant_id = #{tenantId}
+               AND external_customer.delete_flag = 0
+        INNER JOIN wecom_org_bind org_bind
+                ON org_bind.org_bind_id = relation.org_bind_id
+               AND org_bind.corp_app_id = external_customer.corp_app_id
+               AND org_bind.tenant_id = #{tenantId}
+               AND org_bind.delete_flag = 0
+        WHERE relation.org_bind_id = #{orgBindId}
+        <foreach collection="archiveIds" item="archiveId"
+                 open="AND relation.archive_id IN (" separator="," close=")">
+            #{archiveId}
+        </foreach>
+          AND relation.archive_type = 'CUSTOMER'
+          AND relation.primary_status = 1
+          AND relation.relation_status = 1
+          AND relation.tenant_id = #{tenantId}
+          AND relation.delete_flag = 0
+        ORDER BY relation.archive_id, relation.external_customer_id
+    </select>
+
+    <select id="selectByIdAndTenant" resultType="com.huake.erp.wecom.entity.WecomExternalCustomerRelation">
+        SELECT
+        <include refid="relationColumns"/>
+        FROM wecom_external_customer_relation
+        WHERE relation_id = #{relationId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <insert id="insertRelation">
+        INSERT INTO wecom_external_customer_relation
+        (relation_id, org_bind_id, external_customer_id, archive_type, archive_id,
+         archive_contact_id, matched_mobile, archive_code, archive_name, archive_contact_name,
+         relation_source, primary_status, relation_status, match_time, match_by,
+         invalid_time, invalid_reason, delete_flag, tenant_id,
+         create_by, create_time, update_by, update_time)
+        VALUES (#{relation.relationId}, #{relation.orgBindId}, #{relation.externalCustomerId},
+                #{relation.archiveType}, #{relation.archiveId}, #{relation.archiveContactId},
+                #{relation.matchedMobile}, #{relation.archiveCode}, #{relation.archiveName},
+                #{relation.archiveContactName}, #{relation.relationSource}, #{relation.primaryStatus},
+                #{relation.relationStatus}, #{relation.matchTime}, #{relation.matchBy},
+                #{relation.invalidTime}, #{relation.invalidReason}, #{relation.deleteFlag},
+                #{relation.tenantId}, #{relation.createBy}, #{relation.createTime},
+                #{relation.updateBy}, #{relation.updateTime})
+    </insert>
+
+    <insert id="insertRelationBatch">
+        INSERT INTO wecom_external_customer_relation
+        (relation_id, org_bind_id, external_customer_id, archive_type, archive_id,
+         archive_contact_id, matched_mobile, archive_code, archive_name, archive_contact_name,
+         relation_source, primary_status, relation_status, match_time, match_by,
+         invalid_time, invalid_reason, delete_flag, tenant_id,
+         create_by, create_time, update_by, update_time)
+        VALUES
+        <foreach collection="relations" item="relation" separator=",">
+            (#{relation.relationId}, #{relation.orgBindId}, #{relation.externalCustomerId},
+             #{relation.archiveType}, #{relation.archiveId}, #{relation.archiveContactId},
+             #{relation.matchedMobile}, #{relation.archiveCode}, #{relation.archiveName},
+             #{relation.archiveContactName}, #{relation.relationSource}, #{relation.primaryStatus},
+             #{relation.relationStatus}, #{relation.matchTime}, #{relation.matchBy},
+             #{relation.invalidTime}, #{relation.invalidReason}, #{relation.deleteFlag},
+             #{relation.tenantId}, #{relation.createBy}, #{relation.createTime},
+             #{relation.updateBy}, #{relation.updateTime})
+        </foreach>
+    </insert>
+
+    <update id="invalidateActiveByCustomer">
+        UPDATE wecom_external_customer_relation
+        SET relation_status = 2,
+            primary_status  = 0,
+            invalid_reason  = #{invalidReason},
+            invalid_time    = #{invalidTime},
+            update_by       = #{updateBy},
+            update_time     = #{invalidTime}
+        WHERE org_bind_id = #{orgBindId}
+          AND external_customer_id = #{externalCustomerId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+    </update>
+
+    <update id="invalidateActiveByArchiveContact">
+        UPDATE wecom_external_customer_relation
+        SET relation_status = 2,
+            primary_status  = 0,
+            invalid_reason  = #{invalidReason},
+            invalid_time    = #{invalidTime},
+            update_by       = #{updateBy},
+            update_time     = #{invalidTime}
+        WHERE archive_contact_id = #{archiveContactId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+    </update>
+
+    <update id="invalidateActiveByRelationIds">
+        UPDATE wecom_external_customer_relation
+        SET relation_status = 2,
+            primary_status  = 0,
+            invalid_reason  = #{invalidReason},
+            invalid_time    = #{invalidTime},
+            update_by       = #{updateBy},
+            update_time     = #{invalidTime}
+        WHERE relation_id IN
+        <foreach collection="relationIds" item="relationId" open="(" separator="," close=")">
+            #{relationId}
+        </foreach>
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+    </update>
+
+    <update id="refreshActiveSnapshotsByArchiveContact">
+        UPDATE wecom_external_customer_relation
+        SET archive_code         = #{archiveCode},
+            archive_name         = #{archiveName},
+            archive_contact_name = #{archiveContactName},
+            update_by            = #{updateBy},
+            update_time          = #{updateTime}
+        WHERE archive_contact_id = #{archiveContactId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+    </update>
+
+    <update id="invalidateRelation">
+        UPDATE wecom_external_customer_relation
+        SET relation_status = 2,
+            primary_status  = 0,
+            invalid_reason  = #{invalidReason},
+            invalid_time    = #{invalidTime},
+            update_by       = #{updateBy},
+            update_time     = #{invalidTime}
+        WHERE relation_id = #{relationId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+    </update>
+
+    <update id="demotePrimary">
+        UPDATE wecom_external_customer_relation
+        SET primary_status = 0,
+            update_by      = #{updateBy},
+            update_time    = #{updateTime}
+        WHERE org_bind_id = #{orgBindId}
+          AND external_customer_id = #{externalCustomerId}
+          AND archive_type = #{archiveType}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+          AND primary_status = 1
+    </update>
+
+    <update id="promotePrimary">
+        UPDATE wecom_external_customer_relation
+        SET primary_status = 1,
+            update_by      = #{updateBy},
+            update_time    = #{updateTime}
+        WHERE relation_id = #{relationId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+    </update>
+
+    <update id="demoteRelationPrimary">
+        UPDATE wecom_external_customer_relation
+        SET primary_status = 0,
+            update_by      = #{updateBy},
+            update_time    = #{updateTime}
+        WHERE relation_id = #{relationId}
+          AND org_bind_id = #{orgBindId}
+          AND tenant_id = #{tenantId}
+          AND delete_flag = 0
+          AND relation_status = 1
+          AND primary_status = 1
+    </update>
+
+    <select id="selectOwnerReconcileItems"
+            resultType="com.huake.erp.wecom.dto.OwnerReconcileItem">
+        SELECT DISTINCT relation.external_customer_id,
+                        relation.archive_id,
+                        follow.internal_user_id,
+                        user_bind.sys_user_id
+        FROM wecom_external_customer_relation relation
+                 INNER JOIN wecom_external_customer_follow follow
+                            ON follow.external_customer_id = relation.external_customer_id
+                                AND follow.follow_status = 0
+                                AND follow.delete_flag = 0
+                                AND follow.tenant_id = #{tenantId}
+                 INNER JOIN wecom_internal_user_bind user_bind
+                            ON user_bind.org_bind_id = relation.org_bind_id
+                                AND user_bind.internal_user_id = follow.internal_user_id
+                                AND user_bind.match_status = 1
+                                AND user_bind.sys_user_id IS NOT NULL
+                                AND user_bind.delete_flag = 0
+                                AND user_bind.tenant_id = #{tenantId}
+        WHERE relation.org_bind_id = #{orgBindId}
+          AND relation.archive_type = 'CUSTOMER'
+          AND relation.primary_status = 1
+          AND relation.relation_status = 1
+          AND relation.delete_flag = 0
+          AND relation.tenant_id = #{tenantId}
+        ORDER BY relation.external_customer_id, follow.internal_user_id
+    </select>
+
+</mapper>

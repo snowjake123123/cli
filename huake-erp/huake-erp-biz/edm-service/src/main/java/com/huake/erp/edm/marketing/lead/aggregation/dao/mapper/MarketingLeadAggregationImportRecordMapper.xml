@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.edm.marketing.lead.aggregation.dao.MarketingLeadAggregationImportRecordMapper">
+
+    <resultMap id="PageResultMap" type="com.huake.erp.marketing.lead.aggregation.vo.resp.MarketingLeadAggregationImportRecordPageRespVo">
+        <result column="source_name" property="sourceName" jdbcType="VARCHAR"/>
+        <result column="source_deleted_flag" property="sourceDeletedFlag" jdbcType="BIT"/>
+        <result column="source_platform" property="sourcePlatform" jdbcType="INTEGER"/>
+        <result column="platform_lead_id" property="platformLeadId" jdbcType="VARCHAR"/>
+        <result column="has_raw_data" property="hasRawData" jdbcType="BIT"/>
+        <result column="lead_name" property="leadName" jdbcType="VARCHAR"/>
+        <result column="contact_phone" property="contactPhone" jdbcType="VARCHAR"/>
+        <result column="import_target" property="importTarget" jdbcType="INTEGER"/>
+        <result column="result_status" property="resultStatus" jdbcType="INTEGER"/>
+        <result column="assign_to_name" property="assignToName" jdbcType="VARCHAR"/>
+        <result column="fail_reason" property="failReason" jdbcType="LONGVARCHAR"/>
+        <result column="import_time" property="importTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <resultMap id="StatResultMap" type="com.huake.erp.marketing.lead.aggregation.vo.resp.MarketingLeadAggregationImportRecordStatRespVo">
+        <result column="total_count" property="totalCount" jdbcType="BIGINT"/>
+        <result column="success_count" property="successCount" jdbcType="BIGINT"/>
+        <result column="duplicate_count" property="duplicateCount" jdbcType="BIGINT"/>
+        <result column="assign_failed_count" property="assignFailedCount" jdbcType="BIGINT"/>
+        <result column="failed_count" property="failedCount" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <select id="selectImportRecordPage" resultMap="PageResultMap">
+        SELECT
+        COALESCE(s.source_name, r.source_name_snapshot) AS source_name,
+        CASE WHEN s.source_id IS NULL OR s.delete_flag = 1 THEN 1 ELSE 0 END AS source_deleted_flag,
+        r.source_platform,
+        r.platform_lead_id,
+        CASE WHEN rl.receive_id IS NULL THEN 0 ELSE 1 END AS has_raw_data,
+        COALESCE(NULLIF(r.lead_name, ''), r.contact_name) AS lead_name,
+        r.contact_phone,
+        r.import_target,
+        r.result_status,
+        r.assign_to_name,
+        CASE WHEN r.result_status = 4 THEN r.fail_reason ELSE NULL END AS fail_reason,
+        r.import_time
+        FROM marketing_lead_aggregation_import_record r
+        LEFT JOIN marketing_lead_aggregation_source s ON s.source_id = r.source_id
+        LEFT JOIN marketing_lead_aggregation_receive_lead rl
+            ON rl.receive_id = r.receive_id
+            AND rl.delete_flag = 0
+            AND rl.raw_payload IS NOT NULL
+            AND NULLIF(TRIM(CAST(rl.raw_payload AS CHAR)), '') IS NOT NULL
+        <where>
+            r.org_id = #{reqVo.orgId}
+            <if test="reqVo.sourceId != null">
+                AND r.source_id = #{reqVo.sourceId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (
+                    r.lead_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR r.contact_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    OR r.contact_phone LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    <if test="reqVo.sourceId == null">
+                        OR COALESCE(s.source_name, r.source_name_snapshot) LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                    </if>
+                    OR r.platform_lead_id LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                )
+            </if>
+            <if test="reqVo.resultStatusList != null and reqVo.resultStatusList.size() > 0">
+                AND r.result_status IN
+                <foreach collection="reqVo.resultStatusList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="reqVo.sourcePlatformList != null and reqVo.sourcePlatformList.size() > 0">
+                AND r.source_platform IN
+                <foreach collection="reqVo.sourcePlatformList" item="item" open="(" close=")" separator=",">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="reqVo.importTimeSortMark != null and reqVo.importTimeSortMark == 1">
+                r.import_time ASC,
+            </when>
+            <otherwise>
+                r.import_time DESC,
+            </otherwise>
+        </choose>
+        r.record_id DESC
+    </select>
+
+    <select id="selectStat" resultMap="StatResultMap">
+        SELECT
+        COUNT(1) AS total_count,
+        COALESCE(SUM(CASE WHEN r.result_status = 1 THEN 1 ELSE 0 END), 0) AS success_count,
+        COALESCE(SUM(CASE WHEN r.result_status = 2 THEN 1 ELSE 0 END), 0) AS duplicate_count,
+        COALESCE(SUM(CASE WHEN r.result_status = 3 THEN 1 ELSE 0 END), 0) AS assign_failed_count,
+        COALESCE(SUM(CASE WHEN r.result_status = 4 THEN 1 ELSE 0 END), 0) AS failed_count
+        FROM marketing_lead_aggregation_import_record r
+        <where>
+            r.org_id = #{orgId}
+            <if test="sourceId != null">
+                AND r.source_id = #{sourceId}
+            </if>
+        </where>
+    </select>
+
+</mapper>

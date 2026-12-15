@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmAttachmentAllMapper">
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.vo.resp.CrmAttachmentPageRespVo">
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="fileId" column="file_id" jdbcType="BIGINT"/>
+        <result property="fileRealName" column="file_name" jdbcType="VARCHAR"/>
+        <result property="filePath" column="file_path" jdbcType="VARCHAR"/>
+        <result property="fileSize" column="file_size" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="createUser" column="create_user" jdbcType="VARCHAR"/>
+        <result property="source" column="source" jdbcType="INTEGER"/>
+    </resultMap>
+
+
+    <select id="page" resultMap="BaseResultMap">
+        select * from
+        (
+        <trim suffixOverrides="union all">
+            <if test="selVo.source == null or selVo.source == 0">
+                <include refid="crm_attachment_sql"/>
+                union all
+            </if>
+            <if test="selVo.source == null or selVo.source == 1">
+                <include refid="crm_contact_record_sql"/>
+                union all
+            </if>
+            <if test="selVo.emails != null and selVo.emails.size() > 0">
+                <include refid="crm_follow_up_email_sql"/>
+                union all
+            </if>
+        </trim>
+        ) attachment
+        order by attachment.create_time desc
+    </select>
+
+    <!--客户详情往来附件 sql-->
+    <sql id="crm_attachment_sql">
+        select
+        related.related_id as id,
+        f.file_id, related.file_name, f.file_path, f.file_size,
+        related.create_time, us.real_name as create_user,
+        0 as source
+        from
+        sys_file_related related
+        join sys_file f on related.file_id = f.file_id and f.delete_flag = 0
+        left join sys_user us on related.create_by = us.user_id
+        <where>
+            related.obj_id = #{selVo.customerId}
+            and related.obj_type = 132
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                related.file_name like concat('%',#{selVo.keyword},'%')
+                or us.real_name like concat('%',#{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!--客户联系记录上传的附件信息-->
+    <sql id="crm_contact_record_sql">
+        select
+        related.related_id as id,
+        f.file_id, related.file_name, f.file_path, f.file_size,
+        related.create_time, us.real_name as create_user,
+        1 as source
+        from
+        crm_contact_record record
+        join sys_file_related related on record.record_id = related.obj_id
+        join sys_file f on related.file_id = f.file_id and f.delete_flag = 0
+        left join sys_user us on related.create_by = us.user_id
+        <where>
+            record.customer_id = #{selVo.customerId}
+            and related.obj_type = 110
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                related.file_name like concat('%',#{selVo.keyword},'%')
+                or us.real_name like concat('%',#{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!--
+        跟进邮件 sql
+        1、收件箱 发件人匹配邮箱
+        2、收件箱 分发邮件 发件人匹配邮箱
+        3、收件箱 收件人以及抄送人匹配邮箱
+        4、收件箱 分发邮件 收件人以及抄送人匹配邮箱
+        5、发件箱 发件人匹配邮箱
+        6、发件箱 收件人以及抄送人匹配邮箱
+        7、归并邮件匹配邮箱
+    -->
+    <sql id="crm_follow_up_email_sql">
+        <include refid="mail_enter_sql"/>
+        union
+        <include refid="mail_dispense_sql"/>
+        union
+        <include refid="mail_enter_contacts_sql"/>
+        union
+        <include refid="mail_dispense_contacts_sql"/>
+        union
+        <include refid="mail_merge_sql"/>
+    </sql>
+
+    <!--收件箱+发件箱 发件人-->
+    <sql id="mail_enter_sql">
+        select
+        related.related_id as id,
+        f.file_id, related.file_name, f.file_path, f.file_size,
+        COALESCE(info.received_date, info.send_date) as create_time, #{selVo.customerName} create_user,
+        case when info.folder_type = 2 then 3 else 2 end as source
+        from
+        ${erp_mail}.mail_info info
+        join sys_file_related related on info.mail_id = related.obj_id and info.org_id = related.org_id
+        join sys_file f on f.file_id = related.file_id and f.delete_flag = 0
+        <where>
+            info.org_id = #{selVo.orgId}
+            and info.from_address in
+            <foreach collection="selVo.emails" item="email" open="(" separator="," close=")">
+                #{email}
+            </foreach>
+            and info.has_attachment = 1
+            and related.obj_type = 99
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                related.file_name like concat('%',#{selVo.keyword},'%')
+                or #{selVo.customerName} like concat('%',#{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!--收件箱 分发邮件 发件人-->
+    <sql id="mail_dispense_sql">
+        select
+        related.related_id as id,
+        f.file_id, related.file_name, f.file_path, f.file_size,
+        COALESCE(info.received_date, mrd.send_date) as create_time, #{selVo.customerName} create_user,
+        case when info.folder_type = 2 then 3 else 2 end as source
+        from
+        ${erp_mail}.mail_receive_dispense mrd
+        join ${erp_mail}.mail_info info on info.mail_id = mrd.source_mail_id
+        join sys_file_related related on related.obj_id = info.mail_id and info.org_id = related.org_id
+        join sys_file f on f.file_id = related.file_id and f.delete_flag = 0
+        <where>
+            mrd.org_id = #{selVo.orgId}
+            and mrd.from_address in
+            <foreach collection="selVo.emails" item="email" open="(" separator="," close=")">
+                #{email}
+            </foreach>
+            and info.has_attachment
+            and related.obj_type = 99
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                related.file_name like concat('%',#{selVo.keyword},'%')
+                or #{selVo.customerName} like concat('%',#{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!-- 收件箱 收件人以及抄送人 -->
+    <sql id="mail_enter_contacts_sql">
+        select
+        related.related_id as id,
+        f.file_id, related.file_name, f.file_path, f.file_size,
+        COALESCE(info.received_date, info.send_date) as create_time, #{selVo.customerName} create_user,
+        case when info.folder_type = 2 then 3 else 2 end as source
+        from
+        ${erp_mail}.mail_info info
+        join ${erp_mail}.mail_contacts contacts on contacts.mail_id = info.mail_id
+        join sys_file_related related on info.mail_id = related.obj_id and info.org_id = related.org_id
+        join sys_file f on f.file_id = related.file_id and f.delete_flag = 0
+        <where>
+            info.org_id = #{selVo.orgId}
+            and contacts.contact_address in
+            <foreach collection="selVo.emails" item="email" open="(" separator="," close=")">
+                #{email}
+            </foreach>
+            and info.has_attachment
+            and related.obj_type = 99
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                related.file_name like concat('%',#{selVo.keyword},'%')
+                or #{selVo.customerName} like concat('%',#{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!-- 收件箱 分发邮件 收件人以及抄送人 -->
+    <sql id="mail_dispense_contacts_sql">
+        select
+        related.related_id as id,
+        f.file_id, related.file_name, f.file_path, f.file_size,
+        COALESCE(info.received_date, mrd.send_date) as create_time, #{selVo.customerName} create_user,
+        case when info.folder_type = 2 then 3 else 2 end as source
+        from
+        ${erp_mail}.mail_receive_dispense mrd
+        join ${erp_mail}.mail_info info on info.mail_id = mrd.source_mail_id
+        join ${erp_mail}.mail_contacts contacts on contacts.mail_id = info.mail_id
+        join sys_file_related related on related.obj_id = info.mail_id and info.org_id = related.org_id
+        join sys_file f on f.file_id = related.file_id and f.delete_flag = 0
+        <where>
+            mrd.org_id = #{selVo.orgId}
+            and contacts.contact_address in
+            <foreach collection="selVo.emails" item="email" open="(" separator="," close=")">
+                #{email}
+            </foreach>
+            and info.has_attachment = 1
+            and related.obj_type = 99
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                related.file_name like concat('%',#{selVo.keyword},'%')
+                or #{selVo.customerName} like concat('%',#{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <!--归并邮件-->
+    <sql id="mail_merge_sql">
+        select
+        related.related_id as id,
+        f.file_id, related.file_name, f.file_path, f.file_size,
+        COALESCE(info.received_date, info.send_date) as create_time, #{selVo.customerName} create_user,
+        case when info.folder_type = 2 then 3 else 2 end as source
+        from
+        ${erp_mail}.mail_info info
+        join ${erp_mail}.mail_merger mer on info.mail_id = mer.mail_id
+        join sys_file_related related on info.mail_id = related.obj_id and info.org_id = related.org_id
+        join sys_file f on f.file_id = related.file_id and f.delete_flag = 0
+        <where>
+            info.org_id = #{selVo.orgId}
+            and mer.source_bill_id = #{selVo.customerId}
+            and info.has_attachment = 1
+            and related.obj_type = 99
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                related.file_name like concat('%',#{selVo.keyword},'%')
+                or #{selVo.customerName} like concat('%',#{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+    </sql>
+</mapper>

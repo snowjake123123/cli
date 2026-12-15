@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizChatMessageReceiptMapper">
+
+    <insert id="batchInsert">
+        INSERT INTO biz_chat_message_receipt
+        (id, tenant_id, org_id, group_id, message_id, user_id, is_read, read_time,
+        delete_flag, create_by, create_time, update_by, update_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.tenantId}, #{item.orgId}, #{item.groupId}, #{item.messageId},
+            #{item.userId}, #{item.isRead}, #{item.readTime}, #{item.deleteFlag},
+            #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime})
+        </foreach>
+        ON DUPLICATE KEY UPDATE update_time = update_time
+    </insert>
+
+    <update id="markAllRead">
+        UPDATE biz_chat_message_receipt r
+            INNER JOIN biz_chat_message m
+            ON m.message_id = r.message_id
+                AND m.tenant_id = r.tenant_id
+                AND m.org_id = r.org_id
+        SET r.is_read     = 1,
+            r.read_time   = COALESCE(r.read_time, NOW()),
+            r.update_by   = #{userId},
+            r.update_time = NOW()
+        WHERE r.tenant_id = #{tenantId}
+          AND r.org_id = #{orgId}
+          AND r.group_id = #{groupId}
+          AND r.user_id = #{userId}
+          AND r.is_read = 0
+          AND r.delete_flag = 0
+          AND m.delete_flag = 0
+          AND COALESCE(m.message_status, 0) = 0
+    </update>
+
+    <select id="summaries" resultType="com.huake.erp.business.vo.resp.BizChatMessageReceiptSummaryVo">
+        SELECT r.message_id AS messageId,
+        COUNT(*) AS receiptCount,
+        SUM(CASE WHEN r.user_id &lt;&gt; #{senderId} THEN 1 ELSE 0 END) AS recipientCount,
+        SUM(CASE WHEN r.user_id &lt;&gt; #{senderId} AND r.is_read = 1 THEN 1 ELSE 0 END) AS readCount,
+        SUM(CASE WHEN r.user_id &lt;&gt; #{senderId} AND r.is_read = 0 THEN 1 ELSE 0 END) AS unreadCount
+        FROM biz_chat_message_receipt r
+        WHERE r.tenant_id = #{tenantId}
+        AND r.org_id = #{orgId}
+        AND r.delete_flag = 0
+        AND r.message_id IN
+        <foreach collection="messageIds" item="messageId" open="(" close=")" separator=",">
+            #{messageId}
+        </foreach>
+        GROUP BY r.message_id
+    </select>
+
+    <select id="users" resultType="com.huake.erp.business.vo.resp.BizChatMessageReceiptUserVo">
+        SELECT r.user_id      AS userId,
+               u.real_name    AS userName,
+               u.user_en_name AS userEnName,
+               r.is_read      AS `read`,
+               r.read_time    AS readTime
+        FROM biz_chat_message_receipt r
+                 LEFT JOIN sys_user u
+                           ON u.user_id = r.user_id
+                               AND u.tenant_id = r.tenant_id
+        WHERE r.tenant_id = #{tenantId}
+          AND r.org_id = #{orgId}
+          AND r.message_id = #{messageId}
+          AND r.user_id &lt;&gt; #{senderId}
+          AND r.delete_flag = 0
+        ORDER BY r.is_read ASC, r.create_time ASC
+    </select>
+
+    <select id="recipientUserIds" resultType="java.lang.Long">
+        SELECT r.user_id
+        FROM biz_chat_message_receipt r
+        WHERE r.tenant_id = #{tenantId}
+          AND r.org_id = #{orgId}
+          AND r.message_id = #{messageId}
+          AND r.user_id &lt;&gt; #{senderId}
+          AND r.delete_flag = 0
+    </select>
+</mapper>

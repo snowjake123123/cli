@@ -1,0 +1,121 @@
+-- =====================================================================================
+-- 【风控管理-脚本合集】04_角色权限：菜单授权(sys_role_menu) + 版本可见性(sys_pv_menu)
+-- =====================================================================================
+-- 目标库：dev1-erp
+-- 来源文件：
+--   1. docs/risk_auth_ent_flag.sql              # 企业版(pv=2)+旗舰版(pv=6) GENERAL_MANAGER 授权（页面+按钮）
+--   2. verify/risk_menu_fix2.sql                # 所有租户「总经理」授权 + 所有版本(pv 1~9) 页面绑定
+--   3. verify/risk_menu_pv_binding_fix.sql      # 补齐全部按钮的 pv 1~9 绑定
+--   4. docs/risk_button_menu.sql / risk_event_unlock_button.sql / risk_menu_init.sql
+-- 授权对象范围（最终 17 个风控菜单节点）：
+--   目录:   2084839754758443019(风险控制)
+--   页面:   2084839754758443023(风控概览) / 2084839754758443100(风控配置)
+--           2089603803283030017(使用量查看) / 2084839754758443022(风控事件与解锁)
+--   按钮:   2084839754758443024~028(模块增删改启用停用) / 029~033(白名单增删改启用暂停)
+--           2084839754758443103(配置-查看) / 2084839754758443034(事件-解锁)
+-- 版本(pv)：1~9 全部版本统一可见（与 4 个页面分组节点保持一致，避免部分版本缺按钮）。
+-- 幂等：INSERT IGNORE + DELETE(仅限风控废弃菜单/短id垃圾)，可重复执行。
+-- =====================================================================================
+SET NAMES utf8mb4;
+
+-- -------------------------------------------------------------------------------------
+-- 0) 风控菜单节点清单（后续 CROSS JOIN 使用）
+-- -------------------------------------------------------------------------------------
+-- 目录+4页面+21按钮 = 26 个；见头部注释。按钮含：
+--   配置-模块 3024~3028 / 配置-白名单 3029~3033 / 配置-查看 3103
+--   配置-部门限额(覆盖)：0104 新增 / 0105 修改 / 0106 删除 / 0107 重置
+--   配置-人机验证(captcha)：0108 新增 / 0109 修改 / 0110 删除 / 0111 启用 / 0112 停用
+--   事件-解锁 3034
+-- -------------------------------------------------------------------------------------
+
+-- -------------------------------------------------------------------------------------
+-- 1) 授权：所有租户「总经理」角色（role_name='总经理'）
+--    sys_role_menu(role_id,menu_id,is_system_created_show,tenant_id)，tenant_id 必填
+-- -------------------------------------------------------------------------------------
+INSERT IGNORE INTO sys_role_menu (role_id,menu_id,is_system_created_show,tenant_id)
+SELECT r.role_id, m.menu_id, 1, r.tenant_id
+  FROM sys_role r
+ CROSS JOIN (
+   SELECT 2084839754758443019 AS menu_id -- 目录
+   UNION ALL SELECT 2084839754758443023  -- 风控概览
+   UNION ALL SELECT 2084839754758443100  -- 风控配置
+   UNION ALL SELECT 2089603803283030017  -- 使用量查看
+   UNION ALL SELECT 2084839754758443022  -- 风控事件与解锁
+   UNION ALL SELECT 2084839754758443024 UNION ALL SELECT 2084839754758443025 UNION ALL SELECT 2084839754758443026 UNION ALL SELECT 2084839754758443027 UNION ALL SELECT 2084839754758443028 -- 配置-模块按钮
+   UNION ALL SELECT 2084839754758443029 UNION ALL SELECT 2084839754758443030 UNION ALL SELECT 2084839754758443031 UNION ALL SELECT 2084839754758443032 UNION ALL SELECT 2084839754758443033 -- 配置-白名单按钮
+   UNION ALL SELECT 2084839754758443103  -- 配置-查看
+   UNION ALL SELECT 2089603803283030104 UNION ALL SELECT 2089603803283030105 UNION ALL SELECT 2089603803283030106 UNION ALL SELECT 2089603803283030107 -- 配置-部门限额按钮
+   UNION ALL SELECT 2089603803283030108 UNION ALL SELECT 2089603803283030109 UNION ALL SELECT 2089603803283030110 UNION ALL SELECT 2089603803283030111 UNION ALL SELECT 2089603803283030112 -- 配置-人机验证按钮
+   UNION ALL SELECT 2084839754758443034  -- 事件-解锁
+ ) m
+ WHERE r.role_name='总经理' AND r.delete_flag=0;
+
+-- -------------------------------------------------------------------------------------
+-- 2) 授权：企业版(pv_id=2)+旗舰版(pv_id=6) 的 GENERAL_MANAGER 角色（覆盖所有此类租户）
+-- -------------------------------------------------------------------------------------
+INSERT IGNORE INTO sys_role_menu (role_id,menu_id,is_system_created_show,tenant_id)
+SELECT r.role_id, m.menu_id, 1, r.tenant_id
+  FROM sys_role r
+ CROSS JOIN (
+   SELECT 2084839754758443019 AS menu_id
+   UNION ALL SELECT 2084839754758443023 UNION ALL SELECT 2084839754758443100
+   UNION ALL SELECT 2089603803283030017 UNION ALL SELECT 2084839754758443022
+   UNION ALL SELECT 2084839754758443024 UNION ALL SELECT 2084839754758443025 UNION ALL SELECT 2084839754758443026 UNION ALL SELECT 2084839754758443027 UNION ALL SELECT 2084839754758443028
+   UNION ALL SELECT 2084839754758443029 UNION ALL SELECT 2084839754758443030 UNION ALL SELECT 2084839754758443031 UNION ALL SELECT 2084839754758443032 UNION ALL SELECT 2084839754758443033
+   UNION ALL SELECT 2084839754758443103 UNION ALL SELECT 2084839754758443034
+   UNION ALL SELECT 2089603803283030104 UNION ALL SELECT 2089603803283030105 UNION ALL SELECT 2089603803283030106 UNION ALL SELECT 2089603803283030107
+   UNION ALL SELECT 2089603803283030108 UNION ALL SELECT 2089603803283030109 UNION ALL SELECT 2089603803283030110 UNION ALL SELECT 2089603803283030111 UNION ALL SELECT 2089603803283030112
+ ) m
+ WHERE r.role_code='GENERAL_MANAGER' AND r.delete_flag=0
+   AND r.tenant_id IN (SELECT tenant_id FROM sys_tenant_expansion WHERE pv_id IN (2, 6));
+
+-- -------------------------------------------------------------------------------------
+-- 3) 版本可见性：26 个节点全部绑定 pv 1~9（含按钮，补齐历史只绑 pv 2/6 的缺口）
+-- -------------------------------------------------------------------------------------
+INSERT IGNORE INTO sys_pv_menu (pv_id,menu_id)
+SELECT p.pv, m.menu_id
+  FROM (SELECT 1 AS pv UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5
+        UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) p
+ CROSS JOIN (
+   SELECT 2084839754758443019 AS menu_id
+   UNION ALL SELECT 2084839754758443023 UNION ALL SELECT 2084839754758443100
+   UNION ALL SELECT 2089603803283030017 UNION ALL SELECT 2084839754758443022
+   UNION ALL SELECT 2084839754758443024 UNION ALL SELECT 2084839754758443025 UNION ALL SELECT 2084839754758443026 UNION ALL SELECT 2084839754758443027 UNION ALL SELECT 2084839754758443028
+   UNION ALL SELECT 2084839754758443029 UNION ALL SELECT 2084839754758443030 UNION ALL SELECT 2084839754758443031 UNION ALL SELECT 2084839754758443032 UNION ALL SELECT 2084839754758443033
+   UNION ALL SELECT 2084839754758443103 UNION ALL SELECT 2084839754758443034
+   UNION ALL SELECT 2089603803283030104 UNION ALL SELECT 2089603803283030105 UNION ALL SELECT 2089603803283030106 UNION ALL SELECT 2089603803283030107
+   UNION ALL SELECT 2089603803283030108 UNION ALL SELECT 2089603803283030109 UNION ALL SELECT 2089603803283030110 UNION ALL SELECT 2089603803283030111 UNION ALL SELECT 2089603803283030112
+ ) m;
+
+-- -------------------------------------------------------------------------------------
+-- 4) 清理：废弃菜单的授权与版本绑定
+--    （被 03 脚本软删除的页面/按钮：3020/3021 页面、3101/3102 页面、3104~3111 按钮）
+-- -------------------------------------------------------------------------------------
+DELETE FROM sys_role_menu WHERE menu_id IN (
+  2084839754758443020,2084839754758443021,2084839754758443101,2084839754758443102,
+  2084839754758443104,2084839754758443105,2084839754758443106,
+  2084839754758443107,2084839754758443108,2084839754758443109,2084839754758443110,2084839754758443111);
+DELETE FROM sys_pv_menu   WHERE menu_id IN (
+  2084839754758443020,2084839754758443021,2084839754758443101,2084839754758443102,
+  2084839754758443104,2084839754758443105,2084839754758443106,
+  2084839754758443107,2084839754758443108,2084839754758443109,2084839754758443110,2084839754758443111);
+
+-- 历史误建的短 id 授权垃圾（24~34,103 非真实菜单）清理
+DELETE FROM sys_role_menu WHERE menu_id IN (24,25,26,27,28,29,30,31,32,33,34,103);
+
+-- -------------------------------------------------------------------------------------
+-- 5) 校验
+-- -------------------------------------------------------------------------------------
+SELECT '--- 各节点授权数(应≈所有总经理角色数×节奏) ---' AS chk;
+SELECT menu_id, COUNT(*) c
+  FROM sys_role_menu
+ WHERE menu_id IN (2084839754758443019,2084839754758443023,2084839754758443100,2089603803283030017,2084839754758443022,
+                   2084839754758443024,2084839754758443103,2084839754758443034)
+ GROUP BY menu_id ORDER BY menu_id;
+SELECT '--- 各节点 pv 绑定数(应为 9) ---' AS chk;
+SELECT menu_id, COUNT(*) c
+  FROM sys_pv_menu
+ WHERE menu_id IN (2084839754758443019,2084839754758443023,2084839754758443100,2089603803283030017,2084839754758443022)
+ GROUP BY menu_id ORDER BY menu_id;
+SELECT '--- 短id授权垃圾(应为空) ---' AS chk;
+SELECT menu_id, COUNT(*) c FROM sys_role_menu WHERE menu_id IN (24,25,26,27,28,29,30,31,32,33,34,103) GROUP BY menu_id;

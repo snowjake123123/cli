@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizSaleReturnProductBatchMapper">
+
+    <!-- 跨租户批量插入批次明细重建行（TX-100 后续：销售退货批次明细重建专用）。 -->
+    <insert id="insertRebuildRows">
+        INSERT INTO biz_sale_return_product_batch
+        (id, bill_id, bill_product_sku_id, returnable_batch_key, pd_id, sku_pd_id,
+        source_system_batch_no, source_system_batch_type, source_external_batch_no,
+        return_quantity, org_id, tenant_id, delete_flag, version, create_by, create_time, update_by, update_time)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.id}, #{r.billId}, #{r.billProductSkuId}, #{r.returnableBatchKey}, #{r.pdId}, #{r.skuPdId},
+            #{r.sourceSystemBatchNo}, #{r.sourceSystemBatchType}, #{r.sourceExternalBatchNo},
+            #{r.returnQuantity}, #{r.orgId}, #{r.tenantId}, 0, 0, #{r.createBy}, NOW(), #{r.updateBy}, NOW())
+        </foreach>
+    </insert>
+
+    <!-- 物理清空销售退货批次选择行（迁移废弃专用：重建衍生物随迁移事实一并失效，见 TX-047）。 -->
+    <delete id="physicalDeleteAllRebuildRows">
+        DELETE
+        FROM biz_sale_return_product_batch
+        WHERE id > 0
+    </delete>
+
+    <!-- 按销售主体和批次稳定键聚合已完成销售退货单的批次已退数量
+         （bill_status=3 已完成；不论是否已生成入库实收；未完成与执行中单据不占用可退数量）。 -->
+    <select id="listCompletedReturnedByKeys"
+            resultType="com.huake.erp.business.entity.BizSaleReturnProductBatch">
+        SELECT b.returnable_batch_key,
+        SUM(b.return_quantity) AS return_quantity
+        FROM biz_sale_return_product_batch b
+        INNER JOIN biz_sale_return_order o ON o.id = b.bill_id
+        WHERE o.delete_flag = 0
+        AND o.bill_status = 3
+        AND o.sale_type = #{saleType}
+        AND o.sale_id = #{saleId}
+        AND o.org_id = #{orgId}
+        AND b.delete_flag = 0
+        AND b.returnable_batch_key IN
+        <foreach collection="returnableBatchKeys" item="batchKey" open="(" separator="," close=")">
+            #{batchKey}
+        </foreach>
+        GROUP BY b.returnable_batch_key
+    </select>
+</mapper>

@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailSignMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailSign">
+        <!--@Table mail_sign-->
+        <result property="signId" column="sign_id" jdbcType="BIGINT"/>
+        <result property="signName" column="sign_name" jdbcType="VARCHAR"/>
+        <result property="signType" column="sign_type" jdbcType="INTEGER"/>
+        <result property="signLang" column="sign_lang" jdbcType="INTEGER"/>
+        <result property="signContent" column="sign_content" jdbcType="VARCHAR"/>
+        <result property="signStatus" column="sign_status" jdbcType="INTEGER"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="deptIds" column="dept_ids" jdbcType="VARCHAR"/>
+        <result property="roleIds" column="role_ids" jdbcType="VARCHAR"/>
+        <result property="brandId" column="brand_id" jdbcType="BIGINT"/>
+        <result property="isDefault" column="is_default" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseResultVoMap" type="com.huake.erp.mail.vo.sign.MailSignVo">
+        <!--@Table mail_sign-->
+        <result property="signId" column="sign_id" jdbcType="BIGINT"/>
+        <result property="signName" column="sign_name" jdbcType="VARCHAR"/>
+        <result property="signType" column="sign_type" jdbcType="INTEGER"/>
+        <result property="signLang" column="sign_lang" jdbcType="INTEGER"/>
+        <result property="signContent" column="sign_content" jdbcType="VARCHAR"/>
+        <result property="signStatus" column="sign_status" jdbcType="INTEGER"/>
+        <result property="accountId" column="account_id" jdbcType="BIGINT"/>
+        <result property="deptIds" column="dept_ids" jdbcType="VARCHAR"/>
+        <result property="deptNames" column="dept_names" jdbcType="VARCHAR"/>
+        <result property="roleIds" column="role_ids" jdbcType="VARCHAR"/>
+        <result property="roleNames" column="role_names" jdbcType="VARCHAR"/>
+        <result property="brandId" column="brand_id" jdbcType="BIGINT"/>
+        <result property="brandName" column="brand_name" jdbcType="VARCHAR"/>
+        <result property="isDefault" column="is_default" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+
+    <sql id="allColumn">
+        select ms.sign_id,
+               ms.sign_name,
+               ms.sign_type,
+               ms.sign_lang,
+               ms.sign_content,
+               ms.sign_status,
+               ms.account_id,
+               ms.dept_ids,
+               GROUP_CONCAT(DISTINCT sd.dept_name) as dept_names,
+               ms.role_ids,
+               GROUP_CONCAT(DISTINCT sr.role_name) as role_names,
+               ms.brand_id,
+               sb.brand_name_cn                    as brand_name,
+               ms.is_default,
+               ms.org_id,
+               ms.delete_flag,
+               ms.create_by,
+               su.real_name,
+               ms.create_time,
+               ms.update_by,
+               ms.update_time,
+               ms.tenant_id
+        from mail_sign ms
+                 left join ${erp_db}.sys_user su on su.user_id = ms.create_by
+                 left join ${erp_db}.sys_brand sb on sb.brand_id = ms.brand_id
+                 left join ${erp_db}.sys_dept sd on FIND_IN_SET(sd.dept_id, ms.dept_ids) !=0
+            left join ${erp_db}.sys_role sr
+        on FIND_IN_SET(sr.role_id ,ms.role_ids) !=0
+    </sql>
+
+    <!--设置默认邮箱签名-->
+    <update id="updateDefaultSign">
+        update mail_sign set is_default = case when sign_id = #{signId} then 0 else 1 end where org_id = #{orgId} and
+        sign_type = #{signType}
+        <if test="accountId != null">
+            and account_id = #{accountId}
+        </if>
+    </update>
+
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultVoMap">
+        <include refid="allColumn"/>
+        where ms.delete_flag = 0 and ms.sign_id = #{signId}
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getPage" resultMap="BaseResultVoMap">
+        <include refid="allColumn"/>
+        <where>
+            ms.delete_flag = 0
+            <if test="condition.signType != null">
+                and ms.sign_type = #{condition.signType}
+            </if>
+            <if test="condition.accountId != null">
+                and ms.account_id = #{condition.accountId}
+            </if>
+            <if test="condition.deptIds != null and condition.deptIds.size() > 0 ">
+                and (
+                <foreach collection="condition.deptIds" item="item" index="index" open="" close="" separator=" or ">
+                    FIND_IN_SET(#{item} ,ms.dept_ids)
+                </foreach>
+                )
+            </if>
+            <if test="condition.roleIds != null and condition.roleIds.size() > 0 ">
+                and (
+                <foreach collection="condition.roleIds" item="item" index="index" open="" close="" separator=" or ">
+                    FIND_IN_SET(#{item} ,ms.role_ids)
+                </foreach>
+                )
+            </if>
+            <if test="condition.orgId != null">
+                and ms.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.signStatus != null">
+                and ms.sign_status = #{condition.signStatus}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (
+                ms.sign_name like concat('%',#{condition.keyword},'%')
+                or su.real_name like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+        GROUP BY ms.sign_id
+        order by
+        <choose>
+            <when test="condition.createTimeSort != null and condition.createTimeSort == 'asc'">
+                ms.create_time asc
+            </when>
+            <when test="condition.createTimeSort != null and condition.createTimeSort == 'desc'">
+                ms.create_time desc
+            </when>
+            <otherwise>
+                ms.create_time desc, ms.update_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <!--查询指定行数据-->
+    <select id="getOrgMailSignList" resultMap="BaseResultVoMap">
+        select ms.*,su.real_name from mail_sign ms
+        left join ${erp_db}.sys_user su on su.user_id = ms.create_by
+        <where>
+            ms.delete_flag = 0 and ms.sign_type = 0 and ms.sign_status = 0
+            <if test="condition.orgId != null">
+                and ms.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.deptIds != null and condition.deptIds.size() > 0 ">
+                and (
+                <foreach collection="condition.deptIds" item="item" index="index" open="" close="" separator=" or ">
+                    FIND_IN_SET(#{item} ,ms.dept_ids)
+                </foreach>
+                )
+            </if>
+            <if test="condition.roleIds != null and condition.roleIds.size() > 0 ">
+                and (
+                <foreach collection="condition.roleIds" item="item" index="index" open="" close="" separator=" or ">
+                    FIND_IN_SET(#{item} ,ms.role_ids)
+                </foreach>
+                )
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and ms.sign_name like concat('%',#{condition.keyword},'%')
+            </if>
+        </where>
+        GROUP BY ms.sign_id
+        order by ms.is_default, ms.update_time desc
+    </select>
+
+
+    <!--查询指定行数据 按照是否默认和修改时间排序-->
+    <select id="getSelfMailSign" resultMap="BaseResultVoMap">
+        select ms.*,su.real_name from mail_sign ms
+        inner join ${erp_db}.sys_user su on su.user_id = ms.create_by
+        <where>
+            ms.delete_flag = 0 and ms.sign_type = 1 and ms.sign_status = 0
+            <if test="condition.orgId != null">
+                and ms.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.accountId != null">
+                and ms.account_id = #{condition.accountId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and ms.sign_name like concat('%',#{condition.keyword},'%')
+            </if>
+        </where>
+        GROUP BY ms.sign_id
+        order by ms.is_default, ms.update_time desc
+    </select>
+
+
+    <resultMap id="SignContentMap" type="com.huake.erp.mail.vo.sign.MailSignContentVo">
+        <result property="userNameCn" column="userNameCn" jdbcType="VARCHAR"/>
+        <result property="userNameEn" column="userNameEn" jdbcType="VARCHAR"/>
+        <result property="userPostCn" column="userPostCn" jdbcType="VARCHAR"/>
+        <result property="userPostEn" column="userPostEn" jdbcType="VARCHAR"/>
+        <result property="phoneNumber" column="phoneNumber" jdbcType="VARCHAR"/>
+        <result property="contactNumber" column="contactNumber" jdbcType="VARCHAR"/>
+        <result property="whatsapp" column="whatsapp" jdbcType="VARCHAR"/>
+        <result property="wechat" column="wechat" jdbcType="VARCHAR"/>
+        <result property="skype" column="skype" jdbcType="VARCHAR"/>
+        <result property="qq" column="qq" jdbcType="VARCHAR"/>
+        <result property="facebook" column="facebook" jdbcType="VARCHAR"/>
+        <result property="linkedin" column="linkedin" jdbcType="VARCHAR"/>
+        <result property="twitter" column="twitter" jdbcType="VARCHAR"/>
+        <result property="orgName" column="orgName" jdbcType="VARCHAR"/>
+        <result property="orgNameEn" column="orgNameEn" jdbcType="VARCHAR"/>
+        <result property="website" column="website" jdbcType="VARCHAR"/>
+        <result property="addressCn" column="addressCn" jdbcType="VARCHAR"/>
+        <result property="addressEn" column="addressEn" jdbcType="VARCHAR"/>
+        <result property="postCode" column="postCode" jdbcType="VARCHAR"/>
+        <result property="brandSite" column="brandSite" jdbcType="VARCHAR"/>
+        <result property="brandNameCn" column="brandNameCn" jdbcType="VARCHAR"/>
+        <result property="brandNameEn" column="brandNameEn" jdbcType="VARCHAR"/>
+        <result property="brandLogoId" column="brandLogoId" jdbcType="VARCHAR"/>
+        <result property="telephone" column="telephone" jdbcType="VARCHAR"/>
+        <result property="businessAddress" column="businessAddress" jdbcType="VARCHAR"/>
+        <result property="businessAddressEn" column="businessAddressEn" jdbcType="VARCHAR"/>
+        <result property="brandPostCode" column="brandPostCode" jdbcType="VARCHAR"/>
+        <result property="specialEmail" column="specialEmail" jdbcType="VARCHAR"/>
+        <result property="workEmail" column="workEmail" jdbcType="VARCHAR"/>
+    </resultMap>
+
+
+</mapper>
+

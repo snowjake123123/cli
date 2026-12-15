@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysOrgFieldMapper">
+
+    <resultMap id="listPrintMap" type="com.huake.erp.model.system.vo.resp.SysFieldModulePrintVo">
+        <result column="mdl_id" property="mdlId"/>
+        <result column="mdl_code" property="mdlCode"/>
+        <result column="mdl_name" property="mdlName"/>
+        <collection property="fieldList" ofType="com.huake.erp.model.system.vo.resp.SysFieldPrintVo">
+            <result column="field_id" property="fieldId"/>
+            <result column="field_code" property="fieldCode"/>
+            <result column="field_name" property="fieldName"/>
+        </collection>
+    </resultMap>
+
+    <resultMap id="listMap" type="com.huake.erp.model.system.vo.resp.SysFieldModuleVo">
+        <result column="mdl_id" property="mdlId"/>
+        <result column="mdl_code" property="mdlCode"/>
+        <result column="mdl_name" property="mdlName"/>
+        <collection property="fieldList" ofType="com.huake.erp.model.system.vo.resp.SysFieldVo">
+            <result column="field_id" property="fieldId"/>
+            <result column="bill_id" property="billId"/>
+            <result column="field_code" property="fieldCode"/>
+            <result column="field_name" property="fieldName"/>
+            <result column="field_type" property="fieldType"/>
+            <result column="is_enable" property="isEnable"/>
+            <result column="is_required" property="isRequired"/>
+            <result column="is_exists" property="isExists"/>
+        </collection>
+    </resultMap>
+
+    <select id="list" resultMap="listMap">
+        SELECT r_b.id AS 'mdl_id', r_b.mdl_code,
+               r_b.mdl_name,
+               r_f.id AS 'field_id', r_b.bill_id,
+               r_f.field_code,
+               r_f.field_name,
+               1 AS 'field_type', IF(o_f.org_id is null, 1, o_f.is_enable) AS is_enable,
+               IF(o_f.org_id is null, 0, o_f.is_required) AS is_required,
+               IF(o_f.org_id is null, 0, 1)               AS is_exists
+        FROM sys_rule_bill_module r_b
+                 LEFT JOIN sys_rule_bill_field r_f ON r_f.mdl_id = r_b.id
+                 LEFT JOIN sys_org_field o_f
+                           ON o_f.field_id = r_f.id AND o_f.org_id = #{orgId} AND o_f.tenant_id = #{tenantId}
+        WHERE r_b.bill_id = #{billId}
+          and r_f.is_enable_config = 1
+        ORDER BY r_b.sort, r_f.sort
+    </select>
+</mapper>
+

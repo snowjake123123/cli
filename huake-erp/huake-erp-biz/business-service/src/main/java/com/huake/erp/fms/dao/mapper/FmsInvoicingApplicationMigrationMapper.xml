@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInvoicingApplicationMigrationMapper">
+
+    <!-- 自动发现最新日期的申请单备份表（uat3 为 bak_20260803，dev/test 为 bak_20260819，生产为 bak_生产日期，自动兼容） -->
+    <select id="findLatestBakTable" resultType="java.lang.String">
+        SELECT table_name
+        FROM information_schema.tables
+        WHERE table_schema = DATABASE()
+          AND table_name LIKE CONCAT(#{tablePrefix}, '%')
+        ORDER BY table_name DESC
+        LIMIT 1;
+    </select>
+
+    <!-- 备份表发票类型值域（判断老字典：历史仅 0=增值税普通发票 / 1=增值税专用发票） -->
+    <select id="getDistinctInvoiceTypes" resultType="java.lang.Integer">
+        SELECT DISTINCT invoice_type
+        FROM ${bakTable}
+        WHERE invoice_type IS NOT NULL;
+    </select>
+
+    <!-- 老版本开票申请单（单据状态=未完成1/执行中2/已完成3 参与迁移，已作废5排除；各环境老结构列名一致，仅表名日期不同） -->
+    <select id="getAllApplications" resultType="com.huake.erp.fms.vo.migration.FmsInvoicingApplicationMigrationBakVo">
+        SELECT application_id, code, document_date, flow_state, document_status, invoice_type,
+               customer_code, customer_name, invoicing_amount, dept_id, dept_name, remark,
+               org_id, tenant_id, create_by, create_name, create_time
+        FROM ${bakTable}
+        WHERE document_status IN (1, 2, 3);
+    </select>
+
+    <!-- 老版本开票信息（1 : 1） -->
+    <select id="getAllInvoicingInfos" resultType="com.huake.erp.fms.vo.migration.FmsInvoicingApplicationInfoVo">
+        SELECT id, application_id, billing_name, taxpayer_no, billing_address, telephone,
+               bank_name, bank_account, invoicing_email
+        FROM fms_invoicing_info;
+    </select>
+
+    <!-- 老版本关联订单行（1 行 → 新版本 1 张关联订单卡片） -->
+    <select id="getAllInvoicingOrders" resultType="com.huake.erp.fms.vo.migration.FmsInvoicingApplicationOrderVo">
+        SELECT id, application_id, order_id, order_code, invoicing_amount, is_cancel,
+               order_freeze_status, tenant_id
+        FROM fms_invoicing_order;
+    </select>
+
+    <!-- 内销订单头（源单当前最新版本；内销订单日期列 order_date、状态列 order_status） -->
+    <select id="getDomesticOrdersByIds" resultType="com.huake.erp.fms.vo.migration.FmsInvoicingApplicationSourceOrderVo">
+        SELECT order_id AS orderId,
+               order_code AS orderCode,
+               order_date AS documentDate,
+               order_status AS documentStatus,
+               total_order_amount AS totalOrderAmount,
+               currency_type AS currencyType,
+               base_currency_total_order_amount AS baseCurrencyTotalOrderAmount,
+               version,
+               prepared_by AS sourceCreatorId,
+               prepared_name AS sourceCreatorName,
+               org_id AS orgId,
+               tenant_id AS tenantId
+        FROM biz_domestic_order_base
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 出口订单头（源单当前最新版本） -->
+    <select id="getExportOrdersByIds" resultType="com.huake.erp.fms.vo.migration.FmsInvoicingApplicationSourceOrderVo">
+        SELECT id AS orderId,
+               code AS orderCode,
+               document_date AS documentDate,
+               document_status AS documentStatus,
+               total_order_amount AS totalOrderAmount,
+               currency_name AS currencyType,
+               base_currency_order_amount AS baseCurrencyTotalOrderAmount,
+               version,
+               prepared_by AS sourceCreatorId,
+               prepared_name AS sourceCreatorName,
+               org_id AS orgId,
+               tenant_id AS tenantId
+        FROM biz_export_order_base
+        WHERE id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 内销订单产品明细（源单当前最新版本，关联SPU产品快照补全产品字段） -->
+    <select id="getDomesticOrderProductsByIds" resultType="com.huake.erp.fms.vo.migration.FmsInvoicingApplicationSourceProductVo">
+        SELECT bdop.order_id AS orderId,
+               bpss.pd_id AS productId,
+               bpss.pd_code AS pdCode,
+               bpss.pd_cn_name AS pdCnName,
+               bpss.pd_en_name AS pdEnName,
+               bpss.pd_cn_model AS pdCnModel,
+               bpss.pd_en_model AS pdEnModel,
+               bpss.specs_cn_name AS specsCnName,
+               bpss.specs_en_name AS specsEnName,
+               bpss.meter_unit_name AS meterUnitName,
+               bpss.meter_unit_symbol AS meterUnitSymbol,
+               bdop.count AS standardCount,
+               bdop.giveaway_count AS giveawayCount,
+               bdop.unit_price AS pdUnitPrice,
+               bdop.order_amount AS pdAmount,
+               bdop.base_currency_product_amount AS pdBaseCurrencyAmount
+        FROM biz_domestic_order_product bdop
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        WHERE bdop.order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 出口订单产品明细（源单当前最新版本） -->
+    <select id="getExportOrderProductsByIds" resultType="com.huake.erp.fms.vo.migration.FmsInvoicingApplicationSourceProductVo">
+        SELECT beop.export_od_id AS orderId,
+               bpss.pd_id AS productId,
+               bpss.pd_code AS pdCode,
+               bpss.pd_cn_name AS pdCnName,
+               bpss.pd_en_name AS pdEnName,
+               bpss.pd_cn_model AS pdCnModel,
+               bpss.pd_en_model AS pdEnModel,
+               bpss.specs_cn_name AS specsCnName,
+               bpss.specs_en_name AS specsEnName,
+               bpss.meter_unit_name AS meterUnitName,
+               bpss.meter_unit_symbol AS meterUnitSymbol,
+               beop.quantity AS standardCount,
+               beop.giveaway_count AS giveawayCount,
+               beop.unit_price AS pdUnitPrice,
+               beop.order_amount AS pdAmount,
+               beop.base_currency_product_amount AS pdBaseCurrencyAmount
+        FROM biz_export_order_product beop
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = beop.spu_snapshot_id
+        WHERE beop.export_od_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 源单费用明细（含负数费用按现行开票规则处理，不丢弃） -->
+    <select id="getSaleOrderCostsByIds" resultType="com.huake.erp.business.entity.BizCost">
+        SELECT *
+        FROM biz_cost
+        WHERE bill_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+    </select>
+
+    <!-- 客户主数据（V5：按老客户编码匹配，挂接新单客户 ID） -->
+    <select id="getCustomersByCodes" resultType="java.util.HashMap">
+        SELECT customer_id AS customerId,
+               customer_code AS customerCode,
+               org_id AS orgId
+        FROM crm_customer_base
+        WHERE delete_flag = 0
+        AND customer_code IN
+        <foreach collection="codes" item="code" open="(" separator="," close=")">
+            #{code}
+        </foreach>
+    </select>
+
+    <!-- 新表已有单据编号（幂等判重：老编号原值迁移作为映射键） -->
+    <select id="getExistingApplicationCodes" resultType="java.lang.String">
+        SELECT code
+        FROM fms_invoicing_application;
+    </select>
+
+    <!-- 清除迁移数据：子表先于主表删除（按老单据编号映射键定位） -->
+    <delete id="cleanMigratedApplicationInvoiceCardDetails">
+        DELETE FROM fms_invoicing_application_invoice_card_detail
+        WHERE application_id IN (
+            SELECT application_id FROM fms_invoicing_application
+            WHERE code IN (SELECT code FROM ${bakTable}));
+    </delete>
+
+    <delete id="cleanMigratedApplicationInvoiceCards">
+        DELETE FROM fms_invoicing_application_invoice_card
+        WHERE application_id IN (
+            SELECT application_id FROM fms_invoicing_application
+            WHERE code IN (SELECT code FROM ${bakTable}));
+    </delete>
+
+    <delete id="cleanMigratedApplicationCardCosts">
+        DELETE FROM fms_invoicing_application_card_cost
+        WHERE application_id IN (
+            SELECT application_id FROM fms_invoicing_application
+            WHERE code IN (SELECT code FROM ${bakTable}));
+    </delete>
+
+    <delete id="cleanMigratedApplicationCardProducts">
+        DELETE FROM fms_invoicing_application_card_product
+        WHERE application_id IN (
+            SELECT application_id FROM fms_invoicing_application
+            WHERE code IN (SELECT code FROM ${bakTable}));
+    </delete>
+
+    <delete id="cleanMigratedApplicationRelationOrderCards">
+        DELETE FROM fms_invoicing_application_relation_order_card
+        WHERE application_id IN (
+            SELECT application_id FROM fms_invoicing_application
+            WHERE code IN (SELECT code FROM ${bakTable}));
+    </delete>
+
+    <delete id="cleanMigratedApplications">
+        DELETE FROM fms_invoicing_application
+        WHERE code IN (SELECT code FROM ${bakTable});
+    </delete>
+</mapper>

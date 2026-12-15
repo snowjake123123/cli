@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.CustomsMatchCandidateMapper">
+
+    <resultMap id="candidateMap" type="com.huake.erp.fms.customs.vo.resp.CustomsMatchCandidateRespVo">
+        <id property="salesOrderId" column="sales_order_id"/>
+        <id property="purchaseOrderId" column="purchase_order_id"/>
+        <id property="inputInvoiceId" column="input_invoice_id"/>
+        <id property="inputInvoiceItemId" column="input_invoice_item_id"/>
+        <result property="salesOrderId" column="sales_order_id"/>
+        <result property="salesOrderNo" column="sales_order_no"/>
+        <result property="salesOrderItemId" column="sales_order_item_id"/>
+        <result property="purchaseOrderId" column="purchase_order_id"/>
+        <result property="purchaseOrderNo" column="purchase_order_no"/>
+        <result property="purchaseOrderItemId" column="purchase_order_item_id"/>
+        <result property="inputInvoiceId" column="input_invoice_id"/>
+        <result property="inputInvoiceNo" column="input_invoice_no"/>
+        <result property="invoiceCount" column="invoice_count"/>
+        <result property="invoiceUnit" column="invoice_unit"/>
+        <result property="invoiceUnitPrice" column="invoice_unit_price"/>
+        <result property="invoiceAmount" column="invoice_amount"/>
+        <result property="sourceContractNo" column="source_contract_no"/>
+        <result property="normalizedProductName" column="normalized_product_name"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="salesPreparedBy" column="sales_prepared_by"/>
+        <result property="salesPreparedName" column="sales_prepared_name"/>
+        <result property="productCode" column="product_code"/>
+        <result property="productName" column="product_name"/>
+        <result property="productSpec" column="product_spec"/>
+        <result property="productModel" column="product_model"/>
+    </resultMap>
+
+    <!--
+        以进项发票明细为候选主来源：一条 card_detail 对应一条候选关系，
+        避免销售商品行、采购商品行和发票明细同时连接造成笛卡尔放大。
+        ps 仅作为发票项目名称为空时的名称兜底，不使用销售/采购快照 ID 建立商品关联。
+        候选业务键为 salesOrderId、purchaseOrderId、inputInvoiceId、inputInvoiceItemId。
+    -->
+    <sql id="candidateColumns">
+        s.id sales_order_id,
+        s.code sales_order_no,
+        min(sp.id) sales_order_item_id,
+        p.order_id purchase_order_id,
+        p.order_code purchase_order_no,
+        null purchase_order_item_id,
+        i.invoice_id input_invoice_id,
+        input_invoice_stub.invoice_num input_invoice_no,
+        card_detail.id input_invoice_item_id,
+        card_detail.invoice_count invoice_count,
+        card_detail.invoice_unit invoice_unit,
+        card_detail.invoice_unit_price invoice_unit_price,
+        card_detail.total_amount invoice_amount,
+        s.code source_contract_no,
+        replace(replace(trim(ifnull(card_detail.invoice_item_name, max(ps.pd_cn_name))), ' ', ''), '　', '') normalized_product_name,
+        s.customer_id customer_id,
+        s.customer_name customer_name,
+        s.prepared_by sales_prepared_by,
+        s.prepared_name sales_prepared_name,
+        max(ps.pd_code) product_code,
+        ifnull(card_detail.invoice_item_name, max(ps.pd_cn_name)) product_name,
+        max(ps.specs_cn_name) product_spec,
+        max(ps.pd_cn_model) product_model
+    </sql>
+
+    <!--
+        采购订单来源统一为两条可追溯链路，并在关联进项发票前去重。
+        1. 供货计划等场景生成的采购订单直接保存 sale_order_id。
+        2. 库存发货通过库存微服务按出口销售订单回溯采购入库单（stockEntrySources），
+           再在 ERP 库关联 wms_entry_base 与采购订单。库存服务拆分后不再直查库存流水表。
+    -->
+    <sql id="candidatePurchaseSource">
+        inner join (
+            select distinct purchase_source_union.sales_order_id,
+                            purchase_source_union.purchase_order_id
+            from (
+                select direct_sales.id       sales_order_id,
+                       direct_purchase.order_id purchase_order_id
+                from biz_export_order_base direct_sales
+                         inner join biz_purchase_order_base direct_purchase
+                                    on direct_purchase.sale_order_id = direct_sales.id
+                                        and direct_purchase.org_id = #{orgId}
+                                        and direct_purchase.delete_flag = 0
+                where direct_sales.org_id = #{orgId}
+                  and direct_sales.delete_flag = 0
+                <choose>
+                    <when test="salesOrderIds != null and salesOrderIds.size() > 0">
+                        and direct_sales.id in
+                        <foreach collection="salesOrderIds" item="salesOrderId" open="(" separator="," close=")">
+                            #{salesOrderId}
+                        </foreach>
+                    </when>
+                    <otherwise>
+                        and direct_sales.code in
+                        <foreach collection="contractNos" item="contractNo" open="(" separator="," close=")">
+                            #{contractNo}
+                        </foreach>
+                    </otherwise>
+                </choose>
+
+                <if test="stockEntrySources != null and stockEntrySources.size() > 0">
+                    union all
+
+                    select stock_entry_source.sales_order_id,
+                           stock_purchase.order_id       purchase_order_id
+                    from (
+                        select distinct source_union.sales_order_id,
+                                        source_union.entry_bill_id
+                        from (
+                            <foreach collection="stockEntrySources" item="source" separator=" union all ">
+                                select #{source.salesOrderId} sales_order_id,
+                                       #{source.entryBillId}   entry_bill_id
+                            </foreach>
+                        ) source_union
+                    ) stock_entry_source
+                    inner join wms_entry_base stock_entry
+                            on stock_entry.entry_id = stock_entry_source.entry_bill_id
+                           and stock_entry.source_bill_type = 3
+                           and stock_entry.org_id = #{orgId}
+                           and stock_entry.delete_flag = 0
+                    inner join biz_purchase_order_base stock_purchase
+                            on stock_purchase.order_id = stock_entry.source_bill_id
+                           and stock_purchase.org_id = #{orgId}
+                           and stock_purchase.delete_flag = 0
+                </if>
+            ) purchase_source_union
+        ) purchase_source
+                on purchase_source.purchase_order_id = p.order_id
+    </sql>
+
+    <sql id="candidateFrom">
+        from fms_input_invoice_card_detail card_detail
+        inner join fms_input_invoice i
+                on i.invoice_id = card_detail.input_invoice_id
+               and i.rel_order_id = card_detail.source_order_id
+               and i.org_id = #{orgId}
+               and i.delete_flag = 0
+        inner join biz_purchase_order_base p
+                on p.order_id = card_detail.source_order_id
+               and p.org_id = #{orgId}
+               and p.delete_flag = 0
+        <include refid="candidatePurchaseSource"/>
+        inner join biz_export_order_base s
+               on s.id = purchase_source.sales_order_id
+              and s.org_id = #{orgId}
+              and s.delete_flag = 0
+        left join (
+            select source_invoice_id,
+                   source_order_id,
+                   min(invoice_stub_id) invoice_stub_id
+            from fms_invoice_stub_write_off_detail
+            where org_id = #{orgId}
+              and source_invoice_type = 1
+              and offset_flag = 0
+            group by source_invoice_id, source_order_id
+        ) input_invoice_write_off
+               on input_invoice_write_off.source_invoice_id = i.invoice_id
+              and input_invoice_write_off.source_order_id = p.order_id
+        left join fms_invoice_stub input_invoice_stub
+               on input_invoice_stub.invoice_stub_id = input_invoice_write_off.invoice_stub_id
+              and input_invoice_stub.org_id = #{orgId}
+              and input_invoice_stub.invoice_type = 1
+        left join biz_export_order_product sp
+               on sp.export_od_id = s.id
+              and sp.tenant_id = s.tenant_id
+        left join biz_product_spu_snapshot ps
+               on ps.spu_snapshot_id = sp.spu_snapshot_id
+              and ps.tenant_id = s.tenant_id
+              and ps.org_id = s.org_id
+        where card_detail.org_id = #{orgId}
+    </sql>
+
+    <sql id="candidateGroupBy">
+        group by s.id, s.code, p.order_id, p.order_code,
+                 i.invoice_id, input_invoice_stub.invoice_num,
+                 input_invoice_stub.invoice_stub_id, card_detail.id,
+                 card_detail.invoice_count, card_detail.invoice_unit,
+                 card_detail.invoice_unit_price, card_detail.total_amount,
+                 card_detail.invoice_item_name,
+                 s.customer_id, s.customer_name, s.prepared_by, s.prepared_name
+    </sql>
+
+    <select id="findCandidatesByProducts" resultMap="candidateMap">
+        select <include refid="candidateColumns"/>
+        <include refid="candidateFrom"/>
+        and ifnull(card_detail.invoice_item_name, ps.pd_cn_name) in
+        <foreach collection="productNames" item="productName" open="(" separator="," close=")">
+            #{productName}
+        </foreach>
+        <include refid="candidateGroupBy"/>
+        order by source_contract_no, sales_order_id, purchase_order_id,
+                 input_invoice_id, input_invoice_item_id
+    </select>
+
+    <select id="findCandidatesByProductsForSalesOrders" resultMap="candidateMap">
+        select <include refid="candidateColumns"/>
+        <include refid="candidateFrom"/>
+        and ifnull(card_detail.invoice_item_name, ps.pd_cn_name) in
+        <foreach collection="productNames" item="productName" open="(" separator="," close=")">
+            #{productName}
+        </foreach>
+        <include refid="candidateGroupBy"/>
+        order by source_contract_no, sales_order_id, purchase_order_id,
+                 input_invoice_id, input_invoice_item_id
+    </select>
+
+    <select id="findCandidatesByItem" resultMap="candidateMap">
+        select <include refid="candidateColumns"/>
+        <include refid="candidateFrom"/>
+        <!-- 业务规则要求名称精确匹配，invoice_item_name 为空时使用 ps.pd_cn_name。 -->
+        and ifnull(card_detail.invoice_item_name, ps.pd_cn_name) = #{productName}
+        <include refid="candidateGroupBy"/>
+        order by source_contract_no, sales_order_id, purchase_order_id,
+                 input_invoice_id, input_invoice_item_id
+    </select>
+
+    <select id="findCandidatesByItemForSalesOrders" resultMap="candidateMap">
+        select <include refid="candidateColumns"/>
+        <include refid="candidateFrom"/>
+        <!-- 人工选择订单后仍使用与自动匹配相同的商品名称精确匹配规则。 -->
+        and ifnull(card_detail.invoice_item_name, ps.pd_cn_name) = #{productName}
+        <include refid="candidateGroupBy"/>
+        order by source_contract_no, sales_order_id, purchase_order_id,
+                 input_invoice_id, input_invoice_item_id
+    </select>
+</mapper>

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmMailRelationMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.entity.CrmMailRelation">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="customerId" column="mail_id" jdbcType="BIGINT"/>
+        <result property="mailId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="type" column="type" jdbcType="INTEGER"/>
+        <result property="mail" column="mail" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="base_column">
+        id, customer_id, mail_id,  type, mail, create_time, org_id, tenant_id
+    </sql>
+
+    <insert id="batchSaveCrmMailRelation">
+        INSERT INTO ${tableName}
+        (<include refid="base_column"/>)
+        VALUES
+        <foreach collection="crmMailRelations" item="item" separator=",">
+            (#{item.id}, #{item.customerId}, #{item.mailId}, #{item.type}, #{item.mail}, now(), #{item.orgId}, #{item.tenantId})
+        </foreach>
+        <!-- 依赖 uk_customer_mail(customer_id, mail_id) 唯一索引保证幂等：
+             已存在的关联不更新、不重复插入，命中唯一键时影响行数为 0，便于同步接口统计新增/跳过 -->
+        ON DUPLICATE KEY UPDATE
+        id = id
+    </insert>
+    <delete id="deleteCrmMailRelation">
+        delete from crm_mail_relation
+        where customer_id = #{customerId}
+        and mail in
+        <foreach collection="mailAddressList" item="mailAddress" open="(" separator="," close=")">
+            #{mailAddress}
+        </foreach>
+    </delete>
+    <delete id="deleteByCustomerIds">
+        delete from crm_mail_relation
+        where customer_id in
+        <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+            #{customerId}
+        </foreach>
+    </delete>
+
+    <delete id="deleteByMailIds">
+        delete from crm_mail_relation
+        where mail_id in
+        <foreach collection="mailIds" item="mailId" open="(" separator="," close=")">
+            #{mailId}
+        </foreach>
+    </delete>
+
+    <select id="historyMailPage" resultType="com.huake.erp.crm.vo.resp.CrmMailPageRespVo">
+        select distinct info.mail_id as mailId, case when folder_type = 2 then 2 else 1 end as type
+        from ${erp_mail}.mail_info info
+        inner join ${erp_mail}.mail_account account on info.account_id = account.account_id and account.delete_flag = 0
+        inner JOIN ${erp_mail}.mail_contacts mrc ON mrc.mail_id = info.mail_id
+        <if test="record.mail != null and record.mail !=''">
+            and mrc.contact_address = #{record.mail}
+        </if>
+        <where>
+            info.org_id = #{record.orgId}
+            and info.delete_flag = 0 and info.is_draft = false and info.dispense_type != 3
+            <!-- 关联补偿窗口使用有效时间(收件为实际接收时间)，与列表展示口径一致 -->
+            <if test="record.startTime != null">
+                and COALESCE(info.received_date, info.send_date) &gt; #{record.startTime}
+            </if>
+            <if test="record.endTime != null">
+                and COALESCE(info.received_date, info.send_date) &lt;= #{record.endTime}
+            </if>
+        </where>
+        order by COALESCE(info.received_date, info.send_date)
+    </select>
+    <sql id="history_mail_enter_contacts_sql">
+
+    </sql>
+
+    <select id="getListByCustomerIds" resultType="com.huake.erp.crm.entity.CrmMailRelation">
+        select * from crm_mail_relation
+        where customer_id in
+        <foreach collection="customerIds" item="customerId" open="(" separator="," close=")">
+            #{customerId}
+        </foreach>
+        and org_id = #{orgId}
+        and tenant_id = #{tenantId}
+    </select>
+
+    <!-- 客户已存在的「邮件id|收件邮箱」组合，用于同步邮件时按业务唯一键做差集 -->
+    <select id="selectExistMailKeysByCustomerId" resultType="java.lang.String">
+        select concat(mail_id, '|', ifnull(mail, ''))
+        from crm_mail_relation
+        where customer_id = #{customerId}
+        and org_id = #{orgId}
+        and tenant_id = #{tenantId}
+    </select>
+
+    <!--todo 临时实现 -->
+    <select id="getContactByEmails" resultType="com.huake.erp.model.system.entity.SysContact">
+        select * from sys_contact
+        <where>
+            <if test="orgId != null">
+                and org_id = #{orgId}
+            </if>
+            <if test="moduleName != null and moduleName != ''">
+                and module_name = #{moduleName}
+            </if>
+            <if test="emailList != null and emailList.size() > 0">
+                and (
+                ( enable_common_merge = 1
+                and common_mail in
+                <foreach collection="emailList" item="email" open="(" separator="," close=")">
+                    #{email}
+                </foreach>
+                )
+                or
+                ( enable_alternative_merge = 1
+                and alternative_mail in
+                <foreach collection="emailList" item="email" open="(" separator="," close=")">
+                    #{email}
+                </foreach>
+                )
+                )
+            </if>
+            and contact_status = 0
+            and delete_flag = 0
+        </where>
+    </select>
+</mapper>
+

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workflow.dao.PcsReConfigMapper">
+
+    <select id="listForModule" resultType="com.huake.erp.model.system.entity.SysRuleBill">
+        SELECT b.*
+        FROM sys_rule_bill b
+        WHERE b.module_id = #{moduleId}
+          AND b.is_approve_enable = 1
+        ORDER BY b.create_time
+    </select>
+
+    <select id="getApproveForMenuId" resultType="java.lang.Boolean">
+        WITH recursive region_temp AS (SELECT menu_id,
+                                              menu_name,
+                                              menu_type,
+                                              parent_id
+                                       FROM sys_menu
+                                       WHERE menu_id = #{menuId}
+                                         AND delete_flag = 0
+                                       UNION ALL
+                                       SELECT t.menu_id,
+                                              t.menu_name,
+                                              t.menu_type,
+                                              t.parent_id
+                                       FROM sys_menu t
+                                                INNER JOIN region_temp rt ON t.menu_id = rt.parent_id
+                                           AND t.menu_type IN (0, 1, 3)
+                                           AND delete_flag = 0)
+        SELECT IF(tb.is_approve_enable = 0, 0, coalesce(c.is_approve_enable, 0)) AS is_approve_enable
+        FROM (SELECT b.*
+              FROM sys_rule_bill b
+                       INNER JOIN region_temp rt ON rt.menu_id = b.menu_id LIMIT 1) tb
+    </select>
+
+    <select id="getApproveForModelId" resultType="java.lang.Boolean">
+        SELECT IF
+                   (
+                           m.is_enabled = 0,
+                           0,
+                           coalesce(m.is_enabled, 0)) AS is_approve_enable
+        FROM sys_rule_bill b
+                 LEFT JOIN pcs_re_model m ON m.bill_id = b.id
+            AND m.org_id = #{orgId}
+        WHERE m.id = #{modelId}
+    </select>
+</mapper>
+

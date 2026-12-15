@@ -1,0 +1,621 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttStatMapper">
+
+    <!-- 与员工档案列表相同：当前部门关联与指定员工档案取并集。 -->
+    <sql id="visible_employee_filter">
+        e.org_id = #{reqVo.orgId}
+        <if test="reqVo.hasAllPermission == null or reqVo.hasAllPermission == false">
+            <choose>
+                <when test="reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0 and reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0">
+                    AND (e.id IN <foreach collection="reqVo.permissionEmployeeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                    OR EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep
+                        WHERE ep.employee_id = e.id AND ep.org_id = e.org_id
+                          AND ep.dept_id IN <foreach collection="reqVo.permissionDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>))
+                </when>
+                <when test="reqVo.permissionDeptIds != null and reqVo.permissionDeptIds.size() > 0">
+                    AND EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep
+                        WHERE ep.employee_id = e.id AND ep.org_id = e.org_id
+                          AND ep.dept_id IN <foreach collection="reqVo.permissionDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+                </when>
+                <when test="reqVo.permissionEmployeeIds != null and reqVo.permissionEmployeeIds.size() > 0">
+                    AND e.id IN <foreach collection="reqVo.permissionEmployeeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                </when>
+                <otherwise>AND 1 = 0</otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <sql id="stat_where">
+        r.org_id = #{reqVo.orgId}
+        AND r.attendance_date &lt;= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00'))
+
+        AND r.attendance_date <![CDATA[ >= ]]> #{reqVo.startDate}
+        AND r.attendance_date <![CDATA[ <= ]]> #{reqVo.endDate}
+        AND EXISTS (SELECT 1 FROM hr_employee_file_base e
+            WHERE e.org_id = r.org_id AND e.user_id = r.user_id
+              AND (r.employee_id IS NULL OR e.id = r.employee_id)
+              AND <include refid="visible_employee_filter"/>)
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND r.dept_id IN <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">#{deptId}</foreach>
+        </if>
+        <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+            AND r.user_id IN <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (r.employee_no LIKE CONCAT('%', #{reqVo.keyword}, '%') OR r.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 日结果已按请假、外出、出差、异常、正常优先级写入；页面只转换编码。 -->
+    <sql id="attendance_status_expr">
+        CASE WHEN r.day_status = 1 THEN 3
+             WHEN r.day_status = 2 THEN 4
+             WHEN r.day_status = 3 THEN 5
+             WHEN r.day_status = 4 THEN 1
+             WHEN r.day_status = 5 THEN 2
+             WHEN r.day_status = 6 THEN 6
+             ELSE NULL
+        END
+    </sql>
+
+    <!-- 来源和页面状态仅用于人员明细/异常下钻，不改变总览、部门、趋势聚合。 -->
+    <sql id="detail_where">
+        <include refid="stat_where"/>
+        <if test="reqVo.sources != null and reqVo.sources.size() > 0">
+            AND r.source IN <foreach collection="reqVo.sources" item="source" open="(" separator="," close=")">#{source}</foreach>
+        </if>
+        <if test="reqVo.attendanceStatus != null and reqVo.attendanceStatus.size() > 0">
+            AND <include refid="attendance_status_expr"/> IN
+            <foreach collection="reqVo.attendanceStatus" item="status" open="(" separator="," close=")">#{status}</foreach>
+        </if>
+    </sql>
+
+    <!--
+      day_status 新口径（2026-10-14）：1请假 2外出 3出差 4正常 5异常。
+      应出勤人天按日结果标记统计。正常率、异常数继续按未豁免班次节点和日状态统计。
+    -->
+    <sql id="due_day">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttStatMapper.has_due_node"/>
+        AND r.day_status NOT IN (1, 2, 3, 6)
+    </sql>
+
+    <sql id="normal_day">
+        <include refid="com.huake.erp.hr.dao.attendance.HrAttStatMapper.due_day"/>
+        AND r.day_status = 4
+    </sql>
+
+    <!-- 未豁免的正常班次节点用于已打卡、正常率和异常统计。 -->
+    <sql id="has_due_node">
+        EXISTS (SELECT 1 FROM hr_att_day_node due_node
+                WHERE due_node.user_id = r.user_id
+                  AND due_node.attendance_date = r.attendance_date
+                  AND due_node.org_id = r.org_id
+                  AND due_node.node_scene = 1
+                  AND due_node.valid_flag = 1
+                  AND COALESCE(due_node.exempt_flag, 0) = 0)
+    </sql>
+
+    <!-- 计入实际出勤的人天缺少工时，时长汇总保留未知。 -->
+    <sql id="attendance_hours_unavailable">
+        SUM(CASE WHEN r.actual_attendance_flag = 1 AND r.attendance_minutes IS NULL THEN 1 ELSE 0 END) &gt; 0
+    </sql>
+
+    <!-- 出勤总时长、实际出勤人天与平均工时使用同一批人员日。 -->
+    <sql id="work_hour_metrics">
+        CASE WHEN <include refid="attendance_hours_unavailable"/> THEN NULL
+             ELSE COALESCE(SUM(CASE WHEN r.actual_attendance_flag = 1 THEN r.attendance_minutes ELSE 0 END), 0) / 60.0
+        END AS totalAttendanceHours,
+        COALESCE(SUM(CASE WHEN r.actual_attendance_flag = 1 THEN 1 ELSE 0 END), 0) AS attendancePersonDays,
+        CASE WHEN <include refid="attendance_hours_unavailable"/> THEN NULL
+             ELSE AVG(CASE WHEN r.actual_attendance_flag = 1 THEN r.attendance_minutes END) / 60.0
+        END AS averageAttendanceHours
+    </sql>
+
+    <select id="selectOverview" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatOverviewRespVo">
+        SELECT
+            COALESCE(SUM(CASE WHEN <include refid="has_due_node"/> AND COALESCE(r.punch_flag, 0) = 1 THEN 1 ELSE 0 END), 0) AS punchedCount,
+            COALESCE(SUM(CASE WHEN r.due_attendance_flag = 1 THEN 1 ELSE 0 END), 0) AS dueCount,
+            COALESCE(SUM(CASE WHEN <include refid="normal_day"/> THEN 1 ELSE 0 END), 0) AS normalCount,
+            CASE WHEN SUM(CASE WHEN <include refid="due_day"/> THEN 1 ELSE 0 END) = 0 THEN NULL
+                 ELSE SUM(CASE WHEN <include refid="normal_day"/> THEN 1 ELSE 0 END) * 100.0 /
+                      SUM(CASE WHEN <include refid="due_day"/> THEN 1 ELSE 0 END) END AS normalRate,
+            COALESCE(SUM(CASE WHEN <include refid="due_day"/> AND r.day_exception_type IS NOT NULL THEN 1 ELSE 0 END), 0) AS abnormalCount,
+            <include refid="work_hour_metrics"/>,
+            CASE WHEN <include refid="attendance_hours_unavailable"/> THEN 0 ELSE 1 END AS averageAvailable,
+            MAX(r.update_time) AS dataUpdateTime
+        FROM hr_att_day_result r
+        WHERE <include refid="stat_where"/>
+    </select>
+
+    <sql id="dept_metrics">
+        WITH RECURSIVE dept_closure AS (
+            SELECT d.dept_id AS leaf_id, d.dept_id AS ancestor_id
+            FROM sys_dept d WHERE d.org_id = #{reqVo.orgId} AND d.delete_flag = 0 AND d.dept_status = 0
+            UNION ALL
+            SELECT DISTINCT r.dept_id, r.dept_id FROM hr_att_day_result r
+            WHERE <include refid="stat_where"/>
+              AND r.dept_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM sys_dept d WHERE d.dept_id = r.dept_id
+                  AND d.org_id = r.org_id AND d.delete_flag = 0 AND d.dept_status = 0)
+            UNION ALL
+            SELECT c.leaf_id, p.parent_id
+            FROM dept_closure c INNER JOIN sys_dept p ON p.dept_id = c.ancestor_id
+            WHERE p.parent_id IS NOT NULL AND p.parent_id != 0
+              AND p.org_id = #{reqVo.orgId} AND p.delete_flag = 0 AND p.dept_status = 0
+        ), visible_days AS (
+            SELECT r.user_id, r.org_id, r.dept_id, r.attendance_date, r.source, r.punch_flag, r.day_status,
+                   r.late_count, r.severe_late_count, r.absent_late_count, r.early_leave_count, r.missing_count,
+                   r.attendance_minutes, r.due_attendance_flag, r.actual_attendance_flag, r.group_version_id, r.dept_name
+            FROM hr_att_day_result r
+            WHERE <include refid="stat_where"/>
+        ), apply_dept_counts AS (
+        <!-- 四类申请按申请单去重；申请单跨多个业务日或连接多个可见人员日时只计一次。 -->
+        SELECT ac.ancestor_id AS dept_id,
+                COUNT(DISTINCT CASE WHEN a.apply_type = 4 THEN a.id END) AS overtimeApplyCount,
+                COUNT(DISTINCT CASE WHEN a.apply_type = 1 THEN a.id END) AS leaveApplyCount,
+                COUNT(DISTINCT CASE WHEN a.apply_type = 2 THEN a.id END) AS outApplyCount,
+                COUNT(DISTINCT CASE WHEN a.apply_type = 3 THEN a.id END) AS travelApplyCount
+            FROM hr_att_apply a
+            INNER JOIN dept_closure ac ON ac.leaf_id = a.dept_id
+            INNER JOIN hr_employee_file_base e ON e.org_id = a.org_id AND e.user_id = a.user_id
+                AND (a.employee_id IS NULL OR a.employee_id = e.id)
+            WHERE a.org_id = #{reqVo.orgId}
+              AND <include refid="visible_employee_filter"/>
+            <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+                AND a.user_id IN <foreach collection="reqVo.userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </if>
+            <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+                AND a.dept_id IN <foreach collection="reqVo.deptIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </if>
+              AND a.apply_type IN (1, 2, 3, 4)
+              AND a.business_status = 3
+              AND (a.cancel_flow_status IS NULL OR a.cancel_flow_status NOT IN (0, 1))
+              <!-- 申请与统计区间按左闭右开相交，恰在首日零点结束的申请不计入。 -->
+              AND a.start_time <![CDATA[ < ]]> DATE_ADD(DATE(#{reqVo.endDate}), INTERVAL 1 DAY)
+              AND a.end_time <![CDATA[ > ]]> DATE(#{reqVo.startDate})
+            GROUP BY ac.ancestor_id
+        )
+        SELECT c.ancestor_id AS deptId, COALESCE(d.dept_name, MAX(r.dept_name)) AS deptName, d.dept_code AS deptCode,
+            SUM(CASE WHEN <include refid="has_due_node"/> AND COALESCE(r.punch_flag, 0) = 1 THEN 1 ELSE 0 END) AS punchedCount,
+            SUM(CASE WHEN r.due_attendance_flag = 1 THEN 1 ELSE 0 END) AS dueCount,
+            CASE WHEN SUM(CASE WHEN <include refid="due_day"/> THEN 1 ELSE 0 END) = 0 THEN NULL
+                 ELSE SUM(CASE WHEN <include refid="normal_day"/> THEN 1 ELSE 0 END) * 100.0 /
+                      SUM(CASE WHEN <include refid="due_day"/> THEN 1 ELSE 0 END) END AS normalRate,
+            SUM(CASE WHEN <include refid="has_due_node"/> THEN COALESCE(r.late_count, 0) + COALESCE(r.severe_late_count, 0) + COALESCE(r.absent_late_count, 0) ELSE 0 END) AS lateCount,
+            SUM(CASE WHEN <include refid="has_due_node"/> THEN COALESCE(r.early_leave_count, 0) ELSE 0 END) AS earlyLeaveCount,
+            SUM(CASE WHEN <include refid="has_due_node"/> THEN COALESCE(r.missing_count, 0) + COALESCE(r.absent_late_count, 0) ELSE 0 END) AS abnormalNodeCount,
+            <include refid="work_hour_metrics"/>,
+            COALESCE(MAX(app.overtimeApplyCount), 0) AS overtimeApplyCount,
+            COALESCE(MAX(app.leaveApplyCount), 0) AS leaveApplyCount,
+            COALESCE(MAX(app.outApplyCount), 0) AS outApplyCount,
+            COALESCE(MAX(app.travelApplyCount), 0) AS travelApplyCount
+        FROM dept_closure c
+        LEFT JOIN visible_days r ON r.dept_id = c.leaf_id
+        LEFT JOIN sys_dept d ON d.dept_id = c.ancestor_id AND d.org_id = #{reqVo.orgId}
+        LEFT JOIN apply_dept_counts app ON app.dept_id = c.ancestor_id
+        GROUP BY c.ancestor_id, d.dept_name, d.dept_code
+    </sql>
+
+    <!-- 当前部门与历史快照中的可选部门；路径祖先由当前有效部门树补齐。 -->
+    <sql id="dept_seed">
+        SELECT DISTINCT ep.dept_id AS deptId, d.dept_name AS deptName
+        FROM hr_employee_file_base e
+        INNER JOIN hr_employee_file_dept_post ep ON ep.employee_id = e.id AND ep.org_id = e.org_id
+        INNER JOIN sys_dept d ON d.dept_id = ep.dept_id AND d.org_id = e.org_id
+            AND d.delete_flag = 0 AND d.dept_status = 0
+        WHERE <include refid="visible_employee_filter"/>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (e.employee_job_number LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR e.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+            AND e.user_id IN <foreach collection="reqVo.userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND ep.dept_id IN <foreach collection="reqVo.deptIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        UNION
+        SELECT DISTINCT r.dept_id AS deptId, r.dept_name AS deptName
+        FROM hr_att_day_result r
+        WHERE r.org_id = #{reqVo.orgId} AND r.dept_id IS NOT NULL
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (r.employee_no LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR r.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+            AND r.user_id IN <foreach collection="reqVo.userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND r.dept_id IN <foreach collection="reqVo.deptIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+          AND EXISTS (SELECT 1 FROM hr_employee_file_base e
+              WHERE e.org_id = r.org_id AND e.user_id = r.user_id
+                AND (r.employee_id IS NULL OR e.id = r.employee_id)
+                AND <include refid="visible_employee_filter"/>)
+    </sql>
+
+    <sql id="dept_nodes_cte">
+        seed AS (SELECT raw.deptId, MAX(raw.deptName) AS deptName
+            FROM (<include refid="dept_seed"/>) raw GROUP BY raw.deptId),
+        path AS (
+            SELECT s.deptId AS leafId, s.deptId AS deptId FROM seed s
+            UNION ALL
+            SELECT p.leafId, d.parent_id FROM path p
+            INNER JOIN sys_dept d ON d.dept_id = p.deptId AND d.org_id = #{reqVo.orgId}
+            WHERE d.parent_id IS NOT NULL AND d.parent_id != 0
+              AND d.delete_flag = 0 AND d.dept_status = 0
+        ),
+        nodes AS (
+            SELECT d.dept_id AS deptId, d.parent_id AS parentId, d.dept_name AS deptName,
+                   d.dept_code AS deptCode,
+                   MAX(CASE WHEN s.deptId IS NULL THEN 0 ELSE 1 END) AS selectable
+            FROM path p
+            INNER JOIN sys_dept d ON d.dept_id = p.deptId AND d.org_id = #{reqVo.orgId}
+                AND d.delete_flag = 0 AND d.dept_status = 0
+            LEFT JOIN seed s ON s.deptId = d.dept_id
+            GROUP BY d.dept_id, d.parent_id, d.dept_name, d.dept_code
+            UNION ALL
+            SELECT s.deptId, NULL, MAX(s.deptName), NULL, 1 FROM seed s
+            WHERE NOT EXISTS (SELECT 1 FROM sys_dept d WHERE d.dept_id = s.deptId
+                AND d.org_id = #{reqVo.orgId} AND d.delete_flag = 0 AND d.dept_status = 0)
+            GROUP BY s.deptId
+        )
+    </sql>
+
+    <select id="selectDeptOptions" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatDeptOptionRespVo">
+        WITH RECURSIVE <include refid="dept_nodes_cte"/>
+        SELECT deptId, CASE WHEN parentId IN (SELECT deptId FROM nodes) THEN parentId ELSE NULL END AS parentId,
+               deptName, deptCode, selectable
+        FROM nodes ORDER BY deptName, deptId
+    </select>
+
+    <select id="selectActiveDescendantDeptIds" resultType="java.lang.Long">
+        WITH RECURSIVE descendants AS (SELECT d.dept_id
+                                       FROM sys_dept d
+                                       WHERE d.dept_id = #{deptId}
+                                         AND d.org_id = #{orgId}
+                                         AND d.delete_flag = 0
+                                         AND d.dept_status = 0
+                                       UNION ALL
+                                       SELECT d.dept_id
+                                       FROM sys_dept d
+                                                INNER JOIN descendants parent ON d.parent_id = parent.dept_id
+                                       WHERE d.org_id = #{orgId}
+                                         AND d.delete_flag = 0
+                                         AND d.dept_status = 0)
+        SELECT dept_id
+        FROM descendants
+    </select>
+
+    <sql id="dept_sort_direction">
+        <choose>
+            <when test='"asc".equalsIgnoreCase(sort.sortValue)'>ASC,</when>
+            <otherwise>DESC,</otherwise>
+        </choose>
+    </sql>
+
+    <sql id="dept_tree_cte">
+        <include refid="dept_nodes_cte"/>,
+        normalized AS (
+            SELECT n.deptId, CASE WHEN n.parentId IN (SELECT deptId FROM nodes)
+                THEN n.parentId ELSE NULL END AS parentId,
+                n.deptName, n.deptCode, n.selectable
+            FROM nodes n
+        ),
+        metrics AS (<include refid="dept_metrics"/>),
+        ranked AS (
+            SELECT n.deptId, n.parentId,
+                   n.deptName, n.deptCode, n.selectable, m.punchedCount, m.dueCount, m.normalRate,
+                   m.lateCount, m.earlyLeaveCount, m.abnormalNodeCount, m.totalAttendanceHours,
+                   m.attendancePersonDays, m.averageAttendanceHours, m.overtimeApplyCount,
+                   m.leaveApplyCount, m.outApplyCount, m.travelApplyCount,
+                   ROW_NUMBER() OVER (PARTITION BY n.parentId ORDER BY
+                       <if test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+                           <foreach collection="reqVo.sorts" item="sort">
+                               <if test="sort != null">
+                                   <choose>
+                                       <when test="sort.sortKey == 'lateCount'">m.lateCount <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'earlyLeaveCount'">m.earlyLeaveCount <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'abnormalNodeCount'">m.abnormalNodeCount <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'normalRate'">m.normalRate <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'averageAttendanceHours'">m.averageAttendanceHours <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'overtimeApplyCount'">m.overtimeApplyCount <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'leaveApplyCount'">m.leaveApplyCount <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'outApplyCount'">m.outApplyCount <include refid="dept_sort_direction"/></when>
+                                       <when test="sort.sortKey == 'travelApplyCount'">m.travelApplyCount <include refid="dept_sort_direction"/></when>
+                                   </choose>
+                               </if>
+                           </foreach>
+                       </if>
+                       n.deptName, n.deptId) AS siblingOrder
+            FROM normalized n LEFT JOIN metrics m ON m.deptId = n.deptId
+        ),
+        tree AS (
+            SELECT r.deptId, r.parentId, r.deptId AS rootDeptId, 0 AS depth,
+                   CAST(LPAD(r.siblingOrder, 10, '0') AS CHAR(1000)) AS sortPath
+            FROM ranked r WHERE r.parentId IS NULL
+            UNION ALL
+            SELECT r.deptId, r.parentId, t.rootDeptId, t.depth + 1,
+                   CONCAT(t.sortPath, '.', LPAD(r.siblingOrder, 10, '0'))
+            FROM tree t INNER JOIN ranked r ON r.parentId = t.deptId
+            WHERE t.depth <![CDATA[ < ]]> 50
+              <if test="reqVo.expandAll == null or reqVo.expandAll == false">
+                  <choose>
+                      <when test="reqVo.expandedDeptIds != null and reqVo.expandedDeptIds.size() > 0">
+                          AND t.deptId IN <foreach collection="reqVo.expandedDeptIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                      </when>
+                      <otherwise>AND t.depth = 0</otherwise>
+                  </choose>
+              </if>
+        )
+    </sql>
+
+    <select id="countDeptPage" resultType="java.lang.Long">
+        WITH RECURSIVE <include refid="dept_tree_cte"/>
+        SELECT COUNT(*) FROM tree
+    </select>
+
+    <select id="countDeptRootPage" resultType="java.lang.Long">
+        WITH RECURSIVE <include refid="dept_nodes_cte"/>
+        SELECT COUNT(*) FROM nodes n
+        WHERE n.parentId IS NULL OR NOT EXISTS (SELECT 1 FROM nodes parent WHERE parent.deptId = n.parentId)
+    </select>
+
+    <!-- 列表与导出在最终投影统一保留两位小数，汇总及排序继续使用未舍入值。 -->
+    <sql id="dept_page_columns">
+        SELECT r.deptId,
+               t.parentId,
+               t.depth,
+               r.deptName,
+               r.deptCode,
+               r.selectable                                                          AS metricsVisible,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.punchedCount, 0) END       AS punchedCount,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.dueCount, 0) END           AS dueCount,
+               CASE WHEN r.selectable = 1 THEN ROUND(r.normalRate, 2) END            AS normalRate,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.lateCount, 0) END          AS lateCount,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.earlyLeaveCount, 0) END    AS earlyLeaveCount,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.abnormalNodeCount, 0) END  AS abnormalNodeCount,
+               CASE WHEN r.selectable = 1 THEN r.totalAttendanceHours END            AS totalAttendanceHours,
+               CASE WHEN r.selectable = 1 THEN r.attendancePersonDays END            AS attendancePersonDays,
+               CASE WHEN r.selectable = 1 THEN r.averageAttendanceHours END          AS averageAttendanceHours,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.overtimeApplyCount, 0) END AS overtimeApplyCount,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.leaveApplyCount, 0) END    AS leaveApplyCount,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.outApplyCount, 0) END      AS outApplyCount,
+               CASE WHEN r.selectable = 1 THEN COALESCE(r.travelApplyCount, 0) END   AS travelApplyCount
+        FROM tree t
+                 INNER JOIN ranked r ON r.deptId = t.deptId
+    </sql>
+
+    <select id="selectDeptPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatDeptPageRespVo">
+        WITH RECURSIVE <include refid="dept_tree_cte"/>
+        <include refid="dept_page_columns"/>
+        ORDER BY t.sortPath
+        LIMIT #{reqVo.pageSize} OFFSET #{reqVo.offset}
+    </select>
+
+    <select id="selectDeptTreePage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatDeptPageRespVo">
+        WITH RECURSIVE <include refid="dept_tree_cte"/>,
+        root_page AS (
+            SELECT deptId FROM tree WHERE depth = 0
+            ORDER BY sortPath LIMIT #{reqVo.pageSize} OFFSET #{reqVo.offset}
+        )
+        <include refid="dept_page_columns"/>
+        INNER JOIN root_page page_root ON page_root.deptId = t.rootDeptId
+        ORDER BY t.sortPath
+    </select>
+
+    <select id="selectEmployeePage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatEmployeePageRespVo">
+        SELECT r.user_id AS userId, r.employee_id AS employeeId, r.employee_no AS employeeNo,
+            r.employee_name AS employeeName, r.dept_id AS deptId, r.dept_name AS deptName,
+            r.attendance_date AS attendanceDate, r.node_count AS nodeCount,
+            COALESCE(r.on1_scheduled_time, <include refid="schedule_on_1"/>) AS on1ScheduledTime, r.on1_actual_time AS on1ActualTime,
+            r.on1_result AS on1Result, r.on1_admin_adjusted AS on1AdminAdjusted,
+            COALESCE(r.off1_scheduled_time, <include refid="schedule_off_1"/>) AS off1ScheduledTime, r.off1_actual_time AS off1ActualTime,
+            r.off1_result AS off1Result, r.off1_admin_adjusted AS off1AdminAdjusted,
+            COALESCE(r.on2_scheduled_time, <include refid="schedule_on_2"/>) AS on2ScheduledTime, r.on2_actual_time AS on2ActualTime,
+            r.on2_result AS on2Result, r.on2_admin_adjusted AS on2AdminAdjusted,
+            COALESCE(r.off2_scheduled_time, <include refid="schedule_off_2"/>) AS off2ScheduledTime, r.off2_actual_time AS off2ActualTime,
+            r.off2_result AS off2Result, r.off2_admin_adjusted AS off2AdminAdjusted,
+            COALESCE(r.on3_scheduled_time, <include refid="schedule_on_3"/>) AS on3ScheduledTime, r.on3_actual_time AS on3ActualTime,
+            r.on3_result AS on3Result, r.on3_admin_adjusted AS on3AdminAdjusted,
+            COALESCE(r.off3_scheduled_time, <include refid="schedule_off_3"/>) AS off3ScheduledTime, r.off3_actual_time AS off3ActualTime,
+            r.off3_result AS off3Result, r.off3_admin_adjusted AS off3AdminAdjusted,
+            <include refid="attendance_status_expr"/> AS attendanceStatus,
+            r.source, r.punch_flag AS punchFlag, r.attendance_minutes / 60.0 AS attendanceHours,
+            r.leave_minutes / 60.0 AS leaveHours, r.out_minutes / 60.0 AS outHours,
+            r.overtime_minutes / 60.0 AS overtimeHours,
+            0.5 * (
+                EXISTS (SELECT 1 FROM hr_att_travel_segment ts
+                    INNER JOIN hr_att_apply a ON a.id = ts.apply_id AND a.org_id = ts.org_id
+                    WHERE a.user_id = r.user_id AND a.org_id = r.org_id AND a.business_status = 3
+                      AND (a.cancel_flow_status IS NULL OR a.cancel_flow_status NOT IN (0, 1))
+                      AND ts.start_date <![CDATA[ <= ]]> r.attendance_date AND ts.end_date <![CDATA[ >= ]]> r.attendance_date
+                      AND (ts.start_date <![CDATA[ < ]]> r.attendance_date OR ts.start_half = 1))
+                + EXISTS (SELECT 1 FROM hr_att_travel_segment ts
+                    INNER JOIN hr_att_apply a ON a.id = ts.apply_id AND a.org_id = ts.org_id
+                    WHERE a.user_id = r.user_id AND a.org_id = r.org_id AND a.business_status = 3
+                      AND (a.cancel_flow_status IS NULL OR a.cancel_flow_status NOT IN (0, 1))
+                      AND ts.start_date <![CDATA[ <= ]]> r.attendance_date AND ts.end_date <![CDATA[ >= ]]> r.attendance_date
+                      AND (ts.end_date <![CDATA[ > ]]> r.attendance_date OR ts.end_half = 2))
+            ) AS travelDays,
+            r.late_count AS lateCount, r.severe_late_count AS severeLateCount,
+            r.absent_late_count AS absentLateCount, r.early_leave_count AS earlyLeaveCount,
+            r.missing_count AS missingCount,
+            (SELECT MIN(n.actual_time) FROM hr_att_day_node n WHERE n.user_id = r.user_id AND n.attendance_date = r.attendance_date AND n.org_id = r.org_id AND n.node_direction = 1 AND n.node_scene = 1 AND n.valid_flag = 1 AND COALESCE(n.exempt_flag, 0) = 0 AND n.actual_time IS NOT NULL) AS firstOnTime,
+            (SELECT MAX(n.actual_time) FROM hr_att_day_node n WHERE n.user_id = r.user_id AND n.attendance_date = r.attendance_date AND n.org_id = r.org_id AND n.node_direction = 2 AND n.node_scene = 1 AND n.valid_flag = 1 AND COALESCE(n.exempt_flag, 0) = 0 AND n.actual_time IS NOT NULL) AS lastOffTime,
+            r.update_time AS updateTime
+        FROM hr_att_day_result r
+        WHERE <include refid="detail_where"/>
+        ORDER BY r.attendance_date DESC, r.employee_no, r.user_id
+    </select>
+
+    <!-- 明细计数不执行动态表头、打卡或申请投影，导出只预取一次。 -->
+    <select id="countEmployeeRows" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM hr_att_day_result r
+        WHERE <include refid="detail_where"/>
+    </select>
+
+    <!-- 当前页人员日按组织一次关联有效申请，不再为每行执行四个相关子查询。 -->
+    <select id="selectApplicationCounts" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatEmployeePageRespVo">
+        SELECT d.user_id AS userId, d.attendance_date AS attendanceDate,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 1 THEN a.id END) AS leaveApplyCount,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 2 THEN a.id END) AS outApplyCount,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 3 THEN a.id END) AS travelApplyCount,
+               COUNT(DISTINCT CASE WHEN a.apply_type = 4 THEN a.id END) AS overtimeApplyCount
+        FROM (
+            <foreach collection="rows" item="row" separator=" UNION ALL ">
+                SELECT #{row.userId} AS user_id, CAST(#{row.attendanceDate,typeHandler=com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler} AS DATE) AS attendance_date
+            </foreach>
+        ) d
+        LEFT JOIN hr_att_apply a ON a.org_id = #{orgId} AND a.user_id = d.user_id
+            AND a.apply_type IN (1, 2, 3, 4) AND a.business_status = 3
+            AND (a.cancel_flow_status IS NULL OR a.cancel_flow_status NOT IN (0, 1))
+            AND a.start_time &lt; DATE_ADD(d.attendance_date, INTERVAL 1 DAY)
+            AND a.end_time &gt; d.attendance_date
+        GROUP BY d.user_id, d.attendance_date
+    </select>
+
+    <select id="selectEmployeeSummary" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatEmployeeResultRespVo">
+        SELECT COUNT(DISTINCT r.user_id) AS currentDisplayCount,
+               COUNT(DISTINCT CASE WHEN r.day_status = 5 THEN r.user_id END) AS attentionCount
+        FROM hr_att_day_result r
+        WHERE <include refid="detail_where"/>
+    </select>
+
+    <select id="countDepartmentVisibleEmployees" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT e.id)
+        FROM hr_employee_file_base e
+        WHERE <include refid="visible_employee_filter"/>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep
+                WHERE ep.employee_id = e.id AND ep.org_id = e.org_id
+                  AND ep.dept_id IN <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">#{deptId}</foreach>)
+        </if>
+    </select>
+
+    <select id="selectAbnormalPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatAbnormalPageRespVo">
+        SELECT r.user_id AS userId, r.employee_no AS employeeNo, r.employee_name AS employeeName,
+            r.dept_id AS deptId, r.dept_name AS deptName, r.attendance_date AS attendanceDate,
+            r.source, <include refid="attendance_status_expr"/> AS attendanceStatus,
+            r.late_count AS lateCount, r.severe_late_count AS severeLateCount,
+            r.absent_late_count AS absentLateCount, r.early_leave_count AS earlyLeaveCount, r.missing_count AS missingCount
+        FROM hr_att_day_result r
+        WHERE <include refid="detail_where"/>
+          AND <include refid="has_due_node"/> AND r.day_status = 5
+          AND (r.late_count + r.severe_late_count + r.absent_late_count + r.early_leave_count + r.missing_count) &gt; 0
+        ORDER BY r.attendance_date DESC, r.employee_no, r.user_id
+    </select>
+
+    <!-- 旧人员日没有固定段投影时，只从原班次端点补读；申请边界节点不可按 segment_no 配对。 -->
+    <sql id="schedule_node_time">
+        (SELECT n.scheduled_time
+         FROM hr_att_day_node n
+         WHERE n.org_id = r.org_id
+           AND n.user_id = r.user_id
+           AND n.attendance_date = r.attendance_date
+           AND n.valid_flag = 1
+           AND n.node_scene = 1
+           AND n.node_source = 1
+           AND n.node_direction = ${direction}
+         ORDER BY n.scheduled_time, n.segment_no LIMIT 1
+         OFFSET ${offset})
+    </sql>
+    <sql id="schedule_on_1"><include refid="schedule_node_time"><property name="direction" value="1"/><property name="offset" value="0"/></include></sql>
+    <sql id="schedule_off_1"><include refid="schedule_node_time"><property name="direction" value="2"/><property name="offset" value="0"/></include></sql>
+    <sql id="schedule_on_2"><include refid="schedule_node_time"><property name="direction" value="1"/><property name="offset" value="1"/></include></sql>
+    <sql id="schedule_off_2"><include refid="schedule_node_time"><property name="direction" value="2"/><property name="offset" value="1"/></include></sql>
+    <sql id="schedule_on_3"><include refid="schedule_node_time"><property name="direction" value="1"/><property name="offset" value="2"/></include></sql>
+    <sql id="schedule_off_3"><include refid="schedule_node_time"><property name="direction" value="2"/><property name="offset" value="2"/></include></sql>
+
+    <sql id="segment_count_expr">
+        GREATEST
+        (CASE
+            WHEN r.on3_scheduled_time IS NOT NULL OR r.on3_actual_time IS NOT NULL OR r.on3_result IS NOT NULL
+              OR r.off3_scheduled_time IS NOT NULL OR r.off3_actual_time IS NOT NULL OR r.off3_result IS NOT NULL THEN 3
+            WHEN r.on2_scheduled_time IS NOT NULL OR r.on2_actual_time IS NOT NULL OR r.on2_result IS NOT NULL
+              OR r.off2_scheduled_time IS NOT NULL OR r.off2_actual_time IS NOT NULL OR r.off2_result IS NOT NULL THEN 2
+            WHEN r.on1_scheduled_time IS NOT NULL OR r.on1_actual_time IS NOT NULL OR r.on1_result IS NOT NULL
+              OR r.off1_scheduled_time IS NOT NULL OR r.off1_actual_time IS NOT NULL OR r.off1_result IS NOT NULL THEN 1
+            ELSE 0 END,
+            COALESCE((SELECT LEAST(3, GREATEST(
+                    SUM(CASE WHEN n.node_direction = 1 THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN n.node_direction = 2 THEN 1 ELSE 0 END)))
+                FROM hr_att_day_node n WHERE n.org_id = r.org_id AND n.user_id = r.user_id
+                  AND n.attendance_date = r.attendance_date AND n.valid_flag = 1
+                  AND n.node_scene = 1 AND n.node_source = 1), 0))
+    </sql>
+
+    <select id="selectMaxSegmentCount" resultType="java.lang.Integer">
+        SELECT COALESCE(MAX(<include refid="segment_count_expr"/>), 0)
+        FROM hr_att_day_result r
+        WHERE <include refid="detail_where"/>
+    </select>
+
+    <select id="selectLongestSegmentSchedule" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatEmployeePageRespVo">
+        SELECT COALESCE(r.on1_scheduled_time, <include refid="schedule_on_1"/>) AS on1ScheduledTime,
+               COALESCE(r.off1_scheduled_time, <include refid="schedule_off_1"/>) AS off1ScheduledTime,
+               COALESCE(r.on2_scheduled_time, <include refid="schedule_on_2"/>) AS on2ScheduledTime,
+               COALESCE(r.off2_scheduled_time, <include refid="schedule_off_2"/>) AS off2ScheduledTime,
+               COALESCE(r.on3_scheduled_time, <include refid="schedule_on_3"/>) AS on3ScheduledTime,
+               COALESCE(r.off3_scheduled_time, <include refid="schedule_off_3"/>) AS off3ScheduledTime
+        FROM hr_att_day_result r
+        WHERE <include refid="detail_where"/>
+          AND <include refid="segment_count_expr"/> = #{segmentCount}
+        ORDER BY r.attendance_date DESC, r.employee_no, r.user_id
+        LIMIT 1
+    </select>
+
+    <select id="selectEmployeeOptions" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatEmployeeOptionRespVo">
+        SELECT e.user_id AS userId, e.id AS employeeId, e.employee_job_number AS employeeNo,
+               e.employee_name AS employeeName
+        FROM hr_employee_file_base e
+        WHERE <include refid="visible_employee_filter"/>
+          AND NOT <include refid="com.huake.erp.hr.dao.attendance.HrAttGroupVersionMapper.no_punch_member"/>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (e.employee_job_number LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                 OR e.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND (EXISTS (SELECT 1 FROM hr_employee_file_dept_post ep
+                WHERE ep.employee_id = e.id AND ep.org_id = e.org_id
+                  AND ep.dept_id IN <foreach collection="reqVo.deptIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
+                OR EXISTS (SELECT 1 FROM hr_att_day_result r
+                    WHERE r.org_id = e.org_id AND r.user_id = e.user_id
+                      AND (r.employee_id IS NULL OR r.employee_id = e.id)
+                      AND r.attendance_date &lt;= CURDATE()
+                      AND r.dept_id IN <foreach collection="reqVo.deptIds" item="id" open="(" separator="," close=")">#{id}</foreach>))
+        </if>
+        ORDER BY e.employee_job_number, e.id
+    </select>
+
+    <select id="selectTrend" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatTrendRespVo">
+        SELECT CASE WHEN #{reqVo.periodType} = 1 THEN DATE_FORMAT(r.attendance_date, '%Y-%m-%d')
+                 WHEN #{reqVo.periodType} = 2 THEN DATE_FORMAT(DATE_SUB(r.attendance_date, INTERVAL WEEKDAY(r.attendance_date) DAY), '%Y-%m-%d')
+                 ELSE DATE_FORMAT(r.attendance_date, '%Y-%m') END AS periodKey,
+            MIN(r.attendance_date) AS periodStart, MAX(r.attendance_date) AS periodEnd,
+            <include refid="work_hour_metrics"/>,
+            CASE WHEN <include refid="attendance_hours_unavailable"/> THEN 0 ELSE 1 END AS available
+        FROM hr_att_day_result r
+        WHERE <include refid="stat_where"/>
+        GROUP BY periodKey
+        ORDER BY periodKey
+    </select>
+    <!-- 人员日明细分页的打卡节点补充查询：人员与日期均来自当前页明细行，范围有界。 -->
+    <select id="selectPunchNodes" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttStatPunchNodeRespVo">
+        SELECT n.user_id AS userId, n.attendance_date AS attendanceDate,
+            n.node_direction AS nodeDirection, n.node_scene AS nodeScene,
+            n.scheduled_time AS scheduledTime, n.actual_time AS actualTime,
+            CASE WHEN COALESCE(n.exempt_flag, 0) = 0 AND n.node_result BETWEEN 1 AND 6
+                 THEN n.node_result END AS nodeResult,
+            n.exempt_flag AS exemptFlag, n.exempt_type AS exemptType,
+            n.late_minutes AS lateMinutes, n.early_minutes AS earlyMinutes
+        FROM hr_att_day_node n
+        WHERE n.org_id = #{orgId}
+          AND n.valid_flag = 1
+          AND n.user_id IN <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+          AND n.attendance_date IN <foreach collection="dates" item="attendanceDate" open="(" separator="," close=")">#{attendanceDate}</foreach>
+        ORDER BY n.user_id, n.attendance_date, n.scheduled_time IS NULL,
+                 n.scheduled_time, n.node_direction, n.node_key, n.id
+    </select>
+</mapper>

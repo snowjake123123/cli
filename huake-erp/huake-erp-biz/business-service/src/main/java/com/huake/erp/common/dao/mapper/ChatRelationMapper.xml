@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.common.dao.ChatRelationMapper">
+
+    <!-- 基础结果映射 -->
+    <resultMap id="chatRecordMap" type="com.huake.erp.common.entity.ChatRecordVO">
+        <id property="id" column="id"/>
+        <result property="messageId" column="message_id"/>
+        <result property="body" column="body"/>
+        <result property="type" column="type"/>
+        <result property="fromMe" column="from_me"/>
+        <result property="author" column="author"/>
+        <result property="messageTime" column="message_time"/>
+        <result property="contactId" column="contact_id"/>
+        <result property="contactName" column="contact_name"/>
+        <result property="contactPosition" column="duty"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="customerCode" column="customer_code"/>
+        <result property="whatsappNumber" column="whatsapp_number"/>
+        <result property="accountNo" column="account_no"/>
+        <result property="accountType" column="account_type"/>
+        <result property="accountDisplayName" column="display_name"/>
+        <result property="conversationName" column="name"/>
+        <result property="pushName" column="push_name"/>
+        <result property="ack" column="ack"/>
+        <result property="hasMedia" column="has_media"/>
+        <result property="isForwarded" column="is_forwarded"/>
+        <result property="relationId" column="relation_id"/>
+        <result property="lastChatTime" column="last_chat_time"/>
+        <result property="chatCount" column="chat_count"/>
+        <result property="unreadCount" column="unread_count"/>
+    </resultMap>
+
+    <!-- 查询聊天记录SQL -->
+    <select id="selectChatRecords" resultMap="chatRecordMap" parameterType="com.huake.erp.common.entity.ChatRecordQueryDTO">
+        SELECT
+        msg.id,
+        msg.message_id,
+        msg.body,
+        msg.type,
+        msg.from_me,
+        msg.author,
+        FROM_UNIXTIME(msg.timestamp / 1000) as message_time,
+        sc.contact_id,
+        sc.contact_name,
+        sc.duty,
+        ccb.customer_id,
+        ccb.customer_name,
+        ccb.customer_code,
+        cpr.whatsapp_number,
+        wa.account_no,
+        wa.account_type,
+        wa.display_name,
+        chat.name,
+        chat.push_name,
+        msg.ack,
+        msg.has_media,
+        msg.is_forwarded,
+        cpr.relation_id,
+        cpr.last_chat_time,
+        cpr.chat_count,
+        chat.unread_count
+
+        FROM ${erp_chat}.message msg
+
+        -- 关联对话表
+        INNER JOIN ${erp_chat}.chat chat
+        ON msg.account_id = chat.account_id
+        AND msg.chat_id = chat.serialized
+        AND chat.delete_flag = 0
+
+        -- 关联WhatsApp账号表
+        INNER JOIN ${erp_chat}.account wa
+        ON msg.account_id = wa.id
+        AND wa.delete_flag = 0
+        AND wa.account_status = 0
+
+        -- 关联沟通主关联表
+        INNER JOIN chat_primary_relation cpr
+        ON cpr.whatsapp_account_id = wa.id
+        AND cpr.whatsapp_number = chat.number
+        AND cpr.is_active = 1
+        AND cpr.relation_status = 1
+
+        -- 关联联系人表
+        INNER JOIN sys_contact sc
+        ON cpr.contact_id = sc.contact_id
+        AND sc.delete_flag = 0
+        AND sc.contact_status = 0
+
+        -- 关联客户档案表（仅当档案类型为58-客户档案）
+        INNER JOIN crm_customer_base ccb
+        ON cpr.archive_type = 58
+        AND cpr.archive_id = ccb.customer_id
+        AND ccb.delete_flag = 0
+        AND ccb.customer_status = 0
+
+        WHERE 1=1
+        AND msg.timestamp IS NOT NULL
+
+        <!-- 租户和组织条件 -->
+        <if test="query.tenantId != null">
+            AND cpr.tenant_id = #{query.tenantId}
+            AND cpr.org_id = #{query.orgId}
+        </if>
+
+        <!-- 档案联系人筛选 -->
+        <if test="query.contactId != null">
+            AND cpr.contact_id = #{query.contactId}
+        </if>
+        <if test="query.contactName != null and query.contactName != ''">
+            AND sc.contact_name LIKE CONCAT('%', #{query.contactName}, '%')
+        </if>
+
+        <!-- 账号类型筛选 -->
+        <if test="query.accountType != null and query.accountType != ''">
+            AND wa.account_type = #{query.accountType}
+        </if>
+
+        <!-- WhatsApp账号筛选 -->
+        <if test="query.whatsappNumber != null and query.whatsappNumber != ''">
+            AND cpr.whatsapp_number = #{query.whatsappNumber}
+        </if>
+        <if test="query.accountNo != null and query.accountNo != ''">
+            AND wa.account_no LIKE CONCAT('%', #{query.accountNo}, '%')
+        </if>
+
+        <!-- 客户档案筛选 -->
+        <if test="query.customerId != null">
+            AND ccb.customer_id = #{query.customerId}
+        </if>
+        <if test="query.customerName != null and query.customerName != ''">
+            AND ccb.customer_name LIKE CONCAT('%', #{query.customerName}, '%')
+        </if>
+
+        <!-- 时间范围筛选 -->
+        <if test="query.startTime != null">
+            AND msg.timestamp >= UNIX_TIMESTAMP(#{query.startTime}) * 1000
+        </if>
+        <if test="query.endTime != null">
+            AND msg.timestamp &lt;= UNIX_TIMESTAMP(#{query.endTime}) * 1000
+        </if>
+
+        <!-- 消息内容关键词筛选 -->
+        <if test="query.messageKeyword != null and query.messageKeyword != ''">
+            AND msg.body LIKE CONCAT('%', #{query.messageKeyword}, '%')
+        </if>
+
+        <!-- 消息类型筛选 -->
+        <if test="query.messageType != null and query.messageType != ''">
+            AND msg.type = #{query.messageType}
+        </if>
+
+        <!-- 关联状态筛选 -->
+        <if test="query.relationStatus != null">
+            AND cpr.relation_status = #{query.relationStatus}
+        </if>
+
+        <!-- 排序 -->
+        ORDER BY
+        <choose>
+            <when test="query.sortField == 'timestamp'">msg.timestamp</when>
+            <when test="query.sortField == 'messageTime'">msg.timestamp</when>
+            <when test="query.sortField == 'customerName'">ccb.customer_name</when>
+            <otherwise>msg.timestamp</otherwise>
+        </choose>
+        <choose>
+            <when test="query.sortOrder == 'asc'">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>
+
+        <!-- 分页 -->
+        LIMIT #{offset}, #{query.pageSize}
+    </select>
+
+    <!-- 统计聊天记录数量 -->
+    <select id="countChatRecords" resultType="java.lang.Long" parameterType="com.huake.erp.common.entity.ChatRecordQueryDTO">
+        SELECT COUNT(*)
+        FROM ${erp_chat}.message msg
+        INNER JOIN ${erp_chat}.chat chat
+        ON msg.account_id = chat.account_id
+        AND msg.chat_id = chat.serialized
+        AND chat.delete_flag = 0
+        INNER JOIN ${erp_chat}.account wa
+        ON msg.account_id = wa.id
+        AND wa.delete_flag = 0
+        INNER JOIN chat_primary_relation cpr
+        ON cpr.whatsapp_account_id = wa.id
+        AND cpr.whatsapp_number = chat.number
+        AND cpr.is_active = 1
+        INNER JOIN sys_contact sc
+        ON cpr.contact_id = sc.contact_id
+        AND sc.delete_flag = 0
+        INNER JOIN crm_customer_base ccb
+        ON cpr.archive_type = 58
+        AND cpr.archive_id = ccb.customer_id
+        AND ccb.delete_flag = 0
+        WHERE 1=1
+        AND msg.timestamp IS NOT NULL
+        <if test="query.tenantId != null">
+            AND cpr.tenant_id = #{query.tenantId}
+            AND cpr.org_id = #{query.orgId}
+        </if>
+        <if test="query.contactId != null">
+            AND cpr.contact_id = #{query.contactId}
+        </if>
+        <if test="query.contactName != null and query.contactName != ''">
+            AND sc.contact_name LIKE CONCAT('%', #{query.contactName}, '%')
+        </if>
+        <if test="query.accountType != null and query.accountType != ''">
+            AND wa.account_type = #{query.accountType}
+        </if>
+        <if test="query.whatsappNumber != null and query.whatsappNumber != ''">
+            AND cpr.whatsapp_number = #{query.whatsappNumber}
+        </if>
+        <if test="query.customerId != null">
+            AND ccb.customer_id = #{query.customerId}
+        </if>
+    </select>
+
+    <!-- 查询档案联系人列表 -->
+    <select id="selectArchiveContacts" resultType="com.huake.erp.common.entity.ArchiveContactVO">
+        SELECT
+        sc.contact_id,
+        sc.contact_name,
+        sc.duty,
+        ccb.customer_name,
+        ccb.customer_id,
+        sc.contact_status,
+        sc.is_default
+        FROM sys_contact sc
+        INNER JOIN crm_customer_base ccb
+        ON sc.module_id = ccb.customer_id
+        AND sc.module_name = 'Customer'
+        AND sc.delete_flag = 0
+        AND ccb.delete_flag = 0
+        WHERE 1=1
+        <if test="tenantId != null">
+            AND sc.tenant_id = #{tenantId}
+            AND sc.org_id = #{orgId}
+        </if>
+        <if test="customerName != null and customerName != ''">
+            AND ccb.customer_name LIKE CONCAT('%', #{customerName}, '%')
+        </if>
+        <if test="contactName != null and contactName != ''">
+            AND sc.contact_name LIKE CONCAT('%', #{contactName}, '%')
+        </if>
+        ORDER BY sc.contact_name
+    </select>
+
+    <!-- 查询WhatsApp账号列表 -->
+    <select id="selectWhatsAppAccounts" resultType="com.huake.erp.common.entity.WhatsAppAccountVO">
+        SELECT
+        id as account_id,
+        account_no,
+        account_type,
+        display_name,
+        number,
+        account_status,
+        login_status,
+        last_login_time
+        FROM ${erp_chat}.account
+        WHERE delete_flag = 0
+        AND account_type = 'whatsapp'
+        <if test="accountNo != null and accountNo != ''">
+            AND account_no LIKE CONCAT('%', #{accountNo}, '%')
+        </if>
+        <if test="accountType != null and accountType != ''">
+            AND account_type = #{accountType}
+        </if>
+        ORDER BY account_no
+    </select>
+</mapper>

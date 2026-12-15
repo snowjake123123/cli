@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrTalkTemplateMapper">
+
+    <!-- 模板分页：默认启用(1)在前、禁用(2)在后，再按更新时间倒序，id 兜底保证翻页稳定；提纲项数 JSON_LENGTH 计算列（B9）；keyword 匹配模板名称 -->
+    <select id="page" resultType="com.huake.erp.hr.vo.resp.HrTalkTemplatePageRespVo">
+        SELECT
+            t.id,
+            t.template_name,
+            t.scene,
+            IFNULL(JSON_LENGTH(t.outlines), 0) AS outlineCount,
+            t.enable_status,
+            t.create_name,
+            t.create_time
+        FROM hr_talk_template t
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND t.template_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            </if>
+            <if test="reqVo.enableStatus != null">
+                AND t.enable_status = #{reqVo.enableStatus}
+            </if>
+            <if test="reqVo.enableStatuses != null and reqVo.enableStatuses.size() > 0">
+                AND t.enable_status IN
+                <foreach collection="reqVo.enableStatuses" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.scenes != null and reqVo.scenes.size() > 0">
+                AND t.scene IN
+                <foreach collection="reqVo.scenes" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.createBys != null and reqVo.createBys.size() > 0">
+                AND t.create_by IN
+                <foreach collection="reqVo.createBys" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </if>
+            <if test="reqVo.startDate != null">
+                AND t.create_time &gt;= #{reqVo.startDate}
+            </if>
+            <if test="reqVo.endDate != null">
+                AND t.create_time &lt;= #{reqVo.endDate}
+            </if>
+        </where>
+        <!-- 用户排序优先（创建时间列，前端驼峰 prop 映射真实列名）；默认启用在前、禁用在后，再按更新时间倒序 -->
+        <choose>
+            <when test="reqVo.sorts != null and !reqVo.sorts.isEmpty()">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'createTime'">
+                            t.create_time ${sort.sortValue}
+                        </when>
+                        <otherwise>
+                            t.`${sort.sortKey}` ${sort.sortValue}
+                        </otherwise>
+                    </choose>
+                </foreach>
+                , t.id DESC
+            </when>
+            <otherwise>
+                ORDER BY t.enable_status ASC, t.update_time DESC, t.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 创建人漏斗：动态分页；展示名取当前 sys_user，改名实时生效；-1 系统创建由 Service 补文案 -->
+    <select id="funnelCreator" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT t.create_by AS id, su.real_name AS value
+        FROM hr_talk_template t
+        LEFT JOIN sys_user su ON t.create_by = su.user_id
+        <where>
+            t.delete_flag = 0
+            AND t.org_id = #{reqVo.orgId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND t.template_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            </if>
+            <if test="reqVo.startDate != null">
+                AND t.create_time &gt;= #{reqVo.startDate}
+            </if>
+            <if test="reqVo.endDate != null">
+                AND t.create_time &lt;= #{reqVo.endDate}
+            </if>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND (su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR su.user_no LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                <if test="reqVo.fuzzyQuerySystemCreate != null and reqVo.fuzzyQuerySystemCreate">
+                    OR t.create_by = -1
+                </if>
+                )
+            </if>
+        </where>
+        ORDER BY
+        CASE
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id">
+                WHEN t.create_by = #{id} THEN 1
+            </foreach>
+        </if>
+        WHEN su.real_name IS NULL THEN 9999 ELSE 10000 END,
+        su.real_name ASC, t.create_by ASC
+    </select>
+</mapper>

@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsInventoryReconciliationBuildMapper">
+    <select id="selectActive" resultType="com.huake.erp.fms.entity.FmsInventoryReconciliationBuild">
+        SELECT id, range_key, snapshot_key, active_build_key, start_time, end_time_exclusive,
+        wms_watermark_recorded_at, wms_watermark_detail_id, wms_bounded_fact_count,
+        cost_watermark_update_time, cost_watermark_id, dimension_watermark_update_time,
+        dimension_watermark_id, rule_version, status, build_stage, processed_count,
+        row_count, last_error_code, last_error_message, started_at, completed_at,
+        expire_at, version, org_id, tenant_id
+        FROM fms_inventory_reconciliation_build
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId}
+        AND active_build_key = #{activeBuildKey} AND delete_flag = 0
+        LIMIT 1
+    </select>
+
+    <update id="updateStage">
+        UPDATE fms_inventory_reconciliation_build
+        SET build_stage = #{stage}, version = version + 1, update_time = NOW()
+        WHERE id = #{id} AND status = 0 AND delete_flag = 0
+    </update>
+
+    <update id="incrementProcessedCount">
+        UPDATE fms_inventory_reconciliation_build
+        SET processed_count = processed_count + #{count}, version = version + 1, update_time = NOW()
+        WHERE id = #{id} AND status = 0 AND delete_flag = 0
+    </update>
+
+    <update id="markReady">
+        UPDATE fms_inventory_reconciliation_build
+        SET status = 1, build_stage = 5, row_count = #{rowCount}, processed_count = #{rowCount},
+        completed_at = NOW(), expire_at = #{expireAt}, version = version + 1, update_time = NOW()
+        WHERE id = #{id} AND status = 0 AND delete_flag = 0
+    </update>
+
+    <update id="markFailed">
+        UPDATE fms_inventory_reconciliation_build
+        SET status = 2, active_build_key = NULL, row_count = 0,
+        last_error_code = #{errorCode}, last_error_message = #{errorMessage},
+        completed_at = NOW(), expire_at = DATE_ADD(NOW(), INTERVAL 1 HOUR),
+        version = version + 1, update_time = NOW()
+        WHERE id = #{id} AND status = 0 AND delete_flag = 0
+    </update>
+
+    <update id="expireActive">
+        UPDATE fms_inventory_reconciliation_build
+        SET status = 3, active_build_key = NULL, version = version + 1, update_time = NOW()
+        WHERE id = #{id} AND active_build_key IS NOT NULL AND delete_flag = 0
+    </update>
+
+    <!-- 保留已有有效租期并给在建 worker 留收尾时间，避免清理期间仍有结果写入。 -->
+    <update id="invalidateActiveByOrg">
+        UPDATE fms_inventory_reconciliation_build
+        SET status = 3, active_build_key = NULL, completed_at = NOW(),
+        expire_at = GREATEST(COALESCE(expire_at, DATE_ADD(NOW(), INTERVAL 1 HOUR)), NOW()),
+        version = version + 1, update_time = NOW()
+        WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND status IN (0, 1) AND delete_flag = 0
+    </update>
+
+    <update id="extendExportLease">
+        UPDATE fms_inventory_reconciliation_build
+        SET expire_at = GREATEST(expire_at, #{expireAt}), version = version + 1, update_time = NOW()
+        WHERE id = #{id} AND status = 1 AND expire_at &gt; NOW() AND delete_flag = 0
+    </update>
+
+    <update id="failTimedOutBuilding">
+        UPDATE fms_inventory_reconciliation_build
+        SET status = 2, active_build_key = NULL, last_error_code = 'INV_RECON_BUILD_TIMEOUT',
+        completed_at = NOW(), expire_at = DATE_ADD(NOW(), INTERVAL 1 HOUR),
+        version = version + 1, update_time = NOW()
+        WHERE status = 0 AND started_at &lt; #{deadline} AND delete_flag = 0
+    </update>
+
+    <update id="expireReady">
+        UPDATE fms_inventory_reconciliation_build
+        SET status = 3, active_build_key = NULL, version = version + 1, update_time = NOW()
+        WHERE status = 1 AND expire_at &lt;= #{now} AND delete_flag = 0
+    </update>
+
+    <select id="selectCleanupBatch" resultType="com.huake.erp.fms.entity.FmsInventoryReconciliationBuild">
+        SELECT id, tenant_id, org_id, status, expire_at
+        FROM fms_inventory_reconciliation_build
+        WHERE status IN (2, 3) AND expire_at &lt;= #{now} AND delete_flag = 0
+        ORDER BY expire_at, id
+        LIMIT #{limit}
+    </select>
+
+    <delete id="deleteCleanBuilds">
+        DELETE build FROM fms_inventory_reconciliation_build build
+        WHERE (build.tenant_id, build.org_id, build.id) IN
+        <foreach collection="builds" item="item" open="(" close=")" separator=",">
+            (#{item.tenantId}, #{item.orgId}, #{item.id})
+        </foreach>
+        AND build.status IN (2, 3) AND build.expire_at &lt;= NOW()
+        AND NOT EXISTS (SELECT 1 FROM fms_inventory_reconciliation_result result
+        WHERE result.tenant_id = build.tenant_id AND result.org_id = build.org_id
+        AND result.build_id = build.id)
+    </delete>
+
+    <select id="selectCostWatermark" resultType="com.huake.erp.fms.internal.model.FmsInventoryDataWatermark">
+        SELECT MAX(update_time) AS updateTime,
+        COALESCE(MAX(CASE WHEN update_time = (SELECT MAX(update_time)
+        FROM wms_inventory_cost_settlement WHERE org_id = #{orgId} AND delete_flag = 0)
+        THEN id ELSE 0 END), 0) AS id
+        FROM wms_inventory_cost_settlement
+        WHERE org_id = #{orgId} AND delete_flag = 0
+    </select>
+
+    <select id="selectDimensionWatermark" resultType="com.huake.erp.fms.internal.model.FmsInventoryDataWatermark">
+        SELECT MAX(w.update_time) AS updateTime, MAX(w.id) AS id
+        FROM (
+        SELECT update_time, sku_pd_id AS id FROM pd_info_sku WHERE org_id = #{orgId}
+        UNION ALL SELECT update_time, pd_id FROM pd_info_spu WHERE org_id = #{orgId}
+        UNION ALL SELECT update_time, warehouse_id FROM sys_warehouse WHERE org_id = #{orgId}
+        ) w
+    </select>
+</mapper>

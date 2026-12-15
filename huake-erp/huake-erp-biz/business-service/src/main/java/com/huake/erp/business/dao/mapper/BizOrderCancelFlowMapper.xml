@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizOrderCancelFlowMapper">
+
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.cancel.BizOrderCancelFlow">
+        <!--@Table biz_order_cancel_flow-->
+        <id property="flowId" column="flow_id" jdbcType="BIGINT"/>
+        <result property="flowType" column="flow_type" jdbcType="BOOLEAN"/>
+        <result property="cancelType" column="cancel_type" jdbcType="INTEGER"/>
+        <result property="cancelReason" column="cancel_reason" jdbcType="VARCHAR"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateName" column="update_name" jdbcType="VARCHAR"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select flow_id,
+               flow_type,
+               cancel_type,
+               cancel_reason,
+               delete_flag,
+               create_by,
+               create_name,
+               create_time,
+               update_by,
+               update_name,
+               update_time,
+               tenant_id,
+               org_id
+        from biz_order_cancel_flow
+    </sql>
+
+
+    <!--通过作废单据ID查询作废流程任务-->
+    <select id="getFlowBySourceOrderId" resultType="com.huake.erp.business.entity.cancel.BizOrderCancelFlow">
+        select flow.flow_id,
+        flow.flow_type,
+        flow.cancel_type,
+        flow.cancel_reason,
+        flow.delete_flag,
+        flow.create_by,
+        flow.create_name,
+        flow.create_time,
+        flow.update_by,
+        flow.update_name,
+        flow.update_time,
+        flow.tenant_id,
+        flow.org_id,
+        rel.source_order_id
+        from biz_order_cancel_flow flow
+        left join biz_order_cancel_flow_rel rel on flow.flow_id = rel.flow_id
+        <where>
+            <if test="sourceOrderIds != null and sourceOrderIds.size() > 0">
+                and rel.source_order_id in
+                <foreach collection="sourceOrderIds" item="sourceOrderId" open="(" separator="," close=")">
+                    #{sourceOrderId}
+                </foreach>
+            </if>
+        </where>
+        group by flow.flow_id, rel.source_order_id
+    </select>
+
+    <!--通过作废单据ID和类型查询流程-->
+    <select id="getFlowBySourceIdAndType" resultType="com.huake.erp.business.entity.cancel.BizOrderCancelFlow">
+        select flow.flow_id,
+        flow.flow_type,
+        flow.cancel_type,
+        flow.cancel_reason,
+        flow.delete_flag,
+        flow.create_by,
+        flow.create_name,
+        flow.create_time,
+        flow.update_by,
+        flow.update_name,
+        flow.update_time,
+        flow.tenant_id,
+        flow.org_id
+        from biz_order_cancel_flow flow
+        left join biz_order_cancel_flow_rel rel on flow.flow_id = rel.flow_id
+        <where>
+            <if test="sourceOrderIds != null and sourceOrderIds.size() > 0">
+                and rel.source_order_id in
+                <foreach collection="sourceOrderIds" item="sourceOrderId" open="(" separator="," close=")">
+                    #{sourceOrderId}
+                </foreach>
+            </if>
+            <if test="flowStatus != null">
+                and flow.flow_status = #{flowStatus}
+            </if>
+            <if test="flowType != null">
+                and flow.flow_type = #{flowType}
+            </if>
+            <if test="isMasterOrder != null">
+                and rel.is_master_order = #{isMasterOrder}
+            </if>
+        </where>
+        group by flow.flow_id
+    </select>
+</mapper>
+

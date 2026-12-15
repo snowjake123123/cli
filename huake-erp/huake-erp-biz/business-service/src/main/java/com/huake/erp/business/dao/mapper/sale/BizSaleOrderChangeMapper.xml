@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.sale.BizSaleOrderChangeMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.sale.BizSaleOrderChange">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="changeCode" column="change_code" jdbcType="VARCHAR"/>
+        <result property="sourceOrderType" column="source_order_type" jdbcType="INTEGER"/>
+        <result property="sourceOrderId" column="source_order_id" jdbcType="BIGINT"/>
+        <result property="sourceOrderCode" column="source_order_code" jdbcType="VARCHAR"/>
+        <result property="sourceOrderStatus" column="source_order_status" jdbcType="INTEGER"/>
+        <result property="sourcePreparedBy" column="source_prepared_by" jdbcType="BIGINT"/>
+        <result property="sourcePreparedName" column="source_prepared_name" jdbcType="VARCHAR"/>
+        <result property="flowState" column="flow_state" jdbcType="VARCHAR"/>
+        <result property="changeReason" column="change_reason" jdbcType="VARCHAR"/>
+        <result property="orderStatus" column="order_status" jdbcType="TINYINT"/>
+        <result property="preparedBy" column="prepared_by" jdbcType="BIGINT"/>
+        <result property="preparedName" column="prepared_name" jdbcType="VARCHAR"/>
+        <result property="customerId" column="customer_id" jdbcType="BIGINT"/>
+        <result property="customerCode" column="customer_code" jdbcType="VARCHAR"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="submitTime" column="submit_time" jdbcType="TIMESTAMP"/>
+        <result property="version" column="version" jdbcType="INTEGER"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="VARCHAR"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <!-- 公共查询条件片段 -->
+    <sql id="queryParam">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            bsoc.change_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bsoc.customer_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bsoc.source_order_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bsoc.prepared_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR su_change.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR bsoc.source_prepared_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR su_prepared.real_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+        <if test="reqVo.startTime != null">
+            AND bsoc.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND bsoc.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.sourceOrderTypeList != null and reqVo.sourceOrderTypeList.size() > 0">
+            AND bsoc.source_order_type IN
+            <foreach collection="reqVo.sourceOrderTypeList" item="sourceOrderType" open="(" close=")" separator=",">
+                #{sourceOrderType}
+            </foreach>
+        </if>
+        <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() > 0">
+            AND bsoc.order_status IN
+            <foreach collection="reqVo.orderStatus" item="status" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.flowState != null and reqVo.flowState.size() > 0">
+            AND bsoc.flow_state IN
+            <foreach collection="reqVo.flowState" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            AND bsoc.prepared_by IN
+            <foreach collection="reqVo.preparedByList" item="personId" open="(" close=")" separator=",">
+                #{personId}
+            </foreach>
+        </if>
+        <if test="reqVo.sourcePreparedBys != null and reqVo.sourcePreparedBys.size() > 0">
+            AND bsoc.source_prepared_by IN
+            <foreach collection="reqVo.sourcePreparedBys" item="preparedId" open="(" close=")" separator=",">
+                #{preparedId}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 分页查询变更单列表 -->
+    <select id="findList" resultType="com.huake.erp.business.vo.resp.BizSaleOrderChangeListVo">
+        SELECT
+        bsoc.id,
+        bsoc.change_code,
+        bsoc.create_time,
+        bsoc.change_time,
+        bsoc.source_order_type,
+        bsoc.order_status,
+        bsoc.prepared_by,
+        bsoc.prepared_name,
+        bsoc.flow_state,
+        bsoc.source_order_id,
+        bsoc.source_order_code,
+        bsoc.version,
+        bsoc.source_prepared_by,
+        bsoc.source_prepared_name,
+        bsoc.customer_id,
+        bsoc.original_customer_id,
+        bsoc.customer_code,
+        bsoc.customer_name
+        FROM biz_sale_order_change bsoc
+        LEFT JOIN sys_user su_change ON su_change.user_id = bsoc.prepared_by AND su_change.delete_flag = 0
+        LEFT JOIN sys_user su_prepared ON su_prepared.user_id = bsoc.source_prepared_by AND su_prepared.delete_flag = 0
+        <where>
+            bsoc.delete_flag = 0
+            AND bsoc.is_init_version = false
+            ${reqVo.params.dataScope}
+            <if test="reqVo.orgId != null">
+                AND bsoc.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="queryParam"/>
+        </where>
+        ORDER BY
+        <if test="reqVo.createDateSortMark == 1">
+            bsoc.create_time ASC,
+        </if>
+        <if test="reqVo.createDateSortMark == 0">
+            bsoc.create_time DESC,
+        </if>
+        <if test="reqVo.createTimeSortMark == 1">
+            bsoc.create_time ASC,
+        </if>
+        <if test="reqVo.createTimeSortMark == 0">
+            bsoc.create_time DESC,
+        </if>
+        bsoc.order_status ASC, bsoc.create_time DESC
+    </select>
+
+    <!-- 变更人动态漏斗（分页） -->
+    <select id="getChangePersonList" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        DISTINCT IFNULL(bsoc.prepared_by, -1) AS user_id,
+        IF(su_change.real_name = '', '空', su_change.real_name) AS real_name
+        FROM biz_sale_order_change bsoc
+        LEFT JOIN sys_user su_change ON su_change.user_id = bsoc.prepared_by AND su_change.delete_flag = 0
+        LEFT JOIN sys_user su_prepared ON su_prepared.user_id = bsoc.source_prepared_by AND su_prepared.delete_flag = 0
+        <where>
+            bsoc.delete_flag = 0
+            ${reqVo.params.dataScope}
+            <if test="reqVo.orgId != null">
+                AND bsoc.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="queryParam"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su_change.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY bsoc.prepared_by
+    </select>
+
+    <!-- 制单人动态漏斗（分页） -->
+    <select id="getSourcePreparedByList" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT
+        DISTINCT IFNULL(bsoc.source_prepared_by, -1) AS user_id,
+        IF(su_prepared.real_name = '', '空', su_prepared.real_name) AS real_name
+        FROM biz_sale_order_change bsoc
+        LEFT JOIN sys_user su_change ON su_change.user_id = bsoc.prepared_by AND su_change.delete_flag = 0
+        LEFT JOIN sys_user su_prepared ON su_prepared.user_id = bsoc.source_prepared_by AND su_prepared.delete_flag = 0
+        <where>
+            bsoc.delete_flag = 0
+            ${reqVo.params.dataScope}
+            <if test="reqVo.orgId != null">
+                AND bsoc.org_id = #{reqVo.orgId}
+            </if>
+            <include refid="queryParam"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su_prepared.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY bsoc.source_prepared_by
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM biz_sale_order_change bsoc
+        <where>
+            <if test="reqVo.orderId != null">
+                and bsoc.id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND bsoc.org_id = #{reqVo.orgId}
+            </if>
+            ${reqVo.params.dataScope}
+            and bsoc.delete_flag = 0
+            AND bsoc.is_init_version = false
+        </where>
+    </select>
+
+</mapper>

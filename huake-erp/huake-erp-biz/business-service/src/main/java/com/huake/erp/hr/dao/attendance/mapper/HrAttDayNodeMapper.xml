@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttDayNodeMapper">
+    <!-- CASE 显式赋 NULL，取消事实/豁免后不会残留旧证据；单次调用更新一片节点。 -->
+    <update id="updateNodes">
+        UPDATE hr_att_day_node
+        SET
+            valid_flag = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.validFlag}</foreach>
+                ELSE valid_flag END,
+            node_direction = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.nodeDirection}</foreach>
+                ELSE node_direction END,
+            node_scene = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.nodeScene}</foreach>
+                ELSE node_scene END,
+            node_source = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.nodeSource}</foreach>
+                ELSE node_source END,
+            shift_scheduled_time = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.shiftScheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}</foreach>
+                ELSE shift_scheduled_time END,
+            segment_no = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.segmentNo}</foreach>
+                ELSE segment_no END,
+            group_version_id = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.groupVersionId}</foreach>
+                ELSE group_version_id END,
+            scheduled_time = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.scheduledTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}</foreach>
+                ELSE scheduled_time END,
+            actual_time = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.actualTime,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}</foreach>
+                ELSE actual_time END,
+            node_result = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.nodeResult}</foreach>
+                ELSE node_result END,
+            evidence_type = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.evidenceType}</foreach>
+                ELSE evidence_type END,
+            evidence_id = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.evidenceId}</foreach>
+                ELSE evidence_id END,
+            window_start = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.windowStart,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}</foreach>
+                ELSE window_start END,
+            window_end = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.windowEnd,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}</foreach>
+                ELSE window_end END,
+            exempt_flag = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.exemptFlag}</foreach>
+                ELSE exempt_flag END,
+            exempt_type = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.exemptType}</foreach>
+                ELSE exempt_type END,
+            late_minutes = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.lateMinutes}</foreach>
+                ELSE late_minutes END,
+            early_minutes = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.earlyMinutes}</foreach>
+                ELSE early_minutes END,
+            source = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.source}</foreach>
+                ELSE source END,
+            update_time = CASE id
+                <foreach collection="nodes" item="node">WHEN #{node.id} THEN #{node.updateTime}</foreach>
+                ELSE update_time END
+        WHERE id IN
+        <foreach collection="nodes" item="node" open="(" separator="," close=")">#{node.id}</foreach>
+    </update>
+    <resultMap id="lateArrivalAllowance" type="com.huake.erp.hr.service.attendance.internal.model.HrAttLateArrivalAllowance">
+        <constructor>
+            <idArg column="user_id" javaType="java.lang.Long"/>
+            <arg column="minutes" javaType="java.lang.Integer"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 租户拦截器会过滤 CTE 引用，两层 CTE 均保留 tenant_id 供其引用。 -->
+    <select id="selectLateArrivalAllowances" resultMap="lateArrivalAllowance">
+        WITH last_off AS (
+            SELECT r.tenant_id, r.user_id, r.shift_version_id, n.id, n.scheduled_time, n.actual_time, n.exempt_flag,
+                   n.node_result, n.evidence_type, n.evidence_id,
+                   ROW_NUMBER() OVER (PARTITION BY r.user_id
+                       ORDER BY n.shift_scheduled_time DESC, n.scheduled_time DESC, n.actual_time DESC, n.id DESC) AS node_rank
+            FROM hr_att_day_result r
+            JOIN hr_att_shift_version v ON v.org_id = r.org_id AND v.id = r.shift_version_id AND v.late_stay_flag = 1
+            JOIN hr_att_day_node n ON n.org_id = r.org_id AND n.user_id = r.user_id AND n.attendance_date = r.attendance_date
+                AND n.group_version_id = r.group_version_id AND n.valid_flag = 1 AND n.node_scene = 1
+                AND n.node_direction = 2 AND n.shift_scheduled_time IS NOT NULL
+            WHERE r.org_id = #{orgId} AND r.attendance_date = #{day} AND r.source = 1
+              AND COALESCE(r.missing_count, 0) = 0
+              AND r.user_id IN <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ),
+        matched_rules AS (
+            SELECT n.tenant_id, n.user_id, CAST(a.next_day_late_hours * 60 AS SIGNED) AS minutes,
+                   ROW_NUMBER() OVER (PARTITION BY n.user_id ORDER BY a.late_stay_hours DESC, a.id DESC) AS rule_rank
+            FROM last_off n
+            JOIN hr_att_punch_event e ON e.id = n.evidence_id AND e.org_id = #{orgId} AND e.user_id = n.user_id
+                AND e.attendance_date = #{day} AND e.valid_status = 1 AND e.count_result_flag = 1
+            JOIN hr_att_shift_late_arrival a ON a.org_id = #{orgId} AND a.shift_version_id = n.shift_version_id
+                AND TIMESTAMPDIFF(MINUTE, n.scheduled_time, n.actual_time) &gt;= a.late_stay_hours * 60
+            WHERE n.node_rank = 1 AND COALESCE(n.exempt_flag, 0) = 0 AND n.node_result BETWEEN 1 AND 5
+              AND n.evidence_type IN (2, 3)
+        )
+        SELECT user_id, minutes FROM matched_rules WHERE rule_rank = 1
+    </select>
+</mapper>

@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.RecruitInterviewMgtMapper">
+    <select id="findList" resultType="com.huake.erp.hr.vo.resp.interview.RecruitInterviewMgtPageVo">
+        SELECT rim.id               AS id,
+               rim.code             AS code,
+               rim.interview_time   AS interviewTime,
+               rim.status           AS status,
+               rim.interview_result AS interviewResult,
+               rim.interview_type   AS interviewType,
+               rim.interviewer_id   AS interviewerId,
+               rim.interviewer_name AS interviewerName,
+               rrm.post_name        AS postName,
+               rrm.name             AS name,
+               rrm.gender           AS gender,
+               rrm.birth_date       AS birthDate,
+               rrm.education        AS education,
+               rrm.work_experience  AS workExperience,
+               rim.create_time      AS createTime,
+               rim.update_time      AS updateTime,
+               rim.update_name      AS updateName,
+               rim.resume_id        AS resumeId,
+               rim.create_by        AS createBy,
+               rim.update_by        AS updateBy
+        FROM recruit_interview_management rim
+        INNER JOIN recruit_resume_manage rrm ON rim.resume_id = rrm.id
+        <where>
+            <include refid="base_sql"/>
+        </where>
+        ORDER BY
+        <if test="reqVo.sortField != null and reqVo.sortField != ''">
+            ${reqVo.sortField} ${reqVo.sortMark},
+        </if>
+            rim.interview_time DESC
+    </select>
+
+    <select id="listByResumeId" resultType="com.huake.erp.hr.vo.resp.interview.RecruitInterviewRecordRespVo">
+        SELECT
+            id,
+            code,
+            status,
+            interviewer_name,
+            interview_type,
+            interview_time,
+            interview_result,
+            rate,
+            create_name,
+            create_time
+        FROM recruit_interview_management
+        WHERE delete_flag = 0
+        AND id != #{id}
+        AND resume_id = #{resumeId}
+    </select>
+
+    <select id="postFunnel" resultType="java.lang.String">
+        SELECT DISTINCT rrm.post_name
+        FROM recruit_interview_management rim
+        INNER JOIN recruit_resume_manage rrm ON rim.resume_id = rrm.id
+        <where>
+            <include refid="base_sql"/>
+        </where>
+    </select>
+
+    <select id="listInterviewRecordByResumeId"
+            resultType="com.huake.erp.hr.vo.resp.interview.RecruitInterviewRecordRespVo">
+        SELECT
+            rim.id,
+            rim.code,
+            rim.status,
+            rim.interviewer_name,
+            rim.interview_type,
+            rim.interview_time,
+            rim.interview_result,
+            rim.rate,
+            rim.create_name,
+            rim.create_time
+        FROM recruit_interview_management rim
+        WHERE rim.delete_flag = 0
+          AND rim.resume_id = #{id}
+            ${paramVo.params.dataScope}
+    </select>
+
+    <select id="countByResumeIds" resultType="java.lang.Long">
+        SELECT
+            count(1)
+        FROM recruit_interview_management
+        WHERE delete_flag = 0
+        AND resume_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="listInterviewRecordByResumeIds"
+            resultType="com.huake.erp.hr.vo.resp.recruit.RecruitTalentFileRelationInterviewPageVo">
+        SELECT
+            id,
+            code,
+            interview_result,
+            interview_type,
+            rate,
+            interviewer_id,
+            interviewer_name,
+            interview_time,
+            status,
+            create_time,
+            create_name,
+            resume_id
+        FROM recruit_interview_management
+        WHERE delete_flag = 0
+        AND resume_id IN
+        <foreach collection="resumeIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+        <if test="reqVo.status != null">
+            AND status = #{reqVo.status}
+        </if>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM recruit_interview_management rim
+        <where>
+            rim.id = #{reqVo.orderId}
+            and rim.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and rim.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="base_sql">
+        rim.org_id = #{reqVo.orgId}
+        ${reqVo.params.dataScope}
+        <if test="reqVo.startTime != null">
+            AND rim.interview_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND rim.interview_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.status != null and reqVo.status.size() > 0">
+            AND rim.status IN
+            <foreach collection="reqVo.status" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.interviewTypes != null and reqVo.interviewTypes.size() > 0">
+            AND rim.interview_type IN
+            <foreach collection="reqVo.interviewTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.interviewTypes != null and reqVo.interviewTypes.size() > 0">
+            AND rim.interview_type IN
+            <foreach collection="reqVo.interviewTypes" item="type" open="(" close=")" separator=",">
+                #{type}
+            </foreach>
+        </if>
+        <if test="reqVo.postNames != null and reqVo.postNames.size() > 0">
+            AND rrm.post_name IN
+            <foreach collection="reqVo.postNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        <if test="reqVo.genders != null and reqVo.genders.size() > 0">
+            AND (rrm.gender IN
+            <foreach collection="reqVo.genders" item="gender" open="(" close=")" separator=",">
+                #{gender}
+            </foreach>
+            <if test="reqVo.genders.contains(-99)">
+                or rrm.gender is null
+            </if>
+            )
+        </if>
+        <if test="reqVo.educations != null and reqVo.educations.size() > 0">
+            AND (
+                rrm.education IN
+                <foreach collection="reqVo.educations" item="edu" open="(" close=")" separator=",">
+                    #{edu}
+                </foreach>
+                <if test="reqVo.educations.contains(0)">
+                    OR rrm.education IS NULL
+                </if>
+            )
+        </if>
+        <if test="reqVo.interviewResults != null and reqVo.interviewResults.size() > 0">
+            AND rim.interview_result IN
+            <foreach collection="reqVo.interviewResults" item="result" open="(" close=")" separator=",">
+                #{result}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (rim.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rrm.post_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rrm.name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rim.interviewer_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        and rim.delete_flag = 0
+    </sql>
+</mapper>

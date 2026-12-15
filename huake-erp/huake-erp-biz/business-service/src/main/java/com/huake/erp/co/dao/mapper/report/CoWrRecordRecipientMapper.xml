@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.report.CoWrRecordRecipientMapper">
+
+    <select id="selectRespByVersionId" resultType="com.huake.erp.co.vo.resp.report.CoWrRecipientRespVo">
+        select user_id, user_name, identity, seq, read_flag, first_read_time, review_flag, review_time
+        from co_wr_record_recipient
+        where delete_flag = 0
+        and version_id = #{versionId}
+        order by identity asc, seq asc
+    </select>
+
+    <select id="selectByVersionId" resultType="com.huake.erp.co.entity.report.CoWrRecordRecipient">
+        select recipient_id, version_id, record_id, org_id, user_id, user_name, identity, seq, read_flag,
+        first_read_time, review_flag, review_time, review_activity_id, relation_snapshot
+        from co_wr_record_recipient
+        where delete_flag = 0
+        and version_id = #{versionId}
+        order by identity asc, seq asc
+    </select>
+
+    <!-- CAS：仅当未审阅时置为已审阅，返回影响行数供并发幂等判定 -->
+    <update id="updateReviewFlag">
+        update co_wr_record_recipient
+        set review_flag = 1,
+        review_time = now(),
+        review_activity_id = #{reviewActivityId}
+        where recipient_id = #{recipientId}
+        and review_flag = 0
+        and delete_flag = 0
+    </update>
+
+    <!-- CAS：仅当未读时置为已读并记录首次已读时间，返回影响行数 -->
+    <update id="updateReadFlag">
+        update co_wr_record_recipient
+        set read_flag = 1,
+        first_read_time = now()
+        where recipient_id = #{recipientId}
+        and read_flag = 0
+        and delete_flag = 0
+    </update>
+</mapper>

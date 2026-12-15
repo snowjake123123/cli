@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttRecordDetailMapper">
+    <select id="selectEmployee" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttRecordEmployeeRespVo">
+        SELECT id AS employee_id, user_id, employee_name, employee_job_number AS employee_no
+        FROM hr_employee_file_base
+        WHERE org_id = #{orgId} AND id = #{employeeId}
+    </select>
+    <select id="selectHistoricalEmployee" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttRecordEmployeeRespVo">
+        SELECT employee_id, user_id, employee_name, employee_no
+        FROM hr_att_day_result
+        WHERE org_id = #{orgId} AND employee_id = #{employeeId}
+        ORDER BY attendance_date DESC, id DESC LIMIT 1
+    </select>
+    <resultMap id="day_summary" type="com.huake.erp.hr.vo.resp.attendance.HrAttRecordDaySummaryRespVo" autoMapping="true">
+        <id column="result_id" property="resultId"/>
+        <result column="attendance_date" property="attendanceDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+    </resultMap>
+    <sql id="summary_columns">
+        r.id AS result_id, r.employee_id, r.user_id, r.employee_name, r.dept_id, r.dept_name, r.attendance_date,
+               r.source, r.version, r.day_status, r.date_type, r.actual_attendance_flag, r.calendar_date_kind, r.calendar_holiday_name,
+               r.day_exception_type, r.late_count, r.severe_late_count,
+               r.absent_late_count, r.early_leave_count, r.missing_count, r.due_minutes, r.attendance_minutes,
+               r.leave_minutes, r.out_minutes, r.travel_minutes, r.overtime_minutes,
+               r.due_attendance_flag AS due_flag
+    </sql>
+    <select id="selectSummaries" resultMap="day_summary">
+        SELECT <include refid="summary_columns"/>
+        FROM hr_att_day_result r
+        WHERE r.org_id = #{orgId} AND r.employee_id = #{employeeId}
+          AND r.attendance_date &gt;= #{from} AND r.attendance_date &lt; #{to}
+        ORDER BY r.attendance_date, r.id
+    </select>
+    <resultMap id="day_with_slots" type="com.huake.erp.hr.vo.resp.attendance.HrAttRecordDaySummaryRespVo" extends="day_summary" autoMapping="true">
+        <result column="on1_scheduled_time" property="on1ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on1_actual_time" property="on1ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off1_scheduled_time" property="off1ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off1_actual_time" property="off1ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on2_scheduled_time" property="on2ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on2_actual_time" property="on2ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off2_scheduled_time" property="off2ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off2_actual_time" property="off2ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on3_scheduled_time" property="on3ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="on3_actual_time" property="on3ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off3_scheduled_time" property="off3ScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="off3_actual_time" property="off3ActualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectDaySummary" resultMap="day_with_slots">
+        SELECT <include refid="summary_columns"/>, r.group_version_id,
+               r.on1_scheduled_time, r.on1_actual_time, r.on1_result, r.on1_admin_adjusted,
+               r.off1_scheduled_time, r.off1_actual_time, r.off1_result, r.off1_admin_adjusted,
+               r.on2_scheduled_time, r.on2_actual_time, r.on2_result, r.on2_admin_adjusted,
+               r.off2_scheduled_time, r.off2_actual_time, r.off2_result, r.off2_admin_adjusted,
+               r.on3_scheduled_time, r.on3_actual_time, r.on3_result, r.on3_admin_adjusted,
+               r.off3_scheduled_time, r.off3_actual_time, r.off3_result, r.off3_admin_adjusted
+        FROM hr_att_day_result r
+        WHERE r.org_id = #{orgId} AND r.employee_id = #{employeeId} AND r.attendance_date = #{day}
+        ORDER BY r.id LIMIT 1
+    </select>
+    <resultMap id="node_timeline" type="com.huake.erp.hr.vo.resp.attendance.HrAttRecordNodeRespVo" autoMapping="true">
+        <id column="node_id" property="nodeId"/>
+        <result column="shift_scheduled_time" property="shiftScheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="scheduled_time" property="scheduledTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="actual_time" property="actualTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectNodes" resultMap="node_timeline">
+        SELECT n.id AS node_id, n.segment_no, n.node_direction, n.node_scene, n.node_source,
+               n.shift_scheduled_time, n.scheduled_time, n.actual_time,
+               CASE WHEN COALESCE(n.exempt_flag, 0) = 0 AND n.node_result BETWEEN 1 AND 6
+                    THEN n.node_result END AS node_result,
+               n.exempt_flag, n.exempt_type,
+               n.group_version_id, e.id AS event_id, e.method AS punch_method, e.field_flag, e.location_name,
+               e.updated_flag, e.wifi_ssid
+        FROM hr_att_day_node n
+        JOIN hr_att_day_result r ON r.employee_id = n.employee_id AND r.user_id = n.user_id
+            AND r.org_id = n.org_id AND r.attendance_date = n.attendance_date AND r.source = n.source
+        LEFT JOIN hr_att_punch_event e ON e.id = n.evidence_id AND n.evidence_type IN (2, 3)
+            AND e.org_id = n.org_id AND e.user_id = n.user_id AND e.employee_id = n.employee_id
+            AND e.attendance_date = n.attendance_date AND e.valid_status = 1
+        WHERE n.org_id = #{orgId} AND n.employee_id = #{employeeId}
+          AND n.attendance_date = #{day} AND n.valid_flag = 1
+        ORDER BY CASE WHEN n.source = 2 THEN n.segment_no END,
+                 CASE WHEN n.source = 2 THEN n.node_direction END,
+                 n.scheduled_time, n.node_direction, n.id
+    </select>
+    <resultMap id="application" type="com.huake.erp.hr.vo.resp.attendance.HrAttRecordApplicationRespVo" autoMapping="true">
+        <id column="apply_id" property="applyId"/>
+        <result column="start_time" property="startTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="end_time" property="endTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <!-- 详情和分页共用单据归属：固化请假按bizDate，其他按半开业务时间区间。 -->
+    <sql id="application_day_match">
+        (
+            (a.apply_type = 1 AND EXISTS (
+                SELECT 1 FROM hr_att_leave_cover c WHERE c.apply_id = a.id AND c.org_id = a.org_id AND c.biz_date = ${businessDate}))
+            OR (a.start_time &lt; ${rangeEnd} AND a.end_time &gt; ${rangeStart}
+                AND (a.apply_type != 1 OR NOT EXISTS (
+                    SELECT 1 FROM hr_att_leave_cover c WHERE c.apply_id = a.id AND c.org_id = a.org_id)))
+        )
+    </sql>
+    <select id="selectApplications" resultMap="application">
+        SELECT a.id AS apply_id, a.apply_type, a.start_time, a.end_time, a.source,
+               l.leave_type_id, l.leave_type_name, l.duration_unit, l.unit_minutes, o.valid_minutes AS approved_minutes,
+               COALESCE(l.duration_text, ot.duration_text, tr.duration_text, o.duration_text) AS source_duration_text
+        FROM hr_att_apply a
+        LEFT JOIN hr_att_leave l ON l.apply_id = a.id AND l.org_id = a.org_id AND a.apply_type = 1
+        LEFT JOIN hr_att_overtime o ON o.apply_id = a.id AND o.org_id = a.org_id AND a.apply_type = 4
+        LEFT JOIN hr_att_out ot ON ot.apply_id = a.id AND ot.org_id = a.org_id AND a.apply_type = 2
+        LEFT JOIN hr_att_travel tr ON tr.apply_id = a.id AND tr.org_id = a.org_id AND a.apply_type = 3
+        WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId}
+          AND a.business_status = 3 AND a.apply_type IN (1, 2, 3, 4)
+          AND <include refid="application_day_match">
+              <property name="businessDate" value="#{day}"/>
+              <property name="rangeEnd" value="#{to,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}"/>
+              <property name="rangeStart" value="#{from,typeHandler=com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler}"/>
+          </include>
+        ORDER BY a.apply_type, a.start_time, a.id
+    </select>
+    <resultMap id="cover" type="com.huake.erp.hr.entity.attendance.HrAttLeaveCover" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="biz_date" property="bizDate" typeHandler="com.huake.erp.hr.typehandler.HrAttBusinessDateTypeHandler"/>
+        <result column="start_time" property="startTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+        <result column="end_time" property="endTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectLeaveCovers" resultMap="cover">
+        SELECT c.id, c.apply_id, c.biz_date, c.start_time, c.end_time, c.minutes
+        FROM hr_att_leave_cover c
+        JOIN hr_att_apply a ON a.id = c.apply_id AND a.org_id = c.org_id
+        WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId}
+          AND a.business_status = 3 AND a.apply_type = 1 AND c.biz_date = #{day}
+        ORDER BY c.apply_id, c.start_time, c.id
+    </select>
+    <select id="selectTravelDays" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttRecordApplicationRespVo">
+        SELECT a.id AS apply_id,
+               (MAX(CASE WHEN s.start_date &lt; #{day} OR s.start_half = 1 THEN 1 ELSE 0 END)
+                + MAX(CASE WHEN s.end_date &gt; #{day} OR s.end_half = 2 THEN 1 ELSE 0 END)) * 0.5 AS duration_days
+        FROM hr_att_apply a
+        JOIN hr_att_travel_segment s ON s.apply_id = a.id AND s.org_id = a.org_id
+            AND s.start_date &lt;= #{day} AND s.end_date &gt;= #{day}
+        WHERE a.org_id = #{orgId} AND a.employee_id = #{employeeId}
+          AND a.apply_type = 3 AND a.business_status = 3
+        GROUP BY a.id
+    </select>
+
+    <resultMap id="adjustment" type="com.huake.erp.hr.vo.resp.attendance.HrAttAdjustRecordRespVo" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="create_time" property="createTime" typeHandler="com.huake.erp.hr.typehandler.HrAttLocalDateTimeTypeHandler"/>
+    </resultMap>
+    <select id="selectAdjustments" resultMap="adjustment">
+        SELECT id, adjust_code, reason, before_json, after_json, operator_id, operator_name, create_time
+        FROM hr_att_adjust_record
+        WHERE org_id = #{orgId} AND employee_id = #{employeeId} AND attendance_date = #{day} AND target_type = 1
+        ORDER BY create_time DESC, id DESC
+    </select>
+</mapper>

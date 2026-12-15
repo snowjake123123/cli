@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoConferenceTemplateMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoConferenceTemplate">
+        <id column="template_id" property="templateId"/>
+        <result column="template_code" property="templateCode"/>
+        <result column="conference_theme" property="conferenceTheme"/>
+        <result column="conference_agenda" property="conferenceAgenda"/>
+        <result column="conference_type" property="conferenceType"/>
+        <result column="conference_type_name" property="conferenceTypeName"/>
+        <result column="conference_level" property="conferenceLevel"/>
+        <result column="appointment_start_time" property="appointmentStartTime"/>
+        <result column="appointment_end_time" property="appointmentEndTime"/>
+        <result column="conference_place" property="conferencePlace"/>
+        <result column="conference_place_name" property="conferencePlaceName"/>
+        <result column="moderator_id" property="moderatorId"/>
+        <result column="moderator_name" property="moderatorName"/>
+        <result column="enable" property="enable"/>
+        <result column="visible_type" property="visibleType"/>
+        <result column="is_auto" property="auto"/>
+        <result column="last_generate_time" property="lastGenerateTime"/>
+        <result column="next_generate_time" property="nextGenerateTime"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        template_id, template_code, conference_theme, conference_agenda, conference_type, conference_type_name,
+        conference_level, appointment_start_time, appointment_end_time, conference_place, conference_place_name,
+        moderator_id, moderator_name, `enable`, visible_type, is_auto as auto, last_generate_time, next_generate_time, delete_flag, create_by,
+        create_name, create_time, update_by, update_time, tenant_id, org_id
+    </sql>
+    <sql id="Page_Base_Column_List">
+        temp.template_id, temp.template_code, temp.conference_theme, temp.conference_agenda, temp.conference_type, temp.conference_type_name,
+        temp.conference_level, temp.appointment_start_time, temp.appointment_end_time, temp.conference_place, temp.conference_place_name,
+        temp.moderator_id, temp.moderator_name, temp.`enable`, temp.is_auto as auto, temp.last_generate_time, temp.next_generate_time, temp.delete_flag, temp.create_by,
+        temp.create_name, temp.create_time, temp.update_by, temp.update_time, temp.tenant_id, temp.org_id
+    </sql>
+
+    <sql id="screenSql">
+        <if test="reqVo.templateIds != null and reqVo.templateIds.size() > 0">
+            and temp.template_id in
+            <foreach collection="reqVo.templateIds" item="templateId" open="(" separator="," close=")">
+                #{templateId}
+            </foreach>
+        </if>
+        <if test="reqVo.category != null and reqVo.category == 1 ">
+            and temp.template_id in (SELECT template_id FROM co_conference_base_info WHERE org_id = #{reqVo.orgId}
+            and create_time &gt;= #{reqVo.commonTemplateDate} group by template_id)
+        </if>
+        <if test="reqVo.orgId != null">
+            and temp.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.conferenceType != null and reqVo.conferenceType.size() > 0">
+            and (
+            <foreach collection="reqVo.conferenceType" item="conferenceType" separator=" OR ">
+                <choose>
+                    <when test="conferenceType == -1">
+                        temp.conference_type IS NULL
+                    </when>
+                    <otherwise>
+                        temp.conference_type = #{conferenceType}
+                    </otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.enables != null and reqVo.enables.size() > 0">
+            and temp.enable in
+            <foreach collection="reqVo.enables" item="enable" open="(" separator="," close=")">
+                #{enable}
+            </foreach>
+        </if>
+        <if test="reqVo.conferenceLevels != null and reqVo.conferenceLevels.size() > 0">
+            and temp.conference_level in
+            <foreach collection="reqVo.conferenceLevels" item="conferenceLevel" open="(" separator="," close=")">
+                #{conferenceLevel}
+            </foreach>
+        </if>
+        <if test="reqVo.autos != null and reqVo.autos.size() > 0">
+            and temp.is_auto in
+            <foreach collection="reqVo.autos" item="auto" open="(" separator="," close=")">
+                #{auto}
+            </foreach>
+        </if>
+        <include refid="common_date_type_condition"/>
+        <if test="reqVo.moderatorIds != null and reqVo.moderatorIds.size() > 0">
+            and (
+            <foreach collection="reqVo.moderatorIds" item="moderatorId" separator=" OR ">
+                <choose>
+                    <when test="moderatorId == -1">
+                        temp.moderator_Id IS NULL
+                    </when>
+                    <otherwise>
+                        temp.moderator_Id = #{moderatorId}
+                    </otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.creatorIds != null and reqVo.creatorIds.size() > 0">
+            and temp.create_by in
+            <foreach collection="reqVo.creatorIds" item="createId" open="(" separator="," close=")">
+                #{createId}
+            </foreach>
+        </if>
+        <if test="reqVo.confereeIds != null and reqVo.confereeIds.size() > 0">
+            and (
+            <foreach collection="reqVo.confereeIds" item="confereeId" separator=" OR ">
+                <choose>
+                    <when test="confereeId == -1">
+                        part.user_id IS NULL
+                    </when>
+                    <otherwise>
+                        part.user_id = #{confereeId}
+                    </otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.confereeDeptIds != null and reqVo.confereeDeptIds.size() > 0">
+            and (
+            <foreach collection="reqVo.confereeDeptIds" item="confereeDeptId" separator=" OR ">
+                <choose>
+                    <when test="confereeDeptId == -1">
+                        ud.dept_id IS NULL
+                    </when>
+                    <otherwise>
+                        ud.dept_id = #{confereeDeptId}
+                    </otherwise>
+                </choose>
+            </foreach>
+            )
+        </if>
+        <include refid="common_template_keyword_condition"/>
+        and temp.delete_flag = 0
+    </sql>
+
+    <!-- 公共SQL片段：时间范围查询 -->
+    <sql id="Start_End_Time_Rang">
+        <if test="reqVo.startTime != null">
+            and temp.${dateField} >= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            and temp.${dateField} <![CDATA[ <= ]]> #{reqVo.endTime}
+        </if>
+    </sql>
+
+    <!-- 公共SQL片段：日期类型条件查询 -->
+    <sql id="common_date_type_condition">
+        <if test="reqVo.dateType != null">
+            <choose>
+                <when test="reqVo.dateType == 0">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="create_time"/>
+                    </include>
+                </when>
+                <when test="reqVo.dateType == 1">
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="last_generate_time"/>
+                    </include>
+                </when>
+                <otherwise>
+                    <include refid="Start_End_Time_Rang">
+                        <property name="dateField" value="next_generate_time"/>
+                    </include>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 公共SQL片段：模板关键字搜索 -->
+    <sql id="common_template_keyword_condition">
+        <if test="reqVo.keyword != null and reqVo.keyword != '' ">
+            and (temp.template_code like concat('%', #{reqVo.keyword},'%')
+            or temp.conference_theme like concat('%', #{reqVo.keyword},'%')
+            or temp.moderator_name like concat('%',#{reqVo.keyword},'%')
+            or temp.create_name like concat('%',#{reqVo.keyword},'%'))
+        </if>
+    </sql>
+
+    <sql id="permissionSql">
+        <if test="reqVo.params.dataScope != null and reqVo.params.dataScope != ''">
+            ${reqVo.params.dataScope}
+            <if test="reqVo.visibleIds != null and reqVo.visibleIds.size() > 0">
+                or tv.dept_or_usr_id in
+                <foreach collection="reqVo.visibleIds" item="objId" open="(" separator="," close=")">
+                    #{objId}
+                </foreach>
+            </if>
+            )
+        </if>
+    </sql>
+
+    <select id="page" resultType="com.huake.erp.co.vo.resp.CoConferenceTemplatePageRespVo">
+        select distinct
+        <include refid="Page_Base_Column_List"/>
+        from co_conference_template temp
+        left join co_conference_template_user_dept part on temp.template_id = part.template_id
+        left join co_conference_template_visible tv on temp.template_id = tv.template_id
+        <if test="reqVo.confereeDeptIds != null and reqVo.confereeDeptIds.size() > 0">
+            left join sys_user_dept ud on ud.user_id = part.user_id
+        </if>
+        <where>
+            <include refid="screenSql"/>
+            <include refid="permissionSql"/>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                order by
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        temp.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'lastGenerateTime'">
+                        temp.last_generate_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'nextGenerateTime'">
+                        temp.next_generate_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by temp.`enable`, temp.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <insert id="saveBatchSql">
+        insert into co_conference_template
+        (<include refid="Base_Column_List"/>) values
+        <foreach collection="templates" item="item" separator=",">
+            (
+            #{item.templateId},
+            #{item.templateCode},
+            #{item.conferenceTheme},
+            #{item.conferenceAgenda},
+            #{item.conferenceType},
+            #{item.conferenceTypeName},
+            #{item.conferenceLevel},
+            #{item.appointmentStartTime},
+            #{item.appointmentEndTime},
+            #{item.conferencePlace},
+            #{item.conferencePlaceName},
+            #{item.moderatorId},
+            #{item.moderatorName},
+            #{item.enable},
+            #{item.visibleType},
+            #{item.auto},
+            #{item.lastGenerateTime},
+            #{item.nextGenerateTime},
+            #{item.deleteFlag},
+            #{item.createName},
+            #{item.createBy},
+            #{item.createTime},
+            #{item.updateBy},
+            #{item.updateTime},
+            #{item.tenantId},
+            #{item.orgId}
+            )
+        </foreach>
+    </insert>
+
+    <update id="removeConferenceDatas">
+        UPDATE co_conference_template set delete_flag = 1 where template_id in
+        <foreach collection="templateIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+    <update id="updateTimeById">
+        update co_conference_template
+        <set>
+            <if test="template.lastGenerateTime != null">
+                last_generate_time = #{template.lastGenerateTime},
+            </if>
+            <if test="template.nextGenerateTime != null">
+                next_generate_time = #{template.nextGenerateTime},
+            </if>
+        </set>
+        where template_id = #{template.templateId}
+    </update>
+
+    <select id="templateTotalCount" resultType="java.lang.Long">
+        select count(distinct temp.template_id) from co_conference_template temp
+        left join co_conference_template_user_dept part on temp.template_id = part.template_id
+        left join co_conference_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            temp.delete_flag = 0 and temp.org_id = #{reqVo.orgId}
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+
+    <select id="templateLastCount" resultType="java.lang.Long">
+        select count(distinct temp.template_id)
+        from co_conference_template temp
+        inner join co_conference_base_info conference on temp.template_id = conference.template_id
+        left join co_conference_template_user_dept part on temp.template_id = part.template_id
+        left join co_conference_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            temp.delete_flag = 0 and conference.delete_flag = 0
+            and conference.org_id = #{reqVo.orgId} and temp.org_id = #{reqVo.orgId}
+            and conference.create_time &gt;= #{reqVo.commonTemplateDate}
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+
+    <select id="templateParticipantFunnel" resultType="com.huake.erp.co.vo.resp.CoConferenceTemplateFunnelSelectVo">
+        select temp.template_id,
+               ifnull(temp.conference_type,-1) as conference_type,
+               ifnull(nullif(temp.conference_type_name, ''), '空') as conference_type_name,
+               temp.conference_place,
+               temp.conference_place_name,
+               ifnull(temp.moderator_id,-1) as moderator_id,
+               ifnull(nullif(temp.moderator_name,''),'空') as moderator_name,
+               temp.create_by, us.real_name as create_name,
+               ifnull(part.user_id,-1) as user_id, ifnull(part.user_name,'空') as user_name
+        from co_conference_template temp
+        left join co_conference_template_user_dept part on temp.template_id = part.template_id
+        left join co_conference_template_visible tv on temp.template_id = tv.template_id
+        left join sys_user us on temp.create_by = us.user_id
+        <where>
+            <include refid="screenSql"/>
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+    <select id="selectByTemplateId" resultType="com.huake.erp.co.entity.CoConferenceTemplate">
+        select *
+        from co_conference_template
+        where template_id = #{templateId}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from co_conference_template temp
+        left join co_conference_template_user_dept part on temp.template_id = part.template_id
+        left join co_conference_template_visible tv on temp.template_id = tv.template_id
+        <where>
+            <include refid="screenSql"/>
+            <include refid="permissionSql"/>
+        </where>
+    </select>
+</mapper>

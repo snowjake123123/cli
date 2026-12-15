@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.ProductSupplyMigrationMapper">
+    <insert id="insertBatchInvoiceProductSku">
+        INSERT INTO `wms_invoice_product_sku`(`invoice_product_sku_id`, `invoice_product_id`, `sku_snapshot_id`, `stock_up`, `sku_order_num`, `sku_freeze_count`, `sku_sent_count`, `sku_should_be_count`, `sku_planned_shipment_count`, `direct_delivery_num`, `non_direct_delivery_num`, `amount`, `bc_amount`, `org_id`, `tenant_id`)
+        VALUES
+        <foreach collection="invoiceProductSkus" item="item" separator=",">
+            (#{item.invoiceProductSkuId}, #{item.invoiceProductId}, #{item.skuSnapshotId}, #{item.stockUp}, #{item.skuOrderNum}, #{item.skuFreezeCount}, #{item.skuSentCount}, #{item.skuShouldBeCount}, #{item.skuPlannedShipmentCount}, #{item.directDeliveryNum}, #{item.nonDirectDeliveryNum}, #{item.amount}, #{item.bcAmount}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <select id="selectSupplyPlanBaseByOrgId"
+            resultType="com.huake.erp.business.entity.supply.BizSupplyPlanBase">
+        select * from biz_supply_plan_base
+        <where>
+            org_id = #{orgId} and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="selectSupplyPlanProductByOrgId" resultType="com.huake.erp.business.vo.req.supply.BizSupplyPlanProductTempVo">
+        select product.*, spu.pd_id, sku.sku_pd_id
+        from biz_supply_plan_base base
+        inner join biz_supply_plan_product_old product on base.id = product.supply_plan_id
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = product.spu_snapshot_id
+        inner join biz_product_sku_snapshot sku on sku.sku_snapshot_id = product.sku_snapshot_id
+        <where>
+            base.org_id = #{orgId} and base.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="selectReceiptQuantityByOrderIdList"
+            resultType="com.huake.erp.business.vo.resp.BizSupplierProductMigrationQuantityVo">
+        SELECT ro.order_id,
+               frz.operate_count,
+               ibd.sale_order_code,
+               inv.sku_pd_id
+        FROM wms_inv_frz_record frz
+                 INNER JOIN wms_inv_relation_order ro ON frz.relation_id = ro.relation_id
+                 INNER JOIN wms_inv_base inv ON frz.inv_id = inv.inv_id
+                 inner join wms_inv_ibd_record ibd on ibd.ibd_id = frz.ibd_id
+                 left join wms_inv_rls_record rls on frz.frz_id = rls.frz_id
+        <where>
+            ro.order_id in
+            <foreach collection="orderIdList" item="orderId" separator="," open="(" close=")">
+                #{orderId}
+            </foreach>
+            and rls.rls_id is null
+        </where>
+    </select>
+
+    <select id="selectOutboundQuantityByOrderIdList"
+            resultType="com.huake.erp.business.vo.resp.BizSupplierProductMigrationQuantityVo">
+        SELECT ro.order_id,
+               obd.operate_count,
+               inv.sku_pd_id,
+               ibd.sale_order_code
+        FROM wms_inv_obd_record obd
+        INNER JOIN wms_inv_frz_record frz ON obd.frz_id = frz.frz_id
+        INNER JOIN wms_inv_relation_order ro ON frz.relation_id = ro.relation_id
+        INNER JOIN wms_inv_base inv ON frz.inv_id = inv.inv_id
+        inner join wms_inv_ibd_record ibd on ibd.ibd_id = obd.ibd_id
+        <where>
+            ro.order_id in
+            <foreach collection="orderIdList" item="orderId" open="(" separator="," close=")">
+                #{orderId}
+            </foreach>
+            AND obd.record_status != 2
+        </where>
+    </select>
+
+    <select id="selectWmsInvoiceByOrgId" resultType="com.huake.erp.wms.entity.WmsInvoiceBase">
+        select *
+        from wms_invoice_base
+        <where>
+            org_id = #{orgId} and delete_flag = 0
+        </where>
+        order by create_time asc
+    </select>
+
+    <select id="selectWmsInvoiceProductByInvoiceIdList" resultType="com.huake.erp.wms.vo.resp.WmsInvoiceProductMigrationVo">
+        select product.*, spu.pd_id
+        from wms_invoice_product_old product
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = product.spu_snapshot_id
+        <where>
+            invoice_id in
+            <foreach collection="wmsInvoiceIdList" item="wmsInvoiceId" separator="," open="(" close=")">
+                #{wmsInvoiceId}
+            </foreach>
+        </where>
+        order by invoice_id asc
+    </select>
+
+    <select id="selectWmsInvoiceProductByInvoiceParentIdList" resultType="com.huake.erp.wms.vo.resp.WmsInvoiceProductMigrationVo">
+        select product.*, spu.pd_id
+        from wms_invoice_product_old product
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = product.spu_snapshot_id
+        inner join wms_invoice_base base on base.invoice_id = product.invoice_id
+        <where>
+            base.parent_id in
+            <foreach collection="parentIdList" item="wmsInvoiceId" separator="," open="(" close=")">
+                #{wmsInvoiceId}
+            </foreach>
+        </where>
+        order by invoice_id asc
+    </select>
+    <select id="selectIbdQuantityByOrderIdList" resultType="com.huake.erp.business.vo.resp.BizSupplierProductMigrationQuantityVo">
+        SELECT obd.operate_count,
+               inv.pd_id,
+               inv.sku_pd_id,
+               ibd.sale_order_code,
+               ro.order_id,
+               ro1.order_id as relation_id
+        FROM wms_inv_bd_record obd
+                 INNER JOIN wms_inv_frz_record frz ON obd.frz_id = frz.frz_id
+                 INNER JOIN wms_inv_relation_order ro ON frz.relation_id = ro.relation_id
+                 INNER JOIN wms_inv_relation_order ro1 ON ro1.relation_id = obd.relation_id
+                 INNER JOIN wms_inv_base inv ON frz.inv_id = inv.inv_id
+                 inner join wms_inv_ibd_record ibd on ibd.ibd_id = frz.ibd_id
+        <where>
+            ro.order_id in
+            <foreach collection="saleIdList" item="saleId" separator="," open="(" close=")">
+                #{saleId}
+            </foreach>
+            and ro1.order_id in
+            <foreach collection="ibdRelationIdList" item="ibdRelationId" separator="," open="(" close=")">
+                #{ibdRelationId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="selectSupplyPlanProductBySaleIds" resultType="com.huake.erp.business.vo.resp.BizSupplierProductInvoiceVo">
+        select base.source_order_id as orderId,
+               spu.pd_id,
+               product.stock_up,
+               product.pd_count,
+               product.lock_quantity,
+               product.replenishment_quantity
+        from biz_supply_plan_base base
+        inner join biz_supply_plan_product_old product on product.supply_plan_id = base.id
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = product.spu_snapshot_id
+        <where>
+            base.source_order_id in
+            <foreach collection="saleIdList" item="saleId" separator="," open="(" close=")">
+                #{saleId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="selectExportProductBySaleIds" resultType="com.huake.erp.business.vo.resp.BizSupplierProductInvoiceVo">
+        select
+            base.id as orderId,
+            spu.pd_id,
+            product.quantity as pd_count,
+            product.inventory_quantity as lock_quantity,
+            product.replenishment_quantity
+        from biz_export_order_base base
+        inner join biz_export_order_product product on product.export_od_id = base.id
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = product.spu_snapshot_id
+        <where>
+            base.id in
+            <foreach collection="saleIdList" item="saleId" separator="," open="(" close=")">
+                #{saleId}
+            </foreach>
+        </where>
+    </select>
+    <select id="selectDomesticProductBySaleIds"
+            resultType="com.huake.erp.business.vo.resp.BizSupplierProductInvoiceVo">
+        select
+            base.order_id,
+            spu.pd_id,
+            product.count as pd_count,
+            product.inventory_quantity as lock_quantity,
+            product.replenishment_quantity
+        from biz_domestic_order_base base
+        inner join biz_domestic_order_product product on product.order_id = base.order_id
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = product.spu_snapshot_id
+        <where>
+            base.order_id in
+            <foreach collection="saleIdList" item="saleId" separator="," open="(" close=")">
+                #{saleId}
+            </foreach>
+        </where>
+    </select>
+    <select id="selectGiftProductBySaleIds"
+            resultType="com.huake.erp.business.vo.resp.BizSupplierProductInvoiceVo">
+        select
+            base.order_id as orderId,
+            product.pd_id,
+            product.giveaway_count as pd_count,
+            if(stock_up = 0, 0, product.giveaway_count) as lock_quantity,
+            if(stock_up != 0, 0, product.giveaway_count) as replenishment_quantity
+        from biz_giveaway_order_base base
+        inner join biz_giveaway_order_product product on product.order_id = base.order_id
+        <where>
+            base.order_id in
+            <foreach collection="saleIdList" item="saleId" separator="," open="(" close=")">
+                #{saleId}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="selectAfterSaleProductBySaleIds"
+            resultType="com.huake.erp.business.vo.resp.BizSupplierProductInvoiceVo">
+        select
+            base.id as orderId,
+            spu.pd_id,
+            product.reissue_quantity as pd_count,
+            product.reissue_quantity as lock_quantity,
+            0 as replenishment_quantity
+        from biz_after_sales_order base
+        inner join biz_after_sales_order_product product on product.bill_id = base.id
+        inner join biz_product_spu_snapshot spu on spu.spu_snapshot_id = product.spu_snapshot_id
+        <where>
+            base.id in
+            <foreach collection="afterSaleIdList" item="saleId" separator="," open="(" close=")">
+                #{saleId}
+            </foreach>
+        </where>
+    </select>
+
+
+</mapper>
+

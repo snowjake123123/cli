@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.file.dao.SysFileManagerMapper">
+
+    <resultMap id="manageFileMap" type="com.huake.erp.file.vo.resp.FileManagePageRespVo">
+        <!--@Table sys_file-->
+        <result property="relatedId" column="related_id" jdbcType="BIGINT"/>
+        <result property="fileId" column="file_id" jdbcType="BIGINT"/>
+        <result property="fileRealName" column="file_real_name" jdbcType="VARCHAR"/>
+        <result property="fileSourceType" column="file_source_type" jdbcType="VARCHAR"/>
+        <result property="fileStoragePath" column="file_storage_path" jdbcType="VARCHAR"/>
+        <result property="fileSize" column="file_size" jdbcType="VARCHAR"/>
+        <result property="objType" column="obj_type" jdbcType="INTEGER"/>
+        <result property="objId" column="obj_id" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="filePath" column="file_path" jdbcType="VARCHAR"/>
+        <result property="fileRelatedType" column="file_related_type" jdbcType="VARCHAR"/>
+        <result property="fileRelatedName" column="file_related_name" jdbcType="TIMESTAMP"/>
+        <result property="externalFileName" column="external_file_name" jdbcType="VARCHAR"/>
+    </resultMap>
+
+
+    <select id="fileCount" resultType="java.lang.Integer">
+        select count(1)
+        FROM sys_file_related sfr
+        LEFT join sys_file file on file.file_id = sfr.file_id
+        LEFT JOIN sys_user u ON sfr.create_by = u.user_id
+        <where>
+            file.delete_flag = 0 AND file.private_read = 0 and sfr.tenant_id = #{req.tenantId} and sfr.org_id = #{req.orgId}
+            <if test="req.startTime != null and req.endTime != null">
+                AND sfr.create_time BETWEEN #{req.startTime} AND #{req.endTime}
+            </if>
+            <if test="req.queryType == 1">
+                <if test="req.objTypeList != null and req.objTypeList.size() > 0">
+                    and sfr.obj_type in
+                    <foreach collection="req.objTypeList" item="objType" open="(" separator="," close=")">
+                        #{objType}
+                    </foreach>
+                </if>
+            </if>
+            <if test="req.queryType == 2">
+                <if test="req.objTypeList != null and req.objTypeList.size() > 0">
+                    and sfr.obj_type in
+                    <foreach collection="req.objTypeList" item="objType" open="(" separator="," close=")">
+                        #{objType}
+                    </foreach>
+                </if>
+            </if>
+        </where>
+    </select>
+
+
+    <select id="funnel" resultType="com.huake.erp.file.vo.resp.FileFunnelVo">
+        select distinct fr.aux_id as value, fr.aux_name as label
+        from sys_file file
+        INNER JOIN sys_file_related fr ON file.file_id = fr.file_id
+        LEFT JOIN sys_user u ON fr.create_by = u.user_id
+        LEFT JOIN (
+        SELECT pub_doc.related_id,pub_doc.name as name FROM co_public_document pub_doc
+        union all
+        SELECT doc.related_id,doc.name as name FROM co_document doc
+        union all
+        SELECT ph.related_id,ph.file_name as name FROM pd_handbook ph
+        union all
+        SELECT sp.related_id,sp.template_name as name FROM sys_print_template sp
+        ) external ON fr.related_id = external.related_id
+        <where>
+            file.delete_flag = 0 AND file.private_read = 0
+            <if test="req.keyword != null and req.keyword != '' ">
+                and (u.real_name like concat('%', #{req.keyword},'%') or
+                fr.file_name like concat('%', #{req.keyword},'%'))
+            </if>
+            <if test="req.queryType == 1">
+                and external.name is not null
+            </if>
+            <if test="req.queryType == 2">
+                and external.name is null
+            </if>
+            <if test="req.type != null and req.type.size() > 0">
+                and fr.aux_id in
+                <foreach collection="req.type" item="value" open="(" separator="," close=")">
+                    #{value}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+
+    <resultMap id="fileObjMap" type="com.huake.erp.file.vo.resp.FileObjVo">
+        <id property="fileId" column="file_id"/>
+        <collection property="objVos" ofType="com.huake.erp.file.vo.resp.FileObjIdObjTypeVo">
+            <id property="relatedId" column="related_id"/>
+            <result property="objId" column="obj_id"/>
+            <result property="objType" column="obj_type"/>
+        </collection>
+    </resultMap>
+
+
+    <!--查询文件关联的业务ID和业务类型-->
+    <select id="getFileObjVos" resultMap="fileObjMap">
+        select related_id, file_id, obj_id, obj_type from sys_file_related
+        where
+        file_id in
+        <foreach collection="fileIds" item="fileId" open="(" close=")" separator=",">
+            #{fileId}
+        </foreach>
+    </select>
+
+    <!--查询组织全部文件-->
+    <select id="queryFileCount" resultType="com.huake.erp.file.vo.resp.FileCountRespVo">
+        select ifnull(sum(case when file.delete_flag = 0 AND file.private_read = 0 then 1 else 0 end), 0) as allFileCount
+        from sys_file_related sfr
+        left join sys_file file on sfr.file_id = file.file_id
+        where sfr.org_id = #{req.orgId} and sfr.tenant_id = #{req.tenantId}
+        <if test="req.startTime != null and req.endTime != null">
+            AND sfr.create_time BETWEEN #{req.startTime} AND #{req.endTime}
+        </if>
+    </select>
+
+    <select id="queryAllFilePageNew" resultType="com.huake.erp.file.vo.resp.FileManagePageRespVo">
+        SELECT sfr.related_id, file.file_id, file.file_source_type, file.file_storage_path,
+        file.file_real_name,
+        file.file_size, sfr.create_by, sfr.create_time, (select group_concat(distinct u2.real_name) from sys_file_related sfr2
+        LEFT JOIN sys_user u2
+        ON sfr2.create_by = u2.user_id AND u2.tenant_id = sfr2.tenant_id
+        where sfr2.file_id = file.file_id) AS create_name,
+        sfr.aux_id as file_related_type,
+        sfr.aux_name as file_related_name,
+        ifnull(if(sfr.obj_file_name is null or sfr.obj_file_name = '', null, sfr.obj_file_name), file.file_real_name) as externalFileName
+        FROM sys_file_related sfr
+        INNER JOIN sys_file file on sfr.org_id = sfr.org_id and sfr.tenant_id = sfr.tenant_id and file.file_id = sfr.file_id
+        LEFT JOIN sys_user u ON sfr.create_by = u.user_id and u.tenant_id = sfr.tenant_id
+        <where>
+            file.delete_flag = 0 AND file.private_read = 0 AND sfr.org_id = #{req.orgId}
+            <if test="req.createIds != null and req.createIds.size() > 0">
+                and sfr.create_by in
+                <foreach collection="req.createIds" item="createId" open="(" separator="," close=")">
+                    #{createId}
+                </foreach>
+            </if>
+            <if test="req.objTypeList != null and req.objTypeList.size() > 0">
+                and sfr.obj_type in
+                <foreach collection="req.objTypeList" item="objType" open="(" separator="," close=")">
+                    #{objType}
+                </foreach>
+            </if>
+            <if test="req.startTime != null and req.endTime != null">
+                AND sfr.create_time BETWEEN #{req.startTime} AND #{req.endTime}
+            </if>
+            <if test="req.keyword != null and req.keyword != '' ">
+                and (u.real_name like concat('%', #{req.keyword},'%')
+                or sfr.file_name like concat('%', #{req.keyword},'%')
+                or sfr.obj_file_name like concat('%', #{req.keyword},'%')
+                )
+            </if>
+            <if test="req.type != null and req.type.size() > 0">
+                and sfr.aux_id in
+                <foreach collection="req.type" item="value" open="(" separator="," close=")">
+                    #{value}
+                </foreach>
+            </if>
+        </where>
+        group by file.file_id
+    </select>
+
+    <select id="creatorFunnel" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT DISTINCT sfr.create_by AS userId,
+                        u.real_name AS realName
+        FROM sys_file_related sfr
+        INNER JOIN sys_file file on sfr.org_id = sfr.org_id and sfr.tenant_id = sfr.tenant_id and file.file_id = sfr.file_id
+        LEFT JOIN sys_user u ON sfr.create_by = u.user_id and u.tenant_id = sfr.tenant_id
+        <where>
+            file.delete_flag = 0 AND file.private_read = 0 AND sfr.org_id = #{req.orgId}
+            <if test="req.objTypeList != null and req.objTypeList.size() > 0">
+                and sfr.obj_type in
+                <foreach collection="req.objTypeList" item="objType" open="(" separator="," close=")">
+                    #{objType}
+                </foreach>
+            </if>
+            <if test="req.startTime != null and req.endTime != null">
+                AND sfr.create_time BETWEEN #{req.startTime} AND #{req.endTime}
+            </if>
+            <if test="req.keyword != null and req.keyword != '' ">
+                and (u.real_name like concat('%', #{req.keyword},'%')
+                or sfr.file_name like concat('%', #{req.keyword},'%')
+                or sfr.obj_file_name like concat('%', #{req.keyword},'%')
+                )
+            </if>
+            <if test="req.type != null and req.type.size() > 0">
+                and sfr.aux_id in
+                <foreach collection="req.type" item="value" open="(" separator="," close=")">
+                    #{value}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+</mapper>
+

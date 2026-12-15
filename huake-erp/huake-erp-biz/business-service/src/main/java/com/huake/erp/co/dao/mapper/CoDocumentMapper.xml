@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.co.dao.CoDocumentMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.co.entity.CoDocument">
+        <id column="document_id" property="documentId"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="code" property="code"/>
+        <result column="name" property="name"/>
+        <result column="document_type" property="documentType"/>
+        <result column="related_id" property="relatedId"/>
+        <result column="org_id" property="orgId"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.co.vo.resp.CoDocumentPageRespVo" extends="BaseResultMap">
+        <result column="file_name" property="fileName"/>
+        <result column="file_id" property="fileId"/>
+        <result column="file_size" property="fileSize"/>
+        <result column="create_name" property="createName"/>
+        <result column="file_path" property="filePath"/>
+        <result column="file_ext" property="fileExt"/>
+        <result column="obj_file_name" property="objFileName"/>
+        <collection property="categories" ofType="com.huake.erp.co.entity.CoDocumentCategory">
+            <result column="category_id" property="categoryId"/>
+            <result column="category_cn_name" property="categoryCnName"/>
+        </collection>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        create_by
+        ,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id,
+        document_id, code, name, document_type, file_id, org_id
+    </sql>
+
+    <sql id="Page_Base_Sql">
+        select document.*,
+               re.obj_file_name as obj_file_name,
+               us.real_name     as create_name,
+               re.file_name
+        from co_document document
+                 left join co_document_category_association association
+                           on document.document_id = association.document_id
+                 left join co_document_category category on association.category_id = category.category_id
+                 left join sys_user us on document.create_by = us.user_id
+                 left join sys_file_related re
+                           on document.document_id = re.obj_id and document.related_id = re.related_id
+    </sql>
+    <select id="page" resultMap="PageResultMap">
+        <include refid="Page_Base_Sql"/>
+        <where>
+            <include refid="base_where" />
+        </where>
+        order by
+        <if test="selVo.createDateSort != null and selVo.createDateSort == 'asc'">
+            document.create_time asc,
+        </if>
+        <if test="selVo.createDateSort != null and selVo.createDateSort == 'desc'">
+            document.create_time desc,
+        </if>
+        document.update_time desc
+    </select>
+
+    <select id="selectCategoryByDocumentIds" resultMap="PageResultMap">
+        select
+        document.document_id, category.category_id, category.category_cn_name
+        from co_document document, co_document_category_association association, co_document_category category
+        <where>
+            document.document_id = association.document_id and association.category_id = category.category_id
+            and document.document_id in
+            <foreach collection="documentIds" item="documentId" open="(" separator="," close=")">
+                #{documentId}
+            </foreach>
+            and document.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="detailInfo" resultMap="PageResultMap">
+        <include refid="Page_Base_Sql"/>
+        <where>
+            document.document_id = #{documentId} and document.delete_flag = 0
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from co_document document
+        <where>
+            <include refid="base_where" />
+        </where>
+    </select>
+
+    <sql id="base_where">
+        <if test="selVo.orgId != null">
+            and document.org_id = #{selVo.orgId}
+        </if>
+        <if test="selVo.documentIds != null and selVo.documentIds.size() > 0">
+            and document.document_id in
+            <foreach collection="selVo.documentIds" item="documentId" open="(" separator="," close=")">
+                #{documentId}
+            </foreach>
+        </if>
+        <if test="selVo.categoryIds != null and selVo.categoryIds.size() > 0">
+            and association.category_id in
+            <foreach collection="selVo.categoryIds" item="categoryId" open="(" separator="," close=")">
+                #{categoryId}
+            </foreach>
+        </if>
+        <if test="selVo.createByList != null and selVo.createByList.size() > 0">
+            and document.create_by in
+            <foreach collection="selVo.createByList" item="createBy" open="(" separator="," close=")">
+                #{createBy}
+            </foreach>
+        </if>
+        <if test="selVo.documentType != null">
+            and document.document_type = #{selVo.documentType}
+        </if>
+        <if test="selVo.createDateBegin != null">
+            and document.create_time >= #{selVo.createDateBegin}
+        </if>
+        <if test="selVo.createDateEnd != null">
+            and document.create_time <![CDATA[ < ]]> #{selVo.createDateEnd}
+        </if>
+        <if test="selVo.keyword != null and selVo.keyword != ''">
+            and (
+            document.code like concat('%', #{selVo.keyword},'%')
+            or
+            document.name like concat('%', #{selVo.keyword},'%')
+            or
+            re.file_name like concat('%', #{selVo.keyword},'%')
+            or
+            us.real_name like concat('%', #{selVo.keyword},'%')
+            or
+            category.category_cn_name like concat('%', #{selVo.keyword},'%')
+            )
+        </if>
+        and document.delete_flag = 0
+    </sql>
+
+</mapper>

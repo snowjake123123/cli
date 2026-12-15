@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.message.dao.MessageRecordMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.message.entity.MessageRecord">
+        <!--@Table message_record-->
+        <id property="recordId" column="record_id" jdbcType="BIGINT"/>
+        <result property="messageId" column="message_id" jdbcType="BIGINT"/>
+        <result property="messageType" column="message_type" jdbcType="INTEGER"/>
+        <result property="messageKey" column="message_key" jdbcType="VARCHAR"/>
+        <result property="msgTitle" column="msg_title" jdbcType="VARCHAR"/>
+        <result property="msgContent" column="msg_content" jdbcType="VARCHAR"/>
+        <result property="isJump" column="is_jump" jdbcType="BOOLEAN"/>
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="isRead" column="is_read" jdbcType="BOOLEAN"/>
+        <result property="isRecycle" column="is_recycle" jdbcType="BOOLEAN"/>
+        <result property="readTime" column="read_time" jdbcType="TIMESTAMP"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select mc.record_id,
+               mc.message_id,
+               mc.user_id,
+               mt.message_type,
+               mt.message_key,
+               mi.msg_title,
+               mi.msg_content,
+               mt.is_jump,
+               mc.delete_flag,
+               mc.is_read,
+               mc.is_recycle,
+               mc.read_time,
+               mc.create_time,
+               mc.update_time,
+               mc.tenant_id,
+               org.org_id,
+               org.org_name
+        from message_record mc
+                 left join message_info mi on mc.message_id = mi.message_id
+                 left join message_template mt on mt.template_id = mi.template_id
+                 left join sys_organization org ON mi.org_id = org.org_id
+    </sql>
+
+    <sql id="allColumnLang">
+        select mc.record_id,
+               mc.message_id,
+               mc.user_id,
+               mt.message_type,
+               mt.message_key,
+               ifnull(mil.msg_title, mi.msg_title) as msg_title,
+               ifnull(mil.msg_content, mi.msg_content) as msg_content,
+               mt.is_jump,
+               mc.delete_flag,
+               mc.is_read,
+               mc.is_recycle,
+               mc.read_time,
+               mc.create_time,
+               mc.update_time,
+               mc.tenant_id,
+               org.org_id,
+               org.org_name
+        from message_record mc
+                 left join message_info mi on mc.message_id = mi.message_id
+                 left join message_info_lang mil on mi.message_id = mil.message_id and mil.lang = #{condition.lang}
+                 left join message_template mt on mt.template_id = mi.template_id
+                 left join sys_organization org ON mi.org_id = org.org_id
+    </sql>
+
+    <!--删除消息记录-->
+    <delete id="deleteMessageRecord">
+        delete from message_record
+        WHERE record_id in
+        <foreach collection="recordIds" item="recordId" index="index" open="(" close=")" separator=",">
+            #{recordId}
+        </foreach>
+    </delete>
+
+    <!--清空回收站-->
+    <update id="emptyRecycle">
+        update message_record
+        set delete_flag = 1
+        where user_id = #{userId}
+          and is_recycle = true
+    </update>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        where record_id = #{recordId}
+    </select>
+
+    <!--查询单个-->
+    <select id="queryByMessageId" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            mc.message_id = #{messageId} and mc.user_id = #{userId}
+            AND EXISTS (
+                SELECT 1
+                FROM sys_user us1
+                INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+                <where>
+                    us1.user_id = #{userId} AND mc.user_id = us2.user_id
+                    and us2.delete_flag = 0  and us2.user_status = 0
+                </where>
+            )
+        </where>
+        order by mc.is_read
+        limit 1
+    </select>
+
+
+    <!--查询指定行数据-->
+    <select id="getPage" resultMap="BaseResultMap">
+        select * from
+        (
+            (
+                <include refid="onlyCurrentOrg" />
+            )
+            union all
+            (
+                <include refid="nonOnlyCurrentOrg" />
+            )
+        ) mc
+        <where>
+            <include refid="baseWhere"/>
+        </where>
+        order by
+        <choose>
+            <when test="condition.createTimeSort != null and condition.createTimeSort != '' and condition.createTimeSort == 'desc' ">
+                mc.create_time desc, mc.update_time desc, mc.is_read
+            </when>
+            <when test="condition.createTimeSort != null and condition.createTimeSort != '' and condition.createTimeSort == 'asc' ">
+                mc.create_time asc, mc.update_time asc, mc.is_read
+            </when>
+            <otherwise>
+                mc.is_read, mc.create_time desc, mc.update_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <!--我授权范围内的未读消息概览-->
+    <select id="getMyStatistics" resultType="com.huake.erp.message.vo.MessageStatisticsVo">
+        select
+        count(1) as messageSum,
+        sum(case when mt.message_type = 1 then 1 else 0 end) as sysNoticeNum,
+        sum(case when mt.message_type = 2 then 1 else 0 end) as taskNum,
+        sum(case when mt.message_type = 3 then 1 else 0 end) as businessNum,
+        sum(case when mt.message_type = 4 then 1 else 0 end) as warningNum,
+        sum(case when mt.message_type = 5 then 1 else 0 end) as approvalNum
+        FROM
+        ((
+            select mt.message_type
+            from message_record mc
+            inner join message_info mi on mc.message_id = mi.message_id
+            inner join message_template mt on mt.template_id = mi.template_id
+            <where>
+                <if test="userId != null">
+                    AND mc.user_id = #{userId}
+                </if>
+                and mc.delete_flag = 0 and mc.is_recycle = false and mc.is_read = false and mi.org_id = #{condition.orgId}
+                and mt.message_type in (1, 2, 3, 4)
+            </where>
+        )
+        union all
+        (
+            select mt.message_type
+            from message_record mc
+            inner join message_info mi on mc.message_id = mi.message_id
+            inner join message_template mt on mt.template_id = mi.template_id
+            <where>
+                <if test="userId != null">
+                    and exists (
+                        SELECT 1
+                        FROM sys_user us1
+                        INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+                        <where>
+                            us1.user_id = #{userId} AND mc.user_id = us2.user_id
+                            and us2.delete_flag = 0  and us2.user_status = 0
+                        </where>
+                    )
+                </if>
+                and mc.delete_flag = 0 and mc.is_recycle = false and mc.is_read = false
+                and mt.message_type = 5
+            </where>
+        )) mt
+    </select>
+
+    <!--未读消息数-->
+    <select id="getMyUnread" resultType="java.lang.Integer">
+        select
+        count(1) as messageSum
+        from message_record mc
+        inner join message_info mi on mc.message_id = mi.message_id
+        <where>
+            mc.delete_flag = 0 and mc.is_recycle = false and mc.is_read = false
+            and mi.org_id = #{orgId} and mc.user_id = #{userId}
+        </where>
+    </select>
+
+    <!--当前组织数据-->
+    <sql id="onlyCurrentOrg" >
+        <include refid="allColumnLang"/>
+        <where>
+            mi.org_id = #{condition.orgId}
+            <if test="condition.userId != null">
+                AND mc.user_id = #{condition.userId}
+            </if>
+            and mt.message_type != 5
+        </where>
+    </sql>
+
+    <sql id="nonOnlyCurrentOrg" >
+        <include refid="allColumnLang"/>
+        <where>
+            <if test="condition.userId != null">
+                exists (
+                    SELECT 1
+                    FROM sys_user us1
+                    INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+                    <where>
+                        us1.user_id = #{condition.userId} AND mc.user_id = us2.user_id
+                        and us2.delete_flag = 0  and us2.user_status = 0
+                    </where>
+                )
+            </if>
+            and mt.message_type = 5
+        </where>
+    </sql>
+
+    <!-- 基础跳转地址 -->
+    <sql id="baseWhere">
+        <if test="condition.orgIdList != null and condition.orgIdList.size() > 0">
+            and org_id in
+            <foreach collection="condition.orgIdList" item="orgId" open="(" close=")" separator=",">
+                #{orgId}
+            </foreach>
+        </if>
+        <if test="condition.isRead != null">
+            and is_read = #{condition.isRead}
+        </if>
+        <if test="condition.keyword != null and condition.keyword != ''">
+            and (
+                msg_title LIKE concat('%',#{condition.keyword},'%')
+                or msg_content LIKE concat('%',#{condition.keyword},'%')
+            )
+        </if>
+        <if test="condition.messageType != null and condition.messageType.size > 0 ">
+            and message_type in
+            <foreach collection="condition.messageType" item="messageType" index="index" open="(" close=")"
+                     separator=",">
+                #{messageType}
+            </foreach>
+        </if>
+        <if test="condition.startTime != null">
+            and create_time <![CDATA[ >= ]]> #{condition.startTime}
+        </if>
+        <if test="condition.endTime != null">
+            and create_time <![CDATA[ < ]]> #{condition.endTime}
+        </if>
+        and delete_flag = 0 and is_recycle = #{condition.isRecycle}
+    </sql>
+
+</mapper>
+

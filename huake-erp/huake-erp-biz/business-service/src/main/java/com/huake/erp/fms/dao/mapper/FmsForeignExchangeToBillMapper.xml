@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsForeignExchangeToBillMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.fms.entity.FmsForeignExchangeToBill">
+        <id column="order_id" property="orderId"/>
+        <result column="order_type" property="orderType"/>
+        <result column="order_date" property="orderDate"/>
+        <result column="order_status" property="orderStatus"/>
+        <result column="bank_receipt" property="bankReceipt"/>
+        <result column="receive_date" property="receiveDate"/>
+        <result column="arrival_amount" property="arrivalAmount"/>
+        <result column="currency_id" property="currencyId"/>
+        <result column="currency_name" property="currencyName"/>
+        <result column="receipt_account_id" property="receiptAccountId"/>
+        <result column="receipt_name" property="receiptName"/>
+        <result column="receipt_account_no" property="receiptAccountNo"/>
+        <result column="account_name" property="accountName"/>
+        <result column="bank_name" property="bankName"/>
+        <result column="payment_country" property="paymentCountry"/>
+        <result column="payment_country_name" property="paymentCountryName"/>
+        <result column="payment_name" property="paymentName"/>
+        <result column="payment_account" property="paymentAccount"/>
+        <result column="payment_bank" property="paymentBank"/>
+        <result column="payment_remarks" property="paymentRemarks"/>
+        <result column="received_amount_rmb" property="receivedAmountCNY"/>
+        <result column="settlement_account_id" property="settlementAccountId"/>
+        <result column="settlement_account_name" property="settlementAccountName"/>
+        <result column="settlement_account" property="settlementAccount"/>
+        <result column="settlement_account_bank" property="settlementAccountBank"/>
+        <result column="settlement_account_bank_account" property="settlementAccountBankAccount"/>
+        <result column="current_rate" property="currentRate"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+        <result column="order_code" property="orderCode"/>
+        <result column="is_publish" property="isPublish"/>
+        <result column="payment_account_id" property="paymentAccountId"/>
+        <result column="remittance_amount" property="remittanceAmount"/>
+        <result column="foreign_exchange_settlement_fee" property="foreignExchangeSettlementFee"/>
+        <result column="real_income_amount" property="realIncomeAmount"/>
+        <result column="allocation_batch_number" property="allocationBatchNumber"/>
+        <result column="submit" property="submit"/>
+        <result column="source_bill_id" property="sourceBillId"/>
+        <result column="source_bill_type" property="sourceBillType"/>
+        <result column="trouble_charge" property="troubleCharge"/>
+        <result column="order_freeze_status" property="orderFreezeStatus"/>
+        <result column="is_abnormal" property="isAbnormal"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.fms.vo.resp.FmsForeignExchangeToBillPageRespVo"
+               extends="BaseResultMap">
+        <result column="claimant_names" property="claimantNames"/>
+        <result column="standard_currency_name" property="standardCurrencyName"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        order_id
+        , order_type, order_date, order_status, bank_receipt, receive_date, arrival_amount, currency_id, currency_name, receipt_account_id,
+            receipt_name, receipt_account_no, account_name, bank_name, payment_country, payment_country_name, payment_name, payment_account,
+            payment_bank, payment_remarks, received_amount_rmb, settlement_account_id, settlement_account_name, settlement_account,
+            settlement_account_bank, settlement_account_bank_account, current_rate, delete_flag, create_by, create_name, create_time,
+            update_by, update_name, update_time, tenant_id, org_id, order_code, is_publish, payment_account_id, remittance_amount,
+            foreign_exchange_settlement_fee, real_income_amount, allocation_batch_number, submit, source_bill_id, source_bill_type
+    </sql>
+    <select id="page" resultMap="PageResultMap">
+        select
+        claim.order_id, claim.order_code, claim.order_status, claim.order_date, claim.create_by, claim.create_name,
+        claim.receive_date, claim.arrival_amount, claim.foreign_exchange_settlement_fee, claim.currency_name,
+        claim.received_amount_rmb, claim.account_name, claim.settlement_account_id, claim.settlement_account_name,
+        claim.settlement_account, claim.settlement_account_bank, claim.settlement_account_bank_account,
+        claim.payment_country_name, claim.real_income_amount,
+        claim.allocation_batch_number, claim.remittance_amount, claim.order_freeze_status,
+        group_concat( DISTINCT relate.claimant_name SEPARATOR ',') claimant_names,
+        group_concat( DISTINCT relate.standard_currency_name SEPARATOR ',') standard_currency_name,
+        claim.is_abnormal
+        from
+        fms_collection_claim claim
+        left join fms_collection_claim_relate relate on claim.order_id = relate.order_id
+        <where>
+            claim.org_id = #{selVo.orgId}
+            <!-- 数据范围过滤 -->
+            ${selVo.params.dataScope}
+            <if test="selVo.claimantList != null and selVo.claimantList.size() > 0">
+                and relate.claimant_id in
+                <foreach collection="selVo.claimantList" item="i" open="(" close=")" separator=",">
+                    #{i}
+                </foreach>
+            </if>
+            <if test="selVo.orderStatus != null and selVo.orderStatus.size() > 0">
+                and claim.order_status in
+                <foreach collection="selVo.orderStatus" item="status" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="selVo.accountIds != null and selVo.accountIds.size() > 0">
+                AND claim.receipt_account_id in
+                <foreach collection="selVo.accountIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="selVo.orderDateBegin != null">
+                and claim.order_date >= #{selVo.orderDateBegin}
+            </if>
+            <if test="selVo.orderDateEnd != null">
+                and claim.order_date <![CDATA[ <= ]]> #{selVo.orderDateEnd}
+            </if>
+            <if test="selVo.orderType != null">
+                and claim.order_type = #{selVo.orderType}
+            </if>
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                claim.order_code like concat('%', #{selVo.keyword},'%')
+                or
+                claim.create_name like concat('%', #{selVo.keyword},'%')
+                or
+                claim.account_name like concat('%', #{selVo.keyword},'%')
+                or
+                claim.allocation_batch_number like concat('%', #{selVo.keyword},'%')
+                or
+                relate.source_order_code like concat('%', #{selVo.keyword},'%')
+                or
+                relate.source_order_create_name like concat('%', #{selVo.keyword},'%')
+                )
+            </if>
+        </where>
+        GROUP BY claim.order_id
+        order by claim.order_status, claim.order_date desc
+    </select>
+
+    <!-- 漏斗筛选-认领人 -->
+    <select id="listClaimant" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT ifnull(fccr.claimant_id, -1) AS id,
+                        su.real_name                 AS `value`
+        FROM fms_collection_claim fcc
+                 LEFT JOIN fms_collection_claim_relate fccr ON fcc.order_id = fccr.order_id
+                 left join sys_user su on fccr.claimant_id = su.user_id
+        WHERE fcc.order_type = 35
+          AND fcc.delete_flag = 0
+          AND fccr.claimant_name IS NOT NULL
+          AND fcc.org_id = #{orgId} ${paramVo.params.dataScope}
+        group by fccr.claimant_id
+        order by fccr.claimant_id
+
+    </select>
+
+    <!-- 漏斗筛选-收款账户 -->
+    <select id="listAccount" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT fcc.receipt_account_id AS id,
+                        fcc.account_name       AS `value`
+        FROM fms_collection_claim fcc
+        WHERE fcc.order_type = #{orderType}
+          AND fcc.account_name IS NOT NULL
+          AND fcc.delete_flag = 0
+          AND fcc.org_id = #{orgId} ${paramVo.params.dataScope}
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from
+        fms_collection_claim claim
+        <where>
+            claim.order_id = #{paramVo.orderId}
+            and claim.org_id = #{paramVo.orgId}
+            ${paramVo.params.dataScope}
+            and claim.delete_flag = 0
+            and claim.order_type = 35
+        </where>
+    </select>
+
+</mapper>

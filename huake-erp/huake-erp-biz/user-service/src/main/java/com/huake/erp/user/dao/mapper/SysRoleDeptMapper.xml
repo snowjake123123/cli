@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.user.dao.SysRoleDeptMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.user.entity.SysRoleDept">
+        <result property="roleId" column="role_id" jdbcType="BIGINT"/>
+        <result property="deptId" column="dept_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <!--添加角色部门之间的关系-->
+    <insert id="insertRoleDept">
+        insert into sys_role_dept (role_id, dept_id, org_id, tenant_id) values
+        <foreach item="item" index="index" collection="list" separator=",">
+            (#{item.roleId}, #{item.deptId}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <!--刪除角色部门关系-->
+    <delete id="deleteRoleDept">
+        delete from sys_role_dept
+        <where>
+            <choose>
+                <when test="roleIds != null and roleIds.size > 0">
+                    role_id in
+                    <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+                        #{roleId}
+                    </foreach>
+                </when>
+                <otherwise>
+                    1 !=1
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+
+    <select id="getDeptByRoleIds" resultType="com.huake.erp.user.entity.SysDept">
+        select distinct sd.dept_id as deptId, sd.dept_name as deptName
+        from sys_dept sd
+        inner join sys_role_dept srd on sd.dept_id = srd.dept_id
+        inner join sys_role sr on sr.role_id = srd.role_id and sr.delete_flag = 0
+        where sd.delete_flag = 0 and srd.role_id in
+        <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+            #{roleId}
+        </foreach>
+    </select>
+
+
+    <select id="getDeptByDeptIds" resultType="com.huake.erp.user.entity.SysDept">
+        select distinct sd.dept_id as deptId, sd.dept_name as deptName
+        from sys_dept sd
+        inner join sys_role_dept srd on sd.dept_id = srd.dept_id
+        inner join sys_role sr on sr.role_id = srd.role_id and sr.delete_flag = 0
+        where sd.delete_flag = 0 and srd.dept_id in
+        <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+            #{deptId}
+        </foreach>
+    </select>
+
+    <select id="getRoleByDeptIds" resultType="com.huake.erp.user.entity.SysRole">
+        SELECT
+            sr.*
+        FROM sys_role sr
+        INNER JOIN sys_role_dept srd ON srd.role_id = sr.role_id
+        WHERE sr.delete_flag = 0
+        AND srd.dept_id IN
+        <foreach collection="idList" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
+
+</mapper>

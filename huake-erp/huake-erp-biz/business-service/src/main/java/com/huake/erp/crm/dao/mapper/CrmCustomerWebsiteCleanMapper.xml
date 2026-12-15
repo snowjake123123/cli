@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmCustomerWebsiteCleanMapper">
+
+    <select id="selectAllOrgIds" resultType="java.lang.Long">
+        SELECT DISTINCT ccb.org_id
+        FROM crm_customer_base ccb
+        WHERE ccb.delete_flag = 0
+          AND ccb.org_id IS NOT NULL
+          AND ccb.org_id != 0
+        ORDER BY ccb.org_id
+    </select>
+
+    <select id="selectSourceByOrgIds" resultType="com.huake.erp.crm.vo.resp.CrmCustomerWebsiteSourceVo">
+        SELECT
+            ccb.customer_id AS customerId,
+            ccb.org_id AS orgId,
+            ccb.tenant_id AS tenantId,
+            ccd.website AS website
+        FROM crm_customer_base ccb
+        INNER JOIN crm_customer_detail ccd ON ccd.customer_id = ccb.customer_id
+        WHERE ccb.delete_flag = 0
+          AND ccd.delete_flag = 0
+          AND ccd.website IS NOT NULL
+          AND ccd.website != ''
+          AND ccb.org_id = #{orgId}
+    </select>
+
+    <select id="selectSourceByCustomerIds" resultType="com.huake.erp.crm.vo.resp.CrmCustomerWebsiteSourceVo">
+        SELECT
+            ccb.customer_id AS customerId,
+            ccb.org_id AS orgId,
+            ccb.tenant_id AS tenantId,
+            ccd.website AS website
+        FROM crm_customer_base ccb
+        INNER JOIN crm_customer_detail ccd ON ccd.customer_id = ccb.customer_id
+        WHERE ccb.delete_flag = 0
+          AND ccb.recycle_type = 0
+          AND ccd.delete_flag = 0
+          AND ccd.website IS NOT NULL
+          AND ccd.website != ''
+          AND ccb.customer_id IN
+          <foreach collection="customerIds" item="customerId" open="(" close=")" separator=",">
+              #{customerId}
+          </foreach>
+    </select>
+
+    <delete id="deleteByOrgIds">
+        DELETE
+        FROM crm_customer_website_clean
+        WHERE org_id IN
+        <foreach collection="orgIds" item="orgId" open="(" close=")" separator=",">
+            #{orgId}
+        </foreach>
+    </delete>
+
+    <delete id="deleteByCustomerIds">
+        DELETE
+        FROM crm_customer_website_clean
+        WHERE customer_id IN
+        <foreach collection="customerIds" item="customerId" open="(" close=")" separator=",">
+            #{customerId}
+        </foreach>
+    </delete>
+
+    <insert id="insertBatch">
+        INSERT INTO crm_customer_website_clean (
+            id,
+            customer_id,
+            org_id,
+            tenant_id,
+            website_norm
+        )
+        VALUES
+        <foreach collection="records" item="item" separator=",">
+            (
+                #{item.id},
+                #{item.customerId},
+                #{item.orgId},
+                #{item.tenantId},
+                #{item.websiteNorm}
+            )
+        </foreach>
+    </insert>
+</mapper>

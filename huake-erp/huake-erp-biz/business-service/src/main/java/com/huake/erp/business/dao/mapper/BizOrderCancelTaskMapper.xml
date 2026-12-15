@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizOrderCancelTaskMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.business.entity.cancel.BizOrderCancelTask">
+        <!--@Table biz_order_cancel_task-->
+        <id property="taskId" column="task_id" jdbcType="BIGINT"/>
+        <result property="flowId" column="flow_id" jdbcType="BIGINT"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="isEnable" column="is_enable" jdbcType="BOOLEAN"/>
+        <result property="isSuperiors" column="is_superiors" jdbcType="BOOLEAN"/>
+        <result property="approvalResult" column="approval_result" jdbcType="INTEGER"/>
+        <result property="approvalBy" column="approval_by" jdbcType="BIGINT"/>
+        <result property="approvalName" column="approval_name" jdbcType="VARCHAR"/>
+        <result property="approvalReason" column="approval_reason" jdbcType="VARCHAR"/>
+        <result property="approvalTime" column="approval_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.business.vo.resp.cancel.BizOrderCancelTaskVO" extends="BaseResultMap">
+        <result property="flowType" column="flow_type" jdbcType="INTEGER"/>
+        <result property="flowCreateTime" column="flow_create_time" jdbcType="TIMESTAMP"/>
+        <result property="flowCreateBy" column="flow_create_by" jdbcType="BIGINT"/>
+        <result property="flowCreateName" column="flow_create_name" jdbcType="VARCHAR"/>
+        <result property="sourceOrderId" column="source_order_id" jdbcType="BIGINT"/>
+        <result property="sourceOrderType" column="source_order_type" jdbcType="INTEGER"/>
+        <result property="sourceOrderCode" column="source_order_code" jdbcType="VARCHAR"/>
+        <result property="sourceOrderStatus" column="source_order_status" jdbcType="INTEGER"/>
+        <result property="cancelType" column="cancel_type" jdbcType="INTEGER"/>
+        <result property="cancelReason" column="cancel_reason" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <resultMap id="BaseResultDetailVOMap" type="com.huake.erp.business.vo.resp.cancel.BizOrderCancelTaskDetailVO" extends="BaseResultVOMap">
+        <collection property="taskRels" ofType="com.huake.erp.business.entity.cancel.BizOrderCancelTaskRel" javaType="java.util.ArrayList" column="task_id" select="queryTaskOrder">
+            <result property="taskId" column="task_id" jdbcType="BIGINT"/>
+            <result property="orderId" column="order_id" jdbcType="BIGINT"/>
+            <result property="orderType" column="order_type" jdbcType="INTEGER"/>
+            <result property="orderCode" column="order_code" jdbcType="VARCHAR"/>
+        </collection>
+    </resultMap>
+
+    <sql id="pureColumn">
+        task_id
+        ,
+        flow_id,
+        create_by,
+        create_name,
+        is_enable,
+        is_superiors,
+        approval_result,
+        approval_by,
+        approval_name,
+        approval_reason,
+        approval_time,
+        tenant_id,
+        org_id
+    </sql>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        select task_id,
+               flow_id,
+               create_by,
+               create_name,
+               is_enable,
+               is_superiors,
+               approval_result,
+               approval_by,
+               approval_name,
+               approval_reason,
+               approval_time,
+               tenant_id,
+               org_id
+        from biz_order_cancel_task
+        where task_id = #{taskId}
+    </select>
+
+
+    <select id="getTaskPage" resultMap="BaseResultVOMap">
+        select boct.task_id,
+               boct.flow_id,
+               boct.create_by,
+               boct.create_name,
+               boct.is_enable,
+               boct.is_superiors,
+               boct.approval_result,
+               boct.approval_by,
+               boct.approval_name,
+               boct.approval_reason,
+               boct.approval_time,
+               boct.tenant_id,
+               boct.org_id,
+               bocf.flow_type,
+               bocf.create_time as flow_create_time,
+               bocf.create_by   as flow_create_by,
+               bocf.create_name as flow_create_name,
+               bocfr.source_order_id,
+               bocfr.source_order_type,
+               bocfr.source_order_code,
+               bocfr.source_order_status,
+               bocf.cancel_type,
+               bocf.cancel_reason
+        from biz_order_cancel_task boct
+                 inner join biz_order_cancel_flow bocf on boct.flow_id = bocf.flow_id and boct.org_id = bocf.org_id
+                 inner join biz_order_cancel_flow_rel bocfr on bocfr.flow_id = bocf.flow_id and boct.org_id = bocfr.org_id and bocfr.is_master_order = true
+        where boct.create_by = #{createBy}
+          and boct.approval_result = 0
+          and boct.is_enable = 1
+          and bocf.delete_flag = 0
+          and bocf.flow_status = 0
+        order by bocf.create_time
+    </select>
+
+
+    <select id="getTaskDetail" resultMap="BaseResultDetailVOMap">
+        select boct.task_id,
+               boct.flow_id,
+               boct.create_by,
+               boct.create_name,
+               boct.is_enable,
+               boct.is_superiors,
+               boct.approval_result,
+               boct.approval_reason,
+               boct.approval_time,
+               boct.tenant_id,
+               boct.org_id,
+               bocf.flow_type,
+               bocf.create_time as flow_create_time,
+               bocf.create_by   as flow_create_by,
+               bocf.create_name as flow_create_name,
+               bocfr.source_order_id,
+               bocfr.source_order_type,
+               bocfr.source_order_code,
+               bocfr.source_order_status,
+               bocf.cancel_type,
+               bocf.cancel_reason
+        from biz_order_cancel_task boct
+                 inner join biz_order_cancel_flow bocf on boct.flow_id = bocf.flow_id and boct.org_id = bocf.org_id
+                 inner join biz_order_cancel_flow_rel bocfr on bocfr.flow_id = bocf.flow_id and boct.org_id = bocfr.org_id and bocfr.is_master_order = true
+        where boct.task_id = #{taskId}
+          and bocf.delete_flag = 0
+          and boct.org_id = #{orgId}
+    </select>
+
+
+    <select id="getFlowTaskRecord" resultMap="BaseResultDetailVOMap">
+        select boct.task_id,
+        boct.flow_id,
+        boct.create_by,
+        boct.create_name,
+        boct.is_enable,
+        boct.is_superiors,
+        ifnull(boct.approval_by, boct.create_by) as approval_by,
+        ifnull(boct.approval_name, boct.create_name) as approval_name,
+        boct.approval_result,
+        boct.approval_reason,
+        boct.approval_time,
+        boct.tenant_id,
+        boct.org_id,
+        bocf.flow_type,
+        bocf.create_time as flow_create_time,
+        bocf.create_by as flow_create_by,
+        bocf.create_name as flow_create_name,
+        bocfr.source_order_id,
+        bocfr.source_order_type,
+        bocfr.source_order_code,
+        bocfr.source_order_status,
+        bocf.cancel_type,
+        bocf.cancel_reason
+        from biz_order_cancel_flow bocf
+        inner join biz_order_cancel_flow_rel bocfr on bocfr.flow_id = bocf.flow_id and bocfr.org_id = bocf.org_id and bocfr.is_master_order = true
+        left join biz_order_cancel_task boct on boct.flow_id = bocf.flow_id and boct.org_id = bocf.org_id
+        <where>
+            bocfr.source_order_id = #{condition.sourceOrderId} and bocfr.source_order_type = #{condition.sourceOrderType}
+            and bocf.delete_flag = 0 and boct.is_enable = true
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (bocf.create_name like concat('%',#{condition.keyword},'%')
+                or boct.approval_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.approvalResultList != null and condition.approvalResultList.size > 0">
+                and boct.approval_result in
+                <foreach collection="condition.approvalResultList" item="approvalResult" open="(" close=")" separator=",">
+                    #{approvalResult}
+                </foreach>
+            </if>
+            <if test="condition.flowTypeList != null and condition.flowTypeList.size > 0">
+                and bocf.flow_type in
+                <foreach collection="condition.flowTypeList" item="flowType" open="(" close=")" separator=",">
+                    #{flowType}
+                </foreach>
+            </if>
+        </where>
+        <choose>
+            <when test="condition.sorts != null and condition.sorts.size > 0">
+                order by
+                <foreach collection="condition.sorts" item="sort" separator=",">
+                    ${sort.sortKey} ${sort.sortValue}
+                </foreach>
+            </when>
+            <otherwise>
+                order by bocf.create_time desc, boct.approval_time desc
+            </otherwise>
+        </choose>
+    </select>
+    
+    <select id="queryTaskOrder" resultType="com.huake.erp.business.entity.cancel.BizOrderCancelTaskRel">
+        select task_id, order_id,order_type,order_code from biz_order_cancel_task_rel where task_id = #{taskId} and order_id is not null
+    </select>
+
+
+    <select id="getAllTaskByFlowId" resultMap="BaseResultMap">
+        select
+        <include refid="pureColumn"/>
+        from biz_order_cancel_task
+        where flow_id = #{flowId}
+    </select>
+
+
+    <insert id="insertBatch">
+        insert into biz_order_cancel_task(task_id, flow_id, create_by, create_name, approval_result, approval_reason, approval_time, tenant_id, org_id, is_enable, is_superiors)
+        values
+        <foreach collection="list" item="entity" separator=",">
+            (#{entity.taskId}, #{entity.flowId}, #{entity.createBy}, #{entity.createName}, #{entity.approvalResult}, #{entity.approvalReason},
+            #{entity.approvalTime}, #{entity.tenantId}, #{entity.orgId}, #{entity.isEnable}, #{entity.isSuperiors})
+        </foreach>
+    </insert>
+
+
+</mapper>
+

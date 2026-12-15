@@ -1,0 +1,411 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.WmsMigrationBatchMapper">
+    <select id="selectGlobalInitializationAnchor" resultType="long">
+        SELECT id
+        FROM wms_migration_batch
+        WHERE tenant_id = 0
+          AND org_id = 0
+          AND delete_flag = 0
+        ORDER BY create_time, id
+        LIMIT 1
+    </select>
+
+    <select id="selectStaleInitializationBatchIds" resultType="long">
+        SELECT id
+        FROM wms_migration_batch
+        WHERE tenant_id = 0
+          AND org_id = 0
+          AND delete_flag = 0
+          AND id &lt;&gt; #{batchId}
+          AND source_status IN (0, 1, 2, 3)
+          AND retryable_flag = 0
+          AND (current_stage_code LIKE 'BATCH_INITIALIZATION_%'
+            AND (current_stage_code &lt;&gt; 'BATCH_INITIALIZATION_SEALED'
+                OR source_seal_operation_id IS NULL))
+          AND update_time &lt; DATE_SUB(NOW(3), INTERVAL 30 MINUTE)
+        ORDER BY update_time, id
+    </select>
+
+    <update id="markInitializationStaleFailed">
+        UPDATE wms_migration_batch
+        SET source_status        = 4,
+            orchestration_status = 2,
+            retryable_flag       = 0,
+            last_error_code      = 'LEGACY_BATCH_INITIALIZATION_STALE',
+            last_error_message   = #{message},
+            update_time          = NOW(3)
+        WHERE id = #{batchId}
+          AND source_status IN (0, 1, 2, 3)
+          AND retryable_flag = 0
+          AND current_stage_code LIKE 'BATCH_INITIALIZATION_%'
+          AND (current_stage_code &lt;&gt; 'BATCH_INITIALIZATION_SEALED'
+            OR source_seal_operation_id IS NULL)
+    </update>
+
+    <select id="selectBlockingInitializedBatchId" resultType="long">
+        SELECT migration.id
+        FROM wms_migration_batch migration
+        WHERE migration.tenant_id = 0
+          AND migration.org_id = 0
+          AND migration.delete_flag = 0
+          AND migration.id &lt;&gt; #{batchId}
+          AND migration.source_status IN (0, 1, 2, 3)
+          AND (migration.current_stage_code LIKE 'BATCH_INITIALIZATION_%'
+                   AND migration.current_stage_code &lt;&gt; 'BATCH_INITIALIZATION_SEALED'
+            OR EXISTS (SELECT 1
+                       FROM wms_legacy_system_batch legacy_batch
+                       WHERE legacy_batch.initialization_no = migration.initialization_no
+                         AND migration.current_stage_code &lt;&gt; 'BATCH_INITIALIZATION_SEALED'
+                         AND (migration.current_stage_code IS NULL
+                           OR migration.current_stage_code LIKE 'BATCH_INITIALIZATION_%')
+                       LIMIT 1))
+        ORDER BY migration.create_time, migration.id
+        LIMIT 1
+    </select>
+
+    <select id="selectGlobalByPrecheckOperationId"
+            resultType="com.huake.erp.wms.migration.entity.WmsMigrationBatch">
+        SELECT id,
+               migration_type,
+               prepare_mode,
+               release_id,
+               cutover_id,
+               fallback_id,
+               initialization_business_date,
+               legacy_batch_initialization_digest,
+               operator_id,
+               reviewer_id,
+               ticket_no,
+               reason_remark,
+               precheck_operation_id,
+               precheck_request_digest,
+               precheck_request_payload,
+               source_seal_operation_id,
+               source_seal_request_digest,
+               source_seal_request_payload,
+               execute_operation_id,
+               execute_request_digest,
+               execute_request_payload,
+               cost_seal_operation_id,
+               cost_seal_request_digest,
+               cost_seal_request_payload,
+               reconcile_operation_id,
+               reconcile_request_digest,
+               reconcile_request_payload,
+               discard_operation_id,
+               discard_request_digest,
+               discard_request_payload,
+               migration_batch_no,
+               wms_migration_batch_id,
+               initialization_no,
+               source_cutoff_at,
+               source_snapshot_ref,
+               source_schema_version,
+               rule_version,
+               table_watermarks,
+               source_manifest,
+               source_manifest_digest,
+               source_fragment_count,
+               source_status,
+               orchestration_status,
+               current_stage_code,
+               checkpoint,
+               checkpoint_payload,
+               cost_fact_digest,
+               cost_result_digest,
+               retryable_flag,
+               execution_owner,
+               execution_lease_until,
+               attempt_no,
+               next_retry_at,
+               started_at,
+               completed_at,
+               sealed_at,
+               last_error_code,
+               last_error_message,
+               version,
+               delete_flag,
+               create_time,
+               update_by,
+               create_by,
+               update_time,
+               org_id,
+               tenant_id
+        FROM wms_migration_batch
+        WHERE tenant_id = 0
+          AND org_id = 0
+          AND precheck_operation_id = #{operationId}
+          AND delete_flag = 0
+    </select>
+
+    <select id="selectMigrationBatchById"
+            resultType="com.huake.erp.wms.migration.entity.WmsMigrationBatch">
+        SELECT id,
+               migration_type,
+               prepare_mode,
+               release_id,
+               cutover_id,
+               fallback_id,
+               initialization_business_date,
+               legacy_batch_initialization_digest,
+               operator_id,
+               reviewer_id,
+               ticket_no,
+               reason_remark,
+               precheck_operation_id,
+               precheck_request_digest,
+               precheck_request_payload,
+               source_seal_operation_id,
+               source_seal_request_digest,
+               source_seal_request_payload,
+               execute_operation_id,
+               execute_request_digest,
+               execute_request_payload,
+               cost_seal_operation_id,
+               cost_seal_request_digest,
+               cost_seal_request_payload,
+               reconcile_operation_id,
+               reconcile_request_digest,
+               reconcile_request_payload,
+               discard_operation_id,
+               discard_request_digest,
+               discard_request_payload,
+               migration_batch_no,
+               wms_migration_batch_id,
+               initialization_no,
+               source_cutoff_at,
+               source_snapshot_ref,
+               source_schema_version,
+               rule_version,
+               table_watermarks,
+               source_manifest,
+               source_manifest_digest,
+               source_fragment_count,
+               source_status,
+               orchestration_status,
+               current_stage_code,
+               checkpoint,
+               checkpoint_payload,
+               cost_fact_fragment_count,
+               cost_result_fragment_count,
+               received_cost_result_fragment_count,
+               cost_fact_digest,
+               cost_result_digest,
+               retryable_flag,
+               execution_owner,
+               execution_lease_until,
+               attempt_no,
+               next_retry_at,
+               started_at,
+               completed_at,
+               sealed_at,
+               last_error_code,
+               last_error_message,
+               version,
+               delete_flag,
+               create_time,
+               update_by,
+               create_by,
+               update_time,
+               org_id,
+               tenant_id
+        FROM wms_migration_batch
+        WHERE id = #{batchId}
+          AND tenant_id = 0
+          AND org_id = 0
+          AND delete_flag = 0
+    </select>
+
+    <insert id="insertGlobal">
+        INSERT IGNORE INTO wms_migration_batch
+        (id, migration_type, prepare_mode, release_id, cutover_id,
+         initialization_business_date, legacy_batch_initialization_digest,
+         operator_id, reviewer_id, ticket_no, reason_remark,
+         precheck_operation_id, precheck_request_digest, precheck_request_payload,
+         wms_migration_batch_id, initialization_no, source_cutoff_at, source_snapshot_ref,
+         source_schema_version, source_fragment_count, source_status, orchestration_status,
+         retryable_flag, attempt_no, delete_flag, version, create_time, update_by, create_by,
+         update_time, org_id, tenant_id)
+        VALUES (#{batch.id}, #{batch.migrationType}, #{batch.prepareMode}, #{batch.releaseId}, #{batch.cutoverId},
+                #{batch.initializationBusinessDate}, #{batch.legacyBatchInitializationDigest},
+                #{batch.operatorId}, #{batch.reviewerId}, #{batch.ticketNo}, #{batch.reasonRemark},
+                #{batch.precheckOperationId}, #{batch.precheckRequestDigest}, #{batch.precheckRequestPayload},
+                #{batch.wmsMigrationBatchId}, #{batch.initializationNo}, #{batch.sourceCutoffAt},
+                #{batch.sourceSnapshotRef}, #{batch.sourceSchemaVersion}, #{batch.sourceFragmentCount},
+                #{batch.sourceStatus}, #{batch.orchestrationStatus}, #{batch.retryableFlag},
+                #{batch.attemptNo}, #{batch.deleteFlag}, #{batch.version}, #{batch.createTime},
+                #{batch.updateBy}, #{batch.createBy}, #{batch.updateTime}, 0, 0)
+    </insert>
+
+    <update id="claimBatchInitialization">
+        UPDATE wms_migration_batch
+        SET current_stage_code = 'BATCH_INITIALIZATION_CLAIMED',
+            update_time        = NOW(3),
+            version            = version + 1
+        WHERE id = #{batchId}
+          AND source_status = 0
+          AND current_stage_code IS NULL
+          AND delete_flag = 0
+    </update>
+
+    <!-- 成本自动续跑候选：execute 已受理(3)/远端曾报失败(6)/成本待处理(7) 的 FULL 批次且编排租约空闲。
+         快照 orchestration_status 只是上次轮询的镜像，WMS 侧失败后可自行恢复并转入 COST_PENDING，
+         故 6/7 也纳入粗筛；远端真实状态由任务领取后查 WMS 确认，终态(如 2 成功)回写快照后自然脱离候选。 -->
+    <select id="selectCostReplayCandidates" resultType="com.huake.erp.wms.migration.entity.WmsMigrationBatch">
+        SELECT id,
+               wms_migration_batch_id,
+               org_id,
+               tenant_id,
+               operator_id,
+               execution_owner,
+               execution_lease_until,
+               version
+        FROM wms_migration_batch
+        WHERE delete_flag = 0
+          AND orchestration_status IN (3, 6, 7)
+          AND prepare_mode = 'FULL'
+          AND wms_migration_batch_id IS NOT NULL
+          AND (execution_owner IS NULL OR execution_lease_until IS NULL OR execution_lease_until &lt;= #{now})
+        ORDER BY id ASC
+        LIMIT 10
+    </select>
+
+    <!-- 成本自动续跑 CAS 领取：乐观锁版本 + 租约双条件，多实例部署下不重复回放。 -->
+    <update id="claimCostReplay">
+        UPDATE wms_migration_batch
+        SET execution_owner       = #{owner},
+            execution_lease_until = #{leaseUntil},
+            attempt_no            = IFNULL(attempt_no, 0) + 1,
+            version               = version + 1,
+            update_time           = NOW(3)
+        WHERE id = #{batchId}
+          AND delete_flag = 0
+          AND orchestration_status = 3
+          AND version = #{version}
+          AND (execution_owner IS NULL OR execution_lease_until IS NULL OR execution_lease_until &lt;= #{now})
+    </update>
+
+    <!-- 释放成本自动续跑租约，仅允许租约持有者本人释放；失败退避分支不调用本语句。 -->
+    <update id="releaseCostReplayLease">
+        UPDATE wms_migration_batch
+        SET execution_owner       = NULL,
+            execution_lease_until = NULL,
+            version               = version + 1,
+            update_time           = NOW(3)
+        WHERE id = #{batchId}
+          AND execution_owner = #{owner}
+    </update>
+
+    <!-- 废弃链路：物理删除指定迁移批次的各域证据与控制行，按"子表先删、批次行最后删"的顺序执行。 -->
+    <delete id="physicalDeleteSourceFragmentByBatchId">
+        DELETE
+        FROM wms_migration_source_fragment
+        WHERE migration_batch_id = #{batchId}
+    </delete>
+
+    <delete id="physicalDeleteCostFragmentByBatchId">
+        DELETE
+        FROM wms_migration_cost_fragment
+        WHERE migration_batch_id = #{batchId}
+    </delete>
+
+    <delete id="physicalDeleteMigrationIssueByBatchId">
+        DELETE
+        FROM wms_migration_issue
+        WHERE migration_batch_id = #{batchId}
+    </delete>
+
+    <delete id="physicalDeleteDocumentPositionInitByBatchId">
+        DELETE
+        FROM wms_migration_document_position_init
+        WHERE migration_batch_id = #{batchId}
+    </delete>
+
+    <delete id="physicalDeleteBatchScopeByBatchId">
+        DELETE
+        FROM wms_migration_batch_scope
+        WHERE migration_batch_id = #{batchId}
+    </delete>
+
+    <!-- 回迁检查点表仅通过 fallback_id 关联回迁批次，先按批次过滤回迁批次再删子表。 -->
+    <delete id="physicalDeleteFallbackCheckpointByBatchId">
+        DELETE
+        FROM wms_migration_fallback_checkpoint
+        WHERE fallback_id IN
+              (SELECT fb.fallback_id FROM wms_migration_fallback_batch fb WHERE fb.migration_batch_id = #{batchId})
+    </delete>
+
+    <delete id="physicalDeleteFallbackFragmentByBatchId">
+        DELETE
+        FROM wms_migration_fallback_fragment
+        WHERE fallback_id IN
+              (SELECT fb.fallback_id FROM wms_migration_fallback_batch fb WHERE fb.migration_batch_id = #{batchId})
+    </delete>
+
+    <delete id="physicalDeleteFallbackIssueByBatchId">
+        DELETE
+        FROM wms_migration_fallback_issue
+        WHERE fallback_id IN
+              (SELECT fb.fallback_id FROM wms_migration_fallback_batch fb WHERE fb.migration_batch_id = #{batchId})
+    </delete>
+
+    <delete id="physicalDeleteFallbackObjectMapByBatchId">
+        DELETE
+        FROM wms_migration_fallback_object_map
+        WHERE fallback_id IN
+              (SELECT fb.fallback_id FROM wms_migration_fallback_batch fb WHERE fb.migration_batch_id = #{batchId})
+    </delete>
+
+    <!-- 回迁批次行必须在四张回迁子表清理之后删除，避免子表按 fallback_id 关联时批次行已被删除。 -->
+    <delete id="physicalDeleteFallbackBatchByBatchId">
+        DELETE
+        FROM wms_migration_fallback_batch
+        WHERE migration_batch_id = #{batchId}
+    </delete>
+
+    <delete id="physicalDeleteMigrationBatchById">
+        DELETE
+        FROM wms_migration_batch
+        WHERE id = #{batchId}
+    </delete>
+
+    <!-- 成本域物理清空（TX-099）：成本池/层/游标/期间/回放任务/出库成本调整均为迁移重放产物，废弃时全量清空。 -->
+    <delete id="physicalDeleteAllCostPools">
+        DELETE
+        FROM wms_inventory_cost_pool
+        WHERE id > 0
+    </delete>
+
+    <delete id="physicalDeleteAllCostLayers">
+        DELETE
+        FROM wms_inventory_cost_layer
+        WHERE id > 0
+    </delete>
+
+    <delete id="physicalDeleteAllCostCursors">
+        DELETE
+        FROM wms_inventory_cost_cursor
+        WHERE id > 0
+    </delete>
+
+    <delete id="physicalDeleteAllCostPeriods">
+        DELETE
+        FROM wms_inventory_cost_period
+        WHERE id > 0
+    </delete>
+
+    <delete id="physicalDeleteAllCostReplayTasks">
+        DELETE
+        FROM wms_inventory_cost_replay_task
+        WHERE id > 0
+    </delete>
+
+    <delete id="physicalDeleteAllOutboundCostAdjustments">
+        DELETE
+        FROM wms_outbound_cost_adjustment
+        WHERE id > 0
+    </delete>
+
+</mapper>

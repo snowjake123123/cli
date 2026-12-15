@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.WmsInvoiceProductSkuMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsInvoiceProductSku">
+        <id column="invoice_product_sku_id" property="invoiceProductSkuId" />
+        <result column="invoice_product_id" property="invoiceProductId" />
+        <result column="sku_snapshot_id" property="skuSnapshotId" />
+        <result column="stock_up" property="stockUp" />
+        <result column="sku_order_num" property="skuOrderNum" />
+        <result column="sku_normal_quantity" property="skuNormalQuantity" />
+        <result column="sku_giveaway_quantity" property="skuGiveawayQuantity" />
+        <result column="sku_freeze_count" property="skuFreezeCount" />
+        <result column="sku_freeze_direct_delivery_num" property="skuFreezeDirectDeliveryNum" />
+        <result column="sku_freeze_non_direct_delivery_num" property="skuFreezeNonDirectDeliveryNum" />
+        <result column="sku_sent_count" property="skuSentCount" />
+        <result column="sku_sent_normal_quantity" property="skuSentNormalQuantity" />
+        <result column="sku_sent_giveaway_quantity" property="skuSentGiveawayQuantity" />
+        <result column="sku_should_be_count" property="skuShouldBeCount" />
+        <result column="sku_planned_shipment_count" property="skuPlannedShipmentCount" />
+        <result column="direct_delivery_num" property="directDeliveryNum" />
+        <result column="non_direct_delivery_num" property="nonDirectDeliveryNum" />
+        <result column="normal_quantity" property="normalQuantity" />
+        <result column="giveaway_quantity" property="giveawayQuantity" />
+        <result column="amount" property="amount" />
+        <result column="bc_amount" property="bcAmount" />
+        <result column="org_id" property="orgId" />
+        <result column="tenant_id" property="tenantId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        invoice_product_sku_id, invoice_product_id, sku_snapshot_id, stock_up, sku_order_num, sku_normal_quantity, sku_giveaway_quantity, sku_freeze_count, sku_freeze_direct_delivery_num, sku_freeze_non_direct_delivery_num, sku_sent_count,
+        sku_sent_normal_quantity, sku_sent_giveaway_quantity, sku_should_be_count, sku_planned_shipment_count, direct_delivery_num, non_direct_delivery_num, normal_quantity, giveaway_quantity, amount, bc_amount, org_id, tenant_id
+    </sql>
+    <update id="updateSaveData">
+        <foreach collection="productSkuList" item="productSku" separator=";">
+            update wms_invoice_product_sku
+            set sku_planned_shipment_count = #{productSku.skuPlannedShipmentCount},
+                direct_delivery_num = #{productSku.directDeliveryNum},
+                non_direct_delivery_num = #{productSku.nonDirectDeliveryNum},
+                sku_freeze_count = #{productSku.skuFreezeCount},
+                sku_freeze_direct_delivery_num = #{productSku.skuFreezeDirectDeliveryNum},
+                sku_freeze_non_direct_delivery_num = #{productSku.skuFreezeNonDirectDeliveryNum},
+                sku_sent_count = #{productSku.skuSentCount},
+                normal_quantity = #{productSku.normalQuantity},
+                giveaway_quantity = #{productSku.giveawayQuantity}
+            <if test="productSku.amount != null">
+                , amount = #{productSku.amount}
+            </if>
+            <if test="productSku.bcAmount != null">
+                , bc_amount = #{productSku.bcAmount}
+            </if>
+            <where>
+                invoice_product_sku_id = #{productSku.invoiceProductSkuId}
+            </where>
+        </foreach>
+    </update>
+    <delete id="deleteByInvoiceIdList">
+        delete s
+        from wms_invoice_product_sku s
+        inner join wms_invoice_product p on s.invoice_product_id = p.invoice_product_id
+        <where>
+            p.invoice_id in
+            <foreach collection="invoiceIds" item="invoiceId" open="(" close=")" separator=",">
+                #{invoiceId}
+            </foreach>
+        </where>
+    </delete>
+
+    <select id="listHistorySkuInfo" resultType="com.huake.erp.wms.entity.WmsInvoiceProductSku">
+        select
+            sku.*, sku_snapshot.sku_pd_id
+        from wms_invoice_product_sku sku
+        inner join wms_invoice_product product on product.invoice_product_id = sku.invoice_product_id
+        inner join wms_invoice_base base on product.invoice_id = base.invoice_id
+        inner join biz_product_sku_snapshot sku_snapshot on sku_snapshot.sku_snapshot_id = sku.sku_snapshot_id
+        <where>
+            <if test="sourceOrderType == 40">
+                base.source_order_id = #{sourceOrderId} AND base.source_order_type = 40
+            </if>
+            <if test="sourceOrderType == null or sourceOrderType != 40">
+                base.sale_id = #{saleId} AND base.source_order_type != 40
+            </if>
+            AND base.invoice_type = 0
+            AND base.flow_state IN (1, 6)
+        </where>
+
+    </select>
+
+</mapper>

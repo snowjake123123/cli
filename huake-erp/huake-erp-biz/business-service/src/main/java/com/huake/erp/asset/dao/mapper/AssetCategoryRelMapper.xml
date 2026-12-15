@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.asset.dao.AssetCategoryRelMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.asset.entity.AssetCategoryRel">
+        <id column="id" property="id" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="host_id" property="hostId" />
+        <result column="host_type" property="hostType" />
+        <result column="category_id" property="categoryId" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        tenant_id,
+        id, host_id, host_type, category_id, org_id
+    </sql>
+
+    <!-- 按分类统计引用条数：org_id 显式写（登录人组织），tenant_id 由租户拦截器注入；关联表覆盖式物理删除，无删除标记列 -->
+    <select id="countGroupByCategory" resultType="java.util.Map">
+        select cr.category_id, count(1) as ref_count
+        from asset_category_rel cr
+        where cr.org_id = #{orgId}
+        and cr.category_id in
+        <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">
+            #{categoryId}
+        </foreach>
+        <if test="hostType != null">
+            and cr.host_type = #{hostType}
+        </if>
+        group by cr.category_id
+    </select>
+
+</mapper>

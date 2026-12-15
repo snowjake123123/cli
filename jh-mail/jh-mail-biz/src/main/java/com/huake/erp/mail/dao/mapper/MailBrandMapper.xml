@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.mail.dao.MailBrandMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.mail.entity.MailBrand">
+        <!--@Table mail_brand-->
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="brandName" column="brand_name" jdbcType="VARCHAR"/>
+        <result property="smtpHost" column="smtp_host" jdbcType="VARCHAR"/>
+        <result property="smtpPort" column="smtp_port" jdbcType="INTEGER"/>
+        <result property="smtpEnableSsl" column="smtp_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="smtpSslType" column="smtp_ssl_type" jdbcType="VARCHAR"/>
+        <result property="popHost" column="pop_host" jdbcType="VARCHAR"/>
+        <result property="popPort" column="pop_port" jdbcType="INTEGER"/>
+        <result property="popEnableSsl" column="pop_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="imapHost" column="imap_host" jdbcType="VARCHAR"/>
+        <result property="imapPort" column="imap_port" jdbcType="INTEGER"/>
+        <result property="imapEnableSsl" column="imap_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="isDefault" column="is_default" jdbcType="INTEGER"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <resultMap id="BaseResultVOMap" type="com.huake.erp.mail.vo.MailBrandVo">
+        <!--@Table mail_brand-->
+        <result property="id" column="id" jdbcType="BIGINT"/>
+        <result property="brandName" column="brand_name" jdbcType="VARCHAR"/>
+        <result property="smtpHost" column="smtp_host" jdbcType="VARCHAR"/>
+        <result property="smtpPort" column="smtp_port" jdbcType="INTEGER"/>
+        <result property="smtpEnableSsl" column="smtp_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="smtpSslType" column="smtp_ssl_type" jdbcType="VARCHAR"/>
+        <result property="imapHost" column="imap_host" jdbcType="VARCHAR"/>
+        <result property="imapPort" column="imap_port" jdbcType="INTEGER"/>
+        <result property="imapEnableSsl" column="imap_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="popHost" column="pop_host" jdbcType="VARCHAR"/>
+        <result property="popPort" column="pop_port" jdbcType="INTEGER"/>
+        <result property="popEnableSsl" column="pop_enable_ssl" jdbcType="BOOLEAN"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="isDefault" column="is_default" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select b.id,
+               b.brand_name,
+               b.smtp_host,
+               b.smtp_port,
+               b.smtp_enable_ssl,
+               b.smtp_ssl_type,
+               b.pop_host,
+               b.pop_port,
+               b.pop_enable_ssl,
+               b.imap_host,
+               b.imap_port,
+               b.imap_enable_ssl,
+               b.org_id,
+               b.is_default,
+               b.delete_flag,
+               case when b.create_by is null or b.create_by = -1 then '系统内置' else u.real_name end as real_name,
+               b.create_by,
+               b.create_time,
+               b.update_by,
+               b.update_time,
+               b.tenant_id
+        from mail_brand b
+                 left join ${erp_db}.sys_user u on b.create_by = u.user_id
+    </sql>
+
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        where b.delete_flag = 0 and b.id = #{id}
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getPage" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        <where>
+            b.delete_flag = 0
+            <if test="condition.orgId != null">
+                and b.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (
+                b.brand_name like concat('%',#{condition.keyword},'%')
+                or u.real_name like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getList" resultMap="BaseResultVOMap">
+        <include refid="allColumn"/>
+        <where>
+            b.delete_flag = 0
+            <if test="condition.orgId != null">
+                and b.org_id = #{condition.orgId}
+            </if>
+            <if test="condition.keyword != null and condition.keyword != ''">
+                and (
+                b.brand_name like concat('%',#{condition.keyword},'%')
+                or u.real_name like concat('%', #{condition.keyword}, '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <!--设置默认邮箱品牌-->
+    <update id="updateDefaultMailBrand">
+        update mail_brand
+        set is_default = case when id = #{brandId} then 0 else 1 end
+        where org_id = #{orgId}
+    </update>
+
+    <!--批量保存邮箱品牌-->
+    <insert id="saveBatchMailBrandOrg">
+        insert into mail_brand (
+        id,
+        brand_name,
+        smtp_host,
+        smtp_port,
+        smtp_enable_ssl,
+        pop_host,
+        pop_port,
+        pop_enable_ssl,
+        imap_host,
+        imap_port,
+        imap_enable_ssl,
+        org_id,
+        is_default,
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        tenant_id)
+        values
+        <foreach collection="mails" item="mail" separator=",">
+            (
+            #{mail.id},
+            #{mail.brandName},
+            #{mail.smtpHost},
+            #{mail.smtpPort},
+            #{mail.smtpEnableSsl},
+            #{mail.popHost},
+            #{mail.popPort},
+            #{mail.popEnableSsl},
+            #{mail.imapHost},
+            #{mail.imapPort},
+            #{mail.imapEnableSsl},
+            #{mail.orgId},
+            #{mail.isDefault},
+            #{mail.deleteFlag},
+            #{mail.createBy},
+            #{mail.createTime},
+            #{mail.updateBy},
+            #{mail.updateTime},
+            #{mail.tenantId})
+        </foreach>
+    </insert>
+
+    <!-- 根据重试次数查询邮箱品牌列表 -->
+    <select id="selectByRetryCountGreaterThan" resultMap="BaseResultMap">
+        select id,
+               brand_name,
+               smtp_host,
+               smtp_port,
+               imap_host,
+               imap_port,
+               mail_server_region,
+               retry_count,
+               overseas_retry_enabled
+        from mail_brand
+        where delete_flag = 0
+          and retry_count &gt; #{retryCount}
+    </select>
+
+    <!-- 忽略租户，更新域名区域/重试次数/海外重试开关 -->
+    <update id="updateMailServerRegion">
+        update mail_brand
+        set mail_server_region     = #{newRegion},
+            retry_count            = #{newRetryCount},
+            overseas_retry_enabled = #{newOverseasRetryEnabled}
+        where id = #{id}
+    </update>
+
+</mapper>

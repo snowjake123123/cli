@@ -1,0 +1,767 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmCustomerConflictMapper">
+    <resultMap id="BaseResultMap" type="com.huake.erp.crm.vo.resp.CrmCustomerConflictPageVo">
+        <id column="customer_id" jdbcType="BIGINT" property="customerId"/>
+        <result column="tenant_id" jdbcType="BIGINT" property="tenantId"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result column="customer_code" jdbcType="VARCHAR" property="customerCode"/>
+        <result column="customer_name" jdbcType="VARCHAR" property="customerName"/>
+        <result column="team_name" jdbcType="VARCHAR" property="teamName"/>
+        <result column="customer_short_name" jdbcType="VARCHAR" property="customerShortName"/>
+        <result column="deal_status" jdbcType="VARCHAR" property="dealStatus"/>
+        <result column="trace_status" jdbcType="VARCHAR" property="traceStatus"/>
+        <result column="customer_level" jdbcType="INTEGER" property="customerLevel"/>
+        <result column="customer_source" jdbcType="BIGINT" property="customerSource"/>
+        <result column="customer_source_name" jdbcType="VARCHAR" property="customerSourceName"/>
+        <result column="customer_type" jdbcType="VARCHAR" property="customerType"/>
+        <result column="customer_type_name" jdbcType="VARCHAR" property="customerTypeName"/>
+        <result column="followed_up_reason" jdbcType="VARCHAR" property="followedUpReason"/>
+        <result column="delete_date" jdbcType="TIMESTAMP" property="deleteDate"/>
+        <result column="contact_time" jdbcType="TIMESTAMP" property="contactTime"/>
+        <result column="deal_time" jdbcType="TIMESTAMP" property="dealTime"/>
+        <result column="business_type" jdbcType="BIGINT" property="businessType"/>
+        <result column="business_type_name" jdbcType="VARCHAR" property="businessTypeName"/>
+        <result column="customer_status" jdbcType="BIGINT" property="customerStatus"/>
+        <result column="recycle_type" jdbcType="INTEGER" property="recycleType"/>
+        <result column="recycle_type" jdbcType="INTEGER" property="customerCompletionRate"/>
+        <result column="release_time" jdbcType="TIMESTAMP" property="releaseTime"/>
+        <result column="star_level" jdbcType="INTEGER" property="starLevel"/>
+        <result column="star_level_name" jdbcType="VARCHAR" property="starLevelName"/>
+        <result column="delete_flag" jdbcType="INTEGER" property="deleteFlag"/>
+        <result column="create_by" jdbcType="BIGINT" property="createBy"/>
+        <result column="create_name" jdbcType="VARCHAR" property="createName"/>
+        <result column="create_time" jdbcType="TIMESTAMP" property="createTime"/>
+        <result column="update_by" jdbcType="BIGINT" property="updateBy"/>
+        <result column="update_time" jdbcType="TIMESTAMP" property="updateTime"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        base.customer_id, base.customer_code, base.customer_name, base.customer_short_name,
+        base.customer_source,base.customer_status,base.create_name, base.create_time,
+        base.deal_status, base.trace_status, base.trace_status_name, base.customer_level, base.customer_type, base.customer_type_name,
+        base.business_type, base.contact_time, base.star_level, base.star_level_name,
+        base.org_id, base.business_type_name,base.customer_source_name, base.recycle_type
+    </sql>
+    <update id="updateCustomerInfo">
+        update bo_clue_base set customer_id = #{retainCustomerId}
+        <where>
+            customer_id = #{mergeCustomerId}
+        </where>
+    </update>
+
+    <!--分页获取客户冲突查询
+        1、存在客户id
+              直接按照客户id查询客户信息
+        2、不存在客户
+            1、是否存在用户id
+               2.1.1 存在用户id  查询私海客户 以及 公海池客户
+               2.1.2 不存在用户id 查询私海、公海池、黑名单数据
+    -->
+    <select id="pageTeamCrmCustomerConflictPageVo" resultMap="BaseResultMap">
+        select
+        distinct *
+        from (
+        <choose>
+            <when test="record.customerIds != null and record.customerIds.size() > 0">
+                <include refid="customerIdSql"/>
+            </when>
+            <otherwise>
+                <trim suffixOverrides="union all">
+                    <include refid="privateCustomerSql"/>
+                    union all
+                    <if test="record.userIds == null or record.userIds.size() == 0 or record.userIds.contains(-99L)">
+                        <include refid="openSeaSql"/>
+                        union all
+                        <include refid="otherSql"/>
+                        union all
+                    </if>
+                </trim>
+            </otherwise>
+        </choose>
+        ) crm
+        order by
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.fixed_sort">
+            <property name="column" value="crm.customer_id"/>
+            <property name="collection" value="record.customerIdListSort"/>
+        </include>
+        <if test="record.contactDataSort != null and record.contactDataSort == 'desc'">
+            contact_time desc,
+        </if>
+        <if test="record.contactDataSort != null and record.contactDataSort == 'asc'">
+            contact_time asc,
+        </if>
+        <if test="record.createDateSort != null and record.createDateSort == 'desc'">
+            create_time desc,
+        </if>
+        <if test="record.createDateSort != null and record.createDateSort == 'asc'">
+            create_time asc,
+        </if>
+        contact_time desc, customer_id desc
+    </select>
+
+    <select id="mergePage" resultType="com.huake.erp.crm.vo.resp.CrmCustomerConflictPageVo">
+        select
+        distinct *
+        from (
+        <choose>
+            <when test="record.customerIds != null and record.customerIds.size() > 0">
+                <include refid="customerIdSql"/>
+            </when>
+            <otherwise>
+                <trim suffixOverrides="union all">
+                    <include refid="boxPrivateCustomerSql"/>
+                    <if test="record.customerStatuses == null or record.customerStatuses.size() ==0 || record.customerStatuses.contains(1)">
+                        union all
+                        <include refid="mergeOpenSeaSql"/>
+                    </if>
+                </trim>
+            </otherwise>
+        </choose>
+        ) crm
+        order by
+        <if test="record.contactDataSort != null and record.contactDataSort == 'desc'">
+            contact_time desc,
+        </if>
+        <if test="record.contactDataSort != null and record.contactDataSort == 'asc'">
+            contact_time asc,
+        </if>
+        <if test="record.createDateSort != null and record.createDateSort == 'desc'">
+            create_name desc,
+        </if>
+        <if test="record.createDateSort != null and record.createDateSort == 'asc'">
+            create_name asc,
+        </if>
+        contact_time desc, customer_id desc
+    </select>
+
+    <select id="selectPrivateUserId" resultType="java.lang.String">
+        select
+        ifnull(user_id, '') as aggregation_value
+        from (
+            <include refid="privateCustomerUserSql"/>
+        ) crm
+        group by user_id
+        order by max(crm.create_time) desc, crm.user_id desc
+    </select>
+
+    <select id="funnelTraceStatus" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.trace_status_name"/>
+            <property name="fieldQuery" value="base.trace_status_name"/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+    <select id="selectOpenDeptId" resultType="java.lang.String">
+        select
+        distinct ifnull(copdr.dept_id, '') as aggregation_value
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        left join crm_open_pool_dept_relation copdr on copdr.customer_id = cop.customer_id
+        <where>
+            <include refid="conflictWhereSql"/>
+            and base.customer_status = 1
+        </where>
+    </select>
+    <select id="countOtherCustomerCount" resultType="java.lang.Integer">
+        select
+            count(*)
+        from
+        (
+            <if test="existsOpenCustomer">
+                <include refid="openSeaSql"/>
+                union all
+            </if>
+            <include refid="otherSql"/>
+        ) crm
+    </select>
+
+    <!-- 查询条件中带有客户id集合 使用客户id集合查询数据 -->
+    <sql id="customerIdSql">
+        select
+        <include refid="Base_Column_List"/>
+        from crm_customer_base base
+        <where>
+            <if test="record.orgId != null">
+                and base.org_id = #{record.orgId}
+            </if>
+            <if test="record.tenantId != null">
+                and base.tenant_id = #{record.tenantId}
+            </if>
+            <if test="record.customerIds != null and record.customerIds.size() > 0">
+                and base.customer_id in
+                <foreach collection="record.customerIds" item="customerId" open="(" close=")" separator=",">
+                    #{customerId}
+                </foreach>
+            </if>
+            and base.delete_flag = 0 and base.recycle_type = 0
+        </where>
+    </sql>
+
+    <!-- 私海客户查询 -->
+    <sql id="privateCustomerSql">
+        select
+        <include refid="Base_Column_List"/>,null as release_time,
+        '' as team_name
+        from crm_customer_base base
+        <where>
+            <if test="record.userIds != null and record.userIds.size() > 0">
+                and exists(
+                select 1
+                from crm_charge_user us
+                <where>
+                    and us.customer_id = base.customer_id
+                    and us.user_id in
+                    <foreach collection="record.userIds" item="userId" open="(" close=")" separator=",">
+                        #{userId}
+                    </foreach>
+                    and us.delete_flag = 0
+                </where>
+                )
+            </if>
+            <if test="record.deptIds != null and record.deptIds.size() > 0">
+                and exists(
+                select 1
+                from crm_charge_user us
+                left join sys_user_dept ud on ud.user_id = us.user_id
+                <where>
+                    and us.customer_id = base.customer_id
+                    and ud.dept_id in
+                    <foreach collection="record.deptIds" item="deptId" open="(" close=")" separator=",">
+                        #{deptId}
+                    </foreach>
+                    and us.delete_flag = 0
+                </where>
+                )
+            </if>
+            <include refid="conflictWhereSql"/>
+            and base.customer_status = 0
+        </where>
+    </sql>
+
+    <!-- 冲突选框私海客户查询 -->
+    <sql id="boxPrivateCustomerSql">
+        select
+        <include refid="Base_Column_List"/>,
+        '' as team_name
+        from crm_customer_base base
+        INNER JOIN crm_charge_user cus ON cus.customer_id = base.customer_id AND cus.delete_flag = 0
+        <where>
+            ${record.params.dataScope}
+            <if test="record.userIds != null and record.userIds.size() > 0">
+                and exists(
+                select 1
+                from crm_charge_user us
+                <where>
+                    and us.customer_id = base.customer_id
+                    and us.user_id in
+                    <foreach collection="record.userIds" item="userId" open="(" close=")" separator=",">
+                        #{userId}
+                    </foreach>
+                    and us.delete_flag = 0
+                </where>
+                )
+            </if>
+            <include refid="conflictWhereSql"/>
+            <include refid="mergeKeywordSql"><property name="crmStatus" value="0"/></include>
+            and base.customer_status = 0
+        </where>
+    </sql>
+
+    <!-- 私海客户分管人查询 -->
+    <sql id="privateCustomerUserSql">
+        select
+        us.user_id, base.create_time create_time
+        from crm_customer_base base
+        join crm_charge_user us on us.customer_id = base.customer_id and us.delete_flag = 0
+        <where>
+            <include refid="conflictWhereSql" />
+            and base.customer_status = 0
+        </where>
+    </sql>
+
+    <!-- 公海客户查询 -->
+    <sql id="openSeaSql">
+        select
+        <include refid="Base_Column_List"/>, cop.create_time as release_time,
+        group_concat(distinct sd.dept_name) as team_name
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        left join crm_charge_user ccu on ccu.customer_id = cop.customer_id and ccu.delete_flag = 1 and ccu.is_last_person_charge = 1
+        left join crm_open_pool_dept_relation copdr on copdr.customer_id = base.customer_id
+        left join sys_dept sd on sd.dept_id = copdr.dept_id
+        <where>
+            <include refid="conflictWhereSql"/>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="copdr.dept_id"/>
+                <property name="collection" value="record.deptIds"/>
+            </include>
+            and base.customer_status = 1
+            <include refid="mergeKeywordSql"><property name="crmStatus" value="1"/></include>
+        </where>
+        group by base.customer_id
+    </sql>
+
+    <!-- 公海客户查询 -->
+    <sql id="mergeOpenSeaSql">
+        select
+        <include refid="Base_Column_List"/>,
+        group_concat(distinct sd.dept_name) as team_name
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        left join crm_charge_user ccu on ccu.customer_id = cop.customer_id and ccu.delete_flag = 1 and ccu.is_last_person_charge = 1
+        left join crm_open_pool_dept_relation copdr on copdr.customer_id = base.customer_id
+        left join sys_dept sd on sd.dept_id = copdr.dept_id
+        <where>
+            <include refid="conflictWhereSql"/>
+            <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+                <property name="column" value="copdr.dept_id"/>
+                <property name="collection" value="record.deptIds"/>
+            </include>
+            and base.customer_status = 1
+            <include refid="mergeKeywordSql"><property name="crmStatus" value="1"/></include>
+        </where>
+        group by base.customer_id
+    </sql>
+
+    <!-- 公海客户查询 -->
+    <sql id="recycleSql">
+        select
+        <include refid="Base_Column_List"/>,
+        '' as team_name
+        from crm_customer_base base
+        INNER JOIN crm_charge_user cus ON cus.customer_id = base.customer_id AND cus.delete_flag = 0
+        <where>
+            <include refid="conflictWhereSql"/>
+            and base.recycle_type in (1, 2)
+            <include refid="mergeKeywordSql"><property name="crmStatus" value="0"/></include>
+        </where>
+        group by base.customer_id
+    </sql>
+
+    <!-- 公海客户分管人查询 -->
+    <sql id="openSeaUserSql">
+        select
+        ccu.user_id, base.create_time
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        left join crm_charge_user ccu on ccu.customer_id = cop.customer_id and ccu.is_last_person_charge and ccu.delete_flag = 1
+
+        <where>
+            <if test="record.userIds != null and record.userIds.size() > 0 ">
+                and ccu.user_id in
+                <foreach collection="record.userIds" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <include refid="conflictWhereSql"/>
+            and base.customer_status = 1
+        </where>
+    </sql>
+
+
+    <!--客户池、黑名单 客户查询-->
+    <sql id="otherSql">
+        select
+        <include refid="Base_Column_List"/>,null as release_time,
+        '' as team_name
+        from crm_customer_base base
+        <where>
+            <include refid="conflictWhereSql"/>
+            and base.customer_status in (2, 3)
+        </where>
+    </sql>
+
+    <!--冲突查询基础搜索条件-->
+    <sql id="conflictWhereSql">
+        <if test="record.orgId != null">
+            and base.org_id = #{record.orgId}
+        </if>
+        <if test="record.tenantId != null">
+            and base.tenant_id = #{record.tenantId}
+        </if>
+        <if test="record.dealStatusList != null and record.dealStatusList.size() > 0">
+            and base.deal_status in
+            <foreach collection="record.dealStatusList" item="dealStatus" open="(" close=")" separator=",">
+                #{dealStatus}
+            </foreach>
+        </if>
+        <if test="record.customerSourceList != null and record.customerSourceList.size() > 0">
+            and base.customer_source_name in
+            <foreach collection="record.customerSourceList" item="customerSource" open="(" close=")" separator=",">
+                #{customerSource}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.trace_status_name"/>
+            <property name="collection" value="record.traceStatusList"/>
+        </include>
+        <if test="record.customerLevelList != null and record.customerLevelList.size() > 0">
+            and base.customer_level in
+            <foreach collection="record.customerLevelList" item="customerLevel" open="(" close=")" separator=",">
+                #{customerLevel}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.customer_type_name"/>
+            <property name="collection" value="record.customerTypeList"/>
+        </include>
+        <if test="record.customerStatuses != null and record.customerStatuses.size() > 0">
+            and base.customer_status in
+            <foreach collection="record.customerStatuses" item="customerStatus" open="(" close=")" separator=",">
+                #{customerStatus}
+            </foreach>
+        </if>
+        <if test="record.hasSupervise != null and record.hasSupervise">
+            and base.has_supervise
+        </if>
+        <if test="record.hasRed != null and record.hasRed">
+            and base.has_red
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.business_type_name"/>
+            <property name="collection" value="record.businessTypeList"/>
+        </include>
+        <choose>
+            <when test="record.searchField != null and record.searchField != '' and record.searchListKey != null and record.searchListKey != ''">
+                <include refid="searchFieldSql" />
+            </when>
+            <otherwise>
+                <if test="record.searchListKey != null and record.searchListKey != ''">
+                    <include refid="searchListKeySql" />
+                </if>
+            </otherwise>
+        </choose>
+        <if test="record.startDate != null">
+            and base.create_time >= #{record.startDate}
+        </if>
+        <if test="record.endDate != null">
+            and base.create_time <![CDATA[ <= ]]> #{record.endDate}
+        </if>
+        <if test="record.containRecycle == null or !record.containRecycle">
+            and base.recycle_type = 0
+        </if>
+        and base.delete_flag = 0
+    </sql>
+
+    <!--冲突查询 点击合并之后的查询
+        查询条件 ： 客户编码、客户名称、联系人、常用邮箱、备用邮箱、国家、分管人（公海原分管人）
+    -->
+    <sql id="mergeKeywordSql">
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+            base.customer_code like concat('%',#{record.keyword},'%')
+            or REPLACE(base.customer_name ,' ','') like concat('%', #{record.customerNameRemoveSpace},'%')
+            or exists (
+            select su.user_id from sys_user su
+            where
+            <if test="${crmStatus} == 0">
+                su.user_id = cus.user_id
+            </if>
+            <if test="${crmStatus} == 1">
+                su.user_id = ccu.user_id
+            </if>
+            and su.real_name like concat('%', #{record.keyword}, '%')
+            )
+            or exists (
+            select 1
+            from sys_contact contact
+            <where>
+                and contact.module_id = base.customer_id
+                and contact.delete_flag = 0
+                and (contact.contact_name like concat('%', #{record.keyword}, '%')
+                or
+                contact.common_mail like concat('%', #{record.keyword}, '%')
+                or
+                contact.alternative_mail like concat('%', #{record.keyword}, '%')
+                )
+            </where>
+            )
+            or exists (
+            select 1
+            from crm_customer_detail detail
+            inner join sys_geographical_country sgc on sgc.id = detail.country_id
+            <where>
+                and detail.customer_id = base.customer_id
+                and (
+                detail.country_name like concat('%', #{record.keyword}, '%') or REPLACE(sgc.name ," ","") like
+                concat('%',#{record.keyword},'%')
+                )
+            </where>
+            )
+            )
+        </if>
+    </sql>
+
+    <!--
+         搜索关键字：
+         客户编码、客户名称、客户简称、联系人、公司网址、公司总机、证件号码、固定座机、联系电话、常用邮箱、备用邮箱、WhatsApp、alitm、 QQ
+         电话（固定座机、联系电话、工作电话）、邮箱(常用邮箱、备用邮箱)
+    -->
+    <sql id="searchListKeySql" >
+        and (
+            base.customer_code like concat('%',#{record.searchListKey},'%')
+            or REPLACE(base.customer_name ,' ','') like concat('%', #{record.customerNameRemoveSpace},'%')
+            or base.customer_short_name like concat('%',#{record.searchListKey},'%')
+            or exists(
+                select 1
+                from sys_contact contact
+                left join contact_type_filed_value contacttype on contacttype.contact_id = contact.contact_id
+                <where>
+                    and contact.module_id = base.customer_id
+                    and contact.delete_flag = 0
+                    and (
+                        contact.contact_name like concat('%',#{record.searchListKey},'%')
+                        or contact.common_mail like concat('%',#{record.searchListKey},'%')
+                        or contact.alternative_mail like concat('%',#{record.searchListKey},'%')
+                        or (
+                            contacttype.contact_type_code in ('PHONE', 'LANDLINE_PHONE', 'WORK_PHONE')
+                            and contacttype.clean_value like concat('%',#{record.searchListKey},'%')
+                        )
+                        or (
+                            contacttype.contact_type_code in ('WHATSAPP', 'TRADE_MANAGER', 'QQ', 'WECHAT')
+                            and contacttype.value like concat('%',#{record.searchListKey},'%')
+                        )
+                    )
+
+                </where>
+            )
+            or exists(
+                select 1
+                from crm_customer_detail detail
+                <where>
+                    base.customer_id = detail.customer_id
+                    and (
+                        detail.website like concat('%',#{record.searchListKey},'%')
+                        or detail.telephone like concat('%',#{record.searchListKey},'%')
+                        or detail.certificates_no like concat('%',#{record.searchListKey},'%')
+                        or detail.remarks like concat('%',#{record.searchListKey},'%')
+                    )
+                </where>
+            )
+        )
+    </sql>
+
+    <!--按指定字段搜索（searchField + exactMatch）-->
+    <sql id="searchFieldSql">
+        <choose>
+            <!-- 客户编码 -->
+            <when test="record.searchField == 'CUSTOMER_CODE'">
+                <choose>
+                    <when test="record.exactMatch != null and record.exactMatch">
+                        and base.customer_code = #{record.searchListKey}
+                    </when>
+                    <otherwise>
+                        and base.customer_code like concat('%',#{record.searchListKey},'%')
+                    </otherwise>
+                </choose>
+            </when>
+            <!-- 客户名称 -->
+            <when test="record.searchField == 'CUSTOMER_NAME'">
+                <choose>
+                    <when test="record.exactMatch != null and record.exactMatch">
+                        and base.customer_name = #{record.searchListKey}
+                    </when>
+                    <otherwise>
+                        and base.customer_name like concat('%',#{record.searchListKey},'%')
+                    </otherwise>
+                </choose>
+            </when>
+            <!-- 客户简称 -->
+            <when test="record.searchField == 'CUSTOMER_SHORT_NAME'">
+                <choose>
+                    <when test="record.exactMatch != null and record.exactMatch">
+                        and base.customer_short_name = #{record.searchListKey}
+                    </when>
+                    <otherwise>
+                        and base.customer_short_name like concat('%',#{record.searchListKey},'%')
+                    </otherwise>
+                </choose>
+            </when>
+            <!-- 公司网址（以;分隔存储多个，精确匹配需拆分归一化） -->
+            <when test="record.searchField == 'WEBSITE'">
+                and exists(
+                    select 1
+                    <choose>
+                        <when test="record.exactMatch != null and record.exactMatch">
+                            from crm_customer_website_clean website_norm
+                            where website_norm.customer_id = base.customer_id
+                            and website_norm.website_norm = #{record.searchListKey}
+                        </when>
+                        <otherwise>
+                            from crm_customer_detail detail
+                            where detail.customer_id = base.customer_id
+                            and detail.website like concat('%',#{record.searchListKey},'%')
+                        </otherwise>
+                    </choose>
+                )
+            </when>
+            <!-- 公司总机 -->
+            <when test="record.searchField == 'TELEPHONE'">
+                and exists(
+                    select 1 from crm_customer_detail detail
+                    where detail.customer_id = base.customer_id
+                    <choose>
+                        <when test="record.exactMatch != null and record.exactMatch">
+                            and detail.telephone = #{record.searchListKey}
+                        </when>
+                        <otherwise>
+                            and detail.telephone like concat('%',#{record.searchListKey},'%')
+                        </otherwise>
+                    </choose>
+                )
+            </when>
+            <!-- 证件号码 -->
+            <when test="record.searchField == 'CERTIFICATES_NO'">
+                and exists(
+                    select 1 from crm_customer_detail detail
+                    where detail.customer_id = base.customer_id
+                    <choose>
+                        <when test="record.exactMatch != null and record.exactMatch">
+                            and detail.certificates_no = #{record.searchListKey}
+                        </when>
+                        <otherwise>
+                            and detail.certificates_no like concat('%',#{record.searchListKey},'%')
+                        </otherwise>
+                    </choose>
+                )
+            </when>
+            <!-- 客户备注 -->
+            <when test="record.searchField == 'REMARKS'">
+                and exists(
+                select 1 from crm_customer_detail detail
+                where detail.customer_id = base.customer_id
+                <choose>
+                    <when test="record.exactMatch != null and record.exactMatch">
+                        and detail.remarks = #{record.searchListKey}
+                    </when>
+                    <otherwise>
+                        and detail.remarks like concat('%',#{record.searchListKey},'%')
+                    </otherwise>
+                </choose>
+                )
+            </when>
+            <!-- 联系人名称 -->
+            <when test="record.searchField == 'CONTACT_NAME'">
+                and exists(
+                    select 1 from sys_contact contact
+                    where contact.module_id = base.customer_id and contact.delete_flag = 0
+                    and contact.module_name = 'Customer'
+                    <choose>
+                        <when test="record.exactMatch != null and record.exactMatch">
+                            and contact.contact_name = #{record.searchListKey}
+                        </when>
+                        <otherwise>
+                            and contact.contact_name like concat('%',#{record.searchListKey},'%')
+                        </otherwise>
+                    </choose>
+                )
+            </when>
+            <!-- 联系邮箱 -->
+            <when test="record.searchField == 'COMMON_MAIL'">
+                and exists(
+                    select 1 from sys_contact contact
+                    where contact.module_id = base.customer_id and contact.delete_flag = 0
+                    and contact.module_name = 'Customer'
+                    <choose>
+                        <when test="record.exactMatch != null and record.exactMatch">
+                            and contact.common_mail = #{record.searchListKey}
+                        </when>
+                        <otherwise>
+                            and contact.common_mail like concat('%',#{record.searchListKey},'%')
+                        </otherwise>
+                    </choose>
+                )
+            </when>
+            <!-- 备用邮箱 -->
+            <when test="record.searchField == 'ALTERNATIVE_MAIL'">
+                and exists(
+                    select 1 from sys_contact contact
+                    where contact.module_id = base.customer_id and contact.delete_flag = 0
+                    and contact.module_name = 'Customer'
+                    <choose>
+                        <when test="record.exactMatch != null and record.exactMatch">
+                            and contact.alternative_mail = #{record.searchListKey}
+                        </when>
+                        <otherwise>
+                            and contact.alternative_mail like concat('%',#{record.searchListKey},'%')
+                        </otherwise>
+                    </choose>
+                )
+            </when>
+            <!-- 联系电话/固定座机/工作电话/WhatsApp/微信/Trademanager -->
+            <when test="record.searchField == 'PHONE' or record.searchField == 'LANDLINE_PHONE' or record.searchField == 'WORK_PHONE' or record.searchField == 'WHATSAPP'
+            or record.searchField == 'WECHAT' or record.searchField == 'TRADE_MANAGER' or record.searchField == 'QQ'">
+                and exists(
+                    select 1 from sys_contact contact
+                    inner join contact_type_filed_value ctfv on ctfv.contact_id = contact.contact_id
+                    where contact.module_id = base.customer_id and contact.delete_flag = 0 and contact.module_name = 'Customer'
+                    and ctfv.contact_type_code = #{record.searchField}
+                    <choose>
+                        <when test="record.exactMatch != null and record.exactMatch">
+                            <choose>
+                                <when test="record.searchField == 'PHONE' or record.searchField == 'LANDLINE_PHONE' or record.searchField == 'WORK_PHONE'">
+                                    and ctfv.clean_value = #{record.searchListKey}
+                                </when>
+                                <otherwise>
+                                    and ctfv.value = #{record.searchListKey}
+                                </otherwise>
+                            </choose>
+                        </when>
+                        <otherwise>
+                            <choose>
+                                <when test="record.searchField == 'PHONE' or record.searchField == 'LANDLINE_PHONE' or record.searchField == 'WORK_PHONE'">
+                                    and ctfv.clean_value like concat('%',#{record.searchListKey},'%')
+                                </when>
+                                <otherwise>
+                                    and ctfv.value like concat('%',#{record.searchListKey},'%')
+                                </otherwise>
+                            </choose>
+                        </otherwise>
+                    </choose>
+                )
+            </when>
+        </choose>
+    </sql>
+
+    <sql id="funnelAggregation">
+        select base.aggregation_value from (
+        select
+        ifnull(${fieldName}, '' ) AS aggregation_value,
+        max(base.create_time) as create_time,
+        max(base.contact_time) as contact_time,
+        max(base.customer_id) as customer_id
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.special_file_sql"/>
+        from (
+        <choose>
+            <when test="record.customerIds != null and record.customerIds.size() > 0">
+                <include refid="customerIdSql"/>
+            </when>
+            <otherwise>
+                <trim suffixOverrides="union all">
+                    <include refid="privateCustomerSql"/>
+                    union all
+                    <include refid="openSeaSql"/>
+                    union all
+                    <if test="record.userIds == null or record.userIds.size() == 0">
+                        <if test="record.deptIds == null or record.deptIds.size() == 0">
+                            <include refid="otherSql"/>
+                            union all
+                        </if>
+                    </if>
+                </trim>
+            </otherwise>
+        </choose>
+        ) base
+        ${joinSql}
+        <where>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != '' and fuzzyMatch != null and fuzzyMatch">
+                and ${fieldQuery} like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY IFNULL(${fieldName}, '')
+        ) as base
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.special_file_sort_sql"/>
+    </sql>
+
+</mapper>

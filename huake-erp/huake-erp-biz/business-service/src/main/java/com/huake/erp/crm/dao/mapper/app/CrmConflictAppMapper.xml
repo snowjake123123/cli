@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.app.CrmConflictAppMapper">
+
+    <resultMap id="PageResultMap" type="com.huake.erp.crm.vo.resp.app.CrmConflictPageAppRespVo">
+        <result column="customer_id" property="customerId"/>
+        <result column="customer_code" property="customerCode"/>
+        <result column="customer_name" property="customerName"/>
+        <result column="customer_short_name" property="customerShortName"/>
+        <result column="customer_status" property="customerStatus"/>
+        <result column="deal_status" property="dealStatus"/>
+        <result column="trace_status" property="traceStatus"/>
+        <result column="country_name" property="countryName"/>
+        <result column="release_date" property="releaseDate"/>
+        <result column="reason" property="reason"/>
+    </resultMap>
+
+    <select id="page" resultMap="PageResultMap">
+        select
+            base.customer_id,
+            base.customer_code,
+            base.customer_name,
+            base.customer_short_name,
+            base.customer_status,
+            base.deal_status,
+            base.trace_status,
+            base.trace_status_name,
+            base.star_level,
+            base.star_level_name,
+            detail.country_name,
+            openPool.create_time as release_date,
+            openPool.reason
+        from crm_customer_base base
+        left join crm_open_pool openPool on base.customer_id = openPool.customer_id and openPool.delete_flag = 0
+        left join crm_customer_detail detail on base.customer_id = detail.customer_id
+        <where>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword.trim() != ''">
+                and (
+                    base.customer_name like concat('%',#{reqVo.keyword},'%')
+                    or base.customer_code like concat('%',#{reqVo.keyword},'%')
+                    or base.customer_short_name like concat('%',#{reqVo.keyword},'%')
+                    or detail.website like concat('%',#{reqVo.keyword},'%')
+                    or detail.telephone like concat('%',#{reqVo.keyword},'%')
+                    or detail.certificates_no like concat('%',#{reqVo.keyword},'%')
+                    or detail.country_name like concat('%',#{reqVo.keyword},'%')
+                    or exists(
+                        select 1
+                        from sys_contact contact
+                        left join contact_type_filed_value contacttype on contacttype.contact_id = contact.contact_id
+                        <where>
+                            and contact.module_id = base.customer_id
+                            and contact.delete_flag = 0
+                            and (
+                                contact.contact_name like concat('%',#{reqVo.keyword},'%')
+                                or contact.common_mail like concat('%',#{reqVo.keyword},'%')
+                                or contact.alternative_mail like concat('%',#{reqVo.keyword},'%')
+                                or (
+                                    contacttype.contact_type_code in ('PHONE', 'LANDLINE_PHONE', 'WHATSAPP', 'TRADE_MANAGER', 'QQ' ,'WECHAT')
+                                    and contacttype.value like concat('%',#{reqVo.keyword},'%')
+                                )
+                            )
+                        </where>
+                    )
+                )
+            </if>
+            and base.delete_flag = 0
+            and base.recycle_type = 0
+        </where>
+        group by base.customer_id
+    </select>
+
+</mapper>

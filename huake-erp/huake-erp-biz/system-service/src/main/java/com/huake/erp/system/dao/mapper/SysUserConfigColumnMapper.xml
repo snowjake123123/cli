@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysUserConfigColumnMapper">
+    <select id="listUserConfig" resultType="com.huake.erp.model.system.entity.SysUserConfigColumn">
+        SELECT
+        t.col_id AS id,
+        t.menu_id,
+        t.scheme_id,
+        t.field_id,
+        t.field_code,
+        t.field_name,
+        IF(t.col_id is null, t.field_name, t.alias_name) AS alias_name,
+        IF(t.col_id is null, '', t.align) AS align,
+        t.end_show AS `show`,
+        IF(t.col_id is null, 0, t.fixed) AS 'fixed',
+        IF(t.sort is null, 0, t.sort) AS `sort`,
+        IF(t.col_id is null, #{userId}, t.user_id) AS user_id,
+        IF(t.col_id is null, #{orgId}, t.org_id) AS org_id
+        FROM
+        (
+        SELECT
+        scheme.menu_id,
+        scheme.id AS scheme_id,
+        bm.id AS mdl_id,
+        b_f.id AS field_id,
+        b_f.field_code,
+        b_f.field_name,
+        ucc.alias_name,
+        ucc.align,
+        ucc.id AS col_id,
+        ucc.fixed,
+        IF(ucc.sort is null, f.sort, ucc.sort) AS sort,
+        ucc.user_id,
+        ucc.org_id,
+        r_f.role_id,
+        CASE
+        WHEN ucc.id IS NOT NULL AND ucc.`show` IS NOT NULL THEN ucc.`show`
+        WHEN os_f.id IS NOT NULL AND os_f.is_hidden IS NOT NULL THEN
+            CASE
+                WHEN os_f.is_hidden = 1 THEN false
+                WHEN os_f.is_hidden = 0 THEN true
+        END
+            WHEN f.is_hidden_config = 1 THEN false
+        ELSE true END AS end_show
+        FROM
+        sys_rule_field_scheme scheme
+        LEFT JOIN sys_rule_bill_module bm ON bm.bill_id = scheme.bill_id
+        LEFT JOIN sys_rule_bill_field b_f ON b_f.mdl_id = bm.id
+        LEFT JOIN sys_org_field o_f ON o_f.field_id = b_f.id
+        AND o_f.org_id = #{orgId}
+        AND (o_f.org_id is null OR o_f.is_enable = 1)
+        LEFT JOIN sys_org_scheme_field os_f ON os_f.scheme_id = scheme.id AND os_f.field_id = b_f.id
+        LEFT JOIN sys_rule_field f ON f.scheme_id = scheme.id
+        AND f.field_id = b_f.id
+        LEFT JOIN sys_role_field r_f ON r_f.scheme_id = scheme.id
+        AND r_f.field_id = b_f.id
+        AND r_f.org_id = #{orgId}
+        <choose>
+            <when test="roleIdList != null and roleIdList.size() > 0">
+                AND r_f.role_id IN
+                <foreach collection="roleIdList" item="roleId" separator="," open="(" close=")">
+                    #{roleId}
+                </foreach>
+            </when>
+            <otherwise>
+                AND false
+            </otherwise>
+        </choose>
+        LEFT JOIN sys_user_config_column ucc ON ucc.field_id = b_f.id and scheme.menu_id = ucc.menu_id
+        AND ucc.user_id = #{userId}
+        AND ucc.org_id = #{orgId}
+        WHERE
+        scheme.menu_id = #{menuId}
+        AND scheme.scheme_type = 1
+        AND f.is_enable_config = 1
+        AND IF(scheme.scheme_type = 2, TRUE, IF(os_f.id IS NULL, true, os_f.is_show = 1))
+        <!--        AND (o_f.org_id is null OR o_f.is_enable = 1)-->
+        <!--        AND (os_f.id is null OR os_f.is_show = 1)-->
+        -- GROUP BY
+        -- b_f.id,
+        -- b_f.field_code
+        HAVING true
+        ORDER BY
+            sort,
+          ucc.sort,
+          os_f.sort,
+          f.sort,
+          bm.sort
+        ) t
+        GROUP BY
+        t.scheme_id,
+        t.mdl_id,
+        t.field_id,
+        t.col_id
+        <if test="roleSize > 0">
+            HAVING
+            count( t.role_id ) &lt; #{roleSize}
+        </if>
+    </select>
+
+    <insert id="batchInsertOrUpdate">
+        INSERT INTO sys_user_config_column
+        (id,
+        menu_id,
+        scheme_id,
+        field_id,
+        alias_name,
+        align,
+        `show`,
+        `fixed`,
+        `sort`,
+        user_id,
+        org_id)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.id},
+            #{item.menuId},
+            #{item.schemeId},
+            #{item.fieldId},
+            #{item.aliasName},
+            #{item.align},
+            #{item.show},
+            #{item.fixed},
+            #{item.sort},
+            #{item.userId},
+            #{item.orgId}
+            )
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+        id = id,
+        `menu_id` = values(menu_id),
+        `scheme_id` = values(scheme_id),
+        `field_id` = values(field_id),
+        `alias_name` = values(alias_name),
+        `align` = values(align),
+        `show` = values(`show`),
+        `fixed` = values(`fixed`),
+        `sort` = values(`sort`),
+        `user_id` = values(user_id),
+        `org_id` = values(org_id)
+    </insert>
+</mapper>
+

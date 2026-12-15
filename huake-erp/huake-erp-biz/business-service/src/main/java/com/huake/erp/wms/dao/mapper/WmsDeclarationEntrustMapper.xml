@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsDeclarationEntrustMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.vo.resp.declaration.WmsDeclarationEntrustPageVo">
+        <!--@Table wms_declaration_entrust_base-->
+        <id property="entrustId" column="entrust_id" jdbcType="BIGINT"/>
+        <result property="billCode" column="bill_code" jdbcType="VARCHAR"/>
+        <result property="billDate" column="bill_date" jdbcType="TIMESTAMP"/>
+        <result property="billType" column="bill_type" jdbcType="VARCHAR"/>
+        <result property="billStatus" column="bill_status" jdbcType="INTEGER"/>
+        <result property="sourceContractId" column="source_contract_id" jdbcType="BIGINT"/>
+        <result property="sourceContractCode" column="source_contract_code" jdbcType="VARCHAR"/>
+        <result property="contractNo" column="contract_no" jdbcType="VARCHAR"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="customerCountryName" column="customer_country_name" jdbcType="VARCHAR"/>
+        <result property="parcelCount" column="parcel_count" jdbcType="INTEGER"/>
+        <result property="grossWeight" column="gross_weight" jdbcType="DECIMAL"/>
+        <result property="netWeight" column="net_weight" jdbcType="DECIMAL"/>
+        <result property="printStatus" column="print_status" jdbcType="INTEGER"/>
+        <result property="printTimes" column="print_times" jdbcType="INTEGER"/>
+        <result property="printTemplate" column="print_template" jdbcType="INTEGER"/>
+        <result property="orderFreezeStatus" column="order_freeze_status" jdbcType="BOOLEAN"/>
+    </resultMap>
+
+    <select id="getEntrustList" resultMap="BaseResultMap">
+        SELECT entrust_id, bill_code, bill_date, bill_type, bill_status, source_contract_id,
+        source_contract_code,contract_no,
+        customer_name, customer_country_name, parcel_count, gross_weight, net_weight, print_status, print_times,
+        print_template,order_freeze_status
+        FROM wms_declaration_entrust_base wdeb
+        <where>
+            <if test="orgId != null">
+                AND wdeb.org_id = #{orgId}
+            </if>
+            <if test="queryReq.keyword != null and queryReq.keyword != ''">
+                AND (wdeb.bill_code like concat('%', #{queryReq.keyword}, '%')
+                OR wdeb.source_contract_code like concat('%', #{queryReq.keyword}, '%')
+                OR wdeb.customer_name like concat('%', #{queryReq.keyword}, '%')
+                OR wdeb.contract_no like concat('%', #{queryReq.keyword}, '%')
+                OR wdeb.customer_country_name like concat('%', #{queryReq.keyword}, '%'))
+            </if>
+            <if test="queryReq.orderTimeStart != null">
+                AND wdeb.bill_date >= #{queryReq.orderTimeStart}
+            </if>
+            <if test="queryReq.orderTimeEnd != null">
+                AND wdeb.bill_date <![CDATA[ <= ]]> #{queryReq.orderTimeEnd}
+            </if>
+            <if test="queryReq.billStatus != null and queryReq.billStatus.size() != 0">
+                AND wdeb.bill_status in
+                <foreach collection="queryReq.billStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="queryReq.printStatus != null and queryReq.printStatus.size() != 0">
+                AND wdeb.print_status in
+                <foreach collection="queryReq.printStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            ${queryReq.params.dataScope}
+        </where>
+        <if test="queryReq.orderDateSortMark == null">
+            ORDER BY wdeb.bill_status, wdeb.update_time DESC, wdeb.bill_date
+        </if>
+        <if test="queryReq.orderDateSortMark == 1">
+            ORDER BY wdeb.bill_date, wdeb.update_time
+        </if>
+        <if test="queryReq.orderDateSortMark == 0">
+            ORDER BY wdeb.bill_date DESC, wdeb.update_time
+        </if>
+    </select>
+
+    <select id="getProducts" resultType="com.huake.erp.wms.vo.resp.declaration.WmsDeclarationEntrustProductResp">
+        SELECT id,
+               pd_id,
+               pd_code,
+               pd_cn_name,
+               pd_cn_model,
+               specs_cn_name,
+               unit_price,
+               order_num,
+               meter_unit_name,
+               order_amount,
+               currency_name,
+               origin_country,
+               goods_source,
+               entrust_remark,
+               customs_code
+        FROM wms_declaration_contract_product
+        WHERE contract_id = #{contractId}
+    </select>
+
+
+    <select id="checkTemplateUse" resultType="java.lang.Integer">
+        SELECT count(entrust_id)
+        FROM wms_declaration_entrust_base
+        WHERE print_template = #{templateId}
+    </select>
+
+
+</mapper>

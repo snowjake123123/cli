@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttSignInMapper">
+
+    <!-- 所有签到读取共用用户范围；本人入口强制本人，其余由DataScope生成，缺失则拒绝。 -->
+    <sql id="visible_sign_in">
+        r.org_id = #{reqVo.orgId}
+        <choose>
+            <when test="reqVo.onlySelf == true">
+                AND r.user_id = #{reqVo.userId}
+            </when>
+            <otherwise>
+                <choose>
+                    <when test="reqVo.params != null and reqVo.params.dataScope != null">${reqVo.params.dataScope}</when>
+                    <otherwise>AND 1 = 0</otherwise>
+                </choose>
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="hasVisibleTeam" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM sys_user r
+            WHERE r.org_id = #{reqVo.orgId} AND r.delete_flag = 0
+              AND r.user_id != #{reqVo.userId} AND r.user_id NOT IN (0, -1, -999)
+              ${reqVo.params.dataScope})
+    </select>
+
+    <select id="canView" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM hr_att_sign_in r
+            WHERE r.id = #{id} AND <include refid="visible_sign_in"/>)
+    </select>
+
+    <!-- 列表字段：12 列表字段（PRD §3.1.2），不展示坐标与原图 -->
+    <sql id="page_columns">
+        r
+        .
+        id
+        , r.user_id, r.user_name,
+        r.dept_id, r.dept_name,
+        r.sign_in_time, r.sign_in_address,
+        r.sign_out_time, r.sign_out_address, r.sign_out_deadline,
+        r.object_type, r.object_id, r.object_name,
+        r.out_apply_id, r.out_apply_bill_code,
+        r.duration_minutes, r.status, r.abnormal_reason
+    </sql>
+
+    <!-- 普通条件与人员权限：keyword搜索签到人及对象快照；租户由拦截器处理。 -->
+    <sql id="page_base_where">
+        <include refid="visible_sign_in"/>
+        <if test="reqVo.startDate != null">
+            AND r.sign_in_time <![CDATA[ >= ]]> #{reqVo.startDate}
+        </if>
+        <if test="reqVo.endDate != null">
+            AND r.sign_in_time <![CDATA[ <= ]]> #{reqVo.endDate}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (r.user_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR r.object_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 漏斗选中值只影响主列表，不反向缩窄漏斗候选。 -->
+    <sql id="page_funnel_where">
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND r.status IN
+            <foreach collection="reqVo.statuses" item="statusItem" open="(" separator="," close=")">
+                #{statusItem}
+            </foreach>
+        </if>
+        <if test="reqVo.objectTypes != null and reqVo.objectTypes.size() > 0">
+            AND
+            <foreach collection="reqVo.objectTypes" item="typeItem" open="(" separator=" OR " close=")">
+                <choose>
+                    <when test="typeItem == -99">r.object_type IS NULL</when>
+                    <otherwise>r.object_type = #{typeItem}</otherwise>
+                </choose>
+            </foreach>
+        </if>
+        <if test="reqVo.userIds != null and reqVo.userIds.size() > 0">
+            AND r.user_id IN <foreach collection="reqVo.userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        </if>
+    </sql>
+
+    <!-- 列表默认排序：签到时间倒序，ID 兜底；sortValue 按前端约定使用 asc/desc -->
+    <select id="selectSignInPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttSignInPageRespVo">
+        SELECT <include refid="page_columns"/>
+        FROM hr_att_sign_in r
+        WHERE <include refid="page_base_where"/>
+        <include refid="page_funnel_where"/>
+        ORDER BY
+        <if test="reqVo.sorts != null and reqVo.sorts.size() > 0">
+            <foreach collection="reqVo.sorts" item="sort">
+                <choose>
+                    <when test="sort.sortKey == 'signInTime' and (sort.sortValue == 'asc' or sort.sortValue == 'desc')">
+                        r.sign_in_time ${sort.sortValue},
+                    </when>
+                    <when test="sort.sortKey == 'userName' and (sort.sortValue == 'asc' or sort.sortValue == 'desc')">
+                        r.user_name ${sort.sortValue},
+                    </when>
+                    <when test="sort.sortKey == 'status' and (sort.sortValue == 'asc' or sort.sortValue == 'desc')">
+                        r.status ${sort.sortValue},
+                    </when>
+                </choose>
+            </foreach>
+        </if>
+        r.sign_in_time DESC, r.id DESC
+    </select>
+
+    <!-- 当前用户名优先；已删除/缺失账号保留历史候选，防止历史签到无法筛选。 -->
+    <select id="funnelSignInUser" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+            r.user_id AS id,
+            COALESCE(su.real_name, MAX(r.user_name)) AS `value`
+        FROM hr_att_sign_in r
+        LEFT JOIN sys_user su ON su.user_id = r.user_id AND su.org_id = r.org_id AND su.delete_flag = 0
+        WHERE <include refid="page_base_where"/>
+        <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+            AND COALESCE(su.real_name, r.user_name) LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+        </if>
+        GROUP BY r.user_id, su.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN r.user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END, MAX(r.sign_in_time) DESC, r.user_id
+            </when>
+            <otherwise>
+                MAX(r.sign_in_time) DESC, r.user_id
+            </otherwise>
+        </choose>
+    </select>
+
+</mapper>

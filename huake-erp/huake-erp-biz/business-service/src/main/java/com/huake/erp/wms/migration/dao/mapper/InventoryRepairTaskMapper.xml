@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.InventoryRepairTaskMapper">
+    <select id="selectRunnableTasks" resultType="com.huake.erp.wms.migration.entity.InventoryRepairTask">
+        SELECT t.id, t.tenant_id, t.org_id, t.create_by, t.update_by, t.create_time, t.update_time, t.delete_flag,
+        t.repair_type, t.mode, t.request_key, t.request_digest, t.scope_payload, t.precheck_task_id,
+        t.status, t.current_step, t.cursor_id, t.scanned_count, t.repaired_count, t.skipped_count,
+        t.blocked_count, t.heartbeat_at, t.started_at, t.finished_at, t.error_code
+        FROM wms_inventory_repair_task t
+        WHERE t.delete_flag = 0 AND t.repair_type != 0
+        AND NOT EXISTS (
+            SELECT 1 FROM wms_inventory_repair_item stop
+            WHERE stop.delete_flag = 0 AND stop.step = -2147483648 AND stop.target_id = 0
+            AND stop.task_id IN (t.id, CASE
+                WHEN t.request_key REGEXP '^global-[1-9][0-9]{0,18}-[0-9]+-[0-9]+-[01]$'
+                THEN CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(t.request_key, '-', 2), '-', -1) AS UNSIGNED)
+                ELSE t.id END)
+        )
+        <!-- Redis锁丢失不代表执行消失；新鲜执行页仍由原worker提交，不能当恢复页重领。 -->
+        AND (t.status = 0 OR (t.status = 1 AND t.heartbeat_at &lt; DATE_SUB(NOW(), INTERVAL 15 MINUTE))
+        OR (t.status = 5 AND t.heartbeat_at &lt; DATE_SUB(NOW(), INTERVAL 30 SECOND)))
+        AND (t.status != 0 OR NOT EXISTS (
+        SELECT 1 FROM wms_inventory_repair_task other
+        WHERE other.tenant_id = t.tenant_id AND other.org_id = t.org_id
+        AND other.delete_flag = 0 AND other.repair_type != 0
+        AND other.id != t.id AND other.status IN (1, 5)
+        ))
+        <if test="task != null">
+            AND t.id = #{task.id} AND t.tenant_id = #{task.tenantId} AND t.org_id = #{task.orgId}
+        </if>
+        ORDER BY CASE WHEN t.status = 5 THEN 0 WHEN t.status = 1 THEN 1 ELSE 2 END, t.heartbeat_at, t.id
+        LIMIT 100
+    </select>
+    <select id="hasStopRequest" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM wms_inventory_repair_task t
+            WHERE t.id = #{taskId} AND t.delete_flag = 0 AND EXISTS (
+            SELECT 1 FROM wms_inventory_repair_item stop
+            WHERE stop.delete_flag = 0 AND stop.step = -2147483648 AND stop.target_id = 0
+            AND stop.task_id IN (t.id, CASE
+                WHEN t.request_key REGEXP '^global-[1-9][0-9]{0,18}-[0-9]+-[0-9]+-[01]$'
+                THEN CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(t.request_key, '-', 2), '-', -1) AS UNSIGNED)
+                ELSE t.id END)
+        )
+        )
+    </select>
+    <update id="refreshPageHeartbeats">
+        UPDATE wms_inventory_repair_task
+        SET heartbeat_at = NOW()
+        WHERE delete_flag = 0 AND status = 1 AND (
+        <foreach collection="tasks" item="t" separator=" OR ">
+            (id = #{t.id} AND tenant_id = #{t.tenantId} AND org_id = #{t.orgId}
+            AND current_step = #{t.currentStep} AND cursor_id = #{t.cursorId})
+        </foreach>
+        )
+    </update>
+    <select id="selectPendingTasks" resultType="com.huake.erp.wms.vo.resp.InventoryRepairPendingTaskRespVo">
+        SELECT id                                                                                                 taskId,
+               tenant_id                                                                                          tenantId,
+               org_id                                                                                             orgId,
+               repair_type                                                                                        repairType,
+               mode,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(scope_payload, CONCAT('$.steps[', current_step, ']'))) AS UNSIGNED) step,
+               cursor_id                                                                                          cursorId,
+               status,
+               error_code                                                                                         errorCode
+        FROM wms_inventory_repair_task
+        WHERE request_key LIKE CONCAT('global-', #{masterId}, '-%')
+          AND delete_flag = 0
+          AND status IN (4, 5)
+        ORDER BY status DESC, id
+    </select>
+    <select id="selectStageProgress" resultType="com.huake.erp.wms.vo.resp.InventoryRepairTaskRespVo">
+        SELECT id,
+               tenant_id,
+               org_id,
+               repair_type,
+               mode,
+               status,
+               current_step,
+               cursor_id,
+               scanned_count,
+               repaired_count,
+               skipped_count,
+               blocked_count,
+               heartbeat_at,
+               started_at,
+               finished_at,
+               error_code,
+               CASE
+                   WHEN JSON_LENGTH(scope_payload, '$.steps') > 0 THEN
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(scope_payload, CONCAT('$.steps[',
+                                                                            LEAST(current_step, JSON_LENGTH(scope_payload, '$.steps') - 1),
+                                                                            ']'))) AS UNSIGNED) END step,
+               (status IN (2, 3, 4))                                                                finished
+        FROM wms_inventory_repair_task
+        WHERE request_key LIKE CONCAT('global-', #{masterId}, '-', #{stage}, '-%')
+          AND delete_flag = 0
+        ORDER BY org_id, mode, id
+    </select>
+</mapper>

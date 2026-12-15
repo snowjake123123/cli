@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysContactSpecialMapper">
+
+    <sql id="contact_common_where">
+        contact.org_id = #{orgId}
+        AND contact.delete_flag = 0
+        AND contact.module_name = 'Customer'
+    </sql>
+
+    <sql id="mail_info_subselect">
+        SELECT mail_id FROM ${erp_mail}.mail_info
+        WHERE org_id = #{orgId}
+          AND mail_id IN
+          <foreach collection="mailIds" item="mailId" open="(" separator="," close=")">
+            #{mailId}
+          </foreach>
+    </sql>
+
+    <sql id="contact_mail_select_cols">
+        info.mail_id, contact.contact_name, contact.contact_id, contact.module_id AS customer_id
+    </sql>
+
+    <sql id="select_contact_mail_base">
+        SELECT <include refid="contact_mail_select_cols"/>
+        FROM sys_contact contact
+        JOIN ${erp_mail}.mail_contacts mrc ON mrc.contact_address = ${contactEmailCol}
+        JOIN (
+            <include refid="mail_info_subselect"/>
+        ) info ON info.mail_id = mrc.mail_id
+        WHERE
+            <include refid="contact_common_where"/>
+    </sql>
+
+
+
+    <!--根据发件id查找对应的收件人匹配联系人信息并获取联系人姓名-->
+    <select id="selectContactBySendMailIds" resultType="com.huake.erp.model.system.vo.resp.ContactMailRespVo">
+        <include refid="select_contact_mail_base">
+            <property name="contactEmailCol" value="contact.common_mail"/>
+        </include>
+        UNION
+        <include refid="select_contact_mail_base">
+            <property name="contactEmailCol" value="contact.alternative_mail"/>
+        </include>
+    </select>
+</mapper>
+

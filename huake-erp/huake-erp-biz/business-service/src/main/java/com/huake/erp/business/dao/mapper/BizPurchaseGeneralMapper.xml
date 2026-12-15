@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizPurchaseGeneralMapper">
+    <select id="pageAll" resultType="com.huake.erp.business.vo.resp.BizPurchaseListGeneralResp">
+        SELECT
+        *
+        from (
+        <include refid="pageSql"/>
+        ) region_temp
+        <where>
+            <if test="req.keywordProperties != null and req.keywordProperties.size() > 0 and req.keyword != null and req.keyword != ''">
+                and
+                <foreach collection="req.keywordProperties" item="property" open="(" close=")" separator="or">
+                    ${property} like concat('%', #{req.keyword}, '%')
+                </foreach>
+            </if>
+        </where>
+        <if test="req.sort != null and req.sort != ''">
+            ORDER BY ${req.sort}
+            <if test="req.order != null and req.order == 0">
+                ASC
+            </if>
+            <if test="req.order != null and req.order == 1">
+                DESC
+            </if>
+        </if>
+    </select>
+
+    <sql id="pageSql">
+        SELECT
+        base.order_id AS id,
+        base.order_code AS CODE,
+        base.order_date AS bill_date,
+        base.order_status AS bill_status,
+        base.prepared_by,
+        base.prepared_name,
+        base.supplier_id,
+        base.supplier_code,
+        base.supplier_name,
+        base.source_order_code,
+        base.source_order_by AS source_create_by_name,
+        base.total_order_amount AS amount,
+        base.currency_id,
+        base.currency_name,
+        base.payment_status,
+        base.entry_status
+        FROM
+        biz_purchase_order_base base
+        <if test="req.isOnlyReturnable == true">
+            INNER JOIN (<include refid="getReturnablePurchases"/>) returnable_orders
+            ON base.order_id = returnable_orders.purchase_id
+        </if>
+        <where>
+            <include refid="permission"/>
+            AND base.order_status IN (2, 3, 4)
+            AND base.order_freeze_status = 0
+            AND base.org_id = #{req.orgId}
+            <if test="req.masterPurchaseId != null">
+                and base.master_order_id = #{req.masterPurchaseId}
+            </if>
+            <if test="req.flowStateList != null and req.flowStateList.size() > 0">
+                and base.flow_state in
+                <foreach collection="req.flowStateList" item="flowState" open="(" close=")" separator=",">
+                    #{flowState}
+                </foreach>
+            </if>
+            <if test="req.paymentStatusList != null and req.paymentStatusList.size() > 0">
+                and base.payment_status in
+                <foreach collection="req.paymentStatusList" item="paymentStatus" open="(" close=")" separator=",">
+                    #{paymentStatus}
+                </foreach>
+            </if>
+            <if test="req.entryStatusList != null and req.entryStatusList.size() > 0">
+                and base.entry_status in
+                <foreach collection="req.entryStatusList" item="entryStatus" open="(" close=")" separator=",">
+                    #{entryStatus}
+                </foreach>
+            </if>
+            <if test="req.startTime != null">
+                and base.order_time &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                and base.order_time &lt; #{req.endTime}
+            </if>
+        </where>
+        ORDER BY base.create_time DESC, base.order_id DESC
+    </sql>
+
+    <!--数据范围权限-->
+    <sql id="permission">
+        <if test="req.userIdsPermission != null and req.userIdsPermission.size() > 0">
+            and (
+            (
+            base.create_by in
+            <foreach collection="req.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            and base.create_by != -1
+            )
+            or
+            base.prepared_by in
+            <foreach collection="req.userIdsPermission" item="userId" index="index" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            <if test="req.createBy != null">
+                or base.cooperation_by = #{req.createBy}
+            </if>
+            )
+        </if>
+    </sql>
+
+    <!--  查询可退货的采购订单（不再按已退数量过滤，全部退完的订单保留展示）  -->
+    <sql id="getReturnablePurchases">
+        SELECT ppd.purchase_id
+        FROM biz_purchase_order_base ob
+                 LEFT JOIN biz_purchase_order_product ppd ON ppd.purchase_id = ob.order_id
+                 LEFT JOIN (SELECT web.source_bill_id,
+                                   SUM(ifnull(wep.warehouse_entry_count, 0)) entry_count
+                            FROM wms_entry_base web
+                                     LEFT JOIN wms_entry_product wep ON wep.order_id = web.entry_id
+                            WHERE web.delete_flag = 0
+                              AND web.bill_status = 3
+                            GROUP BY web.source_bill_id) we ON we.source_bill_id = ob.order_id
+        WHERE ob.org_id = #{req.orgId}
+          and we.entry_count > 0
+        GROUP BY ppd.purchase_id
+    </sql>
+</mapper>

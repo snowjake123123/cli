@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.fms.dao.FmsForeignExchangeToBillRelateMapper">
+
+
+    <select id="listByOrderIds" resultType="com.huake.erp.fms.entity.FmsForeignExchangeToBillRelate">
+        SELECT
+        order_id,
+        related_order_id,
+        source_order_type,
+        source_order_code
+        FROM fms_collection_claim_relate
+        WHERE order_id IN
+        <foreach collection="orderSet" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <sql id="sale_source_join">
+        left join biz_domestic_order_base bdob
+               on bdob.order_id = fccr.related_order_id and fccr.source_order_type = 12
+        left join biz_export_order_base beob
+               on beob.id = fccr.related_order_id and fccr.source_order_type = 13
+        left join biz_ecommerce_order_base beobEc
+               on beobEc.order_id = fccr.related_order_id and fccr.source_order_type in (135, 136)
+        <!-- 售后服务单：外汇到账单可关联售后服务单，需 join 出其状态/制单人用于回显 -->
+        left join biz_after_sales_order baso
+               on baso.id = fccr.related_order_id and fccr.source_order_type = 40
+    </sql>
+    <select id="selectAllByIds" resultType="com.huake.erp.fms.entity.FmsForeignExchangeToBillRelate">
+        select fccr.*,
+        case fccr.source_order_type
+        when 12
+        then bdob.cooperation_by
+        when 13
+        then beob.cooperation_by
+        when 40
+        then baso.create_by
+        when 135
+        then beobEc.cooperation_by
+        when 136
+        then beobEc.cooperation_by
+        end source_order_cooperation_by,
+        case fccr.source_order_type
+        when 12
+        then bdob.create_by
+        when 13
+        then beob.create_by
+        when 40
+        then baso.create_by
+        when 135
+        then beobEc.create_by
+        when 136
+        then beobEc.create_by
+        end source_create_by,
+        case fccr.source_order_type
+        when 12
+        then bdob.order_status
+        when 13
+        then beob.document_status
+        when 40
+        then baso.bill_status
+        when 135
+        then beobEc.order_status
+        when 136
+        then beobEc.order_status
+        end source_order_status
+        from fms_collection_claim_relate fccr
+        left join fms_collection_claim fcc on fcc.order_id = fccr.order_id
+        <include refid="sale_source_join"/>
+        <where>
+            fcc.order_id in
+            <foreach collection="orderIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </where>
+    </select>
+</mapper>

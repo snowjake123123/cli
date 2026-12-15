@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpMailRecordMapper">
+
+
+    <!--分页查询跟进记录列表包含邮件记录-->
+    <select id="findList" resultType="com.huake.erp.bp.vo.resp.BpFollowUpRecordRespVo">
+        SELECT
+            distinct recordId,
+            recordType,
+            isInto,
+            accountId,
+            subject,
+            userInfo,
+            createTime,
+            isSeen,
+            redFlag,
+            hasAttachment,
+            isDispense,
+            dispenseType,
+            isBeDispense,
+            beDispenseType,
+            isMerger
+        FROM
+        (
+        <include refid="contact_record_sql"/>
+        <if test="reqVo.contactMails != null and reqVo.contactMails.size() > 0">
+            UNION ALL
+            <include refid="mail_sql"/>
+            <if test="reqVo.isInto == null || reqVo.isInto == 1">
+                UNION ALL
+                <include refid="merger_mail_sql"/>
+            </if>
+        </if>
+        ) temp
+        <where>
+            <if test="reqVo.isInto != null">
+                temp.isInto = #{reqVo.isInto}
+            </if>
+        </where>
+        ORDER BY createTime DESC
+    </select>
+
+    <!--邮件sql-->
+    <sql id="mail_sql">
+        <include refid="mail_contacts_sql"/>
+        <if test="reqVo.isInto == null || reqVo.isInto == 1">
+            UNION ALL
+            <include refid="dispense_contacts_sql"/>
+        </if>
+    </sql>
+
+    <sql id="dispense_mail_sql">
+        SELECT
+        1 AS recordType,
+        1 AS isInto,
+        mrd.dispense_id AS recordId,
+        mrd.dispense_account_id AS accountId,
+        mri.subject AS subject,
+        mrd.from_address AS userInfo,
+        <!-- 分发记录展示源邮件实际接收时间，保持时间线一致；源邮件缺失回退分发时间 -->
+        COALESCE(mri.received_date, mrd.send_date) AS createTime,
+        mrd.is_seen AS isSeen,
+        mrd.red_flag AS redFlag,
+        mri.has_attachment AS hasAttachment,
+        true AS isDispense,
+        1 AS dispenseType,
+        false AS isBeDispense,
+        null AS beDispenseType,
+        false as isMerger
+        FROM ${erp_mail}.mail_receive_dispense mrd
+        INNER JOIN ${erp_mail}.mail_info mri ON mri.mail_id = mrd.source_mail_id
+        AND mrd.org_id = mri.org_id
+        INNER JOIN ${erp_mail}.mail_account ma ON ma.account_id = mrd.dispense_account_id
+        AND ma.delete_flag = 0
+        <if test="reqVo.chargeUserId != null">
+            AND ma.user_id = #{reqVo.chargeUserId}
+        </if>
+        WHERE mri.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND mrd.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.contactMails != null and reqVo.contactMails.size() > 0">
+            AND
+            mrd.from_address IN
+            <foreach collection="reqVo.contactMails" item="mail" open="(" close=")" separator=",">
+                #{mail}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (mri.subject like concat('%', #{reqVo.keyword}, '%')
+            OR mrd.from_address like concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <!--查询范围 收件箱+发件箱+自定义文件夹，不查询线索邮件-->
+    <sql id="mail_contacts_sql">
+        SELECT
+        1 AS recordType,
+        case when mi.folder_type in (1, 6) then 1 else 2 end AS isInto,
+        mi.mail_id AS recordId,
+        mi.account_id AS accountId,
+        mi.subject AS subject,
+        mi.from_address AS userInfo,
+        <!-- 有效时间：收件取实际接收时间，避免对方 MIME Date 偏差导致 BP 跟进时间线倒挂 -->
+        COALESCE(mi.received_date, mi.send_date) AS createTime,
+        case when ma.user_id = #{reqVo.currentUserId} then IF(mi.is_seen, 1, 0) else false end AS isSeen,
+        mi.red_flag AS redFlag,
+        mi.has_attachment AS hasAttachment,
+        mi.is_dispense AS isDispense,
+        0 AS dispenseType,
+        mi.is_be_dispense AS isBeDispense,
+        mi.be_dispense_type AS beDispenseType,
+        false as isMerger
+        FROM ${erp_mail}.mail_info mi
+        inner join ${erp_mail}.mail_contacts mrc on mi.mail_id = mrc.mail_id
+        INNER JOIN ${erp_mail}.mail_account ma ON ma.account_id = mi.account_id and ma.delete_flag = 0
+        <if test="reqVo.chargeUserId != null">
+            AND ma.user_id = #{reqVo.chargeUserId}
+        </if>
+        WHERE mi.delete_flag = 0
+        AND mi.is_recycle = 0
+        AND mi.is_draft = 0
+        AND mi.is_deprecated = false and mi.dispense_type != 3
+        <if test="reqVo.orgId != null">
+            AND mi.org_id = #{reqVo.orgId}
+        </if>
+        <choose>
+            <when test="reqVo.isInto == 1">
+                and mi.folder_type in (1, 6)
+            </when>
+            <when test="reqVo.isInto == 2">
+                and mi.folder_type = 2
+            </when>
+            <otherwise>
+                and mi.folder_type in (1, 2, 6)
+            </otherwise>
+        </choose>
+        <if test="reqVo.contactMails != null and reqVo.contactMails.size() > 0">
+            AND mrc.contact_address IN
+            <foreach collection="reqVo.contactMails" item="mail" open="(" close=")" separator=",">
+                #{mail}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (mi.subject like concat('%', #{reqVo.keyword}, '%') OR mrc.contact_address like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <sql id="dispense_contacts_sql">
+        SELECT
+        1 AS recordType,
+        1 AS isInto,
+        mrd.dispense_id AS recordId,
+        mrd.dispense_account_id AS accountId,
+        mri.subject AS subject,
+        mrd.from_address AS userInfo,
+        <!-- 分发记录展示源邮件实际接收时间，保持时间线一致；源邮件缺失回退分发时间 -->
+        COALESCE(mri.received_date, mrd.send_date) AS createTime,
+        mrd.is_seen AS isSeen,
+        mrd.red_flag AS redFlag,
+        mri.has_attachment AS hasAttachment,
+        true AS isDispense,
+        1 AS dispenseType,
+        false AS isBeDispense,
+        null AS beDispenseType,
+        false as isMerger
+        FROM ${erp_mail}.mail_receive_dispense mrd
+        LEFT JOIN ${erp_mail}.mail_info mri ON mrd.source_mail_id = mri.mail_id
+        INNER JOIN ${erp_mail}.mail_contacts mrc ON mrc.mail_id = mri.mail_id
+        INNER JOIN ${erp_mail}.mail_account ma ON ma.account_id = mrd.dispense_account_id AND ma.delete_flag = 0
+        <if test="reqVo.chargeUserId != null">
+            AND ma.user_id = #{reqVo.chargeUserId}
+        </if>
+        WHERE mri.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND mrd.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.contactMails != null and reqVo.contactMails.size() > 0">
+            AND mrc.contact_address IN
+            <foreach collection="reqVo.contactMails" item="mail" open="(" close=")" separator=",">
+                #{mail}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (mri.subject like concat('%', #{reqVo.keyword}, '%') OR mrc.contact_address LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+
+    <sql id="merger_mail_sql">
+        SELECT
+        1 AS recordType,
+        1 AS isInto,
+        mi.mail_id AS recordId,
+        mi.account_id AS accountId,
+        mi.subject AS subject,
+        mi.from_address AS userInfo,
+        <!-- 有效时间：收件取实际接收时间，避免对方 MIME Date 偏差导致 BP 跟进时间线倒挂 -->
+        COALESCE(mi.received_date, mi.send_date) AS createTime,
+        case when ma.user_id = #{reqVo.currentUserId} then IF(mi.is_seen, 1, 0) else false end AS isSeen,
+        mi.red_flag AS redFlag,
+        mi.has_attachment AS hasAttachment,
+        mi.is_dispense AS isDispense,
+        mi.dispense_type AS dispenseType,
+        false AS isBeDispense,
+        null AS beDispenseType,
+        true as isMerger
+        FROM ${erp_mail}.mail_merger mm
+        INNER JOIN ${erp_mail}.mail_info mi ON mi.mail_id = mm.mail_id
+        INNER JOIN ${erp_mail}.mail_account ma ON ma.account_id = mi.account_id and ma.delete_flag = 0
+        WHERE mi.delete_flag = 0 AND mi.is_deprecated = false AND mi.is_recycle = 0
+        <if test="reqVo.orgId != null">
+            AND mi.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.objId != null">
+            AND mm.source_bill_id = #{reqVo.objId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (mi.subject like concat('%', #{reqVo.keyword}, '%')
+            or exists(select 1 from ${erp_mail}.mail_contacts mrc where mrc.mail_id = mi.mail_id and mrc.contact_address like CONCAT('%', #{reqVo.keyword}, '%'))
+            )
+        </if>
+    </sql>
+
+    <sql id="contact_record_sql">
+        SELECT
+        2 AS recordType,
+        bcr.is_into AS isInto,
+        bcr.record_id AS recordId,
+        NULL AS accountId,
+        bcr.record_theme AS subject,
+        bcr.create_name AS userInfo,
+        bcr.create_time AS createTime,
+        NULL AS isSeen,
+        NULL AS redFlag,
+        NULL AS hasAttachment,
+        0 AS isDispense,
+        0 as dispenseType,
+        false AS isBeDispense,
+        null AS beDispenseType,
+        false as isMerger
+        FROM bp_contact_record bcr
+        WHERE bcr.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND bcr.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.chargeUserId != null">
+            AND bcr.create_by = #{reqVo.chargeUserId}
+        </if>
+        <if test="reqVo.objId != null">
+            AND bcr.obj_id = #{reqVo.objId}
+        </if>
+        <if test="reqVo.objType != null">
+            AND bcr.obj_type = #{reqVo.objType}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bcr.record_theme like concat('%', #{reqVo.keyword}, '%')
+            OR bcr.content like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.contactId != null">
+            AND bcr.contact_id = #{reqVo.contactId}
+        </if>
+        <if test="reqVo.isInto != null">
+            AND bcr.is_into = #{reqVo.isInto}
+        </if>
+    </sql>
+
+    <!--分页查询邮件记录列表-->
+    <select id="findMailRecordList" resultType="com.huake.erp.bp.vo.resp.BpFollowUpRecordRespVo">
+        SELECT distinct
+        recordId,
+        recordType,
+        isInto,
+        accountId,
+        subject,
+        userInfo,
+        createTime,
+        isSeen,
+        redFlag,
+        hasAttachment,
+        isDispense,
+        dispenseType,
+        isBeDispense,
+        beDispenseType,
+        isMerger
+        FROM (
+        <include refid="mail_sql"/>
+        <if test="reqVo.isInto == null || reqVo.isInto == 1">
+            UNION ALL
+            <include refid="merger_mail_sql"/>
+        </if>
+        ) temp
+        ORDER BY createTime DESC
+    </select>
+
+
+</mapper>

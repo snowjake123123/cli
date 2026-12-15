@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.HrGradeLevelMappingMapper">
+
+    <!-- 查询全部等级映射（关联查询通道名称） -->
+    <select id="listAllWithChannelName" resultType="com.huake.erp.hr.vo.resp.HrGradeLevelMappingRespVo">
+        SELECT
+            m.id,
+            m.compare_score AS compareScore,
+            c.id AS channelId,
+            c.channel_name AS channelName,
+            m.level_id AS levelId,
+            hgl.level_full_mark AS levelFullMark
+        FROM hr_grade_level_mapping m
+        LEFT JOIN hr_grade_level hgl ON m.level_id = hgl.id AND hgl.delete_flag = 0
+        LEFT JOIN hr_grade_channel c ON hgl.channel_id = c.id AND c.delete_flag = 0
+        WHERE m.org_id = #{orgId}
+        and c.org_id = #{orgId}
+        and hgl.org_id = #{orgId}
+        ORDER BY m.compare_score DESC
+    </select>
+
+    <!-- 根据多个职级ID查询等级映射 -->
+    <select id="listByLevelIds" resultType="com.huake.erp.hr.vo.resp.HrGradeLevelMappingRespVo">
+        SELECT m.id, m.compare_score AS compareScore, m.level_id AS levelId
+        FROM hr_grade_level_mapping m
+        WHERE m.org_id = #{orgId}
+        AND m.level_id IN
+        <foreach collection="levelIds" item="levelId" open="(" separator="," close=")">
+            #{levelId}
+        </foreach>
+        ORDER BY m.compare_score DESC
+    </select>
+
+    <!-- 批量插入等级映射 -->
+    <insert id="insertBatch">
+        INSERT INTO hr_grade_level_mapping (id, compare_score, level_id, org_id, tenant_id)
+        VALUES
+        <foreach collection="batch" item="item" separator=",">
+            (#{item.id}, #{item.compareScore}, #{item.levelId}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+</mapper>

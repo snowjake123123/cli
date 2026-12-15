@@ -1,0 +1,551 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdInfoSkuMapper">
+    <update id="advanceWmsSyncVersions">
+        UPDATE pd_info_sku SET wms_sync_version = wms_sync_version + 1
+        WHERE org_id = #{orgId} AND sku_pd_id IN
+        <foreach collection="skuPdIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+    <resultMap id="BaseResultMapVo" type="com.huake.erp.product.vo.resp.PdSkuPageVo">
+        <!--@Table pd_info_sku-->
+        <id property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+        <result property="pdCode" column="pd_code" jdbcType="VARCHAR"/>
+        <result property="pdCnModel" column="pd_cn_model" jdbcType="VARCHAR"/>
+        <result property="categoryCnName" column="category_cn_name" jdbcType="VARCHAR"/>
+        <result property="pdCnName" column="pd_cn_name" jdbcType="VARCHAR"/>
+        <result property="specsPdCn" column="specs_cn_name" jdbcType="VARCHAR"/>
+        <result property="supplierId" column="supplier_id" jdbcType="BIGINT"/>
+        <result property="supplierName" column="supplier_name" jdbcType="VARCHAR"/>
+        <result property="supplierCode" column="supplier_code" jdbcType="VARCHAR"/>
+        <result property="supplyGrade" column="supply_grade" jdbcType="INTEGER"/>
+        <result property="supplierType" column="supplier_type" jdbcType="INTEGER"/>
+        <result property="pdType" column="pd_type" jdbcType="INTEGER"/>
+        <result property="supplierTypeName" column="supplier_type_name" jdbcType="INTEGER"/>
+        <result property="manufacturerNo" column="manufacturer_no" jdbcType="VARCHAR"/>
+        <result property="productionCycle" column="production_cycle" jdbcType="VARCHAR"/>
+        <result property="replenishSpecs" column="replenish_specs" jdbcType="VARCHAR"/>
+        <result property="isEnabled" column="is_enabled" jdbcType="INTEGER"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createName" column="real_name" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="availableStock" column="available_stock" jdbcType="DECIMAL"/>
+    </resultMap>
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.PdInfoSku">
+        <id property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="skuPdCode" column="sku_pd_code" jdbcType="VARCHAR"/>
+        <result property="supplierId" column="supplier_id" jdbcType="BIGINT"/>
+        <result property="supplierName" column="supplier_name" jdbcType="VARCHAR"/>
+        <result property="supplierType" column="supplier_type" jdbcType="INTEGER"/>
+        <result property="manufacturerNo" column="manufacturer_no" jdbcType="VARCHAR"/>
+        <result property="productionCycle" column="production_cycle" jdbcType="VARCHAR"/>
+        <result property="supplyGrade" column="supply_grade" jdbcType="INTEGER"/>
+        <result property="replenishSpecs" column="replenish_specs" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="isEnabled" column="is_enabled" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+    <sql id="selectPageVo">
+        SELECT sku.sku_pd_id,
+               sku.pd_id,
+               sku.sku_pd_code,
+               spu.pd_code,
+               spu.pd_cn_name,
+               spu.pd_cn_model,
+               spu.specs_cn_name,
+               sku.supplier_id,
+               sku.supplier_type,
+               sku.supply_grade,
+               IFNULL(bsab.supplier_name, sku.supplier_name) supplier_name,
+               bsab.supplier_code,
+               sku.manufacturer_no,
+               sku.production_cycle,
+               sku.is_enabled,
+               sku.remarks,
+               sku.create_by,
+               sku.create_time,
+               sku.tenant_id,
+               sku.replenish_specs,
+               su.real_name
+        FROM pd_info_sku sku
+                 left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+                 left join pd_info_spu spu on spu.pd_id = sku.pd_id
+                 LEFT JOIN sys_user su ON sku.create_by = su.user_id
+    </sql>
+    <sql id="selectDetailVo">
+        SELECT sku.sku_pd_id,
+               sku.pd_id,
+               sku.sku_pd_code,
+               sku.supplier_id,
+               sku.supplier_type,
+               sku.supply_grade,
+               bsab.supplier_name,
+               sku.manufacturer_no,
+               sku.production_cycle,
+               sku.replenish_specs,
+               sku.is_enabled,
+               sku.remarks,
+               sku.create_by,
+               sku.create_time,
+               sku.tenant_id,
+               su.real_name
+        FROM pd_info_sku sku
+                 left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+                 LEFT JOIN sys_user su ON sku.create_by = su.user_id
+    </sql>
+    <insert id="insertBatch">
+        insert into pd_info_sku (sku_pd_id,
+        pd_id,
+        supplier_id,
+        sku_pd_code,
+        supplier_type,
+        manufacturer_no,
+        production_cycle,
+        replenish_specs,
+        supply_grade,
+        is_enabled,
+        remarks,
+        create_by,
+        create_time,
+        org_id,
+        tenant_id)
+        values
+        <foreach collection="pdInfoSkus" separator="," item="supplier">
+            (
+            #{supplier.skuPdId},
+            #{supplier.pdId},
+            #{supplier.supplierId},
+            #{supplier.skuPdCode},
+            #{supplier.supplierType},
+            #{supplier.manufacturerNo},
+            #{supplier.productionCycle},
+            #{supplier.replenishSpecs},
+            #{supplier.supplyGrade},
+            #{supplier.isEnabled},
+            #{supplier.remarks},
+            #{supplier.createBy},
+            #{supplier.createTime},
+            #{supplier.orgId},
+            #{supplier.tenantId})
+        </foreach>
+    </insert>
+    <!--查询单个-->
+    <select id="getPdSkuById" resultType="com.huake.erp.product.vo.resp.PdSupplierDetailVo">
+        <include refid="selectDetailVo"/>
+        WHERE sku.sku_pd_id = #{id}
+          AND sku.org_id = #{orgId}
+        GROUP BY sku.id
+    </select>
+    <!--查询指定行数据-->
+    <select id="getPdSkuList" resultMap="BaseResultMapVo">
+        SELECT sku.sku_pd_id,
+        sku.pd_id,
+        sku.sku_pd_code,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_cn_model,
+        spu.specs_cn_name,
+        spu.pd_type,
+        sku.supplier_id,
+        sku.supplier_type,
+        case
+        when sku.supplier_type = 0 then
+        '采购'
+        when sku.supplier_type = 1 then
+        '生产'
+        else
+        '无'
+        end as supplier_type_name,
+        sku.supply_grade,
+        COALESCE(org.org_name, bsab.supplier_name, sku.supplier_name) supplier_name,
+        bsab.supplier_code,
+        sku.manufacturer_no,
+        sku.production_cycle,
+        sku.is_enabled,
+        sku.remarks,
+        sku.create_by,
+        sku.create_time,
+        sku.tenant_id,
+        sku.replenish_specs,
+        su.real_name,
+        group_concat(pc.category_cn_name) category_cn_name
+        FROM pd_info_sku sku
+        left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+        left join pd_info_spu spu on spu.pd_id = sku.pd_id
+        left join pd_base_category bc on spu.pd_id = bc.pd_id
+        LEFT JOIN pd_category pc on bc.category_id = pc.category_id
+        LEFT JOIN sys_user su ON sku.create_by = su.user_id
+        LEFT JOIN sys_organization org ON bsab.org_id = org.org_id and bsab.supplier_type = 1
+        <where>
+            <if test="pdInfoSku.pdId !=null">
+                and sku.pd_id=#{pdInfoSku.pdId}
+            </if>
+            <if test="pdInfoSku.supplierId !=null">
+                and sku.supplier_id=#{pdInfoSku.supplierId}
+            </if>
+            <if test="pdInfoSku.pdTypeList !=null and pdInfoSku.pdTypeList.size() > 0">
+                and spu.pd_type in
+                <foreach item="item" collection="pdInfoSku.pdTypeList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="pdInfoSku.keyword !=null and pdInfoSku.keyword !=''">
+                -- sku编码、产品编码、产品名称、产品型号、厂家货号模糊查询
+                and (
+                sku.sku_pd_code like CONCAT('%', #{pdInfoSku.keyword}, '%')
+                or spu.pd_code like CONCAT('%', #{pdInfoSku.keyword}, '%')
+                or spu.pd_cn_name like CONCAT('%', #{pdInfoSku.keyword}, '%')
+                or spu.pd_cn_model like CONCAT('%', #{pdInfoSku.keyword}, '%')
+                or sku.manufacturer_no like CONCAT('%', #{pdInfoSku.keyword}, '%')
+                )
+            </if>
+        </where>
+        GROUP BY sku.sku_pd_id
+    </select>
+    <select id="getEcommerceSkuList" resultMap="BaseResultMapVo">
+        SELECT sku.sku_pd_id,
+               sku.pd_id,
+               sku.sku_pd_code
+        FROM pd_info_sku sku
+        <where>
+            <if test="pdIds != null and pdIds.size() > 0">
+                sku.pd_id IN
+                <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY sku.pd_id ASC, sku.sku_pd_code ASC
+    </select>
+    <select id="selectSupplyCountByPdId" resultType="java.lang.Long">
+        SELECT if(count(1) > 0, 1, 0)
+        FROM pd_info_sku
+        WHERE pd_id = #{pdId}
+    </select>
+    <select id="getSkuInfoByPdIds" resultType="com.huake.erp.product.vo.resp.PdSkuRespVo">
+        SELECT
+        sku.pd_id,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        sku.supplier_id,
+        sku.supplier_type,
+        case
+        when sku.supplier_type = 0 then
+        '采购'
+        when sku.supplier_type = 1 then
+        '生产'
+        else
+        '无'
+        end as supplier_type_name,
+        sku.manufacturer_no,
+        sku.production_cycle,
+        sku.supply_grade,
+        sku.replenish_specs,
+        bsab.supplier_code,
+        bsab.supplier_name,
+        sku.is_enabled,
+        sku.create_time
+        FROM pd_info_sku sku
+        INNER JOIN pd_info_spu spu  ON spu.pd_id = sku.pd_id
+        left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+        WHERE spu.pd_type = 0 AND spu.delete_flag = 0
+            AND sku.supplier_id IS NOT NULL
+            AND sku.supplier_id != -999
+            AND sku.is_enabled = 0
+          AND sku.pd_id IN
+        <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="getSkuInfoBySkuIds" resultType="com.huake.erp.product.vo.resp.PdSkuPageVo">
+        SELECT sku.sku_pd_id,
+        sku.pd_id,
+        sku.sku_pd_code,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_cn_model,
+        spu.specs_cn_name,
+        sku.supplier_id,
+        sku.supplier_type,
+        sku.supply_grade,
+        ifnull(bsab.supplier_name, '') as supplier_name,
+        bsab.supplier_code,
+        sku.manufacturer_no,
+        sku.production_cycle,
+        sku.remarks,
+        sku.create_by,
+        sku.create_time,
+        sku.tenant_id,
+        sku.replenish_specs,
+        su.real_name,
+        sku.is_enabled,
+        group_concat(pc.category_cn_name) category_name
+        FROM pd_info_sku sku
+        left join bp_supplier_archives_base bsab on sku.supplier_id = bsab.supplier_id
+        left join pd_info_spu spu on spu.pd_id = sku.pd_id
+        left join pd_base_category bc on spu.pd_id = bc.pd_id
+        LEFT JOIN pd_category pc on bc.category_id = pc.category_id
+        LEFT JOIN sys_user su ON sku.create_by = su.user_id
+        <where>
+            <if test="ids !=null and ids.size() > 0">
+                and sku.sku_pd_id IN
+                <foreach collection="ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY sku.sku_pd_id
+    </select>
+    <select id="getSkuMaxCode" resultType="java.lang.String">
+        SELECT sku_pd_code
+        FROM pd_info_sku
+        WHERE pd_id = #{pdId}
+        order by sku_pd_code DESC, create_time desc, sku_pd_id desc limit 1;
+    </select>
+    <select id="skuRelatedPurchases" resultType="java.lang.Long">
+        SELECT distinct bpsk.sku_pd_id
+        FROM biz_purchase_order_product bpop
+        LEFT JOIN biz_purchase_order_base pod ON pod.order_id = bpop.purchase_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id
+        WHERE pod.delete_flag = 0 and bpsk.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+    </select>
+    <select id="skuRelatedSupplyPlans" resultType="java.lang.Long">
+        SELECT distinct sku.sku_pd_id
+        FROM biz_supply_plan_product bsp
+        LEFT JOIN biz_supply_plan_base bspb ON bspb.id = bsp.supply_plan_id
+        LEFT JOIN biz_supply_plan_product_sku bspps on bsp.product_id = bspps.product_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = bspps.sku_snapshot_id
+        WHERE bspb.delete_flag = 0 and sku.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+    </select>
+    <select id="skuRelatedOutsources" resultType="java.lang.Long">
+        SELECT distinct sku.sku_pd_id
+        FROM pm_outsourcing_order_product poop
+        LEFT JOIN pm_outsourcing_order poo ON poo.order_id = poop.order_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = poop.sku_snapshot_id
+        WHERE poo.delete_flag = 0 and sku.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+    </select>
+    <select id="skuRelatedProduceOrders" resultType="java.lang.Long">
+        SELECT distinct sku.sku_pd_id
+        FROM biz_production_order_product bpop
+        LEFT JOIN biz_production_order_base bpob ON bpob.id = bpop.order_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = bpop.sku_snapshot_id
+        WHERE bpob.delete_flag = 0 and sku.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+    </select>
+    <select id="skuRelatedInboundOrders" resultType="java.lang.Long">
+        SELECT distinct sku.sku_pd_id
+        FROM wms_entry_product wep
+        LEFT JOIN wms_entry_base web ON web.entry_id = wep.order_id
+        LEFT JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = wep.sku_snapshot_id
+        WHERE web.delete_flag = 0 and sku.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+    </select>
+    <select id="skuRelatedOtherInbounds" resultType="java.lang.Long">
+        SELECT distinct wop.sku_pd_id
+        FROM wms_other_in_product wop
+        LEFT JOIN wms_other_in_order wob ON wob.other_id = wop.order_id
+        WHERE wob.delete_flag = 0 and wop.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+        UNION
+        SELECT distinct wop.sku_pd_id
+        FROM wms_other_out_product wop
+        LEFT JOIN wms_other_out_order wob ON wob.other_id = wop.order_id
+        WHERE wob.delete_flag = 0 and wop.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+    </select>
+
+    <select id="getDefaultSkuInfoByPdIds" resultMap="BaseResultMap">
+        select sku.sku_pd_id, sku.pd_id, sku.sku_pd_code
+        from pd_info_sku sku, pd_info_spu spu
+        <where>
+            sku.pd_id = spu.pd_id
+            <if test="pdIds != null and pdIds.size() > 0">
+                and spu.pd_id in
+                <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+            and sku.sku_pd_code = concat(spu.pd_code, '-01')
+            and spu.delete_flag = 0
+        </where>
+    </select>
+    <select id="selectByPdCodeList" resultMap="BaseResultMap">
+        select
+            sku.pd_id, sku.sku_pd_code, sku.sku_pd_id
+        from
+            pd_info_sku sku
+            join pd_info_spu spu on sku.pd_id = spu.pd_id
+        <where>
+            spu.org_id = #{orgId}
+            and sku.sku_pd_code in
+            <foreach collection="pdSkuCodeList" item="pdSkuCode" open="(" separator="," close=")">
+                #{pdSkuCode}
+            </foreach>
+            and spu.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="selectAllSkuBySkuPdIds" resultMap="BaseResultMap">
+        select
+            sku.pd_id, sku.sku_pd_id
+        from
+            pd_info_sku sku
+            join pd_info_spu spu on sku.pd_id = spu.pd_id and spu.delete_flag = 0
+        <where>
+            exists (
+                SELECT 1
+                FROM pd_info_sku sub_sku
+                <where>
+                    sub_sku.sku_pd_id
+                    <foreach collection="skuPdIds" item="skuPdId" open="IN (" separator="," close=")">
+                        #{skuPdId}
+                    </foreach>
+                    AND sub_sku.pd_id = sku.pd_id
+                </where>
+            )
+        </where>
+    </select>
+    <select id="selectPdCodeBySkuPdIds" resultType="com.huake.erp.product.vo.resp.PdSkuPdCodeVo">
+        select
+            sku.sku_pd_id as skuPdId,
+            coalesce(spu.pd_code, sku.sku_pd_code) as pdCode
+        from
+            pd_info_sku sku
+            left join pd_info_spu spu on spu.pd_id = sku.pd_id and spu.delete_flag = 0
+        where
+            sku.sku_pd_id in
+            <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+                #{skuPdId}
+            </foreach>
+    </select>
+    <select id="queryAllByPdIds" resultType="com.huake.erp.product.entity.PdInfoSku">
+        select * from pd_info_sku where pd_id in
+        <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="listBySkuPdIds" resultType="com.huake.erp.product.entity.PdInfoSku">
+        SELECT
+            *
+        FROM pd_info_sku
+        WHERE sku_pd_id IN
+        <foreach collection="skuPdIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+    <select id="selectBomSkuIdByPdId" resultType="com.huake.erp.product.vo.resp.PdBomProductInfoRespVo">
+        select
+            sku.sku_pd_id, sku.pd_id, sku.sku_pd_code,
+            spu.pd_cn_name, spu.specs_cn_name, spu.pd_cn_model, spu.pd_code, spu.specs_cn_name,
+            detail.meter_unit_name,
+            ifnull(supplier.supplier_name, sku.supplier_name) as supplier_name
+        from pd_info_sku sku
+        inner join pd_info_spu spu on sku.pd_id = spu.pd_id
+        inner join pd_info_detail detail on spu.pd_id = detail.pd_id
+        left join bp_supplier_archives_base supplier on sku.supplier_id = supplier.supplier_id
+        <where>
+            sku.sku_pd_id in
+            <foreach collection="skuPdIdList" item="skuPdId" open="(" separator="," close=")">
+                #{skuPdId}
+            </foreach>
+            and spu.delete_flag = 0
+        </where>
+    </select>
+    <update id="updateSkuCodes">
+        <foreach collection="updateSkus" item="sku" separator=";">
+            update pd_info_sku
+            set sku_pd_code = #{sku.skuPdCode}
+            where sku_pd_id = #{sku.skuPdId}
+        </foreach>
+    </update>
+    <delete id="deleteIgnoreTenantId">
+        delete from pd_info_sku
+        <where>
+            <choose>
+                <when test="delIds != null and delIds.size() > 0">
+                    and sku_pd_id in
+                    <foreach collection="delIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </when>
+                <otherwise>
+                    and 1 = 2
+                </otherwise>
+            </choose>
+        </where>
+    </delete>
+    <select id="querySkuInfoByPdId" resultType="com.huake.erp.product.vo.resp.PdSkuPageVo">
+        SELECT *
+        FROM (
+        SELECT
+        bs.supplier_id,
+        bs.supplier_name,
+        bs.supplier_code,
+        CASE WHEN #{pdId} IS NOT NULL THEN
+        IF(sku.pd_id = #{pdId}, sku.sku_pd_id, NULL)
+        ELSE sku.sku_pd_id END AS sku_pd_id,
+        CASE WHEN #{pdId} IS NOT NULL THEN
+        IF(sku.pd_id = #{pdId}, sku.sku_pd_code, NULL)
+        ELSE sku.sku_pd_code END AS sku_pd_code,
+        CASE WHEN #{pdId} IS NOT NULL THEN
+        IF(sku.pd_id = #{pdId}, sku.replenish_specs, NULL)
+        ELSE sku.replenish_specs END AS replenish_specs,
+        CASE WHEN #{pdId} IS NOT NULL THEN
+        IF(sku.pd_id = #{pdId}, sku.supply_grade, NULL)
+        ELSE sku.supply_grade END AS supply_grade,
+        CASE WHEN #{pdId} IS NOT NULL THEN
+        IF(sku.pd_id = #{pdId}, sku.manufacturer_no, NULL)
+        ELSE sku.manufacturer_no END AS manufacturer_no,
+        CASE WHEN #{pdId} IS NOT NULL THEN
+        IF(sku.pd_id = #{pdId}, sku.production_cycle, NULL)
+        ELSE sku.production_cycle END AS production_cycle,
+        CASE WHEN #{pdId} IS NOT NULL THEN
+        IF(sku.pd_id = #{pdId}, sku.create_time, NULL)
+        ELSE sku.create_time END AS create_time,
+        IF(#{pdId} IS NOT NULL AND sku.pd_id = #{pdId}, 1, 0) AS is_citations
+        FROM bp_supplier_archives_base bs
+        LEFT JOIN bp_charge_user cu ON bs.supplier_id = cu.obj_id
+        LEFT JOIN pd_info_sku sku ON bs.supplier_id = sku.supplier_id
+        <if test="pdId != null">
+            AND sku.pd_id = #{pdId}
+        </if>
+        WHERE bs.delete_flag = 0 and bs.org_id = #{orgId}
+        <if test="permissionParamVo.userIdsPermission != null and permissionParamVo.userIdsPermission.size() > 0">
+            AND cu.user_id IN
+            <foreach collection="permissionParamVo.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+        </if>
+        GROUP BY bs.supplier_id
+        ) t
+        <if test="keyword != null and keyword != ''">
+            where
+            t.supplier_name LIKE CONCAT('%', #{keyword}, '%')
+            OR t.supplier_code LIKE CONCAT('%', #{keyword}, '%')
+        </if>
+        ORDER BY t.is_citations DESC, t.create_time
+    </select>
+</mapper>

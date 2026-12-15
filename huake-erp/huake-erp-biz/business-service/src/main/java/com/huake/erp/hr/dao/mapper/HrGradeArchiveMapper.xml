@@ -1,0 +1,436 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.HrGradeArchiveMapper">
+
+    <sql id="page_base_where">
+        t.delete_flag = 0
+        AND t.org_id = #{reqVo.orgId}
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (emp.employee_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+                OR l.level_full_mark LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.deptId != null">
+            AND dp.dept_id in
+            (
+            with recursive region_temp as (
+            select sd.dept_id
+            from sys_dept sd
+            where sd.dept_id = #{reqVo.deptId}
+            and sd.delete_flag = 0
+            union all
+            select t.dept_id
+            from sys_dept t
+            inner join region_temp on region_temp.dept_id = t.parent_id and t.delete_flag = 0)
+            select *
+            from region_temp
+            )
+        </if>
+        <include refid="allPermissionSql"/>
+    </sql>
+
+    <sql id="allPermissionSql">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            emp.user_id in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <select id="getPage" resultType="com.huake.erp.hr.vo.resp.HrGradeArchiveRespVo">
+        SELECT DISTINCT
+            t.id AS archive_id,
+            t.archive_code,
+            t.employee_id,
+            emp.employee_code,
+            emp.employee_job_number,
+            emp.employee_name,
+            post.post_name,
+            dept.dept_name,
+            t.create_by,
+            u1.real_name AS create_name,
+            t.create_time,
+            t.update_by,
+            u2.real_name AS update_name,
+            t.update_time
+        FROM hr_grade_archive t
+        INNER JOIN hr_employee_file_base emp ON t.employee_id = emp.id
+        LEFT JOIN hr_employee_file_dept_post dp ON emp.id = dp.employee_id AND dp.is_main = true
+        LEFT JOIN sys_dept dept ON dp.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN sys_post post ON dp.post_id = post.post_id AND post.delete_flag = 0
+        LEFT JOIN hr_grade_archive_level al ON al.archive_id = t.id and is_primary = 1
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN sys_user u1 ON t.create_by = u1.user_id
+        LEFT JOIN sys_user u2 ON t.update_by = u2.user_id
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelCreateBys != null and reqVo.funnelCreateBys.size() > 0">
+                AND t.create_by IN
+                <foreach collection="reqVo.funnelCreateBys" item="createBy" open="(" separator="," close=")">
+                    #{createBy}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelUpdateBys != null and reqVo.funnelUpdateBys.size() > 0">
+                AND t.update_by IN
+                <foreach collection="reqVo.funnelUpdateBys" item="updateBy" open="(" separator="," close=")">
+                    #{updateBy}
+                </foreach>
+            </if>
+            <if test="reqVo.funnelPostIds != null and reqVo.funnelPostIds.size() > 0">
+                AND dp.post_id IN
+                <foreach collection="reqVo.funnelPostIds" item="postId" open="(" separator="," close=")">
+                    #{postId}
+                </foreach>
+            </if>
+        </where>
+        <choose>
+            <when test="reqVo.sorts != null and reqVo.sorts.size > 0">
+                ORDER BY
+                <foreach collection="reqVo.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        t.create_time ${sort.sortValue}
+                    </if>
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'updateTime'">
+                        t.update_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectLevelsByArchiveIds" resultType="com.huake.erp.hr.vo.resp.HrGradeArchiveLevelInfo">
+        SELECT al.archive_id,
+               al.id,
+               al.level_id,
+               al.is_primary,
+               al.effective_date,
+               l.level_name,
+               l.level_full_mark,
+               c.channel_category
+        FROM hr_grade_archive_level al
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_channel c ON l.channel_id = c.id AND c.delete_flag = 0
+        WHERE al.archive_id IN
+        <foreach collection="archiveIds" item="archiveId" open="(" separator="," close=")">
+            #{archiveId}
+        </foreach>
+    </select>
+
+    <select id="funnelCreateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            t.create_by AS id,
+            su.real_name AS `value`
+        FROM hr_grade_archive t
+        INNER JOIN hr_employee_file_base emp ON t.employee_id = emp.id
+        LEFT JOIN hr_employee_file_dept_post dp ON emp.id = dp.employee_id AND dp.is_main = true
+        INNER JOIN sys_user su ON t.create_by = su.user_id
+        LEFT JOIN hr_grade_archive_level al ON al.archive_id = t.id and is_primary = 1
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY su.user_id, su.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN su.user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                t.create_time DESC
+            </when>
+            <otherwise>
+                t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelUpdateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            t.update_by AS id,
+            su.real_name AS `value`
+        FROM hr_grade_archive t
+        INNER JOIN hr_employee_file_base emp ON t.employee_id = emp.id
+        LEFT JOIN hr_employee_file_dept_post dp ON emp.id = dp.employee_id AND dp.is_main = true
+        INNER JOIN sys_user su ON t.update_by = su.user_id
+        LEFT JOIN hr_grade_archive_level al ON al.archive_id = t.id and is_primary = 1
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND su.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY su.user_id, su.real_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN su.user_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                t.update_time DESC
+            </when>
+            <otherwise>
+                t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelDept" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            dp.dept_id AS id,
+            dept.dept_name AS `value`
+        FROM hr_grade_archive t
+        INNER JOIN hr_employee_file_base emp ON t.employee_id = emp.id
+        INNER JOIN hr_employee_file_dept_post dp ON emp.id = dp.employee_id AND dp.is_main = true
+        INNER JOIN sys_dept dept ON dp.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN hr_grade_archive_level al ON al.archive_id = t.id and is_primary = 1
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND dept.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY dp.dept_id, dept.dept_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN dp.dept_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                dept.dept_name ASC
+            </when>
+            <otherwise>
+                t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="funnelPost" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT DISTINCT
+            dp.post_id AS id,
+            sp.post_name AS `value`
+        FROM hr_grade_archive t
+        INNER JOIN hr_employee_file_base emp ON t.employee_id = emp.id
+        INNER JOIN hr_employee_file_dept_post dp ON emp.id = dp.employee_id AND dp.is_main = true
+        INNER JOIN sys_post sp ON dp.post_id = sp.post_id AND sp.delete_flag = 0
+        LEFT JOIN hr_grade_archive_level al ON al.archive_id = t.id and is_primary = 1
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        <where>
+            <include refid="page_base_where"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND sp.post_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY dp.post_id, sp.post_name
+        ORDER BY
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                CASE WHEN dp.post_id IN
+                <foreach collection="reqVo.funnelSorts" item="sortId" open="(" separator="," close=")">
+                    #{sortId}
+                </foreach>
+                THEN 1 ELSE 10000 END,
+                sp.post_name ASC
+            </when>
+            <otherwise>
+                t.update_time DESC, t.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getDetailByArchiveId" resultType="com.huake.erp.hr.vo.resp.HrGradeArchiveLevelVo">
+        SELECT
+            al.id,
+            al.level_id,
+            al.effective_date,
+            al.is_primary,
+            al.sort_order,
+            l.level_full_mark,
+            l.level_name,
+            l.enable as levelEnable,
+            c.channel_category
+        FROM hr_grade_archive_level al
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_channel c ON c.id = l.channel_id AND c.delete_flag = 0
+        WHERE al.archive_id = #{archiveId}
+        order by al.sort_order
+    </select>
+
+    <select id="getArchiveInfo" resultType="com.huake.erp.hr.vo.resp.HrGradeArchiveDetailRespVo">
+        SELECT
+            t.id AS archive_id,
+            t.archive_code,
+            t.create_by,
+            emp.id AS employee_id,
+            emp.employee_code,
+            emp.employee_job_number,
+            emp.employee_name,
+            hefj.entry_date,
+            dp.dept_id,
+            dept.dept_name,
+            dp.post_id,
+            post.post_name
+        FROM hr_grade_archive t
+        LEFT JOIN hr_employee_file_base emp ON t.employee_id = emp.id
+        LEFT JOIN hr_employee_file_job hefj ON emp.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post dp ON emp.id = dp.employee_id AND dp.is_main = true
+        LEFT JOIN sys_dept dept ON dp.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN sys_post post ON dp.post_id = post.post_id AND post.delete_flag = 0
+        WHERE t.id = #{archiveId} AND t.org_id = #{orgId}
+    </select>
+
+    <select id="listEmployeesWithArchive" resultType="com.huake.erp.hr.vo.resp.HrGradeArchiveDetailRespVo">
+        SELECT
+            t.id AS archive_id,
+            t.archive_code,
+            hefb.id AS employee_id,
+            hefb.employee_code,
+            hefb.employee_job_number,
+            hefb.employee_name,
+            hefb.user_id,
+            hefj.entry_date,
+            dp.dept_id,
+            dept.dept_name,
+            dp.post_id,
+            post.post_name
+        FROM hr_grade_archive t
+        LEFT JOIN hr_employee_file_base hefb ON t.employee_id = hefb.id
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_employee_file_dept_post dp ON hefb.id = dp.employee_id AND dp.is_main = true
+        LEFT JOIN sys_dept dept ON dp.dept_id = dept.dept_id AND dept.delete_flag = 0
+        LEFT JOIN sys_post post ON dp.post_id = post.post_id AND post.delete_flag = 0
+        WHERE t.delete_flag = 0
+        AND t.org_id = #{orgId}
+        AND hefb.org_id = #{orgId}
+        AND (hefj.employee_status != 3 OR hefj.employee_status IS NULL)
+        <!-- 数据权限过滤 -->
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and hefb.user_id in
+            <foreach collection="reqVo.userIdsPermission" open="(" close=")" separator="," item="userId">
+                #{userId}
+            </foreach>
+        </if>
+        ORDER BY hefb.employee_job_number IS NULL, hefb.employee_job_number
+    </select>
+
+    <select id="selectEmployeesWithoutArchive" resultType="com.huake.erp.hr.vo.resp.HrEmployeeFileSelectRespVo">
+        SELECT hefb.id,
+               hefb.user_id,
+               hefb.employee_code,
+               hefb.employee_job_number,
+               hefb.employee_name,
+               hefj.employee_status,
+               hefj.employee_type,
+               hefj.entry_date,
+               hefj.probation_period,
+               hefdp.dept_id,
+               sd.dept_name,
+               hefdp.post_id,
+               sp.post_name
+        FROM hr_employee_file_base hefb
+             LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+             LEFT JOIN hr_employee_file_dept_post hefdp on hefb.id = hefdp.employee_id AND hefdp.is_main = 1
+             LEFT JOIN sys_dept sd on hefdp.dept_id = sd.dept_id
+             LEFT JOIN sys_post sp on hefdp.post_id = sp.post_id
+             LEFT JOIN hr_grade_archive ga ON hefb.id = ga.employee_id AND ga.org_id = #{reqVo.orgId} AND ga.delete_flag = 0
+        <where>
+            (hefj.employee_status != 3 OR hefj.employee_status IS NULL)
+            AND hefb.org_id = #{reqVo.orgId}
+            AND ga.id IS NULL
+            <if test="reqVo.employeeId != null">
+                AND hefb.id = #{reqVo.employeeId}
+            </if>
+            <!-- 数据权限过滤 -->
+            <include refid="com.huake.erp.hr.dao.HrEmployeeFileMapper.dataPermissionFilter"/>
+        </where>
+        ORDER BY hefb.employee_job_number IS NULL, hefb.employee_job_number
+    </select>
+
+    <!-- 职级动态时间线 -->
+    <select id="getFirstTimeline" resultType="com.huake.erp.hr.vo.resp.HrGradeArchiveTimelineVo">
+        <!-- 1. 入职记录：档案创建时间 -->
+        SELECT
+            hefj.entry_date AS change_date,
+            '入职' AS change_type,
+            l.level_full_mark AS targetLevelFullMark,
+            l.level_name AS target_level_name,
+            c.channel_category AS channel_category,
+            u.real_name AS operator_name
+        FROM hr_grade_archive t
+        LEFT JOIN hr_employee_file_base hefb ON t.employee_id = hefb.id
+        LEFT JOIN hr_employee_file_job hefj ON hefb.id = hefj.employee_id
+        LEFT JOIN hr_grade_archive_level al ON al.archive_id = t.id and is_primary = 1
+        LEFT JOIN hr_grade_level l ON al.level_id = l.id AND l.delete_flag = 0
+        LEFT JOIN hr_grade_channel c ON c.id = l.channel_id AND c.delete_flag = 0
+        LEFT JOIN sys_user u ON t.create_by = u.user_id
+        WHERE t.id = #{archiveId} AND t.delete_flag = 0
+    </select>
+
+    <!-- 从职级变更表查询职级动态时间线 -->
+    <select id="getLevelChangeTimeline" resultType="com.huake.erp.hr.vo.resp.HrGradeArchiveTimelineVo">
+        SELECT
+            lc.operate_time AS changeDate,
+            CASE
+                WHEN lc.is_default = 1 THEN '入职'
+                WHEN lc.change_type = 1 THEN '晋升'
+                WHEN lc.change_type = 2 THEN '降级'
+                WHEN lc.change_type = 3 THEN '平调'
+                ELSE '职级变更'
+            END AS changeTypeName,
+            CASE
+                WHEN lc.is_default = 1 THEN '-1'
+                ELSE lc.change_type
+                END AS changeType,
+            lc.level_full_mark AS targetLevelFullMark,
+            lc.level_name AS targetLevelName,
+            lc.channel_category AS channelCategory,
+            lc.sort_order AS sortOrder,
+            u.real_name AS operatorName
+        FROM hr_grade_level_change lc
+        LEFT JOIN sys_user u ON lc.create_by = u.user_id
+        WHERE lc.archive_id = #{archiveId}
+        ORDER BY
+        lc.is_default ASC,
+        IF(lc.operate_time IS NULL, lc.create_time, lc.operate_time) DESC,
+        lc.sort_order ASC
+    </select>
+
+    <!-- 根据员工ID查询最新的职级生效日期（关联查询，避免两次查询） -->
+    <select id="getLatestEffectiveDateByEmployeeId" resultType="java.util.Date">
+        SELECT al.effective_date
+        FROM hr_grade_archive a
+        INNER JOIN hr_grade_archive_level al ON al.archive_id = a.id
+        WHERE a.employee_id = #{employeeId}
+          AND al.level_id = #{levelId}
+          AND a.delete_flag = 0
+        ORDER BY al.effective_date DESC
+        LIMIT 1
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM hr_grade_archive t
+        INNER JOIN hr_employee_file_base emp ON t.employee_id = emp.id
+        <where>
+            t.id = #{reqVo.orderId}
+            AND t.org_id = #{reqVo.orgId}
+            <include refid="allPermissionSql"/>
+            AND t.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

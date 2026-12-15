@@ -1,0 +1,724 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationMasterDataMapper">
+    <!-- SKU 快照候选行共享片段：有库存事实的 SKU（库存/入库/出库）+ 四类在途订单产品行。
+         在途产品会进入产品余额汇总（in_transit_qty）与在途库存表，在线余额/在途分页均要求
+         组织级产品快照存在，因此纯在途产品必须纳入快照物化（口径与在途形成根一致：
+         单据状态 IN (2,8,-1,-2,3,4,5)，sku_pd_id/pd_id 非空，天然排除导入占位供应商行）。 -->
+    <sql id="masterSkuCandidateRows">
+        SELECT inv.tenant_id, inv.org_id, inv.sku_pd_id, inv.pd_id
+        FROM wms_inv_base inv
+        WHERE inv.sku_pd_id IS NOT NULL
+        UNION ALL
+        SELECT inv.tenant_id, inv.org_id, inv.sku_pd_id, inv.pd_id
+        FROM wms_inv_ibd_record ibd
+                 INNER JOIN wms_inv_base inv ON inv.inv_id = ibd.inv_id
+        WHERE inv.sku_pd_id IS NOT NULL
+        UNION ALL
+        SELECT inv.tenant_id, inv.org_id, inv.sku_pd_id, inv.pd_id
+        FROM wms_inv_obd_record obd
+                 INNER JOIN wms_inv_base inv ON inv.inv_id = obd.inv_id
+        WHERE inv.sku_pd_id IS NOT NULL
+        UNION ALL
+        SELECT po.tenant_id, po.org_id, psku.sku_pd_id, spsu.pd_id
+        FROM biz_purchase_order_product pop
+                 INNER JOIN biz_purchase_order_base po ON po.order_id = pop.purchase_id AND po.tenant_id = pop.tenant_id
+                 INNER JOIN biz_product_sku_snapshot psku
+                            ON psku.sku_snapshot_id = pop.sku_snapshot_id AND psku.tenant_id = pop.tenant_id
+                 INNER JOIN biz_product_spu_snapshot spsu
+                            ON spsu.spu_snapshot_id = psku.spu_snapshot_id AND spsu.tenant_id = psku.tenant_id
+        WHERE psku.sku_pd_id IS NOT NULL
+          AND spsu.pd_id IS NOT NULL
+          AND po.order_status IN (2, 8, -1, -2, 3, 4, 5)
+        UNION ALL
+        SELECT production.tenant_id, production.org_id, psku.sku_pd_id, spsu.pd_id
+        FROM biz_production_order_product pop
+                 INNER JOIN biz_production_order_base production
+                            ON production.id = pop.order_id AND production.tenant_id = pop.tenant_id
+                 INNER JOIN biz_product_sku_snapshot psku
+                            ON psku.sku_snapshot_id = pop.sku_snapshot_id AND psku.tenant_id = pop.tenant_id
+                 INNER JOIN biz_product_spu_snapshot spsu
+                            ON spsu.spu_snapshot_id = psku.spu_snapshot_id AND spsu.tenant_id = psku.tenant_id
+        WHERE psku.sku_pd_id IS NOT NULL
+          AND spsu.pd_id IS NOT NULL
+          AND production.order_status IN (2, 8, -1, -2, 3, 4, 5)
+        UNION ALL
+        SELECT outsourcing.tenant_id, outsourcing.org_id, psku.sku_pd_id, spsu.pd_id
+        FROM pm_outsourcing_order_product pop
+                 INNER JOIN pm_outsourcing_order outsourcing ON outsourcing.order_id = pop.order_id
+                 INNER JOIN biz_product_sku_snapshot psku
+                            ON psku.sku_snapshot_id = pop.sku_snapshot_id AND psku.tenant_id = outsourcing.tenant_id
+                 INNER JOIN biz_product_spu_snapshot spsu
+                            ON spsu.spu_snapshot_id = psku.spu_snapshot_id AND spsu.tenant_id = outsourcing.tenant_id
+        WHERE psku.sku_pd_id IS NOT NULL
+          AND spsu.pd_id IS NOT NULL
+          AND outsourcing.bill_status IN (2, 8, -1, -2, 3, 4, 5)
+        UNION ALL
+        SELECT transfer.tenant_id, transfer.org_id, product.sku_pd_id, product.pd_id
+        FROM wms_transfer_out_product_detail product
+                 INNER JOIN wms_transfer_out_order transfer ON transfer.order_id = product.order_id
+            AND transfer.tenant_id = product.tenant_id AND transfer.org_id = product.org_id
+        WHERE product.sku_pd_id IS NOT NULL
+          AND product.pd_id IS NOT NULL
+          AND transfer.order_status IN (2, 8, -1, -2, 3, 4, 5)
+    </sql>
+    <select id="selectMigrationScopes" resultType="com.huake.erp.wms.migration.model.MigrationScopeRecord">
+        SELECT tenant_id AS tenantId, org_id AS orgId
+        FROM (SELECT tenant_id, org_id
+              FROM wms_inv_base
+              WHERE tenant_id IS NOT NULL
+                AND org_id IS NOT NULL
+              UNION
+              SELECT inv.tenant_id, inv.org_id
+              FROM wms_inv_ibd_record ibd
+                       INNER JOIN wms_inv_base inv ON inv.inv_id = ibd.inv_id
+              WHERE inv.tenant_id IS NOT NULL
+                AND inv.org_id IS NOT NULL
+              UNION
+              SELECT inv.tenant_id, inv.org_id
+              FROM wms_inv_obd_record obd
+                       INNER JOIN wms_inv_base inv ON inv.inv_id = obd.inv_id
+              WHERE inv.tenant_id IS NOT NULL
+                AND inv.org_id IS NOT NULL
+              UNION
+              SELECT inv.tenant_id, inv.org_id
+              FROM wms_inv_frz_record frz
+                       INNER JOIN wms_inv_base inv ON inv.inv_id = frz.inv_id
+              WHERE inv.tenant_id IS NOT NULL
+                AND inv.org_id IS NOT NULL
+              UNION
+              SELECT inv.tenant_id, inv.org_id
+              FROM wms_inv_bd_record bd
+                       INNER JOIN wms_inv_base inv ON inv.inv_id = bd.inv_id
+              WHERE inv.tenant_id IS NOT NULL
+                AND inv.org_id IS NOT NULL
+              UNION
+              SELECT warehouse.tenant_id, warehouse.org_id
+              FROM sys_warehouse warehouse
+              WHERE warehouse.tenant_id IS NOT NULL
+                AND warehouse.org_id IS NOT NULL
+              UNION
+              SELECT warehouse.tenant_id, warehouse.org_id
+              FROM sys_warehouse_position position
+                       INNER JOIN sys_warehouse warehouse ON warehouse.warehouse_id = position.warehouse_id
+              WHERE warehouse.tenant_id IS NOT NULL
+                AND warehouse.org_id IS NOT NULL) scope_rows
+        ORDER BY tenant_id, org_id
+    </select>
+    <select id="selectMasterSkuRecords"
+            resultType="com.huake.erp.wms.migration.model.MigrationMasterSkuRecord">
+        WITH snapshot_product AS (SELECT sku_snapshot.sku_pd_id,
+                                         sku_snapshot.tenant_id,
+                                         sku_snapshot.org_id,
+                                         spu_snapshot.pd_id,
+                                         MAX(spu_snapshot.pd_code)         AS pd_code,
+                                         MAX(spu_snapshot.pd_cn_name)      AS product_name,
+                                         MAX(spu_snapshot.pd_cn_model)     AS product_model,
+                                         MAX(spu_snapshot.specs_cn_name)   AS specification,
+                                         MAX(spu_snapshot.meter_unit_name) AS unit_name,
+                                         MAX(spu_snapshot.create_time)     AS source_effective_at
+                                  FROM biz_product_sku_snapshot sku_snapshot
+                                           INNER JOIN biz_product_spu_snapshot spu_snapshot
+                                                      ON spu_snapshot.spu_snapshot_id = sku_snapshot.spu_snapshot_id
+                                                          AND spu_snapshot.tenant_id = sku_snapshot.tenant_id
+                                                          AND spu_snapshot.org_id = sku_snapshot.org_id
+                                  WHERE sku_snapshot.sku_pd_id IS NOT NULL
+                                  GROUP BY sku_snapshot.sku_pd_id, sku_snapshot.tenant_id, sku_snapshot.org_id,
+                                           spu_snapshot.pd_id)
+        SELECT sku.tenant_id,
+               sku.org_id,
+               sku.sku_pd_id,
+               sku.pd_id,
+               sku.sku_pd_code                                                                 AS sku_code,
+               COALESCE(NULLIF(spu.pd_code, ''), snapshot_product.pd_code)                     AS pd_code,
+               COALESCE(NULLIF(spu.pd_cn_name, ''), snapshot_product.product_name)             AS product_name,
+               COALESCE(NULLIF(spu.pd_cn_model, ''), snapshot_product.product_model)           AS product_model,
+               COALESCE(NULLIF(spu.specs_cn_name, ''), snapshot_product.specification)         AS specification,
+        COALESCE(NULLIF(spu.specs_cn_name, ''), snapshot_product.specification) AS product_specification,
+        sku.replenish_specs AS replenish_specs,
+        detail.meter_unit_id AS meter_unit_id,
+        COALESCE(detail.meter_unit_name, '') AS meter_unit_name_cn,
+        detail.meter_unit_en_name AS meter_unit_name_en,
+        detail.meter_unit_symbol AS meter_unit_symbol,
+               COALESCE(NULLIF(detail.meter_unit_name, ''), snapshot_product.unit_name)        AS unit_name,
+        CASE WHEN COALESCE(inventory.expiry_enabled, 0) &gt; 0 THEN TRUE ELSE FALSE END AS expiry_enabled,
+               candidate.inventory_reference_count,
+               COALESCE(spu.update_time, spu.create_time, snapshot_product.source_effective_at,
+                        CURRENT_TIMESTAMP)                                                     AS source_effective_at
+        FROM pd_info_sku sku
+        INNER JOIN (SELECT candidate_rows.tenant_id,
+        candidate_rows.org_id,
+        candidate_rows.sku_pd_id AS candidate_sku_id,
+        COUNT(*) AS inventory_reference_count
+        FROM (<include refid="masterSkuCandidateRows"/>) candidate_rows
+        GROUP BY candidate_rows.tenant_id, candidate_rows.org_id,
+        candidate_rows.sku_pd_id) candidate
+                            ON candidate.candidate_sku_id = sku.sku_pd_id
+                                AND candidate.tenant_id = sku.tenant_id
+                                AND candidate.org_id = sku.org_id
+                 LEFT JOIN pd_info_spu spu ON spu.pd_id = sku.pd_id
+            AND spu.tenant_id = sku.tenant_id
+            AND spu.org_id = sku.org_id
+            AND spu.delete_flag = 0
+                 LEFT JOIN pd_info_detail detail ON detail.pd_id = sku.pd_id
+            AND detail.tenant_id = sku.tenant_id
+                 LEFT JOIN snapshot_product
+                           ON snapshot_product.sku_pd_id = sku.sku_pd_id
+                               AND snapshot_product.tenant_id = sku.tenant_id
+                               AND snapshot_product.org_id = sku.org_id
+                               AND snapshot_product.pd_id = sku.pd_id
+                 LEFT JOIN (SELECT tenant_id, pd_id, MAX(expiry_enabled) AS expiry_enabled
+                            FROM pd_info_inventory
+                            GROUP BY tenant_id, pd_id) inventory ON inventory.pd_id = sku.pd_id
+            AND inventory.tenant_id = sku.tenant_id
+        WHERE (
+        sku.tenant_id &gt; COALESCE(#{lastTenantId}, 0)
+        OR (sku.tenant_id = COALESCE(#{lastTenantId}, 0)
+        AND sku.org_id &gt; COALESCE(#{lastOrgId}, 0))
+        OR (sku.tenant_id = COALESCE(#{lastTenantId}, 0)
+        AND sku.org_id = COALESCE(#{lastOrgId}, 0)
+        AND sku.sku_pd_id &gt; COALESCE(#{lastSkuPdId}, 0))
+        )
+        ORDER BY sku.tenant_id ASC, sku.org_id ASC, sku.sku_pd_id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countMasterSkuCandidates" resultType="long">
+        SELECT COUNT(*)
+        FROM (SELECT DISTINCT candidate.tenant_id, candidate.org_id, candidate.sku_pd_id
+        FROM (<include refid="masterSkuCandidateRows"/>) candidate) candidates
+    </select>
+
+    <select id="countMasterSkuMismatches" resultType="long">
+        SELECT COUNT(*)
+        FROM (SELECT candidate.tenant_id, candidate.org_id, candidate.sku_pd_id
+        FROM (<include refid="masterSkuCandidateRows"/>) candidate
+              GROUP BY candidate.tenant_id, candidate.org_id, candidate.sku_pd_id) candidate
+                 LEFT JOIN pd_info_sku sku ON sku.sku_pd_id = candidate.sku_pd_id
+            AND sku.tenant_id = candidate.tenant_id
+            AND sku.org_id = candidate.org_id
+                 LEFT JOIN pd_info_spu spu ON spu.pd_id = sku.pd_id
+            AND spu.tenant_id = candidate.tenant_id
+            AND spu.org_id = candidate.org_id
+            AND spu.delete_flag = 0
+                 LEFT JOIN pd_info_detail detail ON detail.pd_id = sku.pd_id
+            AND detail.tenant_id = candidate.tenant_id
+        WHERE sku.sku_pd_id IS NULL
+           OR sku.pd_id IS NULL
+           OR sku.sku_pd_code IS NULL
+           OR sku.sku_pd_code = ''
+           OR spu.pd_id IS NULL
+           OR spu.pd_code IS NULL
+           OR detail.pd_id IS NULL
+    </select>
+
+    <select id="selectMasterDataRepairCandidates"
+            resultType="com.huake.erp.wms.migration.model.MigrationMasterDataRepairCandidate">
+        WITH refs_grouped AS (SELECT raw.tenant_id,
+                                     raw.org_id,
+                                     raw.sku_pd_id,
+                                     MIN(raw.pd_id)                                     AS pd_id,
+                                     COUNT(DISTINCT raw.pd_id)                          AS reference_pd_count,
+                                     SUM(CASE WHEN raw.pd_id IS NULL THEN 1 ELSE 0 END) AS reference_null_count
+        FROM (<include refid="masterSkuCandidateRows"/>) raw
+                              GROUP BY raw.tenant_id, raw.org_id, raw.sku_pd_id),
+             refs AS (SELECT grouped_refs.*,
+                             COUNT(*) OVER (PARTITION BY grouped_refs.tenant_id, grouped_refs.sku_pd_id)
+                                 AS reference_scope_count
+                      FROM refs_grouped grouped_refs),
+             evidence_rows AS (SELECT s.sku_pd_id,
+                                      s.tenant_id,
+                                      s.org_id,
+                                      ss.pd_id,
+                                      s.sku_pd_code,
+                                      s.supplier_id,
+                                      s.supplier_name,
+                                      s.supplier_type,
+                                      s.supply_grade,
+                                      s.manufacturer_no,
+                                      s.production_cycle,
+                                      s.replenish_specs,
+                                      s.spu_snapshot_id,
+                                      ss.pd_code,
+                                      ss.pd_cn_name,
+                                      ss.pd_cn_model,
+                                      ss.specs_cn_name,
+                                      ss.meter_unit_name,
+                                      ss.meter_unit_en_name,
+                                      ss.meter_unit_symbol,
+                                      s.sku_snapshot_id AS evidence_source_id,
+                                      3                 AS evidence_source_rank
+                               FROM biz_product_sku_snapshot s
+                                        LEFT JOIN biz_product_spu_snapshot ss ON ss.spu_snapshot_id = s.spu_snapshot_id
+                               WHERE s.sku_pd_id IS NOT NULL
+                               UNION ALL
+                               SELECT sku_snapshot.sku_pd_id,
+                                      COALESCE(p.tenant_id, base.tenant_id),
+                                      base.org_id,
+                                      spu_snapshot.pd_id,
+                                      sku_snapshot.sku_pd_code,
+                                      sku_snapshot.supplier_id,
+                                      sku_snapshot.supplier_name,
+                                      sku_snapshot.supplier_type,
+                                      sku_snapshot.supply_grade,
+                                      sku_snapshot.manufacturer_no,
+                                      sku_snapshot.production_cycle,
+                                      sku_snapshot.replenish_specs,
+                                      sku_snapshot.spu_snapshot_id,
+                                      spu_snapshot.pd_code,
+                                      spu_snapshot.pd_cn_name,
+                                      spu_snapshot.pd_cn_model,
+                                      spu_snapshot.specs_cn_name,
+                                      spu_snapshot.meter_unit_name,
+                                      spu_snapshot.meter_unit_en_name,
+                                      spu_snapshot.meter_unit_symbol,
+                                      p.id AS evidence_source_id,
+                                      1    AS evidence_source_rank
+                               FROM wms_entry_product p
+                                        INNER JOIN wms_entry_base base ON base.entry_id = p.order_id
+                                        INNER JOIN biz_product_spu_snapshot spu_snapshot
+                                                   ON spu_snapshot.spu_snapshot_id = p.spu_snapshot_id
+                                                       AND
+                                                      spu_snapshot.tenant_id = COALESCE(p.tenant_id, base.tenant_id)
+                                                       AND spu_snapshot.org_id = base.org_id
+                                        INNER JOIN biz_product_sku_snapshot sku_snapshot
+                                                   ON sku_snapshot.sku_snapshot_id = p.sku_snapshot_id
+                                                       AND
+                                                      sku_snapshot.tenant_id = COALESCE(p.tenant_id, base.tenant_id)
+                                                       AND sku_snapshot.org_id = base.org_id
+                               WHERE sku_snapshot.sku_pd_id IS NOT NULL
+                                 AND (p.tenant_id IS NULL OR p.tenant_id = base.tenant_id)
+                               UNION ALL
+                               SELECT p.sku_pd_id,
+                                      COALESCE(p.tenant_id, base.tenant_id),
+                                      base.org_id,
+                                      p.pd_id,
+                                      p.sku_pd_code,
+                                      p.supplier_id,
+                                      p.supplier_name,
+                                      NULL,
+                                      NULL,
+                                      NULL,
+                                      NULL,
+                                      p.replenish_specs,
+                                      NULL,
+                                      p.pd_code,
+                                      p.pd_cn_name,
+                                      p.pd_cn_model,
+                                      p.specs_cn_name,
+                                      p.meter_unit_name,
+                                      NULL,
+                                      NULL,
+                                      p.id AS evidence_source_id,
+                                      2    AS evidence_source_rank
+                               FROM wms_other_in_product p
+                                        INNER JOIN wms_other_in_order base ON base.other_id = p.order_id
+                               WHERE p.sku_pd_id IS NOT NULL
+                                 AND (p.tenant_id IS NULL OR p.tenant_id = base.tenant_id)),
+             evidence AS (SELECT row_data.sku_pd_id,
+                                 row_data.tenant_id,
+                                 row_data.org_id,
+                                 COUNT(DISTINCT CASE
+                                                    WHEN row_data.pd_id IS NOT NULL
+                                                        AND NULLIF(TRIM(row_data.sku_pd_code), '') IS NOT NULL
+                                                        THEN CONCAT(CAST(row_data.pd_id AS CHAR), '|',
+                                                                    TRIM(row_data.sku_pd_code))
+                                     END)                                                                                AS evidence_count,
+                                 COALESCE(MAX(CASE WHEN row_data.evidence_source_rank = 1 THEN row_data.pd_id END),
+                                          MAX(CASE WHEN row_data.evidence_source_rank = 2 THEN row_data.pd_id END),
+                                          MAX(CASE WHEN row_data.evidence_source_rank = 3 THEN row_data.pd_id END))      AS pd_id,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.sku_pd_code), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.sku_pd_code), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.sku_pd_code), '') END))                  AS sku_pd_code,
+                                 COALESCE(
+                                         MAX(CASE WHEN row_data.evidence_source_rank = 1 THEN row_data.supplier_id END),
+                                         MAX(CASE WHEN row_data.evidence_source_rank = 2 THEN row_data.supplier_id END),
+                                         MAX(CASE WHEN row_data.evidence_source_rank = 3 THEN row_data.supplier_id END)) AS supplier_id,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.supplier_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.supplier_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.supplier_name), '') END))                AS supplier_name,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN row_data.supplier_type END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN row_data.supplier_type END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN row_data.supplier_type END))                                  AS supplier_type,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN row_data.supply_grade END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN row_data.supply_grade END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN row_data.supply_grade END))                                   AS supply_grade,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.manufacturer_no), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.manufacturer_no), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.manufacturer_no), '') END))              AS manufacturer_no,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.production_cycle), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.production_cycle), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.production_cycle), '') END))             AS production_cycle,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.replenish_specs), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.replenish_specs), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.replenish_specs), '') END))              AS replenish_specs,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.pd_code), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.pd_code), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.pd_code), '') END))                      AS pd_code,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.pd_cn_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.pd_cn_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.pd_cn_name), '') END))                   AS pd_cn_name,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.pd_cn_model), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.pd_cn_model), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.pd_cn_model), '') END))                  AS pd_cn_model,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.specs_cn_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.specs_cn_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.specs_cn_name), '') END))                AS specs_cn_name,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_name), '') END))              AS meter_unit_name,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_en_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_en_name), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_en_name), '') END))           AS meter_unit_en_name,
+                                 COALESCE(MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 1
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_symbol), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 2
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_symbol), '') END),
+                                          MAX(CASE
+                                                  WHEN row_data.evidence_source_rank = 3
+                                                      THEN NULLIF(TRIM(row_data.meter_unit_symbol), '') END))            AS meter_unit_symbol
+                          FROM evidence_rows row_data
+                          GROUP BY row_data.sku_pd_id, row_data.tenant_id, row_data.org_id),
+             sku_any AS (SELECT sku_pd_id, COUNT(*) AS sku_row_count
+                         FROM pd_info_sku
+                         GROUP BY sku_pd_id),
+             inventory_ranked AS (SELECT inventory_data.*,
+                                         ROW_NUMBER() OVER (PARTITION BY inventory_data.tenant_id, inventory_data.pd_id
+                                             ORDER BY inventory_data.id ASC) AS row_no
+                                  FROM pd_info_inventory inventory_data),
+             inventory AS (SELECT tenant_id,
+                                  pd_id,
+                                  id AS inventory_id,
+                                  warehouse_id,
+                                  in_warehouse_type,
+                                  in_warehouse_proportion,
+                                  out_warehouse_type,
+                                  out_warehouse_proportion,
+                                  out_warehouse_day,
+                                  sell_date_unit,
+                                  sell_by_date,
+                                  expiry_enabled
+                           FROM inventory_ranked
+                           WHERE row_no = 1)
+        SELECT refs.tenant_id,
+               refs.org_id,
+               refs.sku_pd_id,
+               refs.pd_id,
+               COALESCE(NULLIF(sku.sku_pd_code, ''), evidence.sku_pd_code)            AS sku_code,
+               COALESCE(spu.pd_code, evidence.pd_code)                                AS pd_code,
+               COALESCE(spu.pd_cn_name, evidence.pd_cn_name)                          AS product_name,
+               COALESCE(spu.pd_cn_model, evidence.pd_cn_model)                        AS product_model,
+               COALESCE(spu.specs_cn_name, evidence.specs_cn_name)                    AS specification,
+               COALESCE(spu.pd_cn_name, evidence.pd_cn_name)                          AS sku_name,
+               COALESCE(sku.replenish_specs, evidence.replenish_specs)                AS replenish_specs,
+               detail.meter_unit_id                                                   AS meter_unit_id,
+               COALESCE(NULLIF(detail.meter_unit_name, ''), evidence.meter_unit_name) AS meter_unit_name_cn,
+               COALESCE(detail.meter_unit_en_name, evidence.meter_unit_en_name)       AS meter_unit_name_en,
+               COALESCE(detail.meter_unit_symbol, evidence.meter_unit_symbol)         AS meter_unit_symbol,
+               COALESCE(sku.supplier_id, evidence.supplier_id)                        AS supplier_id,
+               COALESCE(sku.supplier_name, evidence.supplier_name)                    AS supplier_name,
+               COALESCE(sku.supplier_type, evidence.supplier_type)                    AS supplier_type,
+               COALESCE(sku.supply_grade, evidence.supply_grade)                      AS supply_grade,
+               COALESCE(sku.manufacturer_no, evidence.manufacturer_no)                AS manufacturer_no,
+               COALESCE(sku.production_cycle, evidence.production_cycle)              AS production_cycle,
+               COALESCE(inventory.expiry_enabled, 0)                                  AS expiry_enabled,
+               COALESCE(sku.is_enabled, 0)                                            AS sku_status,
+               inventory.warehouse_id                                                 AS default_warehouse_id,
+               inventory.in_warehouse_type                                            AS inbound_inspection_type,
+               inventory.in_warehouse_proportion                                      AS inbound_inspection_ratio,
+               inventory.out_warehouse_type                                           AS outbound_inspection_type,
+               inventory.out_warehouse_proportion                                     AS outbound_inspection_ratio,
+               inventory.out_warehouse_day                                            AS outbound_inspection_days,
+               inventory.sell_by_date                                                 AS shelf_life_days,
+               inventory.sell_date_unit                                               AS sell_date_unit,
+               COALESCE(evidence.evidence_count, 0)                                   AS evidence_count,
+               evidence.pd_id                                                         AS evidence_pd_id,
+               refs.reference_pd_count,
+               refs.reference_scope_count,
+               CASE
+                   WHEN refs.reference_pd_count = 1
+                       AND refs.reference_null_count = 0
+                       AND refs.pd_id IS NOT NULL
+                       THEN TRUE
+                   ELSE FALSE END                                                     AS reference_consistent,
+               CASE
+                   WHEN sku.sku_pd_id IS NOT NULL
+                       OR (COALESCE(sku_any.sku_row_count, 0) = 0
+                           AND NOT EXISTS (SELECT 1
+                                           FROM pd_info_sku same_code
+                                           WHERE same_code.tenant_id = refs.tenant_id
+                                             AND same_code.org_id = refs.org_id
+                                             AND same_code.sku_pd_code = evidence.sku_pd_code))
+                       THEN TRUE
+                   ELSE FALSE END                                                     AS sku_scope_consistent,
+               CASE
+                   WHEN sku.sku_pd_id IS NOT NULL
+                       AND sku.pd_id = refs.pd_id
+                       AND NULLIF(sku.sku_pd_code, '') IS NOT NULL
+                       THEN TRUE
+                   ELSE FALSE END                                                     AS sku_data_complete,
+               CASE WHEN sku.sku_pd_id IS NULL THEN FALSE ELSE TRUE END               AS sku_exists,
+               CASE
+                   WHEN sku.sku_pd_id IS NULL
+                       AND COALESCE(sku_any.sku_row_count, 0) > 0
+                       THEN TRUE
+                   ELSE FALSE END                                                     AS sku_id_conflict,
+               CASE WHEN inventory.inventory_id IS NULL THEN FALSE ELSE TRUE END      AS inventory_exists
+        FROM refs
+                 LEFT JOIN pd_info_sku sku
+                           ON sku.sku_pd_id = refs.sku_pd_id
+                               AND sku.tenant_id = refs.tenant_id
+                               AND sku.org_id = refs.org_id
+                 LEFT JOIN sku_any ON sku_any.sku_pd_id = refs.sku_pd_id
+                 LEFT JOIN pd_info_spu spu
+                           ON spu.pd_id = refs.pd_id
+                               AND spu.tenant_id = refs.tenant_id
+                               AND spu.org_id = refs.org_id
+                               AND spu.delete_flag = 0
+                 LEFT JOIN pd_info_detail detail
+                           ON detail.pd_id = refs.pd_id
+                               AND detail.tenant_id = refs.tenant_id
+                 LEFT JOIN inventory
+                           ON inventory.tenant_id = refs.tenant_id
+                               AND inventory.pd_id = refs.pd_id
+                 LEFT JOIN evidence
+                           ON evidence.sku_pd_id = refs.sku_pd_id
+                               AND evidence.tenant_id = refs.tenant_id
+                               AND evidence.org_id = refs.org_id
+        ORDER BY refs.tenant_id, refs.org_id, refs.sku_pd_id
+    </select>
+
+    <insert id="insertRecoveredSkus">
+        INSERT IGNORE INTO pd_info_sku
+        (sku_pd_id, pd_id, supplier_id, supplier_name, supplier_type, manufacturer_no,
+        production_cycle, replenish_specs, supply_grade, is_enabled, sku_pd_code,
+        create_by, create_time, org_id, tenant_id)
+        VALUES
+        <foreach collection="candidates" item="item" separator=",">
+            (#{item.skuPdId}, #{item.pdId}, #{item.supplierId}, #{item.supplierName}, #{item.supplierType},
+            #{item.manufacturerNo}, #{item.productionCycle}, #{item.replenishSpecs}, #{item.supplyGrade},
+            #{item.skuStatus}, #{item.skuCode}, -1, CURRENT_TIMESTAMP, #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <insert id="insertDefaultInventories">
+        INSERT IGNORE INTO pd_info_inventory
+        (id, pd_id, warehouse_id, max_inventory, min_inventory, in_warehouse_type,
+        in_warehouse_proportion, out_warehouse_type, out_warehouse_proportion,
+        expiry_enabled, tenant_id)
+        SELECT candidate.id, candidate.pd_id, NULL, NULL, NULL, 2, 100, 2, 100, 0,
+        candidate.tenant_id
+        FROM (
+        <foreach collection="candidates" item="item" separator=" UNION ALL ">
+            SELECT #{item.inventoryId} AS id, #{item.pdId} AS pd_id, #{item.tenantId} AS tenant_id
+        </foreach>
+        ) candidate
+        WHERE NOT EXISTS (
+        SELECT 1
+        FROM pd_info_inventory existing
+        WHERE existing.tenant_id = candidate.tenant_id
+        AND existing.pd_id = candidate.pd_id
+        )
+    </insert>
+
+    <select id="selectMasterWarehouseRecords"
+            resultType="com.huake.erp.wms.migration.model.MigrationMasterWarehouseRecord">
+        SELECT warehouse.tenant_id,
+               warehouse.warehouse_id,
+               warehouse.org_id,
+               warehouse.warehouse_code,
+               warehouse.warehouse_name,
+               barcode.barcode                                                           AS warehouse_barcode,
+               CASE WHEN warehouse.position_management = 0 THEN TRUE ELSE FALSE END AS position_enabled,
+               warehouse.warehouse_type,
+               warehouse.warehouse_status                                                AS status,
+               CASE WHEN warehouse.delete_flag = 1 THEN TRUE ELSE FALSE END              AS deleted,
+               COALESCE(warehouse.update_time, warehouse.create_time, CURRENT_TIMESTAMP) AS source_effective_at
+        FROM sys_warehouse warehouse
+                 LEFT JOIN warehouse_position_barcode barcode
+                           ON barcode.tenant_id = warehouse.tenant_id
+                               AND barcode.org_id = warehouse.org_id
+                               AND barcode.object_type = 1
+                               AND barcode.object_id = warehouse.warehouse_id
+                               AND barcode.object_code = warehouse.warehouse_code
+                               AND barcode.barcode = CONCAT(
+                                       CASE WHEN warehouse.position_management = 0 THEN 'WH' ELSE 'WN' END,
+                                       warehouse.warehouse_code)
+                               AND barcode.delete_flag = 0
+        WHERE warehouse.warehouse_id &gt; COALESCE(#{lastWarehouseId}, 0)
+        ORDER BY warehouse.warehouse_id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countMasterWarehouses" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_warehouse warehouse
+    </select>
+
+    <select id="countMasterWarehouseMismatches" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_warehouse warehouse
+        WHERE (warehouse.warehouse_id IS NULL OR warehouse.warehouse_code IS NULL
+            OR warehouse.warehouse_code = '' OR warehouse.warehouse_name IS NULL
+            OR warehouse.warehouse_name = '' OR warehouse.warehouse_type IS NULL
+            OR warehouse.warehouse_status IS NULL)
+    </select>
+
+    <select id="countMasterWarehouseBarcodeMismatches" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_warehouse warehouse
+                 LEFT JOIN warehouse_position_barcode barcode
+                           ON barcode.tenant_id = warehouse.tenant_id
+                               AND barcode.org_id = warehouse.org_id
+                               AND barcode.object_type = 1
+                               AND barcode.object_id = warehouse.warehouse_id
+                               AND barcode.object_code = warehouse.warehouse_code
+                               AND barcode.barcode = CONCAT(
+                                       CASE WHEN warehouse.position_management = 0 THEN 'WH' ELSE 'WN' END,
+                                       warehouse.warehouse_code)
+                               AND barcode.delete_flag = 0
+        WHERE (barcode.barcode IS NULL OR barcode.barcode = '')
+    </select>
+
+    <select id="selectMasterPositionRecords"
+            resultType="com.huake.erp.wms.migration.model.MigrationMasterPositionRecord">
+        SELECT warehouse.tenant_id,
+               warehouse.org_id,
+               position.id                                                               AS position_id,
+               position.warehouse_id,
+               warehouse.warehouse_code,
+               warehouse.warehouse_name,
+               warehouse.warehouse_type,
+               position.position_code,
+               barcode.barcode                                                           AS position_barcode,
+               area.area_code,
+               shelf.shelf_code,
+               position.status,
+               COALESCE(warehouse.update_time, warehouse.create_time, CURRENT_TIMESTAMP) AS source_effective_at
+        FROM sys_warehouse_position position
+                 INNER JOIN sys_warehouse warehouse ON warehouse.warehouse_id = position.warehouse_id
+                 LEFT JOIN sys_warehouse_area area ON area.warehouse_area_id = position.warehouse_area_id
+                 LEFT JOIN sys_warehouse_shelf shelf ON shelf.warehouse_shelf_id = position.warehouse_shelf_id
+                 LEFT JOIN warehouse_position_barcode barcode
+                           ON barcode.tenant_id = warehouse.tenant_id
+                               AND barcode.org_id = warehouse.org_id
+                               AND barcode.object_type = 2
+                               AND barcode.object_id = position.id
+                               AND barcode.object_code = position.position_code
+                               AND barcode.barcode = CONCAT('POS', warehouse.warehouse_code, position.position_code)
+                               AND barcode.delete_flag = 0
+        WHERE position.id &gt; COALESCE(#{lastPositionId}, 0)
+        ORDER BY position.id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countMasterPositions" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_warehouse_position position
+                 INNER JOIN sys_warehouse warehouse ON warehouse.warehouse_id = position.warehouse_id
+    </select>
+
+    <select id="countMasterPositionMismatches" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_warehouse_position position
+                 LEFT JOIN sys_warehouse warehouse ON warehouse.warehouse_id = position.warehouse_id
+        WHERE (position.id IS NULL OR position.warehouse_id IS NULL OR position.position_code IS NULL
+            OR position.position_code = '' OR warehouse.warehouse_id IS NULL)
+    </select>
+
+    <select id="countMasterPositionBarcodeMismatches" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_warehouse_position position
+                 LEFT JOIN sys_warehouse warehouse ON warehouse.warehouse_id = position.warehouse_id
+                 LEFT JOIN warehouse_position_barcode barcode
+                           ON barcode.tenant_id = warehouse.tenant_id
+                               AND barcode.org_id = warehouse.org_id
+                               AND barcode.object_type = 2
+                               AND barcode.object_id = position.id
+                               AND barcode.object_code = position.position_code
+                               AND barcode.barcode = CONCAT('POS', warehouse.warehouse_code, position.position_code)
+                               AND barcode.delete_flag = 0
+        WHERE (barcode.barcode IS NULL OR barcode.barcode = '')
+    </select>
+</mapper>

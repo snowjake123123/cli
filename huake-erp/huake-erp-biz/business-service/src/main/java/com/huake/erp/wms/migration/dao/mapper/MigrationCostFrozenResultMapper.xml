@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationCostFrozenResultMapper">
+    <!-- 仅物化有效结转身份；不展开或物化完整结果。身份数组每批次只随首个有效分片返回一次。 -->
+    <select id="fragments" resultType="java.util.LinkedHashMap" fetchSize="-2147483648" resultSetType="FORWARD_ONLY">
+        WITH page_settlements AS (
+            SELECT DISTINCT s.id settlementId,s.replay_batch_id replayBatchId
+            FROM wms_inventory_cost_settlement s
+            WHERE s.tenant_id=#{task.tenantId} AND s.org_id=#{task.orgId}
+            AND s.current_flag=1 AND s.delete_flag=0 AND s.id IN
+            <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ), page_batches AS (
+            SELECT s.replayBatchId,JSON_ARRAYAGG(s.settlementId) settlementIds,
+            (SELECT MIN(first.id) FROM wms_migration_cost_fragment first
+             WHERE first.migration_batch_id=s.replayBatchId AND first.fragment_type=1
+             AND first.fragment_status IN (1,2) AND first.delete_flag=0) firstFragmentId
+            FROM page_settlements s GROUP BY s.replayBatchId
+        )
+        SELECT f.id fragmentId,f.migration_batch_id replayBatchId,
+        SHA2(f.payload,256)=f.payload_digest payloadValid,JSON_VALID(f.payload) payloadJsonValid,f.payload,
+        CASE WHEN f.id=page.firstFragmentId THEN page.settlementIds ELSE NULL END settlementIds,
+        @@max_allowed_packet maxPacketBytes
+        FROM wms_migration_cost_fragment f
+        JOIN wms_migration_batch b ON b.id=f.migration_batch_id AND b.delete_flag=0
+        AND b.source_status=3 AND b.cost_result_digest IS NOT NULL
+        JOIN page_batches page ON page.replayBatchId=f.migration_batch_id
+        WHERE f.fragment_type=1 AND f.fragment_status IN (1,2) AND f.delete_flag=0
+    </select>
+    <!-- 仅解析本页候选；不读持久表，避免READ_COMMITTED两次查询拼接不同时间的来源。 -->
+    <select id="normalize" resultType="java.util.LinkedHashMap">
+        SELECT STRAIGHT_JOIN j.settlementId,j.replayBatchId,j.fragmentId,j.payloadValid,j.result
+        FROM JSON_TABLE(#{records},'$[*]' COLUMNS(
+            settlementId BIGINT PATH '$.result.settlementId',replayBatchId BIGINT PATH '$.replayBatchId',
+            fragmentId BIGINT PATH '$.fragmentId',payloadValid INT PATH '$.payloadValid',result JSON PATH '$.result'
+        )) j
+        JOIN (
+            SELECT DISTINCT p.replayBatchId,p.settlementId
+            FROM JSON_TABLE(#{scopes},'$[*]' COLUMNS(replayBatchId BIGINT PATH '$.replayBatchId',
+                NESTED PATH '$.settlementIds[*]' COLUMNS(settlementId BIGINT PATH '$')
+            )) p
+        ) page ON page.settlementId=j.settlementId AND page.replayBatchId=j.replayBatchId
+        ORDER BY j.settlementId,j.fragmentId
+    </select>
+</mapper>

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.risk.dao.RiskCommonMapper">
+
+    <!-- 查询组织内默认通知接收人：拥有“总经理”角色的在职用户 -->
+    <select id="selectDefaultReceiverIds" resultType="java.lang.Long">
+        SELECT DISTINCT su.user_id
+        FROM ${erp_db}.sys_user su
+                 INNER JOIN ${erp_db}.sys_user_role sur ON sur.user_id = su.user_id
+                 INNER JOIN ${erp_db}.sys_role sr ON sr.role_id = sur.role_id AND sr.delete_flag = 0
+        WHERE su.delete_flag = 0
+          AND sr.role_name LIKE CONCAT('%', '总经理', '%')
+        <if test="orgId != null">
+            AND su.org_id = #{orgId}
+        </if>
+        LIMIT 20
+    </select>
+
+    <!-- 查询用户所属部门快照 -->
+    <select id="selectUserDept" resultType="java.util.Map">
+        SELECT sud.dept_id AS deptId,
+               sd.dept_name AS deptName
+        FROM ${erp_db}.sys_user_dept sud
+                 LEFT JOIN ${erp_db}.sys_dept sd ON sd.dept_id = sud.dept_id AND sd.delete_flag = 0
+        WHERE sud.user_id = #{userId}
+        LIMIT 1
+    </select>
+
+    <!-- 批量查询用户姓名 -->
+    <select id="selectUserNames" resultType="java.util.Map">
+        SELECT su.user_id AS userId,
+               su.real_name AS realName
+        FROM ${erp_db}.sys_user su
+        WHERE su.delete_flag = 0
+          AND su.user_id IN
+        <foreach collection="userIds" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </select>
+
+    <!-- 批量查询用户邮箱 -->
+    <select id="selectUserEmails" resultType="java.lang.String">
+        SELECT su.email
+        FROM ${erp_db}.sys_user su
+        WHERE su.delete_flag = 0
+          AND su.email IS NOT NULL
+          AND su.email &lt;&gt; ''
+          AND su.user_id IN
+        <foreach collection="userIds" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </select>
+
+    <!-- 查询用户拥有的角色ID集合 -->
+    <select id="selectUserRoleIds" resultType="java.lang.Long">
+        SELECT sur.role_id
+        FROM ${erp_db}.sys_user_role sur
+        WHERE sur.user_id = #{userId}
+    </select>
+
+    <!-- 查询组织内「总经理」角色ID：精确匹配 role_name='总经理'，避免误命中副总经理 -->
+    <select id="selectGmRoleIdByOrgId" resultType="java.lang.Long">
+        SELECT sr.role_id
+        FROM ${erp_db}.sys_role sr
+        WHERE sr.delete_flag = 0
+          AND sr.org_id = #{orgId}
+          AND sr.role_name = '总经理'
+        LIMIT 1
+    </select>
+
+    <!-- 查询全部（或指定组织下）「总经理」角色（精确匹配名称），用于存量白名单迁移 -->
+    <select id="selectGmRoles" resultType="java.util.Map">
+        SELECT sr.role_id AS gmRoleId,
+               sr.org_id AS orgId,
+               sr.tenant_id AS tenantId
+        FROM ${erp_db}.sys_role sr
+        WHERE sr.delete_flag = 0
+          AND sr.role_name = '总经理'
+        <if test="orgIds != null and orgIds.size() > 0">
+            AND sr.org_id IN
+            <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">#{orgId}</foreach>
+        </if>
+    </select>
+
+</mapper>

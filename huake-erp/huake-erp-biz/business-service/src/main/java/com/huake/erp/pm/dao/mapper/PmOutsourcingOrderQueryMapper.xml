@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmOutsourcingOrderQueryMapper">
+
+    <select id="getOutsourcingEntriesBySourceOrderIds"
+            resultType="com.huake.erp.business.vo.resp.trace.PmOutsourcingEntryTraceVo">
+        WITH purchase_data AS (
+            SELECT
+                ord.order_id,
+                ord.bill_code as order_code,
+                ord.bill_status as order_status,
+                ord.bill_date as order_date,
+                ord.prepared_name as create_name,
+                ord.total_cost_amount,
+                ord.estimated_delivery_date,
+                spu.pd_id,
+                sku.sku_pd_id,
+                product.production_num,
+                sku.sku_snapshot_id,
+                ord.tenant_id
+            FROM pm_outsourcing_order ord
+            INNER JOIN pm_outsourcing_order_product product ON ord.order_id = product.order_id
+            INNER JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = product.spu_snapshot_id
+            INNER JOIN biz_product_sku_snapshot sku ON sku.sku_snapshot_id = product.sku_snapshot_id
+            <where>
+                ord.source_order_id IN
+                <foreach collection="sourceOrderIds" item="sourceOrderId" open="(" close=")" separator=",">
+                    #{sourceOrderId}
+                </foreach>
+                and ord.delete_flag = 0
+            </where>
+        ),
+        entry_data AS (
+            SELECT
+                entry.source_bill_id,
+                entry.entry_id,
+                entry.bill_code,
+                entry.bill_status,
+                entry.bill_date,
+                entry.entry_date,
+                entry.inspection_status,
+                entry_sku.sku_pd_id,
+                product.entry_count,
+                entry.prepared_name,
+                product.production_num,
+                entry.tenant_id
+            FROM pm_outsourcing_entry entry
+            INNER JOIN pm_outsourcing_entry_product product ON product.order_id = entry.entry_id
+            INNER JOIN biz_product_sku_snapshot entry_sku ON entry_sku.sku_snapshot_id = product.sku_snapshot_id
+            <where>
+                entry.delete_flag = 0
+            </where>
+        )
+        SELECT
+            pd.order_id,
+            pd.order_code,
+            pd.order_status,
+            pd.order_date,
+            pd.create_name,
+            pd.pd_id,
+            pd.sku_pd_id,
+            pd.production_num,
+            pd.create_name,
+            pd.estimated_delivery_date,
+            ed.entry_id,
+            ed.bill_code,
+            ed.bill_status,
+            ed.prepared_name,
+            ed.bill_date,
+            ed.entry_date,
+            CASE
+            WHEN
+                ed.bill_status = 3 THEN ed.entry_count
+                ELSE 0
+            END AS warehouse_entry_count,
+            ed.inspection_status
+        FROM purchase_data pd
+        -- 历史入库单可保留旧快照，按来源单据和 SKU 身份关联。
+        LEFT JOIN entry_data ed ON pd.order_id = ed.source_bill_id AND pd.sku_pd_id = ed.sku_pd_id
+        ORDER BY ed.bill_code
+    </select>
+</mapper>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.SysWarehousePositionBarcodeMapper">
+
+    <select id="selectAllWarehousesForMigrationBackfill"
+            resultType="com.huake.erp.model.system.entity.SysWarehouse">
+        SELECT warehouse_id, warehouse_name, warehouse_code, warehouse_status, warehouse_type,
+        position_management, org_id, tenant_id, delete_flag, create_time, update_time
+        FROM sys_warehouse
+        WHERE tenant_id IS NOT NULL
+        AND org_id IS NOT NULL
+        ORDER BY tenant_id, org_id, warehouse_id
+    </select>
+
+    <!-- 条码行租户字段必填，该条件覆盖全部行；数据库限制无条件全表删除，按全租户范围条件表达清空语义 -->
+    <delete id="physicalDeleteAllForMigrationDiscard">
+        DELETE
+        FROM warehouse_position_barcode
+        WHERE tenant_id IS NOT NULL
+    </delete>
+
+    <update id="batchSyncStateAndRebind">
+        UPDATE warehouse_position_barcode
+        SET object_id = CASE id
+        <foreach collection="records" item="item">
+            WHEN #{item.id} THEN #{item.objectId}
+        </foreach>
+        ELSE object_id END,
+        object_code = CASE id
+        <foreach collection="records" item="item">
+            WHEN #{item.id} THEN #{item.objectCode}
+        </foreach>
+        ELSE object_code END,
+        status = CASE id
+        <foreach collection="records" item="item">
+            WHEN #{item.id} THEN #{item.status}
+        </foreach>
+        ELSE status END,
+        update_by = #{updateBy},
+        update_time = NOW(),
+        version = version + 1
+        WHERE org_id = #{orgId}
+          AND delete_flag = 0
+          AND status IN (0, 1)
+          AND id IN
+        <foreach collection="records" item="item" open="(" separator="," close=")">
+            #{item.id}
+        </foreach>
+    </update>
+</mapper>

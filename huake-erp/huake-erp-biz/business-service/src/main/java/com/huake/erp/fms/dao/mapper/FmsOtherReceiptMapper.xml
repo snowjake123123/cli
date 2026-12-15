@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsOtherReceiptMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.fms.entity.FmsOtherReceiptBase">
+        <!-- 主键 -->
+        <id column="id" property="id"/>
+
+        <!-- 单据基本信息 -->
+        <result column="code" property="code"/>
+        <result column="document_date" property="documentDate"/>
+        <result column="document_status" property="documentStatus"/>
+        <result column="remark" property="remark"/>
+        <result column="receipt_date" property="receiptDate"/>
+
+        <!-- 收款信息 -->
+        <result column="receipt_dept_id" property="receiptDeptId"/>
+        <result column="receipt_dept_name" property="receiptDeptName"/>
+        <result column="receiptor_id" property="receiptorId"/>
+        <result column="receiptor_name" property="receiptorName"/>
+        <result column="amount" property="amount"/>
+        <result column="written_off_amount" property="writtenOffAmount"/>
+        <result column="base_currency_amount" property="baseCurrencyAmount"/>
+
+        <!-- 币别 -->
+        <result column="currency_id" property="currencyId"/>
+        <result column="currency_name" property="currencyName"/>
+
+        <!-- 账户信息 -->
+        <result column="account" property="account"/>
+        <result column="account_number" property="accountNumber"/>
+        <result column="bank_of_deposit" property="bankOfDeposit"/>
+
+        <!-- 结算方式 -->
+        <result column="settlement_method_id" property="settlementMethodId"/>
+        <result column="settlement_method_name" property="settlementMethodName"/>
+        <result column="abbreviation" property="abbreviation"/>
+
+        <!-- 基础账户 -->
+        <result column="basic_account_id" property="basicAccountId"/>
+        <result column="basic_account_" property="basicAccount"/> <!-- 注意：字段名含下划线结尾，需特别处理 -->
+        <result column="basic_account_name" property="basicAccountName"/>
+        <result column="basic_account_number" property="basicAccountNumber"/>
+
+        <!-- 源单类型 -->
+        <result column="source_bill_type" property="sourceBillType"/>
+
+        <!-- 流程相关 -->
+        <result column="instance_id" property="instanceId"/>
+        <result column="flow_state" property="flowState"/>
+
+        <!-- 审计字段 -->
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_name" property="createName"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+
+        <!-- 组织与租户 -->
+        <result column="org_id" property="orgId"/>
+        <result column="tenant_id" property="tenantId"/>
+    </resultMap>
+
+    <select id="page" resultMap="BaseResultMap">
+        select
+        forb.*
+        from fms_other_receipt_base forb
+        <where>
+            <if test="selVo.documentDateEnd != null">
+                and forb.document_date <![CDATA[ <= ]]> #{selVo.documentDateEnd}
+            </if>
+            <if test="selVo.documentDateBegin != null">
+                and forb.document_date >= #{selVo.documentDateBegin}
+            </if>
+            <if test="selVo.orgId != null">
+                and forb.org_id = #{selVo.orgId}
+            </if>
+            <if test="selVo.documentStatusList != null and selVo.documentStatusList.size() > 0">
+                and forb.document_status in
+                <foreach collection="selVo.documentStatusList" item="documentStatus" open="(" separator="," close=")">
+                    #{documentStatus}
+                </foreach>
+            </if>
+            <!-- 制单人 -->
+            <if test="selVo.createByList != null and !selVo.createByList.isEmpty()">
+                AND forb.create_by IN
+                <foreach collection="selVo.createByList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 收款人 -->
+            <if test="selVo.includeNullReceiptor  or (selVo.receiptorIdList != null and !selVo.receiptorIdList.isEmpty())">
+                AND (
+                    <if test="selVo.includeNullReceiptor">forb.receiptor_id IS NULL
+                    </if>
+                <if test="selVo.receiptorIdList != null and !selVo.receiptorIdList.isEmpty()">
+                    <if test="selVo.includeNullReceiptor">OR</if>
+                    forb.receiptor_id IN
+                    <foreach collection="selVo.receiptorIdList" item="item" open="(" separator="," close=")">
+                        #{item}
+                    </foreach>
+                </if>
+                )
+            </if>
+            <!-- 收款部门 -->
+            <if test="selVo.includeNullDept  or (selVo.receiptDeptIdList != null and !selVo.receiptDeptIdList.isEmpty())">
+                AND (
+                <if test="selVo.includeNullDept">
+                    forb.receipt_dept_id IS NULL
+                </if>
+                <if test="selVo.receiptDeptIdList != null and !selVo.receiptDeptIdList.isEmpty()">
+                    <if test="selVo.includeNullDept">OR</if>
+                    forb.receipt_dept_id IN
+                    <foreach collection="selVo.receiptDeptIdList" item="item" open="(" separator="," close=")">
+                        #{item}
+                    </foreach>
+                </if>
+                )
+            </if>
+            <!-- 币别 -->
+            <if test="selVo.currencyIdList != null and !selVo.currencyIdList.isEmpty()">
+                AND forb.currency_id IN
+                <foreach collection="selVo.currencyIdList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 结算方式 -->
+            <if test="selVo.settlementMethodIdList != null and !selVo.settlementMethodIdList.isEmpty()">
+                AND forb.settlement_method_id IN
+                <foreach collection="selVo.settlementMethodIdList" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <!-- 审核状态（流程状态） -->
+            <if test="selVo.flowStateList != null and selVo.flowStateList.size() > 0">
+                and forb.flow_state in
+                <foreach collection="selVo.flowStateList" item="flowState" open="(" separator="," close=")">
+                    #{flowState}
+                </foreach>
+            </if>
+            <!-- 数据范围过滤 -->
+            ${selVo.params.dataScope}
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                forb.code like concat('%', #{selVo.keyword}, '%')
+                or
+                forb.create_name like concat('%', #{selVo.keyword}, '%')
+                or
+                forb.receiptor_name like concat('%', #{selVo.keyword}, '%')
+                or EXISTS (
+                    SELECT 1
+                    FROM fms_other_receipt_particulars forp
+                    WHERE forp.receipt_base_id = forb.id
+                    AND forp.source_bill_code LIKE CONCAT('%', #{selVo.keyword}, '%')
+                    )
+                )
+            </if>
+            and forb.delete_flag = 0
+        </where>
+        order by
+        <!-- 1. 金额排序 -->
+        <if test="selVo.amountSort == 'asc'">
+            forb.amount ASC,
+        </if>
+        <if test="selVo.amountSort == 'desc'">
+            forb.amount DESC,
+        </if>
+        <!-- 2. 单据日期排序 -->
+        <if test="selVo.documentDateSort == 'asc'">
+            forb.document_date ASC,
+        </if>
+        <if test="selVo.documentDateSort == 'desc'">
+            forb.document_date DESC,
+        </if>
+        <!-- 3. 收款日期排序 -->
+        <if test="selVo.receiptDateSort == 'asc'">
+            forb.receipt_date ASC,
+        </if>
+        <if test="selVo.receiptDateSort == 'desc'">
+            forb.receipt_date DESC,
+        </if>
+        forb.document_status, forb.update_time desc
+    </select>
+
+    <select id="getCreatorFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+            DISTINCT forb.create_by as id,
+            su.real_name as value
+        from fms_other_receipt_base forb
+        LEFT JOIn sys_user su on forb.create_by = su.user_id
+        <where>
+            <if test="funnelVo.documentDateEnd != null">
+                and forb.document_date <![CDATA[ <= ]]> #{funnelVo.documentDateEnd}
+            </if>
+            <if test="funnelVo.documentDateBegin != null">
+                and forb.document_date >= #{funnelVo.documentDateBegin}
+            </if>
+            <if test="funnelVo.orgId != null">
+                and forb.org_id = #{funnelVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${funnelVo.params.dataScope}
+            <if test="funnelVo.keyword != null and funnelVo.keyword != ''">
+                and (
+                forb.code like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.create_name like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.receiptor_name like concat('%', #{funnelVo.keyword}, '%')
+                or EXISTS (
+                    SELECT 1
+                    FROM fms_other_receipt_particulars forp
+                    WHERE forp.receipt_base_id = forb.id
+                    AND forp.source_bill_code LIKE CONCAT('%', #{funnelVo.keyword}, '%')
+                    )
+                )
+            </if>
+            <if test="funnelVo.funnelKeyword != null and funnelVo.funnelKeyword != ''">
+               and su.real_name LIKE CONCAT('%', #{funnelVo.funnelKeyword}, '%')
+            </if>
+            and forb.delete_flag = 0
+            -- 排序：保证结果稳定
+            ORDER BY
+            case
+            <if test="funnelVo.funnelSorts != null and funnelVo.funnelSorts.size() > 0">
+                <foreach collection="funnelVo.funnelSorts" item="id" index="index">
+                    <if test="id.toString() == '-99'">
+                        WHEN IFNULL(su.real_name, '') = '' THEN 0
+                    </if>
+                    <if test="id.toString() != '-99'">
+                        WHEN forb.create_by = #{id} THEN 1
+                    </if>
+                </foreach>
+            </if>
+            when IFNULL(su.real_name, '') = '' then 9999 else 10000 end, forb.create_by ASC;
+        </where>
+    </select>
+
+    <select id="getReceiptorFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+            DISTINCT COALESCE(forb.receiptor_id, -99) AS id,
+            COALESCE(su.real_name, '空')        AS value
+        from fms_other_receipt_base forb
+        LEFT JOIn sys_user su on forb.receiptor_id = su.user_id
+        <where>
+            <if test="funnelVo.documentDateEnd != null">
+                and forb.document_date <![CDATA[ <= ]]> #{funnelVo.documentDateEnd}
+            </if>
+            <if test="funnelVo.documentDateBegin != null">
+                and forb.document_date >= #{funnelVo.documentDateBegin}
+            </if>
+            <if test="funnelVo.orgId != null">
+                and forb.org_id = #{funnelVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${funnelVo.params.dataScope}
+            <if test="funnelVo.keyword != null and funnelVo.keyword != ''">
+                and (
+                forb.code like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.create_name like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.receiptor_name like concat('%', #{funnelVo.keyword}, '%')
+                or EXISTS (
+                SELECT 1
+                FROM fms_other_receipt_particulars forp
+                WHERE forp.receipt_base_id = forb.id
+                AND forp.source_bill_code LIKE CONCAT('%', #{funnelVo.keyword}, '%')
+                )
+                )
+            </if>
+            <if test="funnelVo.funnelKeyword != null and funnelVo.funnelKeyword != ''">
+              and su.real_name LIKE CONCAT('%', #{funnelVo.funnelKeyword}, '%')
+            </if>
+            and forb.delete_flag = 0
+            -- 排序：保证结果稳定
+            ORDER BY
+            case
+            <if test="funnelVo.funnelSorts != null and funnelVo.funnelSorts.size() > 0">
+                <foreach collection="funnelVo.funnelSorts" item="id" index="index">
+                    <if test="id.toString() == '-99'">
+                        WHEN IFNULL(su.real_name, '') = '' THEN 0
+                    </if>
+                    <if test="id.toString() != '-99'">
+                        WHEN forb.receiptor_id = #{id} THEN 1
+                    </if>
+                </foreach>
+            </if>
+            when IFNULL(su.real_name, '') = '' then 9999 else 10000 end, forb.receiptor_id ASC;
+        </where>
+    </select>
+
+    <select id="getReceiptDeptFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+            DISTINCT COALESCE(forb.receipt_dept_id, -99) AS id,
+                COALESCE(sd.dept_name, '空')        AS value
+        from fms_other_receipt_base forb
+        LEFT JOIn sys_dept sd on forb.receipt_dept_id = sd.dept_id
+        <where>
+            <if test="funnelVo.documentDateEnd != null">
+                and forb.document_date <![CDATA[ <= ]]> #{funnelVo.documentDateEnd}
+            </if>
+            <if test="funnelVo.documentDateBegin != null">
+                and forb.document_date >= #{funnelVo.documentDateBegin}
+            </if>
+            <if test="funnelVo.orgId != null">
+                and forb.org_id = #{funnelVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${funnelVo.params.dataScope}
+            <if test="funnelVo.keyword != null and funnelVo.keyword != ''">
+                and (
+                forb.code like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.create_name like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.receiptor_name like concat('%', #{funnelVo.keyword}, '%')
+                or EXISTS (
+                    SELECT 1
+                    FROM fms_other_receipt_particulars forp
+                    WHERE forp.receipt_base_id = forb.id
+                    AND forp.source_bill_code LIKE CONCAT('%', #{funnelVo.keyword}, '%')
+                    )
+                )
+            </if>
+            <if test="funnelVo.funnelKeyword != null and funnelVo.funnelKeyword != ''">
+              and sd.dept_name LIKE CONCAT('%', #{funnelVo.funnelKeyword}, '%')
+            </if>
+            and forb.delete_flag = 0
+            -- 排序：保证结果稳定
+            ORDER BY
+            case
+            <if test="funnelVo.funnelSorts != null and funnelVo.funnelSorts.size() > 0">
+                <foreach collection="funnelVo.funnelSorts" item="id" index="index">
+                    <if test="id.toString() == '-99'">
+                        WHEN IFNULL(sd.dept_name, '') = '' THEN 0
+                    </if>
+                    <if test="id.toString() != '-99'">
+                        WHEN forb.receipt_dept_id = #{id} THEN 1
+                    </if>
+                </foreach>
+            </if>
+            when IFNULL(sd.dept_name, '') = '' then 9999 else 10000 end, forb.receipt_dept_id ASC;
+        </where>
+    </select>
+
+    <select id="getCurrencyFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+            DISTINCT forb.currency_id as id,
+            mbd.en_name as value
+        from fms_other_receipt_base forb
+        LEFT JOIN m_base_data mbd ON forb.currency_id = mbd.base_data_id AND mbd.base_data_type = 'Currency'
+        <where>
+            <if test="funnelVo.documentDateEnd != null">
+                and forb.document_date <![CDATA[ <= ]]> #{funnelVo.documentDateEnd}
+            </if>
+            <if test="funnelVo.documentDateBegin != null">
+                and forb.document_date >= #{funnelVo.documentDateBegin}
+            </if>
+            <if test="funnelVo.orgId != null">
+                and forb.org_id = #{funnelVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${funnelVo.params.dataScope}
+            <if test="funnelVo.keyword != null and funnelVo.keyword != ''">
+                and (
+                forb.code like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.create_name like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.receiptor_name like concat('%', #{funnelVo.keyword}, '%')
+                or EXISTS (
+                SELECT 1
+                FROM fms_other_receipt_particulars forp
+                WHERE forp.receipt_base_id = forb.id
+                AND forp.source_bill_code LIKE CONCAT('%', #{funnelVo.keyword}, '%')
+                )
+                )
+            </if>
+            <if test="funnelVo.funnelKeyword != null and funnelVo.funnelKeyword != ''">
+                and mbd.en_name LIKE CONCAT('%', #{funnelVo.funnelKeyword}, '%')
+            </if>
+            and forb.delete_flag = 0
+            -- 排序：保证结果稳定
+            ORDER BY
+            case
+            <if test="funnelVo.funnelSorts != null and funnelVo.funnelSorts.size() > 0">
+                <foreach collection="funnelVo.funnelSorts" item="id" index="index">
+                    <if test="id.toString() == '-99'">
+                        WHEN IFNULL(mbd.en_name, '') = '' THEN 0
+                    </if>
+                    <if test="id.toString() != '-99'">
+                        WHEN forb.currency_id = #{id} THEN 1
+                    </if>
+                </foreach>
+            </if>
+            when IFNULL(mbd.en_name, '') = '' then 9999 else 10000 end, forb.currency_id ASC;
+        </where>
+    </select>
+
+    <select id="getSettlementMethodFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select
+            DISTINCT forb.settlement_method_id as id,
+            COALESCE(mbd.cn_name, sbd.cn_name) AS value
+        from fms_other_receipt_base forb
+        LEFT JOIN m_base_data mbd ON forb.settlement_method_id = mbd.base_data_id AND mbd.base_data_type = 'ClearingForm'
+        LEFT JOIN sys_base_data sbd ON forb.settlement_method_id = sbd.base_data_id AND sbd.base_data_type = 'ClearingForm'
+        <where>
+            <if test="funnelVo.documentDateEnd != null">
+                and forb.document_date <![CDATA[ <= ]]> #{funnelVo.documentDateEnd}
+            </if>
+            <if test="funnelVo.documentDateBegin != null">
+                and forb.document_date >= #{funnelVo.documentDateBegin}
+            </if>
+            <if test="funnelVo.orgId != null">
+                and forb.org_id = #{funnelVo.orgId}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${funnelVo.params.dataScope}
+            <if test="funnelVo.keyword != null and funnelVo.keyword != ''">
+                and (
+                forb.code like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.create_name like concat('%', #{funnelVo.keyword}, '%')
+                or
+                forb.receiptor_name like concat('%', #{funnelVo.keyword}, '%')
+                or EXISTS (
+                SELECT 1
+                FROM fms_other_receipt_particulars forp
+                WHERE forp.receipt_base_id = forb.id
+                AND forp.source_bill_code LIKE CONCAT('%', #{funnelVo.keyword}, '%')
+                )
+                )
+            </if>
+            <if test="funnelVo.funnelKeyword != null and funnelVo.funnelKeyword != ''">
+                and (mbd.cn_name LIKE CONCAT('%', #{funnelVo.funnelKeyword}, '%')
+                         OR sbd.cn_name LIKE CONCAT('%', #{funnelVo.funnelKeyword}, '%'))
+            </if>
+            and forb.delete_flag = 0
+            -- 排序：保证结果稳定
+            ORDER BY
+            case
+            <if test="funnelVo.funnelSorts != null and funnelVo.funnelSorts.size() > 0">
+                <foreach collection="funnelVo.funnelSorts" item="id" index="index">
+                    <if test="id.toString() == '-99'">
+                        WHEN IFNULL(COALESCE(mbd.cn_name, sbd.cn_name), '') = '' THEN 0
+                    </if>
+                    <if test="id.toString() != '-99'">
+                        WHEN forb.settlement_method_id = #{id} THEN 1
+                    </if>
+                </foreach>
+            </if>
+            when IFNULL(COALESCE(mbd.cn_name, sbd.cn_name), '') = '' then 9999 else 10000 end, forb.settlement_method_id ASC;
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from fms_other_receipt_base forb
+        <where>
+            forb.id = #{selVo.orderId}
+            and forb.org_id = #{selVo.orgId}
+            <!-- 数据范围过滤 -->
+            ${selVo.params.dataScope}
+            and forb.delete_flag = 0
+        </where>
+    </select>
+
+    <!-- 退税核销-弹框候选公共条件：当前组织、单据已完成、剩余可核销金额大于0 -->
+    <sql id="writeOffCandidateWhere">
+        forb.delete_flag = 0
+        and forb.org_id = #{req.orgId}
+        <!-- 3=已完成 BizOrderStatusEnum.COMPLETED -->
+        and forb.document_status = 3
+        and (forb.amount - ifnull(forb.written_off_amount, 0)) &gt; 0
+        <if test="req.receiptorIdList != null and req.receiptorIdList.size() > 0">
+            and forb.receiptor_id in
+            <foreach collection="req.receiptorIdList" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            and (forb.code like concat('%',#{req.keyword},'%')
+                or forb.receiptor_name like concat('%',#{req.keyword},'%')
+            )
+        </if>
+    </sql>
+
+    <!-- 退税核销-弹框候选动态排序白名单（保留备用） -->
+    <sql id="writeOffCandidatePageOrder">
+        <choose>
+            <when test="req.sorts != null and req.sorts.size() > 0">
+                order by
+                <foreach collection="req.sorts" item="sort" separator=",">
+                    <choose>
+                        <when test="sort.sortKey == 'receiptDate' and sort.sortValue == 'asc'">
+                            forb.receipt_date asc
+                        </when>
+                        <when test="sort.sortKey == 'receiptDate' and sort.sortValue == 'desc'">
+                            forb.receipt_date desc
+                        </when>
+                        <when test="sort.sortKey == 'amount' and sort.sortValue == 'asc'">
+                            forb.amount asc
+                        </when>
+                        <when test="sort.sortKey == 'amount' and sort.sortValue == 'desc'">
+                            forb.amount desc
+                        </when>
+                        <when test="sort.sortKey == 'writeOffableAmount' and sort.sortValue == 'asc'">
+                            write_offable_amount asc
+                        </when>
+                        <when test="sort.sortKey == 'writeOffableAmount' and sort.sortValue == 'desc'">
+                            write_offable_amount desc
+                        </when>
+                    </choose>
+                </foreach>
+                , forb.id desc
+            </when>
+            <otherwise>
+                order by forb.receipt_date desc, forb.id desc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 退税申报单-关联收款单弹框候选收款单列表：当前组织、单据已完成、剩余可核销金额大于0 -->
+    <select id="findWriteOffCandidates" resultType="com.huake.erp.fms.declaration.vo.resp.WriteOffReceiptCandidateRespVo">
+        select forb.id,
+               forb.code,
+               forb.receipt_date,
+               forb.receiptor_name,
+               forb.basic_account_name payer_name,
+               forb.amount,
+               forb.written_off_amount,
+               (forb.amount - ifnull(forb.written_off_amount, 0)) write_offable_amount
+        from fms_other_receipt_base forb
+        <where>
+            <include refid="writeOffCandidateWhere"/>
+        </where>
+        <include refid="writeOffCandidatePageOrder"/>
+    </select>
+
+    <!-- 退税申报单-关联收款单弹框-收款人动态漏斗，筛选条件与分页一致，支持漏斗框按姓名过滤 -->
+    <select id="findReceiptorFunnel" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select IFNULL(forb.receiptor_id, -99) id, forb.receiptor_name value, count(1) code
+        from fms_other_receipt_base forb
+        <where>
+            <include refid="writeOffCandidateWhere"/>
+            <if test="req.keyword != null and req.keyword != ''">
+                and forb.receiptor_name like concat('%',#{req.keyword},'%')
+            </if>
+            <if test="req.funnelKeyword != null and req.funnelKeyword != ''">
+                and forb.receiptor_name like concat('%',#{req.funnelKeyword},'%')
+            </if>
+        </where>
+        group by forb.receiptor_id, forb.receiptor_name
+        ORDER BY
+        <if test="req.funnelSorts != null and req.funnelSorts.size() > 0">
+            CASE
+            <foreach collection="req.funnelSorts" item="id">
+                WHEN forb.receiptor_id = #{id} THEN 1
+            </foreach>
+            ELSE 10000 END,
+        </if>
+        forb.receiptor_id
+    </select>
+
+    <!-- 退税核销-按ID查询可核销收款单，校验条件与弹框分页一致 -->
+    <select id="selectWriteOffCandidateByIds" resultType="com.huake.erp.fms.declaration.vo.resp.WriteOffReceiptCandidateRespVo">
+        select forb.id,
+               forb.code,
+               forb.receipt_date,
+               forb.receiptor_name,
+               forb.basic_account_name payer_name,
+               forb.amount,
+               forb.written_off_amount,
+               (forb.amount - ifnull(forb.written_off_amount, 0)) write_offable_amount
+        from fms_other_receipt_base forb
+        where forb.delete_flag = 0
+          and forb.org_id = #{orgId}
+          <!-- 3=已完成 BizOrderStatusEnum.COMPLETED -->
+          and forb.document_status = 3
+          and (forb.amount - ifnull(forb.written_off_amount, 0)) &gt; 0
+          and forb.id in
+        <foreach collection="receiptIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </select>
+
+    <!-- 退税核销-原子累加已核销金额，where带剩余可核销金额防护，并发下不足则更新0行 -->
+    <update id="increaseWrittenOffAmount">
+        update fms_other_receipt_base
+        set written_off_amount = ifnull(written_off_amount, 0) + #{amount}
+        where delete_flag = 0
+          and org_id = #{orgId}
+          and id = #{receiptId}
+          and document_status = 3
+          and amount - ifnull(written_off_amount, 0) &gt;= #{amount}
+    </update>
+
+    <!-- 核销流水删除时反向冲减已核销金额，金额下限为0，避免历史脏数据把收款单冲成负数 -->
+    <update id="decreaseWrittenOffAmount">
+        update fms_other_receipt_base
+        set written_off_amount = greatest(ifnull(written_off_amount, 0) - #{amount}, 0)
+        where delete_flag = 0
+          and org_id = #{orgId}
+          and id = #{receiptId}
+    </update>
+
+</mapper>

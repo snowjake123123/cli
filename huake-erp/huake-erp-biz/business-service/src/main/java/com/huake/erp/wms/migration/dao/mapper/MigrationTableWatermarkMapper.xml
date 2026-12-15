@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationTableWatermarkMapper">
+    <select id="countTable" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM information_schema.tables
+        WHERE table_schema = DATABASE()
+          AND table_name = #{tableName}
+    </select>
+
+    <select id="selectPrimaryKey" resultType="java.lang.String">
+        SELECT column_name
+        FROM information_schema.key_column_usage
+        WHERE table_schema = DATABASE()
+          AND table_name = #{tableName}
+          AND constraint_name = 'PRIMARY'
+        ORDER BY ordinal_position
+        LIMIT 1
+    </select>
+
+    <select id="countColumn" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM information_schema.columns
+        WHERE table_schema = DATABASE()
+          AND table_name = #{tableName}
+          AND column_name = #{columnName}
+    </select>
+
+    <select id="aggregate" resultType="java.util.HashMap">
+        SELECT COUNT(*) AS physicalRecordCount,
+        COALESCE(MIN(`${primaryKey}`), 0) AS minPrimaryKey,
+        COALESCE(MAX(`${primaryKey}`), 0) AS maxPrimaryKey
+        FROM `${tableName}`
+        <if test="hasCreateTime">
+            WHERE create_time &lt;= #{cutoffAt}
+        </if>
+    </select>
+</mapper>

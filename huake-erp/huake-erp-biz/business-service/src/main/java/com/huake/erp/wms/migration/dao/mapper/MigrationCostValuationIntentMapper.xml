@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.migration.dao.MigrationCostValuationIntentMapper">
+    <insert id="reserve">
+        INSERT INTO wms_inventory_cost_valuation_repair_intent
+        (operation_id,task_id,cursor_id,tenant_id,org_id,input_digest,request_digest,request_payload,status,create_time)
+        VALUES(#{q.operationId},#{q.taskId},#{q.cursorId},#{q.tenantId},#{q.orgId},#{q.inputDigest},
+          #{q.requestDigest},#{payload},0,NOW(3))
+        ON DUPLICATE KEY UPDATE operation_id=operation_id
+    </insert>
+    <select id="intent" resultType="java.util.LinkedHashMap">
+        SELECT request_digest requestDigest,input_digest inputDigest,status
+        FROM wms_inventory_cost_valuation_repair_intent
+        WHERE operation_id=#{q.operationId} AND tenant_id=#{q.tenantId} AND org_id=#{q.orgId}
+    </select>
+    <update id="confirm">
+        UPDATE wms_inventory_cost_valuation_repair_intent SET status=1,confirmed_at=NOW(3)
+        WHERE operation_id=#{q.operationId} AND tenant_id=#{q.tenantId} AND org_id=#{q.orgId}
+          AND request_digest=#{q.requestDigest} AND input_digest=#{q.inputDigest} AND status=0
+    </update>
+    <select id="pendingForRoot" resultType="long">
+        SELECT COUNT(*) FROM wms_inventory_cost_valuation_repair_intent i
+        JOIN wms_inventory_repair_task t ON t.id=i.task_id AND t.tenant_id=i.tenant_id AND t.org_id=i.org_id
+        WHERE i.status=0 AND t.delete_flag=0
+          AND (t.id=#{rootId} OR t.request_key LIKE CONCAT('global-',#{rootId},'-%'))
+    </select>
+    <select id="payload" resultType="java.lang.String">
+        SELECT request_payload FROM wms_inventory_cost_valuation_repair_intent
+        WHERE operation_id=#{q.operationId} AND tenant_id=#{q.tenantId} AND org_id=#{q.orgId}
+          AND task_id=#{q.taskId} AND cursor_id=#{q.cursorId} AND status=0
+    </select>
+    <update id="cancel">
+        UPDATE wms_inventory_cost_valuation_repair_intent SET status=2,confirmed_at=NOW(3)
+        WHERE operation_id=#{q.operationId} AND tenant_id=#{q.tenantId} AND org_id=#{q.orgId}
+          AND request_digest=#{q.requestDigest} AND input_digest=#{q.inputDigest} AND status=0
+    </update>
+</mapper>

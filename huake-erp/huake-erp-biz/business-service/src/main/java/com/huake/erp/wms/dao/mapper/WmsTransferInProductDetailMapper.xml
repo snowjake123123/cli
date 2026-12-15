@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTransferInProductDetailMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsTransferInProductDetail">
+        <!--@Table wms_transfer_in_product_detail-->
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="orderId" column="order_id" jdbcType="BIGINT"/>
+        <result property="sourceTransferProductId" column="source_transfer_product_id" jdbcType="BIGINT"/>
+        <result property="sourceTransferDetailId" column="source_transfer_detail_id" jdbcType="BIGINT"/>
+        <result property="sourceLineKey" column="source_line_key" jdbcType="VARCHAR"/>
+        <result property="warehouseId" column="warehouse_id" jdbcType="BIGINT"/>
+        <result property="positionId" column="position_id" jdbcType="BIGINT"/>
+        <result property="positionCode" column="position_code" jdbcType="VARCHAR"/>
+        <result property="warehouseAreaId" column="warehouse_area_id" jdbcType="BIGINT"/>
+        <result property="warehouseAreaName" column="warehouse_area_name" jdbcType="VARCHAR"/>
+        <result property="warehouseShelfId" column="warehouse_shelf_id" jdbcType="BIGINT"/>
+        <result property="warehouseShelfName" column="warehouse_shelf_name" jdbcType="VARCHAR"/>
+        <result property="pdId" column="pd_id" jdbcType="BIGINT"/>
+        <result property="productName" column="product_name" jdbcType="VARCHAR"/>
+        <result property="skuPdId" column="sku_pd_id" jdbcType="BIGINT"/>
+        <result property="transferCount" column="transfer_count" jdbcType="DECIMAL"/>
+        <result property="sourceSystemBatchNo" column="source_system_batch_no" jdbcType="VARCHAR"/>
+        <result property="sourceExternalBatchNo" column="source_external_batch_no" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="placementColumns">
+        select wtipd.id,
+        wtipd.order_id,
+        wtipd.source_transfer_product_id,
+        wtipd.source_transfer_detail_id,
+        wtipd.source_line_key,
+        wtipd.warehouse_id,
+        wtipd.position_id,
+        swp.position_code,
+        swp.warehouse_area_id,
+        swa.area_name as warehouse_area_name,
+        swp.warehouse_shelf_id,
+        sws.shelf_name as warehouse_shelf_name,
+        wtipd.pd_id,
+        wtipd.product_name,
+        wtipd.sku_pd_id,
+        wtipd.transfer_count,
+        wtipd.source_system_batch_no,
+        wtipd.source_external_batch_no,
+        wtipd.create_by,
+        wtipd.create_time,
+        wtipd.update_by,
+        wtipd.update_time,
+        wtipd.org_id,
+        wtipd.tenant_id
+        from wms_transfer_in_product_detail wtipd
+        left join sys_warehouse_position swp on swp.id = wtipd.position_id
+        left join sys_warehouse_area swa on swa.warehouse_area_id = swp.warehouse_area_id and swa.warehouse_id = swp.warehouse_id
+        left join sys_warehouse_shelf sws on sws.warehouse_shelf_id = swp.warehouse_shelf_id and sws.warehouse_area_id = swa.warehouse_area_id
+    </sql>
+
+    <!--库存调拨入库单产品仓库仓位出库数量设置-->
+    <select id="getInProductDetails" resultMap="BaseResultMap">
+        <include refid="placementColumns"/>
+        <where>
+            wtipd.order_id = #{orderId} and wtipd.sku_pd_id = #{skuPdId}
+        </where>
+    </select>
+
+    <!--查询一个来源货源明细的落位草稿-->
+    <select id="getPlacementsBySourceDetail" resultMap="BaseResultMap">
+        <include refid="placementColumns"/>
+        <where>
+            wtipd.order_id = #{orderId} and wtipd.source_transfer_detail_id = #{sourceTransferDetailId}
+        </where>
+    </select>
+
+    <!--查询调拨入库单全部落位草稿-->
+    <select id="queryPlacementsByInOrderId" resultMap="BaseResultMap">
+        <include refid="placementColumns"/>
+        <where>
+            wtipd.order_id = #{orderId}
+        </where>
+    </select>
+
+    <!--按调拨入库单 + 来源货源键删除落位草稿-->
+    <delete id="deleteByInOrderIdAndSourceLineKey">
+        delete from wms_transfer_in_product_detail
+        where order_id = #{orderId} and source_line_key = #{sourceLineKey}
+    </delete>
+
+    <!--SKU 维度按作用域批次对覆盖保存：按调拨入库单 + 来源货源键集合批量删除落位草稿-->
+    <delete id="deleteByInOrderIdAndSourceLineKeys">
+        delete from wms_transfer_in_product_detail
+        where order_id = #{orderId} and source_line_key in
+        <foreach collection="sourceLineKeys" item="lineKey" open="(" separator="," close=")">#{lineKey}</foreach>
+    </delete>
+
+    <!--落位数量按来源货源键汇总-->
+    <select id="sumPlacementQtyBySourceLine" resultType="com.huake.erp.wms.vo.resp.WmsTransferInSourceLinePlacementQtyVo">
+        select source_line_key as sourceLineKey,
+               ifnull(sum(transfer_count), 0) as placementQty
+        from wms_transfer_in_product_detail
+        where order_id = #{orderId}
+          and source_line_key is not null
+        group by source_line_key
+    </select>
+
+    <!-- 跨租户删除调拨入库单的落位草稿（TX-100 迁移重建专用：重建出库明细后旧草稿失效）。 -->
+    <delete id="deletePlacementsByOrderIds">
+        DELETE FROM wms_transfer_in_product_detail WHERE order_id IN
+        <foreach collection="orderIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+</mapper>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.attendance.HrAttOperationLogMapper">
+
+    <!-- 操作日志查询字段 -->
+    <sql id="record_columns">
+        id, `module`, action, target_type, target_id, target_name, summary,
+        change_json, effective_mode, operator_id, operator_name, create_time
+    </sql>
+
+    <!-- 操作日志查询条件：租户条件由拦截器统一处理，SQL 不拼接租户字段 -->
+    <sql id="log_base_where">
+        org_id = #{reqVo.orgId}
+        <if test="reqVo.modules != null and reqVo.modules.size() > 0">
+            AND `module` IN
+            <foreach collection="reqVo.modules" item="module" open="(" separator="," close=")">
+                #{module}
+            </foreach>
+        </if>
+        <if test="reqVo.action != null">
+            AND action = #{reqVo.action}
+        </if>
+        <if test="reqVo.operatorId != null">
+            AND operator_id = #{reqVo.operatorId}
+        </if>
+        <if test="reqVo.startTime != null">
+            AND create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (operator_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR summary LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 分页查询操作日志 -->
+    <select id="selectLogPage" resultType="com.huake.erp.hr.vo.resp.attendance.HrAttOperationLogRespVo">
+        SELECT <include refid="record_columns"/>
+        FROM hr_att_operation_log
+        WHERE <include refid="log_base_where"/>
+        ORDER BY create_time DESC, id DESC
+    </select>
+
+    <insert id="insertLogIfAbsent">
+        INSERT INTO hr_att_operation_log
+            (id, `module`, action, target_type, target_id, target_name, summary, change_json,
+             effective_mode, operator_id, operator_name, create_time, org_id, tenant_id, operation_key)
+        VALUES
+            (#{id}, #{module}, #{action}, #{targetType},
+             #{targetId, jdbcType=BIGINT}, #{targetName, jdbcType=VARCHAR}, #{summary, jdbcType=VARCHAR},
+             #{changeJson, jdbcType=VARCHAR}, #{effectiveMode},
+             #{operatorId, jdbcType=BIGINT}, #{operatorName, jdbcType=VARCHAR},
+             #{createTime}, #{orgId}, #{tenantId}, #{operationKey})
+        ON DUPLICATE KEY UPDATE operation_key = VALUES(operation_key)
+    </insert>
+
+</mapper>

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizFactoryInvoiceProductMapper">
+
+
+    <!--更新产品快照-->
+    <update id="updateProductSnapshot">
+        <foreach collection="products" item="item" index="index" separator=";">
+            update biz_factory_invoice_product set spu_snapshot_id = #{item.spuSnapshotId}, sku_snapshot_id = #{item.skuSnapshotId}
+            where receipt_product_id = #{item.receiptProductId}
+        </foreach>
+    </update>
+
+    <select id="selectFactoryData" resultType="com.huake.erp.business.vo.resp.BizFactoryInvoiceVo">
+        select bpss.pd_id, relation.packing_num, relation.parcel_group_id, pgroup.parcel_group_copy_num, ord.notice_id
+        from biz_factory_invoice_order ord
+        left join biz_factory_invoice_product product on ord.notice_id = product.notice_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = product.spu_snapshot_id
+        left join biz_factory_invoice_parcel_group_relation relation on product.receipt_product_id = relation.receipt_product_id
+        left join biz_factory_invoice_packing_parcel_group pgroup on pgroup.parcel_group_id = relation.parcel_group_id
+        <where>
+            ord.order_status = 3
+            and (
+                <foreach collection="products" item="product" separator=" or ">
+                    (ord.notice_id = #{product.noticeId} and bpss.pd_id = #{product.pdId})
+                </foreach>
+            )
+            and relation.packing_num > 0
+        </where>
+        order by ord.create_time, relation.parcel_group_id
+    </select>
+
+    <select id="selectFactoryInvoiceProduct" resultType="com.huake.erp.business.entity.BizFactoryInvoiceProduct">
+        SELECT product.receipt_product_id,
+        product.notice_id,
+        product.spu_snapshot_id,
+        product.sku_snapshot_id,
+        product.package_snapshot_id,
+        <!-- 包装快照字段按快照id关联查询，租户条件由多租户拦截器统一追加，禁止在SQL中手写租户过滤 -->
+        COALESCE(
+        (SELECT package_count FROM biz_product_pack_snapshot WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1),
+        (SELECT package_count FROM biz_product_pack_snapshot_version WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1)
+        ) AS packageCount,
+
+        COALESCE(
+        (SELECT package_unit FROM biz_product_pack_snapshot WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1),
+        (SELECT package_unit FROM biz_product_pack_snapshot_version WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1)
+        ) AS packageUnit,
+
+        COALESCE(
+        (SELECT pd_package_id FROM biz_product_pack_snapshot WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1),
+        (SELECT pd_package_id FROM biz_product_pack_snapshot_version WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1)
+        ) AS pdPackageId,
+
+        COALESCE(
+        (SELECT package_modes FROM biz_product_pack_snapshot WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1),
+        (SELECT package_modes FROM biz_product_pack_snapshot_version WHERE pd_package_snapshot_id = product.package_snapshot_id LIMIT 1)
+        ) AS packageModes,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpsk.sku_pd_id,
+        bpsk.sku_pd_code,
+        bpsk.replenish_specs,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.pd_cn_model,
+        bpss.pd_en_model,
+        bpss.specs_cn_name,
+        bpss.specs_en_name,
+        product.purchase_num,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        product.expect_num,
+        product.tenant_id,
+        product.sale_id,
+        product.sale_code,
+        product.sale_type,
+        product.sale_create_name
+        FROM biz_factory_invoice_product product
+        LEFT JOIN biz_factory_invoice_order ord on ord.notice_id = product.notice_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = product.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = product.sku_snapshot_id
+        <where>
+            ord.delete_flag = 0
+            <if test="orderStatus != null">
+                and ord.order_status = #{orderStatus}
+            </if>
+            <if test="noticeIds != null and noticeIds.size() != 0">
+                AND ord.notice_id in
+                <foreach collection="noticeIds" item="noticeId" index="index" open="(" close=")" separator=",">
+                    #{noticeId}
+                </foreach>
+            </if>
+        </where>
+        order by ord.create_time
+    </select>
+</mapper>

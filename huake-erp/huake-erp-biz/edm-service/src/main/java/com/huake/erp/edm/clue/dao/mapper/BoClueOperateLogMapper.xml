@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.huake.erp.edm.clue.dao.BoClueOperateLogMapper">
+
+    <!-- 可根据自己的需求，是否要使用 -->
+    <resultMap type="com.huake.erp.bo.entity.BoClueOperateLog" id="boClueOperateLogMap">
+        <result property="id" column="id"/>
+        <result property="clueId" column="clue_id"/>
+        <result property="operateType" column="operate_type"/>
+        <result property="operateContent" column="operate_content"/>
+        <result property="fieldName" column="field_name"/>
+        <result property="beforeEdit" column="before_edit"/>
+        <result property="afterEdit" column="after_edit"/>
+        <result property="operateBy" column="operate_by"/>
+        <result property="operateName" column="operate_name"/>
+        <result property="createTime" column="create_time"/>
+        <result property="orgId" column="org_id"/>
+        <result property="tenantId" column="tenant_id"/>
+    </resultMap>
+
+    <sql id="page_order">
+        <choose>
+            <when test="reqDto.sorts != null and reqDto.sorts.size > 0">
+                order by
+                <foreach collection="reqDto.sorts" item="sort" separator=",">
+                    <if test="sort.sortKey != null and sort.sortKey != '' and sort.sortKey == 'createTime'">
+                        bcol.create_time ${sort.sortValue}
+                    </if>
+                </foreach>
+            </when>
+            <otherwise>
+                order by bcol.create_time desc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="page_log_keyword">
+        <if test="reqDto.keyword != null and reqDto.keyword != ''">
+            AND (
+            base.clue_code LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            OR bcol.operate_name LIKE CONCAT('%', #{reqDto.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="selectPageList" resultType="com.huake.erp.bo.vo.BoClueOperateLogVo">
+        SELECT
+        bcol.id,
+        bcol.clue_id,
+        base.clue_code,
+        bcol.operate_type,
+        bcol.operate_content,
+        bcol.field_name,
+        bcol.before_edit,
+        bcol.after_edit,
+        bcol.operate_by,
+        CASE WHEN bcol.operate_by = -1 THEN '系统' ELSE su.real_name END as operate_name,
+        bcol.create_time,
+        bcol.org_id,
+        bcol.tenant_id,
+        base.delete_flag
+        FROM
+        bo_clue_operate_log bcol
+        LEFT JOIN sys_user su ON su.user_id = bcol.operate_by
+        LEFT JOIN bo_clue_base base ON bcol.clue_id = base.clue_id
+        <where>
+            bcol.org_id = #{reqDto.orgId}
+            <if test="reqDto.clueId != null">
+                AND bcol.clue_id = #{reqDto.clueId}
+            </if>
+            <if test="reqDto.clueType != null">
+                AND (base.clue_type = #{reqDto.clueType} or base.clue_type is null)
+            </if>
+            <if test="reqDto.clueIds != null and reqDto.clueIds.size() > 0">
+                AND bcol.clue_id in
+                <foreach collection="reqDto.clueIds" item="clueId" open="(" separator="," close=")">
+                    #{clueId}
+                </foreach>
+            </if>
+            <if test="reqDto.operateTypes != null and reqDto.operateTypes.size() > 0 ">
+                and bcol.operate_type in
+                <foreach collection="reqDto.operateTypes" item="operateType" open="(" separator="," close=")">
+                    #{operateType}
+                </foreach>
+            </if>
+            <if test="reqDto.operateBys != null and reqDto.operateBys.size() > 0 ">
+                and bcol.operate_by in
+                <foreach collection="reqDto.operateBys" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <include refid="page_log_keyword"/>
+            <include refid="page_order"/>
+        </where>
+    </select>
+
+    <insert id="insertBatch">
+        insert into bo_clue_operate_log
+        (id, clue_id, operate_type, operate_content, field_name, before_edit, after_edit, operate_by, operate_name, create_time, org_id, tenant_id)
+        values
+        <foreach collection="records" item="item" index="index" separator=",">
+            (#{item.id}, #{item.clueId}, #{item.operateType}, #{item.operateContent}, #{item.fieldName}, #{item.beforeEdit},
+            #{item.afterEdit}, #{item.operateBy}, #{item.operateName}, #{item.createTime}, #{item.orgId}, #{item.tenantId})
+        </foreach>
+    </insert>
+
+    <select id="getClueFunnelOperateType" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT bcol.operate_type AS id, bcol.operate_content AS VALUE
+        FROM bo_clue_operate_log bcol
+        where bcol.operate_type is not null
+        AND bcol.org_id = #{reqDto.orgId}
+        <if test="reqDto.clueId != null">
+            AND bcol.clue_id = #{reqDto.clueId}
+        </if>
+        <if test="reqDto.clueType != null">
+            AND (base.clue_type = #{reqDto.clueType} or base.clue_type is null)
+        </if>
+        <if test="reqDto.clueIds != null and reqDto.clueIds.size() > 0">
+            AND bcol.clue_id in
+            <foreach collection="reqDto.clueIds" item="clueId" open="(" separator="," close=")">
+                #{clueId}
+            </foreach>
+        </if>
+        <if test="reqDto.operateTypes != null and reqDto.operateTypes.size() > 0 ">
+            and bcol.operate_type in
+            <foreach collection="reqDto.operateTypes" item="operateType" open="(" separator="," close=")">
+                #{operateType}
+            </foreach>
+        </if>
+        <include refid="page_log_keyword"/>
+        group by bcol.operate_type
+    </select>
+
+    <select id="getClueoFunnelPerateBy" resultType="com.huake.erp.model.base.vo.DownListVo">
+        SELECT
+        bcol.operate_by AS id,
+        CASE WHEN bcol.operate_by = -1 THEN '系统' ELSE su.real_name END AS value
+        FROM bo_clue_operate_log bcol
+        LEFT JOIN sys_user su ON su.user_id = bcol.operate_by
+        where bcol.operate_by is not null
+        AND bcol.org_id = #{reqDto.orgId}
+        <if test="reqDto.clueId != null">
+            AND bcol.clue_id = #{reqDto.clueId}
+        </if>
+        <if test="reqDto.clueIds != null and reqDto.clueIds.size() > 0">
+            AND bcol.clue_id in
+            <foreach collection="reqDto.clueIds" item="clueId" open="(" separator="," close=")">
+                #{clueId}
+            </foreach>
+        </if>
+        <if test="reqDto.operateTypes != null and reqDto.operateTypes.size() > 0 ">
+            and bcol.operate_type in
+            <foreach collection="reqDto.operateTypes" item="operateType" open="(" separator="," close=")">
+                #{operateType}
+            </foreach>
+        </if>
+        <include refid="page_log_keyword"/>
+        group by bcol.operate_by
+    </select>
+
+</mapper>

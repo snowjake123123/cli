@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTransferOutOrderMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsTransferOutOrder">
+        <!--@Table wms_transfer_out_order-->
+        <id property="orderId" column="order_id" jdbcType="BIGINT"/>
+        <result property="orderCode" column="order_code" jdbcType="VARCHAR"/>
+        <result property="orderDate" column="order_date" jdbcType="TIMESTAMP"/>
+        <result property="orderStatus" column="order_status" jdbcType="INTEGER"/>
+        <result property="outWarehouseId" column="out_warehouse_id" jdbcType="BIGINT"/>
+        <result property="outWarehouseName" column="out_warehouse_name" jdbcType="VARCHAR"/>
+        <result property="inWarehouseId" column="in_warehouse_id" jdbcType="BIGINT"/>
+        <result property="inWarehouseName" column="in_warehouse_name" jdbcType="VARCHAR"/>
+        <result property="orderRemarks" column="order_remarks" jdbcType="VARCHAR"/>
+        <result property="instanceId" column="instance_id" jdbcType="BIGINT"/>
+        <result property="approvalStatus" column="approval_status" jdbcType="INTEGER"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select wtoo.order_id,
+               wtoo.order_code,
+               wtoo.order_date,
+               wtoo.order_status,
+               wtoo.out_warehouse_id,
+               wtoo.out_warehouse_name,
+               wtoo.in_warehouse_id,
+               wtoo.in_warehouse_name,
+               wtoo.order_remarks,
+               wtoo.instance_id,
+               wtoo.approval_status,
+               wtoo.delete_flag,
+               wtoo.create_by,
+               wtoo.create_name,
+               wtoo.create_time,
+               wtoo.update_by,
+               wtoo.update_time,
+               wtoo.org_id,
+               wtoo.tenant_id
+        from wms_transfer_out_order wtoo
+    </sql>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        where wtoo.order_id = #{orderId}
+          and wtoo.delete_flag = 0
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getPage" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            wtoo.delete_flag = 0 and wtoo.org_id = #{condition.orgId}
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                wtoo.order_code like concat('%',#{condition.keyword},'%') or
+                wtoo.create_name like concat('%',#{condition.keyword},'%') or
+                wtoo.in_warehouse_name like concat('%',#{condition.keyword},'%') or
+                wtoo.out_warehouse_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.orderStatus != null and condition.orderStatus.size() > 0">
+                and wtoo.order_status in
+                <foreach collection="condition.orderStatus" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="condition.approvalStatus != null and condition.approvalStatus.size() > 0">
+                and wtoo.approval_status in
+                <foreach collection="condition.approvalStatus" item="approvalStatus" open="(" separator="," close=")">
+                    #{approvalStatus}
+                </foreach>
+            </if>
+            <if test="condition.startTime != null">
+                and wtoo.order_date <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wtoo.order_date <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${condition.params.dataScope}
+        </where>
+        order by wtoo.order_status, wtoo.update_time desc, wtoo.order_date
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_transfer_out_order wtoo
+        <where>
+            wtoo.order_id = #{condition.orderId}
+            and wtoo.org_id = #{condition.orgId}
+            ${condition.params.dataScope}
+            and wtoo.delete_flag = 0
+        </where>
+    </select>
+
+    <!-- 跨租户按主键集合批量查询调拨出库单（TX-100 迁移重建专用，忽略租户拦截）。 -->
+    <select id="selectOrdersIgnoreTenant" resultType="com.huake.erp.wms.entity.WmsTransferOutOrder">
+        SELECT * FROM wms_transfer_out_order WHERE order_id IN
+        <foreach collection="orderIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+</mapper>

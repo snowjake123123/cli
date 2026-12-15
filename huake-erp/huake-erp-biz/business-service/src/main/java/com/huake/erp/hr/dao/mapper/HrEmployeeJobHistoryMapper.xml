@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.hr.dao.HrEmployeeJobHistoryMapper">
+    <update id="updateJobHistory">
+        update hr_employee_job_history set status = #{history.status}, leave_date = #{history.leaveDate} where id = #{history.id}
+    </update>
+    <update id="updateJobHistoryForImport">
+        <foreach collection="entitys" item="entity" separator=";">
+            UPDATE hr_employee_job_history
+            SET entry_date = #{entity.entryDate},
+            status = #{entity.status}
+            <if test="entity.leaveDate != null">
+                , leave_date = #{entity.leaveDate}
+            </if>
+            WHERE id = #{entity.id}
+        </foreach>
+    </update>
+
+    <select id="getLatestHistory" resultType="com.huake.erp.hr.entity.HrEmployeeJobHistory">
+        select * from hr_employee_job_history where employee_id = #{employeeId} order by entry_date desc, id desc limit 1
+    </select>
+
+    <select id="getLatestHistoryByEmployeeIds" resultType="com.huake.erp.hr.entity.HrEmployeeJobHistory">
+        SELECT * FROM (
+          SELECT *, ROW_NUMBER() OVER(PARTITION BY employee_id ORDER BY entry_date DESC, id DESC) rn
+          FROM hr_employee_job_history
+          where employee_id in
+            <foreach collection="employeeIds" item="employeeId" open="(" close=")" separator=",">
+                #{employeeId}
+            </foreach>
+        ) t WHERE rn = 1;
+    </select>
+    <select id="selectAttendanceDates" resultType="com.huake.erp.hr.entity.HrEmployeeJobHistory">
+        SELECT j.employee_id, COALESCE(h.entry_date, j.entry_date) AS entry_date, h.leave_date
+        FROM hr_employee_file_job j
+        LEFT JOIN (
+            SELECT employee_id, entry_date, leave_date,
+                   ROW_NUMBER() OVER (PARTITION BY employee_id ORDER BY entry_date DESC, id DESC) AS rn
+            FROM hr_employee_job_history
+            WHERE tenant_id = #{tenantId} AND org_id = #{orgId} AND entry_date &lt; DATE_ADD(#{day}, INTERVAL 1 DAY)
+              AND employee_id IN
+              <foreach collection="employeeIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ) h ON h.employee_id = j.employee_id AND h.rn = 1
+        WHERE j.tenant_id = #{tenantId} AND j.org_id = #{orgId} AND j.employee_id IN
+        <foreach collection="employeeIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+</mapper>

@@ -1,0 +1,482 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmOpenPoolMapper">
+
+    <resultMap id="PageResultMap" type="com.huake.erp.crm.vo.resp.CrmOpenPoolPageVo">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+        <result property="customerCode" column="customer_code" jdbcType="VARCHAR"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="customerShortName" column="customer_short_name" jdbcType="VARCHAR"/>
+        <result property="customerSourceName" column="customer_source_name" jdbcType="VARCHAR"/>
+        <result property="countryName" column="country_name" jdbcType="VARCHAR"/>
+        <result property="countryNameEn" column="country_name_en" jdbcType="VARCHAR"/>
+        <result property="dealStatus" column="deal_status" jdbcType="VARCHAR"/>
+        <result property="traceStatus" column="trace_status" jdbcType="VARCHAR"/>
+        <result property="customerLevel" column="customer_level" jdbcType="INTEGER"/>
+        <result property="customerType" column="customer_type" jdbcType="INTEGER"/>
+        <result property="customerTypeName" column="customer_type_name" jdbcType="VARCHAR"/>
+        <result property="businessType" column="business_type" jdbcType="BIGINT"/>
+        <result property="businessTypeName" column="business_type_name" jdbcType="VARCHAR"/>
+        <result property="contactTime" column="contact_time" jdbcType="TIMESTAMP"/>
+        <result property="releaseTime" column="release_time" jdbcType="TIMESTAMP"/>
+        <result property="reason" column="reason" jdbcType="VARCHAR"/>
+        <result property="hasSupervise" column="has_supervise" jdbcType="BIT"/>
+        <result property="hasRed" column="has_red" jdbcType="BIT"/>
+        <result property="focusProduct" column="focus_product" jdbcType="VARCHAR"/>
+        <result property="remarks" column="remarks" jdbcType="VARCHAR"/>
+        <result property="createBy" column="create_by" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="userId" column="user_id" jdbcType="BIGINT"/>
+        <result property="realName" column="real_name" jdbcType="BIGINT"/>
+    </resultMap>
+    <delete id="deleteByCustomerIds">
+        delete from crm_open_pool
+        where customer_id in
+        <foreach collection="customerIds" item="item" open="(" close=")" separator=",">
+            #{item}
+        </foreach>
+    </delete>
+
+    <sql id="page_where_sql">
+        <if test="record.orgId != null">
+            and base.org_id = #{record.orgId}
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="ccu.user_id"/>
+            <property name="collection" value="record.chargeUserIds"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_long_handler">
+            <property name="column" value="copdr.dept_id"/>
+            <property name="collection" value="record.deptIds"/>
+        </include>
+        <if test="record.customerIds != null and record.customerIds.size() > 0">
+            and base.customer_id in
+            <foreach collection="record.customerIds" item="customerId" open="(" separator="," close=")">
+                #{customerId}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.customer_source_name"/>
+            <property name="collection" value="record.customerSourceList"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.trace_status_name"/>
+            <property name="collection" value="record.traceStatusList"/>
+        </include>
+        <if test="record.customerLevelList!= null and record.customerLevelList.size() > 0">
+            and base.customer_level in
+            <foreach collection="record.customerLevelList" item="customerLeve" open="(" separator="," close=")">
+                #{customerLeve}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.business_type_name"/>
+            <property name="collection" value="record.businessTypeList"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.customer_type_name"/>
+            <property name="collection" value="record.customerTypeList"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="base.star_level_name"/>
+            <property name="collection" value="record.starLevelList"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.customer_tag_handler">
+            <property name="column" value="base.customer_id"/>
+            <property name="collection" value="record.customerTagList"/>
+        </include>
+        <if test="record.hasSupervise != null">
+            and base.has_supervise = #{record.hasSupervise}
+        </if>
+        <if test="record.hasRed != null">
+            and base.has_red = #{record.hasRed}
+        </if>
+        <include refid="time_search_condition" />
+        <!--高级搜索联系时间双段筛选（列表/漏斗/计数共用本片段）-->
+        <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.customer_contact_period_filter_sql"/>
+        <if test="record.dealStatusList != null and record.dealStatusList.size() > 0">
+            and base.deal_status in
+            <foreach collection="record.dealStatusList" item="dealStatus" open="(" separator=","
+                     close=")">
+                #{dealStatus}
+            </foreach>
+        </if>
+        and base.customer_status = 1
+        and cop.delete_flag = 0
+        and base.delete_flag = 0 and base.recycle_type = 0
+        <if test="record.advancedList != null and record.advancedList.size() > 0 ">
+            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.advanced_sql"/>
+        </if>
+        <include refid="pageKeyWordSql"/>
+        <if test="record.mailKeyword != null and record.mailKeyword != ''">
+            and (
+            base.customer_code like concat('%',#{record.mailKeyword},'%')
+            or REPLACE(base.customer_name ,' ','') like concat('%',REPLACE(#{record.mailKeyword} ,' ',''),'%')
+            or REPLACE(base.customer_short_name ,' ','') like concat('%',REPLACE(#{record.mailKeyword} ,' ',''),'%')
+            or ccd.country_name like concat('%',#{record.mailKeyword},'%')
+            or exists(
+            select 1
+            from sys_geographical_country sgc
+            <where>
+                sgc.id = ccd.country_id
+                and exists(
+                select 1
+                from sys_geographical_country sgc
+                <where>
+                    sgc.id = ccd.country_id
+                    and REPLACE(sgc.name ,' ','') like concat('%',#{record.mailKeyword},'%')
+                </where>
+                )
+            </where>
+            )
+            or exists(
+            select 1
+            from sys_contact contact
+            <where>
+                contact.module_id = base.customer_id
+                and contact.delete_flag = 0
+                and contact.contact_name like concat( '%', #{record.mailKeyword}, '%' )
+            </where>
+            )
+            or exists(
+            select 1
+            from sys_user su
+            <where>
+                su.user_id = ccu.user_id
+                and su.delete_flag = 0
+                and su.real_name like concat('%', #{record.mailKeyword}, '%')
+            </where>
+            )
+            )
+        </if>
+    </sql>
+
+    <select id="selectOpenPoolList" resultMap="PageResultMap">
+        SELECT DISTINCT t1.* FROM (
+        select
+        distinct
+        cop.id,
+        cop.customer_id,
+        base.customer_code,
+        base.customer_name,
+        base.customer_short_name,
+        ccd.country_name,
+        ccd.country_name_en,
+        base.customer_source,
+        base.deal_status,
+        base.trace_status,
+        base.trace_status_name,
+        base.customer_level,
+        base.customer_type_name,
+        base.business_type_name,
+        base.create_time,
+        cop.create_time as release_time,
+        base.create_by,
+        base.create_name,
+        cop.reason,
+        base.contact_time,
+        base.customer_source_name,
+        base.has_supervise,
+        base.has_red,
+        base.star_level,
+        base.star_level_name,
+        ccd.focus_product,
+        ccd.remarks,
+        ccu.user_id
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        inner join crm_customer_detail ccd on cop.customer_id = ccd.customer_id
+        <if test="record.deptIds != null and record.deptIds.size() > 0 ">
+            LEFT JOIN crm_open_pool_dept_relation copdr ON copdr.customer_id = base.customer_id
+        </if>
+        <include refid="charge_user_select_sql"/>
+        <where>
+            <include refid="page_where_sql"/>
+        </where>
+        group by base.customer_id
+        ) t1
+        order by
+        <if test="record.contactDataSort != null and record.contactDataSort == 'desc'">
+            t1.contact_time IS NULL, t1.contact_time desc,
+        </if>
+        <if test="record.contactDataSort != null and record.contactDataSort == 'asc'">
+            t1.contact_time IS NULL, t1.contact_time asc,
+        </if>
+        <if test="record.createDateSort != null and record.createDateSort == 'desc'">
+            t1.create_time desc,
+        </if>
+        <if test="record.createDateSort != null and record.createDateSort == 'asc'">
+            t1.create_time asc,
+        </if>
+        <if test="record.releaseDataSort != null and record.releaseDataSort == 'desc'">
+            t1.release_time IS NULL, t1.release_time desc,
+        </if>
+        <if test="record.releaseDataSort != null and record.releaseDataSort == 'asc'">
+            t1.release_time IS NULL, t1.release_time asc,
+        </if>
+        t1.create_time desc, t1.contact_time desc, t1.customer_id desc
+    </select>
+
+    <select id="selectAuthorityCustomerCount" resultType="java.lang.Integer">
+        select count(*)
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        inner join crm_customer_detail ccd on cop.customer_id = ccd.customer_id
+        <if test="record.deptIds != null and record.deptIds.size() > 0 ">
+            LEFT JOIN crm_open_pool_dept_relation copdr ON copdr.customer_id = base.customer_id
+        </if>
+        <include refid="charge_user_select_sql"/>
+        <where>
+            <include refid="page_where_sql"/>
+        </where>
+    </select>
+
+    <select id="selectOpenPoolCustomerId" resultType="java.lang.Long">
+        SELECT DISTINCT t1.customer_id FROM (
+        select
+        distinct
+        cop.id,
+        cop.customer_id,
+        ccu.user_id
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        inner join crm_customer_detail ccd on cop.customer_id = ccd.customer_id
+        <if test="record.deptIds != null and record.deptIds.size() > 0 ">
+            left join crm_open_pool_dept_relation copdr ON copdr.customer_id = base.customer_id and copdr.dept_id in
+            <foreach collection="record.deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <include refid="charge_user_select_sql"/>
+        <where>
+            <include refid="page_where_sql"/>
+        </where>
+        group by base.customer_id ) t1
+    </select>
+
+    <select id="selectOpenPoolCount" resultType="java.lang.Long">
+        SELECT count(DISTINCT t1.customer_id) FROM (
+        select
+        distinct
+        cop.id,
+        cop.customer_id,
+        ccu.user_id
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        inner join crm_customer_detail ccd on cop.customer_id = ccd.customer_id
+        <if test="record.deptIds != null and record.deptIds.size() > 0 ">
+            INNER JOIN crm_open_pool_dept_relation copdr
+            ON copdr.customer_id = base.customer_id
+            and copdr.dept_id in
+            <foreach collection="record.deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <include refid="charge_user_select_sql"/>
+        <where>
+            <include refid="page_where_sql"/>
+        </where>
+        group by base.customer_id ) t1
+    </select>
+
+    <select id="getOpenUserIds" resultType="java.lang.Long">
+        select distinct cu.user_id
+        from crm_charge_user cu
+        <where>
+            <if test="orgId != null">
+                and cu.org_id = #{orgId}
+            </if>
+            <if test="userIds != null and userIds.size() > 0">
+                and cu.user_id in
+                <foreach collection="userIds" item="item" index="index" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and exists(
+            select 1
+            from crm_customer_base base
+            <where>
+                cu.customer_id = base.customer_id
+                and cu.delete_flag = 1
+                and base.customer_status = 1
+                and base.delete_flag = 0 and base.recycle_type = 0
+            </where>
+            )
+            and cu.delete_flag = 1
+            and cu.is_last_person_charge
+        </where>
+    </select>
+    <select id="funnelUser" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="ccu.user_id"/>
+            <property name="fieldQuery" value="ccu.user_name"/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+    <select id="funnelSource" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.customer_source_name"/>
+            <property name="fieldQuery" value="base.customer_source_name"/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+    <select id="funnelTraceStatus" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.trace_status_name"/>
+            <property name="fieldQuery" value="base.trace_status_name"/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+    <select id="funnelBusinessType" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.business_type_name"/>
+            <property name="fieldQuery" value="base.business_type_name"/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+    <select id="funnelCustomerTagName" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="tag.customer_tag_name"/>
+            <property name="fieldQuery" value="tag.customer_tag_name"/>
+            <property name="joinSql" value=" left join crm_customer_tag tag on base.customer_id = tag.customer_id  "/>
+        </include>
+    </select>
+
+    <select id="listDeptIds" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="dept.dept_id"/>
+            <property name="fieldQuery" value="dept.dept_id"/>
+            <property name="joinSql" value=" left join crm_open_pool_dept_relation dept on base.customer_id = dept.customer_id "/>
+        </include>
+    </select>
+
+
+    <insert id="insertRecords">
+        insert into crm_open_pool(id, customer_id, reason, delete_flag, create_time, update_time, tenant_id)
+        values
+        <foreach collection="records" item="record" separator=",">
+            (#{record.id}, #{record.customerId}, #{record.reason}, #{record.deleteFlag}, #{record.createTime},
+            #{record.updateTime}, #{record.tenantId})
+        </foreach>
+    </insert>
+
+    <!--公海搜索框内容搜索-->
+    <sql id="pageKeyWordSql">
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+            base.customer_code like concat('%',#{record.keyword},'%')
+            or REPLACE( base.customer_name ,' ','') like concat('%',REPLACE(#{record.keyword} ,' ',''),'%')
+            or base.customer_short_name like concat('%',#{record.keyword},'%')
+            or ccd.country_name like concat('%',#{record.keyword},'%')
+            or ccd.focus_product like concat('%', #{record.keyword}, '%')
+            or exists (
+            select 1
+            from sys_contact contact
+            left join contact_type_filed_value ctfv ON ctfv.contact_id = contact.contact_id
+            <where>
+                contact.module_id = base.customer_id
+                and contact.delete_flag = 0
+                and ( (ctfv.contact_type_code IN ( 'PHONE', 'LANDLINE_PHONE', 'WORK_PHONE','WHATSAPP','WECHAT','TRADE_MANAGER' )
+                AND ctfv.`value` LIKE concat('%',#{record.keyword}, '%'))
+                or contact.common_mail like concat('%', #{record.keyword}, '%')
+                or contact.alternative_mail like concat('%', #{record.keyword}, '%')
+                or contact.contact_name like concat('%', #{record.keyword}, '%')
+                )
+            </where>
+            )
+            or exists (
+            select 1
+            from
+            crm_base_industry bi
+            inner join pd_main_industry ind ON ind.industry_id = bi.industry_id
+            <where>
+                bi.customer_id = base.customer_id
+                and ind.delete_flag = 0
+                and ind.name like concat( '%', #{record.keyword}, '%' )
+            </where>
+            )
+            )
+        </if>
+    </sql>
+
+    <!--过滤公海分管人信息-->
+    <sql id="charge_user_select_sql">
+        left join crm_charge_user ccu on ccu.customer_id = base.customer_id
+        and ccu.delete_flag = 1 and ccu.is_last_person_charge
+    </sql>
+
+    <delete id="deleteDeptRelationsByCustomerIds">
+        delete from crm_open_pool_dept_relation
+        where customer_id in
+        <foreach collection="customerIds" item="item" open="(" close=")" separator=",">
+            #{item}
+        </foreach>
+    </delete>
+
+    <insert id="batchInsertDeptRelations">
+        insert into crm_open_pool_dept_relation (id, customer_id, dept_id)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.id,jdbcType=BIGINT},
+            #{item.customerId,jdbcType=BIGINT},
+            #{item.deptId,jdbcType=BIGINT}
+            )
+        </foreach>
+    </insert>
+
+    <sql id="funnelAggregation">
+        select base.aggregation_value from (
+        select
+        ifnull(${fieldName}, '' ) AS aggregation_value,
+        max(base.create_time) as create_time,
+        max(base.contact_time) as contact_time,
+        max(base.customer_id) as customer_id
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.special_file_sql"/>
+        from crm_customer_base base
+        inner join crm_open_pool cop on cop.customer_id = base.customer_id AND cop.delete_flag = 0
+        inner join crm_customer_detail ccd on cop.customer_id = ccd.customer_id
+        ${joinSql}
+        <if test="record.deptIds != null and record.deptIds.size() > 0 ">
+            left join crm_open_pool_dept_relation copdr ON copdr.customer_id = base.customer_id and copdr.dept_id in
+            <foreach collection="record.deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <include refid="charge_user_select_sql"/>
+        <where>
+            <include refid="page_where_sql"/>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != '' and fuzzyMatch != null and fuzzyMatch">
+                and ${fieldQuery} like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY IFNULL(${fieldName}, '')
+        ) as base
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.special_file_sort_sql"/>
+    </sql>
+
+    <!--时间检索-->
+    <sql id="time_search_condition">
+        <if test="record.startDate != null and record.endDate != null and record.dateType != null">
+            <choose>
+                <when test="record.dateType == 1">
+                    <bind name="dateField" value="'base.create_time'"/>
+                </when>
+                <when test="record.dateType == 3">
+                    <bind name="dateField" value="'base.contact_time'"/>
+                </when>
+                <when test="record.dateType == 4">
+                    <bind name="dateField" value="'cop.create_time'"/>
+                </when>
+                <otherwise>
+                    <bind name="dateField" value="''"/>
+                </otherwise>
+            </choose>
+            <include refid="com.huake.erp.crm.dao.CrmCommonParamMapper.date_between_sql">
+                <property name="date_field" value="${dateField}"/>
+            </include>
+        </if>
+    </sql>
+
+</mapper>

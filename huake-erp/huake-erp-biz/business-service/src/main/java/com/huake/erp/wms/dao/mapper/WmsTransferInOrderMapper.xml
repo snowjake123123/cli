@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.wms.dao.WmsTransferInOrderMapper">
+
+    <resultMap id="BaseResultMap" type="com.huake.erp.wms.entity.WmsTransferInOrder">
+        <!--@Table wms_transfer_in_order-->
+        <id property="orderId" column="order_id" jdbcType="BIGINT"/>
+        <result property="orderCode" column="order_code" jdbcType="VARCHAR"/>
+        <result property="sourceOrderId" column="source_order_id" jdbcType="BIGINT"/>
+        <result property="orderDate" column="order_date" jdbcType="TIMESTAMP"/>
+        <result property="orderStatus" column="order_status" jdbcType="INTEGER"/>
+        <result property="orderRemarks" column="order_remarks" jdbcType="VARCHAR"/>
+        <result property="outWarehouseId" column="out_warehouse_id" jdbcType="BIGINT"/>
+        <result property="outWarehouseName" column="out_warehouse_name" jdbcType="VARCHAR"/>
+        <result property="inWarehouseId" column="in_warehouse_id" jdbcType="BIGINT"/>
+        <result property="inWarehouseName" column="in_warehouse_name" jdbcType="VARCHAR"/>
+        <result property="instanceId" column="instance_id" jdbcType="BIGINT"/>
+        <result property="deleteFlag" column="delete_flag" jdbcType="INTEGER"/>
+        <result property="createBy" column="create_by" jdbcType="BIGINT"/>
+        <result property="createName" column="create_name" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="updateBy" column="update_by" jdbcType="BIGINT"/>
+        <result property="updateTime" column="update_time" jdbcType="TIMESTAMP"/>
+        <result property="orgId" column="org_id" jdbcType="BIGINT"/>
+        <result property="tenantId" column="tenant_id" jdbcType="BIGINT"/>
+    </resultMap>
+
+    <sql id="allColumn">
+        select wtio.order_id,
+               wtio.order_code,
+               wtio.source_order_id,
+               wtio.order_date,
+               wtio.order_status,
+               wtio.order_remarks,
+               wtoo.out_warehouse_id,
+               wtoo.out_warehouse_name,
+               wtoo.in_warehouse_id,
+               wtoo.in_warehouse_name,
+               wtio.instance_id,
+               wtio.delete_flag,
+               wtio.create_by,
+               wtio.create_name,
+               wtio.create_time,
+               wtio.update_by,
+               wtio.update_time,
+               wtio.org_id,
+               wtio.tenant_id
+        from wms_transfer_in_order wtio
+                 left join wms_transfer_out_order wtoo on wtio.source_order_id = wtoo.order_id
+    </sql>
+
+    <!--查询单个-->
+    <select id="queryById" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        where wtio.order_id = #{orderId}
+          and wtio.delete_flag = 0
+          and wtoo.delete_flag = 0
+    </select>
+
+    <!--查询指定行数据-->
+    <select id="getPage" resultMap="BaseResultMap">
+        <include refid="allColumn"/>
+        <where>
+            wtio.org_id = #{condition.orgId}
+            and wtio.delete_flag = 0
+            and wtoo.delete_flag = 0
+            <if test="condition.keyword != null and condition.keyword != '' ">
+                and (
+                wtio.order_code like concat('%',#{condition.keyword},'%') or
+                wtio.create_name like concat('%',#{condition.keyword},'%') or
+                wtoo.in_warehouse_name like concat('%',#{condition.keyword},'%') or
+                wtoo.out_warehouse_name like concat('%',#{condition.keyword},'%')
+                )
+            </if>
+            <if test="condition.orderStatus != null and condition.orderStatus.size() > 0">
+                and  wtio.order_status in
+                <foreach collection="condition.orderStatus" item="status" open="(" separator="," close=")">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="condition.startTime != null">
+                and wtio.order_date <![CDATA[ >= ]]> #{condition.startTime}
+            </if>
+            <if test="condition.endTime != null">
+                and wtio.order_date <![CDATA[ < ]]> #{condition.endTime}
+            </if>
+            <!-- 数据范围过滤 -->
+            ${condition.params.dataScope}
+        </where>
+        order by wtio.order_status asc, wtio.update_time desc, wtio.order_date asc
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from wms_transfer_in_order wtio
+        <where>
+            wtio.order_id = #{condition.orderId}
+            and wtio.org_id = #{condition.orgId}
+            <!-- 数据范围过滤 -->
+            ${condition.params.dataScope}
+            and wtio.delete_flag = 0
+        </where>
+    </select>
+
+    <!--调拨入库产品分页：开启批次按来源明细拆行，关闭批次按 SKU 在数据库聚合-->
+    <select id="getTransferInPrdDetailPage" resultType="com.huake.erp.wms.vo.resp.WmsTransferInProductRespVo">
+        select
+        <choose>
+            <when test="batchEnabled">
+                wtpd.id as sourceTransferDetailId,
+                wtpd.id as id,
+            </when>
+            <otherwise>
+                null as sourceTransferDetailId,
+                wtpd.sku_pd_id as id,
+            </otherwise>
+        </choose>
+               wtpd.pd_id as pdId,
+               max(pib.pd_code) as productCode,
+               max(pib.pd_code) as pdCode,
+               max(wtpd.product_name) as productName,
+               max(wtpd.product_name) as pdCnName,
+               max(pib.pd_cn_model) as pdCnModel,
+               wtpd.sku_pd_id as skuPdId,
+               max(sku.sku_pd_code) as skuCode,
+               max(sku.sku_pd_code) as skuPdCode,
+               max(CONCAT(ifnull(pib.specs_cn_name, ''), if(sku.replenish_specs is null or trim(sku.replenish_specs) = '', '', concat('; ', sku.replenish_specs)))) as specification,
+               max(CONCAT(ifnull(pib.specs_cn_name, ''), if(sku.replenish_specs is null or trim(sku.replenish_specs) = '', '', concat('; ', sku.replenish_specs)))) as specsCnName,
+               max(pid.meter_unit_id) as meterUnitId,
+               max(pid.meter_unit_name) as meterUnitName,
+               max(wtpd.warehouse_id) as sourceWarehouseId,
+               max(swh.warehouse_name) as sourceWarehouseName,
+               max(wtoo.in_warehouse_id) as destinationWarehouseId,
+               max(wtoo.in_warehouse_name) as destinationWarehouseName,
+               max(wtoo.in_warehouse_name) as inWarehouseName,
+        <choose>
+            <when test="batchEnabled">
+                max(wtpd.transfer_count) as planTransferCount,
+                max(wtpd.system_batch_no) as systemBatchNo,
+                max(wtpd.system_batch_type) as systemBatchType,
+                max(wtpd.external_batch_no) as externalBatchNo
+            </when>
+            <otherwise>
+                sum(wtpd.transfer_count) as planTransferCount,
+                '' as systemBatchNo,
+                null as systemBatchType,
+                '' as externalBatchNo
+            </otherwise>
+        </choose>
+        from wms_transfer_out_product_detail wtpd
+                 inner join wms_transfer_out_product wtop
+                            on wtop.order_id = wtpd.order_id and wtop.pd_id = wtpd.pd_id and wtop.sku_pd_id = wtpd.sku_pd_id
+                 inner join wms_transfer_out_order wtoo on wtoo.order_id = wtpd.order_id
+                 inner join wms_transfer_in_order wtio on wtio.source_order_id = wtpd.order_id
+                 left join pd_info_spu pib on pib.pd_id = wtpd.pd_id
+                 left join pd_info_sku sku on sku.sku_pd_id = wtpd.sku_pd_id and sku.pd_id = wtpd.pd_id
+                 left join pd_info_detail pid on pid.pd_id = wtpd.pd_id
+                 left join sys_warehouse swh on swh.warehouse_id = wtpd.warehouse_id
+        <where>
+            wtpd.order_id = #{transferOutOrderId}
+            and wtpd.org_id = #{orgId}
+            and wtoo.org_id = #{orgId}
+            and wtio.org_id = #{orgId}
+            and wtio.delete_flag = 0
+            and wtoo.delete_flag = 0
+            ${condition.params.dataScope}
+        </where>
+        <choose>
+            <when test="batchEnabled">
+                group by wtpd.id, wtpd.pd_id, wtpd.sku_pd_id
+                order by max(wtop.id) asc, wtpd.id asc, max(wtpd.line_key) asc
+            </when>
+            <otherwise>
+                group by wtpd.pd_id, wtpd.sku_pd_id
+                order by min(wtop.id) asc, min(wtpd.create_time) asc, min(wtpd.id) asc
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 跨租户查询指定调拨出库单下游、状态为未完成/执行中的调拨入库单（TX-100 迁移重建专用）。 -->
+    <select id="selectActiveDownstreamBySourceOrderIds"
+            resultType="com.huake.erp.wms.entity.WmsTransferInOrder">
+        SELECT * FROM wms_transfer_in_order WHERE source_order_id IN
+        <foreach collection="sourceOrderIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND order_status IN (1, 2)
+    </select>
+
+</mapper>

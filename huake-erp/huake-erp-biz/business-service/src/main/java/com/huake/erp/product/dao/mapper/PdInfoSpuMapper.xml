@@ -1,0 +1,1571 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.product.dao.PdInfoSpuMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.product.entity.PdInfoSpu">
+        <id column="pd_id" property="pdId"/>
+        <result column="delete_flag" property="deleteFlag"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="pd_cn_name" property="pdCnName"/>
+        <result column="pd_en_name" property="pdEnName"/>
+        <result column="specs_cn_name" property="specsCnName"/>
+        <result column="specs_en_name" property="specsEnName"/>
+        <result column="pd_code" property="pdCode"/>
+        <result column="pd_cn_model" property="pdCnModel"/>
+        <result column="pd_en_model" property="pdEnModel"/>
+        <result column="org_id" property="orgId"/>
+        <result column="brand_id" property="brandId"/>
+        <result column="pd_type" property="pdType"/>
+        <result column="remarks" property="remarks"/>
+    </resultMap>
+
+    <resultMap id="PageResultMap" type="com.huake.erp.product.vo.resp.ProductPageRespVo" extends="BaseResultMap">
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result property="albumId" column="album_id" jdbcType="BIGINT"/>
+        <result column="create_name" property="createUser"/>
+        <result column="create_name" property="createName"/>
+        <result column="album_code" property="albumCode"/>
+        <result property="imgMainCode" column="img_main_code" jdbcType="VARCHAR"/>
+        <result property="imgMainPath" column="img_main_path" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <resultMap id="ExternalResultMap" type="com.huake.erp.product.vo.resp.ProductExternalRespVo"
+               extends="BaseResultMap">
+    </resultMap>
+
+    <resultMap id="ExternalOrderResultMap" type="com.huake.erp.product.vo.resp.ProductExternalOrderRespVo"
+               extends="BaseResultMap">
+        <result column="meter_unit_name" property="meterUnitName"/>
+        <result column="stock_up" property="stockUp"/>
+    </resultMap>
+
+    <!-- 查询权限产品ID集 -->
+    <select id="queryPermissionPdIdList" resultType="java.lang.Long">
+        SELECT
+        DISTINCT t1.`pd_id`
+        FROM
+        `pd_info_spu` t1
+        <where>
+            t1.`org_id` = #{record.orgId} AND t1.`delete_flag` = 0
+            <if test="record.categoryIds != null and record.categoryIds.size() > 0">
+                AND EXISTS ( SELECT 1 FROM `pd_base_category` t2
+                <where>
+                    t2.`pd_id` = t1.`pd_id` AND t2.`category_id` IN
+                    <foreach collection="record.categoryIds" item="categoryId" open="(" separator="," close=")">
+                        #{categoryId}
+                    </foreach>
+                </where>
+                )
+            </if>
+            <if test="record.pdTypeList != null and record.pdTypeList.size() > 0">
+                AND t1.`pd_type` IN
+                <foreach collection="record.pdTypeList" item="pdType" open="(" close=")" separator=",">
+                    #{pdType}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <!-- 根据产品ID集获取对应的品牌信息 -->
+    <select id="queryPdBrandByPdIds" resultType="com.huake.erp.product.vo.resp.PdInfoSpuBrandVo">
+        SELECT t1.`pd_id`, t1.`brand_id`, t2.`brand_name_cn`, t2.`brand_name_en` FROM `pd_info_spu` t1 JOIN `sys_brand`
+        t2 ON t1.`brand_id` = t2.`brand_id`
+        <where>
+            t1.`pd_id` IN
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+        </where>
+    </select>
+
+    <update id="updatePerfectionRateByPdId">
+        UPDATE pd_info_spu SET perfection_rate = #{rate}
+        WHERE pd_id = #{pdId}
+        <if test="orgId != null">
+            AND org_id = #{orgId}
+        </if>
+    </update>
+
+    <!--分页查询产品信息-->
+    <select id="pageProduct" resultMap="PageResultMap">
+        select
+        base.pd_id, base.pd_cn_name, base.pd_en_name, base.specs_cn_name, base.specs_en_name, base.pd_code,
+        base.pd_cn_model, base.pd_en_model, base.pd_type, base.create_by, base.create_name,base.create_time,
+        detail.meter_unit_name
+        from
+        pd_info_spu base
+        left join pd_info_detail detail on base.pd_id = detail.pd_id
+        <where>
+            <include refid="page_where_sql" />
+        </where>
+        order by base.pd_type, base.update_time desc
+    </select>
+    <select id="selectListProduct" resultMap="ExternalResultMap">
+        select
+        base.pd_id, base.pd_cn_name, base.pd_en_name, base.specs_cn_name, base.specs_en_name, base.pd_code,
+        base.pd_cn_model, base.pd_en_model, base.pd_type, base.create_by, base.create_time
+        from
+        pd_info_spu base
+        inner join pd_info_sku supplier on base.pd_id = supplier.pd_id
+        <where>
+            base.org_id = #{selVo.orgId}
+            <if test="selVo.pdTypes != null and selVo.pdTypes.size() > 0">
+                and base.pd_type in
+                <foreach collection="selVo.pdTypes" item="pdType" open="(" close=")" separator=",">
+                    #{pdType}
+                </foreach>
+            </if>
+            <if test="selVo.keyword != null and selVo.keyword != ''">
+                and (
+                base.pd_code like concat('%', #{selVo.keyword},'%')
+                or
+                base.pd_cn_name like concat('%', #{selVo.keyword},'%')
+                )
+            </if>
+            and base.delete_flag = 0
+        </where>
+        order by base.pd_type, base.update_time desc
+    </select>
+    <select id="getExternalOrderList" resultMap="ExternalOrderResultMap">
+        select
+        base.pd_id, base.pd_en_name, base.pd_cn_name, base.specs_en_name, base.specs_cn_name, base.pd_en_model,
+        base.pd_cn_model, base.pd_code, detail.meter_unit_name
+        from pd_info_spu base
+        left join pd_info_detail detail on base.pd_id = detail.pd_id
+        <where>
+            <if test="pdIds != null and pdIds.size() > 0">
+                and base.pd_id in
+                <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+            <if test="pdType != null">
+                and base.pd_type = #{pdType}
+            </if>
+            <if test="orgId != null">
+                and base.org_id = #{orgId}
+            </if>
+        </where>
+    </select>
+
+    <sql id="advance_sql">
+        <if test="record.advanced.pdCode != null and record.advanced.pdCode != ''">
+            and base.pd_code like concat('%', #{record.advanced.pdCode}, '%')
+        </if>
+        <if test="record.advanced.pdCnName != null and record.advanced.pdCnName != ''">
+            and base.pd_cn_name like concat('%', #{record.advanced.pdCnName}, '%')
+        </if>
+        <if test="record.advanced.pdEnName != null and record.advanced.pdEnName != ''">
+            and base.pd_en_name like concat('%', #{record.advanced.pdEnName}, '%')
+        </if>
+        <if test="record.advanced.pdCnModel != null and record.advanced.pdCnModel != ''">
+            and base.pd_cn_model like concat('%', #{record.advanced.pdCnModel}, '%')
+        </if>
+        <!-- 多规格中文名称 多个AND模糊匹配 -->
+        <if test="record.advanced.specsCnNames != null and record.advanced.specsCnNames.size() > 0">
+            <foreach collection="record.advanced.specsCnNames" item="item">
+                AND base.specs_cn_name LIKE CONCAT('%', #{item}, '%')
+            </foreach>
+        </if>
+    </sql>
+
+
+    <select id="productRelatedDomesticOrderIds" resultType="java.lang.Long">
+        SELECT bpss.pd_id
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdop.order_id = bdob.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        WHERE bdob.delete_flag = 0 AND
+        bpss.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+
+    <select id="productRelatedExportOrderIds" resultType="java.lang.Long">
+        SELECT bpss.pd_id
+        FROM biz_export_order_base beob
+        LEFT JOIN biz_export_order_product beop on beop.export_od_id = beob.id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        WHERE beob.delete_flag = 0
+        AND bpss.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+
+    <select id="productRelatedPurchaseOrderIds" resultType="java.lang.Long">
+        SELECT bpss.pd_id
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_product bpop on bpop.purchase_id = bpob.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        WHERE bpob.delete_flag = 0 AND
+        bpss.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="productRelatedExternalOrderIds" resultType="java.lang.Long">
+        SELECT bpss.pd_id
+        FROM pm_outsourcing_order poo
+        LEFT JOIN pm_outsourcing_order_product poop on poop.order_id = poo.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = poop.spu_snapshot_id
+        WHERE poo.delete_flag = 0 AND
+        bpss.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="productRelatedProductionOrderIds" resultType="java.lang.Long">
+        SELECT bpss.pd_id
+        FROM biz_production_order_base bpob
+        LEFT JOIN biz_production_order_product bpop on bpop.order_id = bpob.id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        WHERE bpob.delete_flag = 0 AND
+        bpss.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="productRelatedPurchaseInboundOrderIds" resultType="java.lang.Long">
+        SELECT bpss.pd_id
+        FROM wms_entry_base web
+        LEFT JOIN wms_entry_product wep on web.entry_id = wep.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = wep.spu_snapshot_id
+        WHERE web.delete_flag = 0 AND
+        bpss.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="productRelatedOtherInboundOrderIds" resultType="java.lang.Long">
+        SELECT wop.pd_id FROM wms_other_in_order wob
+        LEFT JOIN wms_other_in_product wop on wop.order_id = wob.other_id
+        WHERE wob.delete_flag = 0 AND wop.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+        UNION
+        SELECT wop.pd_id FROM wms_other_out_order wob
+        LEFT JOIN wms_other_out_product wop on wop.order_id = wob.other_id
+        WHERE wob.delete_flag = 0 AND wop.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+
+    <select id="quotationRecord" resultType="com.huake.erp.product.vo.resp.ProductQuotationRecordRespVo">
+        SELECT *
+        FROM
+        (SELECT bsqs.sheet_code, bsqs.sheet_time, bsqs.sheet_status, bsqs.quotation_type, bsqs.customer_name,
+        bsqs.customer_code,
+        bsqs.country_name, bsqs.quotation_dept_name, bsqs.create_name, bsqp.pd_num, bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        bsqp.unit_price,
+        bsqp.order_price, bsqs.currency_id, bsqs.currency_name, bsqs.quotation_validity, bsqp.remark, bsqs.update_time
+        FROM biz_sale_quotation_sheet bsqs
+        LEFT JOIN biz_sale_quotation_product bsqp ON bsqp.quotation_id = bsqs.quotation_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = bsqp.spu_snapshot_id
+        WHERE bpss.pd_id = #{reqVo.productId} AND bsqs.flow_state in (1,6)) temp
+        <where>
+            <if test="reqVo.searchCriteria != null">
+                <if test="reqVo.searchCriteria.sheetTime != null">
+                    AND temp.sheet_time = #{reqVo.searchCriteria.sheetTime}
+                </if>
+                <if test="reqVo.searchCriteria.sheetCode != null and reqVo.searchCriteria.sheetCode != '' ">
+                    AND temp.sheet_code like concat('%', #{reqVo.searchCriteria.sheetCode}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.quotationType != null">
+                    AND temp.quotation_type = #{reqVo.searchCriteria.quotationType}
+                </if>
+                <if test="reqVo.searchCriteria.sheetStatus != null">
+                    AND temp.sheet_status = #{reqVo.searchCriteria.sheetStatus}
+                </if>
+                <if test="reqVo.searchCriteria.customerCode != null and reqVo.searchCriteria.customerCode != ''">
+                    AND temp.customer_code like concat('%', #{reqVo.searchCriteria.customerCode}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.customerName != null and reqVo.searchCriteria.customerName != ''">
+                    AND temp.customer_name like concat('%', #{reqVo.searchCriteria.customerName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.countryName != null and reqVo.searchCriteria.countryName != ''">
+                    AND temp.country_name like concat('%', #{reqVo.searchCriteria.countryName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.quotationDeptName != null and reqVo.searchCriteria.quotationDeptName != ''">
+                    AND temp.quotation_dept_name like concat('%', #{reqVo.searchCriteria.quotationDeptName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.createName != null and reqVo.searchCriteria.createName != ''">
+                    AND temp.create_name like concat('%', #{reqVo.searchCriteria.createName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.currencyId != null">
+                    AND temp.currency_id = #{reqVo.searchCriteria.currencyId}
+                </if>
+            </if>
+
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+                AND temp.sheet_status in
+                <foreach collection="reqVo.orderStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (temp.sheet_code like concat('%', #{reqVo.keyword}, '%')
+                OR temp.sheet_time like concat('%', #{reqVo.keyword}, '%')
+                OR temp.customer_code like concat('%', #{reqVo.keyword}, '%')
+                OR temp.country_name like concat('%', #{reqVo.keyword}, '%')
+                OR temp.create_name like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.orderTimeStart != null">
+                AND temp.sheet_time >= #{reqVo.orderTimeStart}
+            </if>
+            <if test="reqVo.orderTimeEnd != null">
+                AND temp.sheet_time <![CDATA[ < ]]> #{reqVo.orderTimeEnd}
+            </if>
+        </where>
+        ORDER BY temp.update_time DESC
+    </select>
+
+    <select id="salesRecord" resultType="com.huake.erp.product.vo.resp.ProductSalesRecordRespVo">
+        SELECT *
+        FROM
+        (SELECT bdob.order_code, bdob.order_date, bdob.order_status,12 as orderType,
+        bdob.customer_code, ccd.country_name customer_city, bdop.unit_price, COALESCE(bdop.count, 0) +
+        COALESCE(bdop.giveaway_count, 0) AS count, bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        bdop.order_amount, bdob.currency_type, bdob.sale_department, bdob.prepared_name, bdop.remark,
+        bdob.update_time, bdob.customer_name, bdob.delivery_date
+        FROM biz_domestic_order_base bdob
+        LEFT JOIN biz_domestic_order_product bdop on bdob.order_id = bdop.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bdop.spu_snapshot_id
+        LEFT JOIN crm_customer_detail ccd ON bdob.customer_id = ccd.customer_id
+        LEFT JOIN pcs_hi_execution phe ON phe.form_id = bdob.order_id
+        WHERE bpss.pd_id = #{reqVo.productId}
+        UNION
+        SELECT beob.code order_code, beob.document_date order_date, beob.document_status order_status, 13 as
+        orderType,
+        beob.customer_code, beob.customer_country_name customer_city, beop.unit_price, COALESCE(beop.quantity, 0) +
+        COALESCE(beop.giveaway_count, 0) count,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        beop.order_amount, beop.currency_name currency_type, beob.dept_name sale_department, beob.create_name
+        prepared_name, beob.remark,
+        beob.update_time, beob.customer_name, beob.delivery_date
+        FROM biz_export_order_base beob
+        LEFT JOIN biz_export_order_product beop on beob.id = beop.export_od_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = beop.spu_snapshot_id
+        WHERE bpss.pd_id = #{reqVo.productId}
+        and beob.delete_flag = 0
+        AND beob.flow_state in (1,6)) temp
+        <where>
+            <if test="reqVo.searchCriteria != null">
+                <if test="reqVo.searchCriteria.orderDate != null">
+                    AND temp.order_date = #{reqVo.searchCriteria.orderDate}
+                </if>
+                <if test="reqVo.searchCriteria.orderCode != null  and reqVo.searchCriteria.orderCode != ''">
+                    AND temp.order_code like concat('%', #{reqVo.searchCriteria.orderCode}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.customerName != null  and reqVo.searchCriteria.customerName != ''">
+                    AND temp.customer_name like concat('%', #{reqVo.searchCriteria.customerName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.customerCity != null  and reqVo.searchCriteria.customerCity != ''">
+                    AND temp.customer_city like concat('%', #{reqVo.searchCriteria.customerCity}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.saleDepartment != null  and reqVo.searchCriteria.saleDepartment != ''">
+                    AND temp.sale_department like concat('%', #{reqVo.searchCriteria.saleDepartment}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.preparedName != null  and reqVo.searchCriteria.preparedName != ''">
+                    AND temp.prepared_name like concat('%', #{reqVo.searchCriteria.preparedName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.currencyType != null  and reqVo.searchCriteria.currencyType != ''">
+                    AND temp.currency_type like concat('%', #{reqVo.searchCriteria.currencyType}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.deliveryDate != null">
+                    AND temp.delivery_date = #{reqVo.searchCriteria.deliveryDate}
+                </if>
+            </if>
+
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+                AND temp.order_status in
+                <foreach collection="reqVo.orderStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (temp.order_code like concat('%', #{reqVo.keyword}, '%')
+                OR temp.order_date like concat('%', #{reqVo.keyword}, '%')
+                OR temp.orderType like concat('%', #{reqVo.keyword}, '%')
+                OR temp.customer_code like concat('%', #{reqVo.keyword}, '%')
+                OR temp.customer_city like concat('%', #{reqVo.keyword}, '%')
+                OR temp.prepared_name like concat('%', #{reqVo.keyword}, '%')
+                OR temp.count = #{reqVo.keyword})
+            </if>
+            <if test="reqVo.orderTimeStart != null">
+                AND temp.order_date >= #{reqVo.orderTimeStart}
+            </if>
+            <if test="reqVo.orderTimeEnd != null">
+                AND temp.order_date <![CDATA[ < ]]> #{reqVo.orderTimeEnd}
+            </if>
+        </where>
+        ORDER BY temp.update_time DESC
+    </select>
+
+    <select id="purchaseRecord" resultType="com.huake.erp.product.vo.resp.ProductPurchaseRecordRespVo">
+        SELECT *
+        FROM
+        ( SELECT
+        bpob.order_code,
+        bpob.order_date,
+        bpob.order_status,
+        bpob.sale_order_type,
+        bpob.purchase_type,
+        bpob.supplier_code,
+        bpob.supplier_name,
+        bpsk.sku_pd_code,
+        CAST(COALESCE(bpop.purchase_num, 0) + COALESCE(bpop.giveaway_num, 0) AS DECIMAL(20, 6)) AS purchase_num,
+        bpop.unit_price,
+        bpss.meter_unit_name,
+        bpop.order_price,
+        bpob.currency_name,
+        bpob.create_name,
+        bpob.remark,
+        bpob.update_time,
+        bpot.delivery_date
+        FROM biz_purchase_order_base bpob
+        LEFT JOIN biz_purchase_order_product bpop on bpop.purchase_id = bpob.order_id
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id
+        LEFT JOIN biz_purchase_order_trade bpot on bpot.purchase_id = bpob.order_id
+        WHERE bpss.pd_id = #{reqVo.productId} AND bpob.is_sub_bill != 1 AND bpob.flow_state in (1,6)) temp
+        <where>
+            <if test="reqVo.searchCriteria != null">
+                <if test="reqVo.searchCriteria.orderTime != null">
+                    AND temp.order_date = #{reqVo.searchCriteria.orderTime}
+                </if>
+                <if test="reqVo.searchCriteria.orderCode != null  and reqVo.searchCriteria.orderCode != ''">
+                    AND temp.order_code like concat('%', #{reqVo.searchCriteria.orderCode}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.purchaseTypeName != null  and reqVo.searchCriteria.purchaseTypeName != ''">
+                    AND temp.purchase_type_name like concat('%', #{reqVo.searchCriteria.purchaseTypeName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.orderStatus != null">
+                    AND temp.order_status = #{reqVo.searchCriteria.orderStatus}
+                </if>
+                <if test="reqVo.searchCriteria.createName != null  and reqVo.searchCriteria.createName != ''">
+                    AND temp.create_name like concat('%', #{reqVo.searchCriteria.createName}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.supplierCode != null  and reqVo.searchCriteria.supplierCode != ''">
+                    AND temp.supplier_code like concat('%', #{reqVo.searchCriteria.supplierCode}, '%')
+                </if>
+                <if test="reqVo.searchCriteria.deliveryDate != null">
+                    AND temp.delivery_date = #{reqVo.searchCriteria.deliveryDate}
+                </if>
+            </if>
+
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+                AND temp.order_status in
+                <foreach collection="reqVo.orderStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (temp.order_code like concat('%', #{reqVo.keyword}, '%')
+                OR temp.supplier_name like concat('%', #{reqVo.keyword}, '%')
+                OR temp.supplier_code like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.orderTimeStart != null">
+                AND temp.order_date >= #{reqVo.orderTimeStart}
+            </if>
+            <if test="reqVo.orderTimeEnd != null">
+                AND temp.order_date <![CDATA[ < ]]> #{reqVo.orderTimeEnd}
+            </if>
+        </where>
+        ORDER BY temp.update_time DESC
+    </select>
+    <!-- 产品 SKU 可见性基础条件：与产品列表一致（本组织、未删除、供应商有效），不含产品形态条件 -->
+    <sql id="PdSkuVisibleBaseWhere">
+        sku.org_id = #{reqVo.orgId}
+        and spu.delete_flag = 0
+        and sku.supplier_id is not null
+        and sku.supplier_id != -999
+    </sql>
+    <!-- 产品 SKU 可见性基础条件 + 只取标品；选品分页需按 queryDown 带出组合产品，故不复用本片段 -->
+    <sql id="PdSkuVisibleWhere">
+        <include refid="PdSkuVisibleBaseWhere"/>
+        and spu.pd_type = 0
+    </sql>
+
+    <!-- 产品关键词条件：匹配产品编码、中英文名、中文型号、中文规格、SKU 编码、供应商编码名称 -->
+    <sql id="PdSkuKeywordWhere">
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+            spu.pd_code like concat('%', #{reqVo.keyword},'%')
+            or
+            spu.pd_cn_name like concat('%', #{reqVo.keyword},'%')
+            or
+            spu.pd_en_name like concat('%', #{reqVo.keyword},'%')
+            or
+            spu.pd_cn_model like concat('%', #{reqVo.keyword},'%')
+            or
+            spu.specs_cn_name like concat('%', #{reqVo.keyword},'%')
+            or
+            sku.sku_pd_code like concat('%', #{reqVo.keyword},'%')
+            OR
+            bsab.supplier_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR
+            bsab.supplier_name LIKE concat('%', #{reqVo.keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="findPdSkuPage" resultType="com.huake.erp.product.vo.resp.ProductSkuListResp">
+        select
+        spu.pd_id,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_cn_model,
+        spu.specs_cn_name,
+        spu.pd_en_name,
+        spu.pd_en_model,
+        spu.specs_en_name,
+        detail.meter_unit_name,
+        detail.meter_unit_en_name,
+        detail.meter_unit_symbol,
+        detail.country_id,
+        detail.place_origin,
+        spu.pd_type,
+        pii.sell_by_date,
+        pii.sell_date_unit,
+        detail.remark AS pdRemark,
+        sku.sku_pd_id,
+        sku.sku_pd_code,
+        sku.supplier_id,
+        sku.supplier_type,
+        sku.supplier_name,
+        sku.manufacturer_no,
+        sku.production_cycle,
+        sku.is_enabled,
+        sku.replenish_specs,
+        sku.supply_grade,
+        sku.remarks AS skuPdRemark
+        from
+        pd_info_sku sku
+        inner join pd_info_spu spu on spu.pd_id = sku.pd_id and sku.org_id = spu.org_id
+        left join pd_info_detail detail on spu.pd_id = detail.pd_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = sku.supplier_id
+        and bsab.delete_flag = 0
+        left join pd_info_inventory pii on pii.pd_id = spu.pd_id
+        <where>
+            <include refid="PdSkuVisibleBaseWhere"/>
+            and (
+                spu.pd_type = 0
+                <if test="reqVo.queryDown != null and reqVo.queryDown">
+                    or spu.pd_type = 1
+                </if>
+            )
+            <if test="reqVo.categoryId != null and reqVo.categoryId > 0">
+                and exists (select 1 from pd_base_category bc where spu.pd_id = bc.pd_id and bc.category_id
+                =#{reqVo.categoryId})
+            </if>
+            <if test="reqVo.mainSupplierId != null and reqVo.mainSupplierId > 0">
+                and sku.supplier_id =#{reqVo.mainSupplierId}
+                <!-- 选产品按类型校验：mainSupplierId 为采购场景专用入参（采购订单及其变更单、采购入库单），
+                     调用方未显式指定供货类型时，默认只取采购类型(0)产品，
+                     避免选到该供货商名下的生产(1)、委外(2)类型产品 -->
+                <if test="reqVo.supplierType == null">
+                    and sku.supplier_type = 0
+                </if>
+            </if>
+            <if test="reqVo.pdId != null and reqVo.pdId > 0">
+                and sku.pd_id =#{reqVo.pdId}
+                and (sku.is_enabled = 0
+                    <if test="reqVo.ignoreSkuPdIds != null and reqVo.ignoreSkuPdIds.size() > 0">
+                        or sku.sku_pd_id in
+                        <foreach collection="reqVo.ignoreSkuPdIds" item="skuPdId" open="(" separator="," close=")">
+                            #{skuPdId}
+                        </foreach>
+                    </if>
+                )
+            </if>
+            <if test="reqVo.supplierId != null and reqVo.supplierId > 0">
+                and sku.supplier_id = #{reqVo.supplierId}
+            </if>
+            <if test="reqVo.supplierType != null">
+                and sku.supplier_type = #{reqVo.supplierType}
+            </if>
+            <include refid="PdSkuKeywordWhere"/>
+        </where>
+        order by sku.update_time desc,spu.update_time desc
+    </select>
+
+    <!-- 查询产品中心可见的 SKU 产品 ID 集合：手机端库存列表库存分页的收敛范围 -->
+    <select id="selectVisibleSkuIds" resultType="java.lang.Long">
+        select distinct sku.sku_pd_id
+        from
+        pd_info_sku sku
+        inner join pd_info_spu spu on spu.pd_id = sku.pd_id and sku.org_id = spu.org_id
+        left join bp_supplier_archives_base bsab on bsab.supplier_id = sku.supplier_id
+        and bsab.delete_flag = 0
+        <where>
+            <include refid="PdSkuVisibleWhere"/>
+            <include refid="PdSkuKeywordWhere"/>
+        </where>
+    </select>
+
+    <!-- 按 SKU 产品 ID 批量查询手机端库存列表展示行 -->
+    <select id="selectInvListRowsBySkuIds" resultType="com.huake.erp.product.vo.resp.ProductSkuListResp">
+        select
+        spu.pd_id,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_en_name,
+        spu.pd_cn_model,
+        sku.sku_pd_id,
+        sku.sku_pd_code
+        from
+        pd_info_sku sku
+        inner join pd_info_spu spu on spu.pd_id = sku.pd_id and sku.org_id = spu.org_id
+        where sku.org_id = #{orgId}
+        and sku.sku_pd_id in
+        <foreach collection="skuPdIds" item="skuPdId" open="(" separator="," close=")">
+            #{skuPdId}
+        </foreach>
+    </select>
+
+    <!--查询产品信息-->
+    <select id="findPdSpuPage" resultType="com.huake.erp.product.vo.resp.ProductSpuListResp">
+        select
+        spu.pd_id,
+        spu.pd_code,
+        spu.pd_cn_name,
+        spu.pd_en_name,
+        spu.pd_cn_model,
+        spu.pd_en_model,
+        spu.specs_cn_name,
+        spu.specs_en_name,
+        pid.meter_unit_name,
+        pid.meter_unit_en_name,
+        pid.meter_unit_symbol,
+        pid.remark as pd_remark,
+        pid.country_id,
+        pid.place_origin,
+        spu.brand_id,
+        sb.brand_name_cn,
+        sb.brand_name_en,
+        pii.sell_by_date,
+        pii.sell_date_unit,
+        spu.pd_type
+        from
+        pd_info_spu spu
+        left join pd_info_detail pid on spu.pd_id = pid.pd_id
+        left join pd_base_category bc on spu.pd_id = bc.pd_id
+        left join pd_info_inventory pii on pii.pd_id = spu.pd_id
+        left join sys_brand sb on sb.brand_id = spu.brand_id
+        <where>
+            spu.org_id = #{reqVo.orgId} and spu.pd_type = 0
+            <if test="reqVo.categoryId != null and reqVo.categoryId > 0">
+                and bc.category_id =#{reqVo.categoryId}
+            </if>
+            <if test="reqVo.isInquiryQuery != null and reqVo.isInquiryQuery">
+                <if test="reqVo.categoryIds != null and reqVo.categoryIds.size() > 0">
+                    and bc.category_id in
+                    <foreach collection="reqVo.categoryIds" item="categoryId" open="(" close=")" separator=",">
+                        #{categoryId}
+                    </foreach>
+                </if>
+            </if>
+            <if test="reqVo.pdTypeList != null and reqVo.pdTypeList.size() > 0">
+                and spu.pd_type in
+                <foreach collection="reqVo.pdTypeList" item="pdType" open="(" close=")" separator=",">
+                    #{pdType}
+                </foreach>
+            </if>
+            <if test="reqVo.supplierType != null or (reqVo.supplierId != null and reqVo.supplierId > 0)">
+                <choose>
+                    <when test="reqVo.supplierType != null and (reqVo.supplierId != null and reqVo.supplierId > 0)">
+                        and exists(
+                            select 1
+                            from pd_info_sku sku
+                            <where>
+                                sku.pd_id = spu.pd_id and sku.supplier_id = #{reqVo.supplierId}
+                                and sku.supplier_type = #{reqVo.supplierType} and sku.is_enabled = 0
+                            </where>
+                        )
+                    </when>
+                    <when test="reqVo.supplierType != null">
+                        and exists(
+                            select 1
+                            from pd_info_sku sku
+                            <where>
+                                sku.pd_id = spu.pd_id and sku.supplier_type = #{reqVo.supplierType} and sku.is_enabled = 0
+                            </where>
+                        )
+                    </when>
+                    <when test="reqVo.supplierId != null and reqVo.supplierId > 0">
+                        and exists(
+                            select 1
+                            from pd_info_sku sku
+                            <where>
+                                sku.pd_id = spu.pd_id and sku.supplier_id = #{reqVo.supplierId} and sku.is_enabled = 0
+                            </where>
+                        )
+                    </when>
+                </choose>
+            </if>
+            <if test="reqVo.pdIds != null and reqVo.pdIds.size() > 0">
+                AND spu.pd_id IN
+                <foreach collection="reqVo.pdIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and (
+                spu.pd_code like concat('%', #{reqVo.keyword},'%')
+                or
+                spu.pd_cn_name like concat('%', #{reqVo.keyword},'%')
+                or
+                spu.pd_en_name like concat('%', #{reqVo.keyword},'%')
+                or
+                spu.pd_cn_model like concat('%', #{reqVo.keyword},'%')
+                or
+                spu.specs_cn_name like concat('%', #{reqVo.keyword},'%')
+                <if test="reqVo.isInquiryQuery != null and reqVo.isInquiryQuery">
+                    or
+                    exists(
+                    select 1
+                    from pd_category pc
+                    where bc.category_id = pc.category_id and pc.category_cn_name like concat('%',
+                    #{reqVo.keyword},'%'))
+                </if>
+                )
+            </if>
+            <if test="reqVo.advanced != null">
+                <include refid="find_pd_advance_sql"/>
+            </if>
+            and spu.delete_flag = 0
+        </where>
+        group by spu.pd_id
+        order by spu.update_time desc
+    </select>
+    <sql id="find_pd_advance_sql">
+        <if test="reqVo.advanced.pdCode != null and reqVo.advanced.pdCode != ''">
+            and spu.pd_code like concat('%', #{reqVo.advanced.pdCode}, '%')
+        </if>
+        <if test="reqVo.advanced.pdCnName != null and reqVo.advanced.pdCnName != ''">
+            and spu.pd_cn_name like concat('%', #{reqVo.advanced.pdCnName}, '%')
+        </if>
+        <if test="reqVo.advanced.pdEnName != null and reqVo.advanced.pdEnName != ''">
+            and spu.pd_en_name like concat('%', #{reqVo.advanced.pdEnName}, '%')
+        </if>
+        <if test="reqVo.advanced.pdCnModel != null and reqVo.advanced.pdCnModel != ''">
+            and spu.pd_cn_model like concat('%', #{reqVo.advanced.pdCnModel}, '%')
+        </if>
+        <if test="reqVo.advanced.specsCnName != null and reqVo.advanced.specsCnName != ''">
+        and spu.specs_cn_name like concat('%', #{reqVo.advanced.specsCnName}, '%')
+        </if>
+        <!-- 多规格中文名称 多个AND模糊匹配 -->
+        <if test="reqVo.advanced.specsCnNames != null and reqVo.advanced.specsCnNames.size() > 0">
+            <foreach collection="reqVo.advanced.specsCnNames" item="item">
+                AND spu.specs_cn_name LIKE CONCAT('%', #{item}, '%')
+            </foreach>
+        </if>
+        <if test="reqVo.advanced.categoryName != null and reqVo.advanced.categoryName != ''">
+            and exists(
+            select 1
+            from pd_category pc
+            where bc.category_id = pc.category_id and pc.category_cn_name like concat('%',
+            #{reqVo.advanced.categoryName},'%')
+            )
+        </if>
+    </sql>
+    <select id="afterSaleRecord" resultType="com.huake.erp.product.vo.resp.ProductAfterSalesRecordRespVo">
+        SELECT baso.id,
+        baso.bill_code,
+        baso.bill_status,
+        baso.bill_date,
+        baso.create_name,
+        baso.customer_code,
+        basp.after_sales_reason,
+        baso.customer_id,
+        basp.after_sales_type,
+        baso.engineer_names,
+        baso.source_bill_code,
+        baso.source_bill_type,
+        case baso.source_bill_type
+        when 12 then '内销订单'
+        when 13 then '出口订单'
+        else '-'
+        end as source_bill_type_name
+        FROM biz_after_sales_order baso
+        LEFT JOIN biz_after_sales_order_product basp on baso.id = basp.bill_id
+        LEFT JOIN biz_product_spu_snapshot bpss ON bpss.spu_snapshot_id = basp.spu_snapshot_id
+        <where>
+            bpss.pd_id = #{reqVo.pdId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                AND (baso.bill_code like concat('%', #{reqVo.keyword}, '%')
+                OR basp.after_sales_type like concat('%', #{reqVo.keyword}, '%')
+                OR baso.customer_code like concat('%', #{reqVo.keyword}, '%')
+                OR baso.create_name like concat('%', #{reqVo.keyword}, '%'))
+            </if>
+            <if test="reqVo.orderTimeStart != null">
+                AND baso.bill_date >= #{reqVo.orderTimeStart}
+            </if>
+            <if test="reqVo.orderTimeEnd != null">
+                AND baso.bill_date <![CDATA[ < ]]> #{reqVo.orderTimeEnd}
+            </if>
+            <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+                AND baso.bill_status in
+                <foreach collection="reqVo.orderStatus" item="status" index="index" open="(" close=")" separator=",">
+                    #{status}
+                </foreach>
+            </if>
+            <if test="reqVo.sourceOrderTypes != null and reqVo.sourceOrderTypes.size() != 0">
+                AND baso.source_bill_type in
+                <foreach collection="reqVo.sourceOrderTypes" item="orderType" index="index" open="(" close=")"
+                         separator=",">
+                    #{orderType}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY
+        <if test="reqVo.AfterSalesDateSortMark != null and reqVo.AfterSalesDateSortMark == 1">
+            baso.bill_date
+        </if>
+        <if test="reqVo.AfterSalesDateSortMark == null or reqVo.AfterSalesDateSortMark == 0">
+            baso.bill_date DESC
+        </if>
+    </select>
+    <!--  根据仓库id获取该仓库所有产品信息  -->
+    <select id="findPds" resultType="com.huake.erp.product.vo.resp.ProductSkuListResp">
+        SELECT distinct
+        pb.pd_id,
+        ps.sku_pd_id,
+        ps.sku_pd_code,
+        pb.pd_code,
+        pb.pd_cn_name,
+        pb.pd_cn_model,
+        CONCAT(pb.specs_cn_name , if(ps.replenish_specs is null or trim(ps.replenish_specs) = '', '', concat('; ',
+        ps.replenish_specs))) specs_cn_name,
+        pb.pd_en_name,
+        pb.pd_en_model,
+        pb.specs_en_name,
+        pid.meter_unit_name,
+        pid.meter_unit_en_name,
+        bsab.supplier_name,
+        ps.supply_grade,
+        ps.supplier_id ,
+        group_concat( DISTINCT pc.category_cn_name SEPARATOR ',' ) categoryCnName,
+        pb.pd_type
+        FROM
+        pd_info_spu pb
+        INNER JOIN pd_info_detail pid ON pid.pd_id = pb.pd_id
+        INNER JOIN pd_info_sku ps ON ps.pd_id = pb.pd_id
+        INNER JOIN bp_supplier_archives_base bsab ON bsab.supplier_id = ps.supplier_id
+        INNER JOIN pd_base_category pbc ON pb.pd_id = pbc.pd_id
+        INNER JOIN pd_category pc ON pbc.category_id = pc.category_id
+        <where>pb.org_id = #{req.orgId}
+            <if test="req.categoryId != null and req.categoryId>0">
+                AND pbc.category_id = #{req.categoryId}
+            </if>
+            <if test="req.pdIds != null and req.pdIds.size() > 0">
+                AND pb.pd_id IN
+                <foreach collection="req.pdIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.skuPdIds != null and req.skuPdIds.size() > 0">
+                AND ps.sku_pd_id IN
+                <foreach collection="req.skuPdIds" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="req.keyword != null and req.keyword!=''">
+                AND (
+                pb.pd_code LIKE concat(
+                '%',#{req.keyword}, '%')
+
+                or ps.sku_pd_code LIKE concat(
+                '%',#{req.keyword}, '%')
+
+                OR pb.pd_cn_name LIKE concat(
+                '%',#{req.keyword}, '%')
+
+                OR pb.pd_en_name LIKE concat( '%', #{req.keyword}, '%')
+                OR pb.specs_cn_name LIKE concat( '%', #{req.keyword}, '%')
+                )
+            </if>
+        </where>
+        GROUP BY
+        sku_pd_id
+    </select>
+
+    <select id="selectExportInfos" resultType="com.huake.erp.product.vo.req.PdExportVo">
+        SELECT pib.pd_code,
+        pib.pd_cn_name,
+        pib.pd_en_name,
+        GROUP_CONCAT(distinct pc.category_cn_name) category_name,
+        pib.pd_cn_model,
+        pib.pd_en_model,
+        pib.specs_cn_name,
+        pib.specs_en_name,
+        pib.brand_id,
+        pid.customs_cn_name,
+        pid.value_added_tax,
+        pid.customs_code,
+        pid.customs_en_name,
+        pid.tax_refund_rate,
+        pid.country_id,
+        pid.place_origin,
+        pid.meter_unit_name,
+        pib.pd_type,
+        pid.remark as product_remark,
+        bsab.supplier_code,
+        ps.manufacturer_no,
+        ps.production_cycle,
+        ps.remarks as supplier_remark
+        FROM pd_info_spu pib
+        LEFT JOIN pd_info_detail pid on pib.pd_id = pid.pd_id
+        LEFT JOIN pd_base_category pbc on pbc.pd_id = pib.pd_id
+        LEFT JOIN pd_category pc on pbc.category_id = pc.category_id
+        LEFT JOIN pd_info_sku ps on pbc.pd_id = ps.pd_id
+        LEFT JOIN bp_supplier_archives_base bsab on bsab.supplier_id = ps.supplier_id
+        <where>pib.delete_flag = 0
+            <if test="ids != null and ids.size() > 0">
+                AND pib.pd_id IN
+                <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY pib.pd_id
+    </select>
+
+    <select id="selectExportInfosWithConditions" resultType="com.huake.erp.product.vo.req.PdExportVo">
+        SELECT base.pd_code,
+        base.pd_cn_name,
+        base.pd_en_name,
+        GROUP_CONCAT(distinct pc.category_cn_name) category_name,
+        base.pd_cn_model,
+        base.pd_en_model,
+        base.specs_cn_name,
+        base.specs_en_name,
+        base.brand_id,
+        detail.customs_cn_name,
+        detail.value_added_tax,
+        detail.customs_code,
+        detail.customs_en_name,
+        detail.tax_refund_rate,
+        detail.country_id,
+        detail.place_origin,
+        detail.meter_unit_name,
+        base.pd_type,
+        detail.remark as product_remark,
+        bsab.supplier_code,
+        ps.manufacturer_no,
+        ps.production_cycle,
+        ps.remarks as supplier_remark
+        FROM pd_info_spu base
+        LEFT JOIN pd_info_detail detail on base.pd_id = detail.pd_id
+        LEFT JOIN pd_base_category pbc on pbc.pd_id = base.pd_id
+        LEFT JOIN pd_category pc on pbc.category_id = pc.category_id
+        LEFT JOIN pd_info_sku ps on pbc.pd_id = ps.pd_id
+        LEFT JOIN bp_supplier_archives_base bsab on bsab.supplier_id = ps.supplier_id
+        <where>
+            base.org_id = #{record.orgId}
+            <if test="record.categoryIds != null and record.categoryIds.size() > 0">
+                and pbc.category_id in
+                <foreach collection="record.categoryIds" item="categoryId" open="(" separator="," close=")">
+                    #{categoryId}
+                </foreach>
+            </if>
+            <if test="record.mainSupplierId != null">
+                and bsab.supplier_id = #{record.mainSupplierId}
+            </if>
+            <if test="record.pdTypeList != null and record.pdTypeList.size() > 0">
+                and base.pd_type in
+                <foreach collection="record.pdTypeList" item="pdType" open="(" close=")" separator=",">
+                    #{pdType}
+                </foreach>
+            </if>
+            <if test="record.advanced != null">
+                <include refid="advance_sql"/>
+            </if>
+            <if test="record.createTimeStart != null">
+                and base.create_time >= #{record.createTimeStart}
+            </if>
+            <if test="record.createTimeEnd != null">
+                and base.create_time <![CDATA[ <= ]]> #{record.createTimeEnd}
+            </if>
+            <if test="record.keyword != null and record.keyword != ''">
+                and (
+                base.pd_code like concat('%', #{record.keyword},'%')
+                or
+                base.pd_cn_name like concat('%', #{record.keyword},'%')
+                or
+                base.pd_en_name like concat('%', #{record.keyword},'%')
+                or
+                base.specs_cn_name like concat('%', #{record.keyword},'%')
+                or
+                bsab.supplier_name like concat('%', #{record.keyword},'%')
+                )
+            </if>
+            and base.delete_flag = 0
+        </where>
+        GROUP BY base.pd_id
+    </select>
+    <select id="selectRepeatProductByIds" resultType="com.huake.erp.product.entity.PdInfoSpu">
+        SELECT
+        spu.pd_id,
+        spu.pd_code
+        FROM
+        pd_info_spu spu
+        JOIN
+        pd_info_sku sku ON spu.pd_id = sku.pd_id
+        JOIN
+        (
+        SELECT
+        pd_cn_name, pd_cn_model, specs_cn_name, supplier_id
+        FROM pd_info_spu spu
+        JOIN pd_info_sku sku ON spu.pd_id = sku.pd_id
+        <where>
+            spu.pd_id IN
+            <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+                #{pdId}
+            </foreach>
+            AND spu.delete_flag = 0
+        </where>
+        ) AS base
+        ON spu.pd_cn_name = base.pd_cn_name
+        AND spu.pd_cn_model = base.pd_cn_model
+        AND spu.specs_cn_name = base.specs_cn_name
+        AND sku.supplier_id = base.supplier_id
+        <where>
+            spu.org_id = #{orgId}
+            AND spu.pd_type != 2
+            AND spu.delete_flag = 0
+        </where>
+    </select>
+
+    <!--查询重复产品的数据-->
+    <select id="selectProductByPdSupplierSelVo" resultMap="BaseResultMap">
+        select
+        base.pd_id, base.pd_code
+        from pd_info_spu base, pd_info_sku supplier
+        <where>
+            base.pd_id = supplier.pd_id
+            <if test="req.pdCnName != null and req.pdCnName != ''">
+                and base.pd_cn_name = #{req.pdCnName}
+            </if>
+            <if test="req.pdCnModel != null and req.pdCnModel != ''">
+                and base.pd_cn_model = #{req.pdCnModel}
+            </if>
+            <if test="req.specsCnName != null and req.specsCnName != ''">
+                and base.specs_cn_name = #{req.specsCnName}
+            </if>
+            <if test="req.specsEnName != null and req.specsEnName != ''">
+                and base.specs_en_name = #{req.specsEnName}
+            </if>
+            and base.delete_flag = 0
+        </where>
+        group by base.pd_id
+    </select>
+
+
+    <select id="productRelatedGiftOrderIds" resultType="java.lang.Long">
+        SELECT bgop.pd_id
+        FROM biz_giveaway_order_base bgob
+        LEFT JOIN biz_giveaway_order_product bgop on bgop.order_id = bgob.order_id
+        WHERE bgob.delete_flag = 0 AND
+        bgop.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="selectByPdCodeList" resultMap="BaseResultMap">
+        select
+        pb.pd_id,
+        pb.pd_code,
+        pb.pd_cn_name,
+        pb.pd_cn_model,
+        pb.specs_cn_name,
+        pb.pd_type,
+        pd.meter_unit_name
+        from pd_info_spu pb
+        left join pd_info_detail pd on pd.pd_id = pb.pd_id
+        <where>
+            pb.delete_flag = 0
+            and pb.pd_type != 2
+            and pb.org_id = #{orgId}
+            and pb.pd_code IN
+            <foreach collection="pdCodeList" item="pdCode" open="(" separator="," close=")">
+                #{pdCode}
+            </foreach>
+        </where>
+        order by pb.pd_id
+    </select>
+
+    <!-- 根据产品id获取有权限的 -->
+    <select id="detailPermissionCheck" resultType="java.lang.Integer">
+        select count(1)
+        from (SELECT pib.*
+        FROM pd_info_spu pib
+        INNER JOIN pd_base_category pbc ON pib.pd_id = pbc.pd_id
+        <if test="authCategoryIds != null and authCategoryIds.size() > 0">
+            AND pbc.category_id IN
+            <foreach collection="authCategoryIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        WHERE pib.delete_flag = 0
+        AND pib.org_id = #{orgId}
+        AND pib.pd_id = #{id}
+        GROUP BY pib.pd_id) as temp
+    </select>
+    <select id="queryAll" resultType="com.huake.erp.product.entity.PdInfoSpu">
+        SELECT *
+        FROM pd_info_spu
+        WHERE delete_flag = 0
+    </select>
+
+
+    <resultMap id="SkuTreeMap" type="com.huake.erp.product.vo.resp.PdSpuTreeVo">
+        <id column="pd_id" property="pdId"/>
+        <result column="pd_code" property="pdCode"/>
+        <collection property="skuList" ofType="com.huake.erp.product.vo.resp.PdSkuRespVo">
+            <id column="sku_pd_id" property="skuPdId"/>
+            <result column="sku_pd_code" property="skuPdCode"/>
+        </collection>
+    </resultMap>
+
+    <!--查询产品spu树-->
+    <select id="getSpuTreeByPdId" resultMap="SkuTreeMap">
+        SELECT spu.pd_id, spu.pd_code, sku.sku_pd_id, sku.sku_pd_code
+        FROM pd_info_spu spu
+                 LEFT JOIN pd_info_sku sku ON spu.pd_id = sku.pd_id
+        WHERE spu.pd_id = #{pdId}
+    </select>
+
+    <delete id="physicalDeletePdInfos">
+        DELETE FROM pd_info_spu
+        WHERE pd_id in
+        <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </delete>
+
+    <delete id="physicalDeletePdDetails">
+        DELETE FROM pd_info_detail
+        WHERE pd_id IN
+        <foreach collection="pdIds" item="pdId" index="index" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+    </delete>
+
+    <delete id="physicalDeletePdCategoryRelations">
+        DELETE FROM pd_base_category
+        WHERE pd_id IN
+        <foreach collection="pdIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </delete>
+
+    <delete id="physicalDeletePdPrice">
+        DELETE FROM pd_price_spu
+        WHERE pd_id IN
+        <foreach collection="pdIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <delete id="physicalDeletePdSupplierRelations">
+        DELETE FROM pd_info_sku
+        WHERE pd_id IN
+        <foreach collection="pdIds" item="pdId" index="index" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+    </delete>
+
+    <delete id="physicalDeletePdPackage">
+        DELETE FROM pd_package
+        WHERE pd_id IN
+        <foreach collection="pdIds" item="pdId" index="index" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+    </delete>
+
+    <delete id="physicalDeletePdOtherInfos">
+        DELETE FROM pd_info_inventory
+        WHERE pd_id IN
+        <foreach collection="pdIds" item="pdId" index="index" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+    </delete>
+
+    <!--期初导入删除：只删仍没有 SKU 的产品，导入后补了供货商的产品不走这条路径-->
+    <select id="selectPdIdsWithoutSku" resultType="java.lang.Long">
+        SELECT spu.pd_id
+        FROM pd_info_spu spu
+        WHERE spu.pd_id IN
+        <foreach collection="pdIds" item="pdId" open="(" close=")" separator=",">
+            #{pdId}
+        </foreach>
+          AND spu.delete_flag = 0
+          AND NOT EXISTS (SELECT 1 FROM pd_info_sku sku WHERE sku.pd_id = spu.pd_id)
+    </select>
+    <update id="updateSkuNums">
+        <foreach collection="updateSpus" item="spu" separator=";">
+            update pd_info_spu
+            set sku_num_record = #{spu.skuNumRecord}
+            where pd_id = #{spu.pdId}
+        </foreach>
+    </update>
+
+    <!--产品档案-销售询价记录（旧）-->
+    <select id="inquiryRecord" resultType="com.huake.erp.product.vo.resp.ProductInquiryRecordRespVo">
+        SELECT bais.inquiry_id,
+        bais.sheet_code,
+        bais.sheet_time,
+        bais.sheet_status,
+        ccb.customer_id,
+        ccb.customer_code,
+        ccd.country_name AS customerCity,
+        bsip.meter_unit_name,
+        bsip.pd_remark AS remark,
+        bais.receive_name receivedName,
+        bais.create_name,
+        ccb.deal_status,
+        ccb.business_type AS businessType,
+        ccb.business_type_name AS businessName,
+        COUNT(bsip.inquiry_id) AS count,
+        bsip.pd_id
+        FROM biz_sale_inquiry_product bsip
+        LEFT JOIN biz_sale_inquiry_sheet bais ON bsip.inquiry_id = bais.inquiry_id
+        AND bsip.pd_id IS NOT NULL
+        LEFT JOIN crm_customer_base ccb ON bais.customer_id = ccb.customer_id
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        WHERE bais.delete_flag = 0
+        AND bsip.pd_id = #{reqVo.productId}
+        <if test="reqVo.orderStatus != null and reqVo.orderStatus.size() != 0">
+            AND bais.sheet_status in
+            <foreach collection="reqVo.orderStatus" item="status" index="index" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.orderTimeStart != null">
+            AND bais.sheet_time >= #{reqVo.orderTimeStart}
+        </if>
+        <if test="reqVo.orderTimeEnd != null">
+            AND bais.sheet_time <![CDATA[ < ]]> #{reqVo.orderTimeEnd}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (bais.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            OR ccb.customer_code like concat('%', #{reqVo.keyword}, '%')
+            OR ccd.country_name like concat('%', #{reqVo.keyword}, '%')
+            OR bais.create_name like concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        GROUP BY bais.inquiry_id ORDER BY
+        <choose>
+            <when test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'asc'">
+                bais.sheet_time asc
+            </when>
+            <when test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'desc'">
+                bais.sheet_time desc
+            </when>
+            <otherwise>
+                bais.update_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <resultMap id="SaleInquiryRecordMap" type="com.huake.erp.business.vo.resp.inq.InqSaleInquiryRecordVo">
+        <id column="inquiry_id" property="inquiryId" />
+        <result column="sheet_code" property="sheetCode" />
+        <result column="sheet_time" property="sheetTime" />
+        <result column="pur_inquiry_id" property="purInquiryId"/>
+        <result column="pur_inquiry_code" property="purInquiryCode"/>
+        <result column="sheet_status" property="sheetStatus" />
+        <result column="prepared_by" property="preparedBy" />
+        <result column="prepared_name" property="preparedName" />
+        <result column="quotation_status" property="quotationStatus" />
+        <result column="quotation_count" property="quotationCount" />
+        <result column="customer_id" property="customerId" />
+        <result column="customer_code" property="customerCode" />
+        <result column="country_id" property="countryId" />
+        <result column="country_name" property="countryName" />
+        <result column="deal_status" property="dealStatus" />
+        <result column="participant_str" property="participantStr" />
+    </resultMap>
+
+    <!--产品档案-销售询价记录(新)-->
+    <select id="getSaleInquiryRecord" resultMap="SaleInquiryRecordMap">
+        SELECT isi.inquiry_id,
+        isi.sheet_code,
+        isi.pur_inquiry_id,
+        isi.pur_inquiry_code,
+        isi.sheet_time,
+        isi.sheet_status,
+        isi.prepared_by,
+        isi.prepared_name,
+        isi.quotation_status,
+        isi.quoted_count as quotation_count,
+        isi.customer_id,
+        isi.customer_code,
+        isi.country_id,
+        isi.country_name,
+        isi.deal_status,
+        group_concat(DISTINCT su.real_name SEPARATOR ',') as participant_str
+        FROM biz_inq_sale_inquiry isi
+        INNER JOIN biz_inq_sale_inquiry_product_spu isips ON isips.sale_inquiry_id = isi.inquiry_id AND isips.pd_id = #{reqVo.productId}
+        left join biz_inq_inquiry_person iip on iip.sale_inquiry_id = isi.inquiry_id
+        left join sys_user su on su.user_id = iip.user_id
+        WHERE isi.delete_flag = 0
+        <if test="reqVo.sheetStatus != null and reqVo.sheetStatus.size() != 0">
+            AND isi.sheet_status in
+            <foreach collection="reqVo.sheetStatus" item="status" index="index" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.quotationStatus != null and reqVo.quotationStatus.size() != 0">
+            AND isi.quotation_status in
+            <foreach collection="reqVo.quotationStatus" item="status" index="index" open="(" close=")" separator=",">
+                #{status}
+            </foreach>
+        </if>
+        <if test="reqVo.startTime != null">
+            AND isi.sheet_time >= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND isi.sheet_time <![CDATA[ < ]]> #{reqVo.endTime}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (isi.sheet_code like concat('%', #{reqVo.keyword}, '%')
+            OR isi.pur_inquiry_code like concat('%', #{reqVo.keyword}, '%')
+            OR isi.customer_code like concat('%', #{reqVo.keyword}, '%')
+            OR isi.country_name like concat('%', #{reqVo.keyword}, '%')
+            OR isi.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            OR su.real_name like concat('%', #{reqVo.keyword}, '%')
+                )
+        </if>
+        GROUP BY isi.inquiry_id
+        ORDER BY
+        <choose>
+            <when test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'asc'">
+                isi.sheet_time asc
+            </when>
+            <when test="reqVo.sheetTimeSort != null and reqVo.sheetTimeSort == 'desc'">
+                isi.sheet_time desc
+            </when>
+            <otherwise>
+                isi.update_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--使用行行比较判断产品是否建档-->
+    <select id="getSpuArchive" resultType="com.huake.erp.product.vo.req.PdSpuArchiveVo">
+        SELECT
+        max(spu.pd_id) as pd_id, spu.pd_code, spu.pd_cn_name, spu.pd_cn_model, spu.specs_cn_name, detail.meter_unit_name
+        FROM
+        pd_info_spu spu
+        LEFT JOIN pd_info_detail detail on spu.pd_id = detail.pd_id
+        <where>
+            <foreach collection="spuArchiveVos" item="spuArchiveVo" index="index" open="(" close=")" separator=" or ">
+                (
+                spu.pd_cn_name = #{spuArchiveVo.pdCnName}
+                <if test="spuArchiveVo.pdCnModel != null and spuArchiveVo.pdCnModel != ''">
+                    and spu.pd_cn_model = #{spuArchiveVo.pdCnModel}
+                </if>
+                <if test="spuArchiveVo.specsCnName != null and spuArchiveVo.specsCnName != ''">
+                    and spu.specs_cn_name = #{spuArchiveVo.specsCnName}
+                </if>
+                <if test="spuArchiveVo.meterUnitName != null and spuArchiveVo.meterUnitName != ''">
+                    and detail.meter_unit_name = #{spuArchiveVo.meterUnitName}
+                </if>
+                )
+            </foreach>
+        </where>
+        group by spu.pd_cn_name, spu.pd_cn_model, spu.specs_cn_name, detail.meter_unit_name
+    </select>
+
+    <select id="verifyProductUnique" resultType="com.huake.erp.product.entity.PdInfoSpu">
+        SELECT
+            *
+        FROM pd_info_spu
+        WHERE delete_flag = 0
+        <if test="productVo.pdCnName != null">
+            AND pd_cn_name = #{productVo.pdCnName}
+        </if>
+        <if test="productVo.pdCnName == null">
+            AND pd_cn_name IS NULL
+        </if>
+        <if test="productVo.pdCnModel != null">
+            AND pd_cn_model = #{productVo.pdCnModel}
+        </if>
+        <if test="productVo.pdCnModel == null">
+            AND pd_cn_model IS NULL
+        </if>
+        <if test="productVo.specsCnName != null">
+            AND specs_cn_name = #{productVo.specsCnName}
+        </if>
+        <if test="productVo.specsCnName == null">
+            AND specs_cn_name IS NULL
+        </if>
+        GROUP BY pd_id
+    </select>
+
+    <select id="productRelatedSaleInquiryOrderIds" resultType="java.lang.Long">
+        SELECT bsip.pd_id
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_product bsip on bsis.inquiry_id = bsip.inquiry_id
+        WHERE bsis.delete_flag = 0
+        AND bsip.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+
+    <select id="productRelatedPurInquiryOrderIds" resultType="java.lang.Long">
+        SELECT bpips.pd_id
+        FROM biz_pur_inquiry_sheet bpis
+        LEFT JOIN biz_pur_inquiry_product_spu bpips on bpis.inquiry_id = bpips.inquiry_id
+        WHERE bpis.delete_flag = 0
+        AND bpips.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+    <select id="productRelatedNewInquiryOrderIds" resultType="java.lang.Long">
+        SELECT isips.pd_id
+        FROM biz_inq_sale_inquiry_product_spu isips
+        LEFT JOIN biz_inq_sale_inquiry isi on isips.sale_inquiry_id = isi.inquiry_id
+        WHERE isi.delete_flag = 0
+        AND isips.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+        union all
+        SELECT ipipsr.pd_id
+        FROM biz_inq_pur_inquiry_product_spu_recommend ipipsr
+        LEFT JOIN biz_inq_pur_inquiry_sheet ipis on ipipsr.inquiry_id = ipis.inquiry_id
+        LEFT JOIN biz_inq_sale_inquiry isi on ipis.source_order_id = isi.inquiry_id
+        WHERE isi.delete_flag = 0
+        AND ipipsr.pd_id IN
+        <foreach collection="productIds" item="pdId" open="(" separator="," close=")">
+            #{pdId}
+        </foreach>
+    </select>
+
+    <select id="getOrgProductPageForSelect" resultType="com.huake.erp.business.vo.resp.BizAfterSaleSpuProductSelectRespVo">
+        SELECT pis.pd_id,
+        pis.pd_code,
+        pis.pd_cn_name,
+        pis.pd_en_name,
+        pis.pd_cn_model,
+        pis.pd_en_model,
+        pis.specs_cn_name,
+        pis.specs_en_name,
+        pid.meter_unit_name,
+        pid.meter_unit_symbol,
+        pii.sell_by_date,
+        2 as source
+        FROM pd_info_spu pis
+        LEFT JOIN pd_info_detail pid on pis.pd_id = pid.pd_id
+        LEFT JOIN pd_info_inventory pii on pis.pd_id = pii.pd_id
+        <where>
+            pis.delete_flag = 0 and pis.pd_type = 0
+            <if test="req.orgId != null">
+                AND pis.org_id = #{req.orgId}  <!-- 加上表别名 pis. 修复歧义 -->
+            </if>
+            <if test="req.keyword != null and req.keyword != ''">
+                AND (pis.pd_code like concat('%', #{req.keyword}, '%')
+                OR pis.pd_cn_name like concat('%', #{req.keyword}, '%')
+                )
+            </if>
+            <if test="needFilterPdIds != null and needFilterPdIds.size() > 0">
+                AND pis.pd_id not in
+                <foreach collection="needFilterPdIds" item="pdId" open="(" separator="," close=")">
+                    #{pdId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select
+            count(*) > 0
+        from
+        pd_info_spu base
+        left join pd_info_detail detail on base.pd_id = detail.pd_id
+        <where>
+            <include refid="page_where_sql" />
+        </where>
+    </select>
+
+    <sql id="page_where_sql">
+        base.org_id = #{record.orgId}
+        <if test="record.pdId != null">
+            and base.pd_id = #{record.pdId}
+        </if>
+        <if test="record.categoryIds != null and record.categoryIds.size() > 0">
+            and exists (
+            select 1
+            from
+            pd_base_category bc
+            <where>
+                bc.pd_id = base.pd_id
+                and bc.category_id in
+                <foreach collection="record.categoryIds" item="categoryId" open="(" separator="," close=")">
+                    #{categoryId}
+                </foreach>
+            </where>
+            )
+        </if>
+        <if test="record.productIds != null and record.productIds.size() > 0">
+            and base.pd_id in
+            <foreach collection="record.productIds" item="productId" open="(" close=")" separator=",">
+                #{productId}
+            </foreach>
+        </if>
+        <if test="record.pdTypeList != null and record.pdTypeList.size() > 0">
+            and base.pd_type in
+            <foreach collection="record.pdTypeList" item="pdType" open="(" close=")" separator=",">
+                #{pdType}
+            </foreach>
+        </if>
+        <if test="record.advanced != null">
+            <include refid="advance_sql"/>
+        </if>
+        <if test="record.createTimeStart != null">
+            and base.create_time >= #{record.createTimeStart}
+        </if>
+        <if test="record.createTimeEnd != null">
+            and base.create_time <![CDATA[ <= ]]> #{record.createTimeEnd}
+        </if>
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+            base.pd_code like concat('%', #{record.keyword},'%')
+            or
+            base.pd_cn_name like concat('%', #{record.keyword},'%')
+            or
+            base.pd_en_name like concat('%', #{record.keyword},'%')
+            or
+            base.specs_cn_name like concat('%', #{record.keyword},'%')
+            or
+            base.pd_cn_model like concat('%', #{record.keyword},'%')
+            or
+            exists (
+            SELECT
+            1
+            FROM pd_base_industry pbi
+            INNER JOIN pd_main_industry pmi ON pbi.industry_id = pmi.industry_id
+            WHERE pbi.pd_id = base.pd_id
+            AND pmi.name like concat('%', #{record.keyword},'%')
+            )
+            )
+        </if>
+        and base.delete_flag = 0
+    </sql>
+
+</mapper>

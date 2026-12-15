@@ -1,0 +1,447 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.CrmFollowUpRecordModuleMapper">
+
+    <resultMap id="PageDateResult" type="com.huake.erp.crm.vo.resp.CrmFollowUpRecordModuleRespVo">
+        <id column="id" property="id"/>
+        <result column="customer_id" property="customerId" jdbcType="BIGINT"/>
+        <result column="subject" property="subject" jdbcType="VARCHAR"/>
+        <result column="record_type" property="recordType" jdbcType="INTEGER"/>
+        <result column="follow_up_mode_name" property="followUpModeName" jdbcType="VARCHAR"/>
+        <result column="contact_name" property="contactName" jdbcType="VARCHAR"/>
+        <result column="contact_type_name" property="contactTypeName" jdbcType="VARCHAR"/>
+        <result column="is_into" property="isInto" jdbcType="INTEGER"/>
+        <result column="create_by" property="createBy" jdbcType="INTEGER"/>
+        <result column="follow_up_name" property="followUpName" jdbcType="VARCHAR"/>
+        <result property="createTime" column="create_time" jdbcType="TIMESTAMP"/>
+        <result property="customerName" column="customer_name" jdbcType="VARCHAR"/>
+        <result property="customerCode" column="customer_code" jdbcType="VARCHAR"/>
+        <result property="customerStatus" column="customer_status"/>
+        <result property="dealStatus" column="deal_status" jdbcType="VARCHAR"/>
+        <result property="customerSourceName" column="customer_source_name" jdbcType="VARCHAR"/>
+        <result property="customerTypeName" column="customer_type_name" jdbcType="VARCHAR"/>
+        <result property="businessTypeName" column="business_type_name" jdbcType="VARCHAR"/>
+        <result property="traceStatus" column="trace_status" jdbcType="VARCHAR"/>
+        <result property="customerLevel" column="customer_level" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <select id="page" resultMap="PageDateResult">
+        select * from
+        (
+        <trim suffixOverrides="union all">
+            <!-- 联系记录 -->
+            <include refid="customer_record">
+                <property name="fieldAlias" value="
+                        record.record_id as id, record.create_by, record.record_theme as subject,
+                        ifnull(contact.contact_name, record.contact_name) contact_name, record.follow_up_mode_name,
+                        base.customer_id, 2 as record_type, record.contact_type_name,
+                    record.is_into, record.create_name as follow_up_name, record.create_time,
+                    base.customer_name, base.customer_code, base.customer_status, base.deal_status, base.trace_status, base.trace_status_name,
+                    base.customer_level, base.customer_source_name,
+                    base.customer_type_name, base.business_type_name
+                    "/>
+            </include>
+            <!-- 邮件 -->
+            <include refid="customer_mail">
+                <property name="fieldAlias" value="
+                         id,create_by, `subject`, contact_name, follow_up_mode_name,
+                         customer_id, record_type, contact_type_name,
+                        is_into, follow_up_name, create_time, customer_name,
+                        customer_code, customer_status, deal_status, trace_status, trace_status_name,
+                        customer_level, customer_source_name, customer_type_name, business_type_name
+                    "/>
+            </include>
+        </trim>
+        ) record
+        <where>
+            <include refid="base_condition_sql"/>
+        </where>
+        order by
+        <choose>
+            <when test="record.sorts != null and record.sorts.size > 0">
+                <foreach collection="record.sorts" item="sort" separator=",">
+                    ${sort.sortKey} ${sort.sortValue}
+                </foreach>
+            </when>
+            <otherwise>
+                record.create_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--跟进方式-->
+    <select id="count" resultType="com.huake.erp.crm.vo.resp.CrmFollowUpRecordModuleMethodRespVo">
+        select record.follow_up_mode_name, count(*) count from
+        (
+        <trim suffixOverrides="union all">
+            <!-- 联系记录 -->
+            <include refid="customer_record">
+                <property name="fieldAlias" value=" record.follow_up_mode_name "/>
+            </include>
+            <!-- 邮件 -->
+            <include refid="customer_mail">
+                <property name="fieldAlias" value=" follow_up_mode_name "/>
+            </include>
+        </trim>
+        ) record
+        <where>
+            follow_up_mode_name is not null and follow_up_mode_name != ''
+        </where>
+        group by record.follow_up_mode_name
+    </select>
+
+    <!--跟进来源-->
+    <select id="funnelFollowUpModeName" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.contact_type_name"/>
+            <property name="fieldQuery" value="base.contact_type_name"/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+
+    <!--记录人-->
+    <select id="funnelFollowUpName" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.create_by"/>
+            <property name="fieldQuery" value="base.create_by"/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+
+    <!--客户分管人-->
+    <select id="funnelChargeUser" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="us.user_id"/>
+            <property name="fieldQuery" value="us.user_id"/>
+            <property name="joinSql" value=" left join crm_charge_user us on us.customer_id = base.customer_id and us.delete_flag = 0 "/>
+        </include>
+    </select>
+
+    <!--客户来源-->
+    <select id="funnelSource" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.customer_source_name"/>
+            <property name="fieldQuery" value="base.customer_source_name "/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+
+    <!--跟进状态-->
+    <select id="funnelTraceStatus" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.trace_status_name"/>
+            <property name="fieldQuery" value="base.trace_status_name "/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+
+    <!--业务类型-->
+    <select id="funnelBusinessType" resultType="java.lang.String">
+        <include refid="funnelAggregation">
+            <property name="fieldName" value="base.business_type_name"/>
+            <property name="fieldQuery" value="base.business_type_name "/>
+            <property name="joinSql" value=" "/>
+        </include>
+    </select>
+
+    <!--私海联系记录信息获取-->
+    <sql id="customer_record">
+        <if test="record.record == true">
+            select
+            ${fieldAlias}
+            from
+            crm_customer_base base
+            inner join crm_contact_record record on base.customer_id = record.customer_id
+            left join sys_contact contact on contact.contact_id = record.contact_id
+            <where>
+                <include refid="customer_condition"/>
+                <include refid="record_condition"/>
+                <include refid="funnel_sql"/>
+            </where>
+            union all
+        </if>
+    </sql>
+    <!--联系记录信息获取-->
+    <sql id="customer_mail">
+        <!-- 邮件出 -->
+        <if test="(record.isInto == null || record.isInto == 2) and record.mail == true">
+            select ${fieldAlias} from
+            (
+            <include refid="mail_sql">
+                <property name="mail_column" value="contact.common_mail"/>
+            </include>
+            union all
+            <include refid="mail_sql">
+                <property name="mail_column" value="contact.alternative_mail"/>
+            </include>
+            ) record
+            <where>
+                <include refid="funnel_sql"/>
+            </where>
+            group by id
+            union all
+        </if>
+    </sql>
+
+    <!--客户公用查询条件数据筛选范围调整-->
+    <sql id="customer_condition">
+        and base.org_id = #{record.orgId}
+        <if test="record.userIdsPermission != null and record.userIdsPermission.size() > 0">
+            and (
+            exists(
+            select 1
+            from crm_charge_user us
+            <where>
+                us.customer_id = base.customer_id
+                and us.user_id in
+                <foreach collection="record.userIdsPermission" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+                and us.delete_flag = 0
+            </where>
+            )
+            or
+            record.create_by in
+            <foreach collection="record.userIdsPermission" item="userId" open="(" separator="," close=")">
+                #{userId}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <!--联系记录查询条件-->
+    <sql id="record_condition">
+        <if test="record.startDate != null and record.endDate != null">
+            and record.create_time between #{record.startDate} and #{record.endDate}
+        </if>
+        and base.recycle_type = 0 and base.delete_flag = 0 and record.delete_flag = 0
+    </sql>
+
+    <!--邮件记录查询条件-->
+    <sql id="mail_date_condition">
+        <if test="record.startDate != null and record.endDate != null">
+            and info.send_date between #{record.startDate} and #{record.endDate}
+        </if>
+        and base.recycle_type = 0 and base.delete_flag = 0
+    </sql>
+
+    <!--通用sql where条件查询-->
+    <sql id="base_condition_sql">
+        <if test="record.keyword != null and record.keyword != ''">
+            and (
+            record.customer_name like concat('%', #{record.keyword}, '%')
+            or exists (
+            select 1
+            from sys_contact contact
+            left join contact_type_filed_value ctfv ON ctfv.contact_id = contact.contact_id
+            <where>
+                contact.module_id = record.customer_id
+                and contact.delete_flag = 0
+                and (
+                    (ctfv.contact_type_code IN ( 'PHONE', 'LANDLINE_PHONE', 'WORK_PHONE','WHATSAPP','WECHAT','TRADE_MANAGER' )
+                    AND ctfv.`value` LIKE concat('%',#{record.keyword}, '%'))
+                    or contact.common_mail like concat('%', #{record.keyword}, '%')
+                    or contact.alternative_mail like concat('%', #{record.keyword}, '%')
+                )
+            </where>
+            )
+            or
+            follow_up_name like concat('%', #{record.keyword}, '%')
+            or
+            record.customer_code like concat('%', #{record.keyword}, '%')
+            or
+            record.contact_name like concat('%', #{record.keyword}, '%')
+            )
+        </if>
+        <if test="record.followUpModeName != null and record.followUpModeName != ''">
+            and record.follow_up_mode_name = #{record.followUpModeName}
+        </if>
+        <if test="record.followUpModeNameList != null and record.followUpModeNameList.size() > 0">
+            and record.follow_up_mode_name in
+            <foreach collection="record.followUpModeNameList" item="followUpModeName" open="(" separator="," close=")">
+                #{followUpModeName}
+            </foreach>
+        </if>
+        <if test="record.contactTypeNameList != null and record.contactTypeNameList.size() > 0">
+            and record.contact_type_name in
+            <foreach collection="record.contactTypeNameList" item="contactTypeName" open="(" separator="," close=")">
+                #{contactTypeName}
+            </foreach>
+        </if>
+        <if test="record.createByList != null and record.createByList.size() > 0">
+            and record.create_by in
+            <foreach collection="record.createByList" item="createBy" open="(" separator="," close=")">
+                #{createBy}
+            </foreach>
+        </if>
+        <if test="record.deptUserIds != null and record.deptUserIds.size() > 0">
+            and record.create_by in
+            <foreach collection="record.deptUserIds" item="deptUserId" open="(" separator="," close=")">
+                #{deptUserId}
+            </foreach>
+        </if>
+        <if test="record.chargeUserIdList != null and record.chargeUserIdList.size() > 0">
+            <if test="record.chargeUserIdList != null and record.chargeUserIdList.size() > 0">
+                and record.customer_id IN (
+                (
+                select base.customer_id
+                FROM crm_customer_base base
+                <where>
+                    exists(
+                    select 1
+                    from crm_charge_user cuser
+                    <where>
+                        record.customer_id = cuser.customer_id
+                        and cuser.user_id in
+                        <foreach collection="record.chargeUserIdList" item="chargeUserId" open="(" close=")" separator=",">
+                            #{chargeUserId}
+                        </foreach>
+                        and cuser.delete_flag = 0
+                    </where>
+                    )
+                </where>
+                )
+                <if test="record.chargeUserIdList.contains(-99L)">
+                    union all (
+                    select base.customer_id
+                    FROM crm_customer_base base
+                    <where>
+                        not exists(
+                        select 1
+                        from crm_charge_user user
+                        <where>
+                            base.customer_id = user.customer_id and user.delete_flag = 0
+                        </where>
+                        )
+                    </where>
+                    )
+                </if>
+                )
+            </if>
+        </if>
+        <if test="record.dealStatusList != null and record.dealStatusList.size() > 0">
+            and record.deal_status in
+            <foreach collection="record.dealStatusList" item="dealStatus" open="(" separator="," close=")">
+                #{dealStatus}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="record.customer_source_name"/>
+            <property name="collection" value="record.customerSourceNameList"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="record.trace_status_name"/>
+            <property name="collection" value="record.traceStatusList"/>
+        </include>
+        <if test="record.customerLevelList != null and record.customerLevelList.size() > 0">
+            and record.customer_level in
+            <foreach collection="record.customerLevelList" item="customerLevel" open="(" separator="," close=")">
+                #{customerLevel}
+            </foreach>
+        </if>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="record.customer_type_name"/>
+            <property name="collection" value="record.customerTypeNameList"/>
+        </include>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.coll_null_str_handler">
+            <property name="column" value="record.business_type_name"/>
+            <property name="collection" value="record.businessTypeNameList"/>
+        </include>
+        <if test="record.isInto != null">
+            and record.is_into = #{record.isInto}
+        </if>
+    </sql>
+
+    <!--sql普通查询-->
+    <sql id="mail_sql">
+        select
+        info.mail_id as id, info.create_by, info.`subject`, contact.contact_name as contact_name, '邮件跟进' as follow_up_mode_name,
+        base.customer_id, 1 as record_type,
+        (
+        case
+        when account.account_type = 0 then '工作邮箱'
+        when account.account_type = 1 then '专用邮箱'
+        when account.account_type = 2 then '团队邮箱'
+        when account.account_type = 3 then '个人邮箱'
+        END
+        ) as contact_type_name,
+        2 as is_into, us.real_name AS follow_up_name, info.send_date as create_time, base.customer_name,
+        base.customer_code, base.customer_status, base.deal_status, base.trace_status, base.trace_status_name,
+        base.customer_level, base.customer_source_name, base.customer_type_name, base.business_type_name
+        from
+        crm_customer_base base
+        inner join sys_contact contact on base.customer_id = contact.module_id and contact.module_name = 'Customer' and contact.delete_flag = 0 and ${mail_column} is not null and ${mail_column} != ''
+        INNER JOIN ${erp_mail}.mail_contacts mrc ON mrc.contact_address = ${mail_column}
+        inner join ${erp_mail}.mail_info info on mrc.mail_id = info.mail_id and info.folder_type = 2
+        inner join crm_mail_relation mcr on mcr.mail_id = info.mail_id
+        inner join sys_user us on us.user_id = info.create_by
+        inner join ${erp_mail}.mail_account account on info.account_id = account.account_id and account.delete_flag = 0
+        <where>
+            and info.org_id = #{record.orgId} and base.org_id = #{record.orgId}
+            <if test="record.userIdsPermission != null and record.userIdsPermission.size() > 0">
+                and info.create_by in
+                <foreach collection="record.userIdsPermission" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            <include refid="mail_date_condition"/>
+            and info.is_recycle = 0 and info.delete_flag = 0
+            AND info.send_status = 0 and info.is_deprecated = false
+        </where>
+    </sql>
+
+    <!--漏斗筛选条件-->
+    <sql id="funnel_sql">
+        <if test="record.followUpModeName != null and record.followUpModeName != ''">
+            and record.follow_up_mode_name = #{record.followUpModeName}
+        </if>
+    </sql>
+
+    <!-- 通用聚合查询方法 -->
+    <sql id="funnelAggregation">
+        select
+        distinct ifnull(${fieldName}, '') as aggregation_value
+        from
+        (
+        select * from
+        (
+        <trim suffixOverrides="union all">
+            <!-- 联系记录 -->
+            <include refid="customer_record">
+                <property name="fieldAlias" value="
+                            record.record_id as id, record.create_by, record.record_theme as subject, record.contact_name, record.follow_up_mode_name,
+                            base.customer_id, 2 as record_type, record.contact_type_name,
+                        record.is_into, record.create_name as follow_up_name, record.create_time,
+                        base.customer_name, base.customer_code, base.customer_status, base.deal_status, base.trace_status, base.trace_status_name,
+                        base.customer_level, base.customer_source_name,
+                        base.customer_type_name, base.business_type_name
+                        "/>
+            </include>
+            <!-- 邮件 -->
+            <include refid="customer_mail">
+                <property name="fieldAlias" value="
+                             id,create_by, `subject`, contact_name, follow_up_mode_name,
+                             customer_id, record_type, contact_type_name,
+                            is_into, follow_up_name, create_time, customer_name,
+                            customer_code, customer_status, deal_status, trace_status, trace_status_name,
+                            customer_level, customer_source_name, customer_type_name, business_type_name
+                        "/>
+            </include>
+        </trim>
+        ) record
+        <where>
+            <include refid="base_condition_sql"/>
+        </where>
+        ) base
+        ${joinSql}
+        <where>
+            <if test="record.funnelKeyword != null and record.funnelKeyword != '' and fuzzyMatch != null and fuzzyMatch">
+                and ${fieldQuery} like concat('%', #{record.funnelKeyword}, '%')
+            </if>
+        </where>
+        <include refid="com.huake.erp.crm.dao.CrmCommonFunnelMapper.funnel_sort_sql">
+            <property name="custom_sort" value=" base.create_time desc, "/>
+        </include>
+    </sql>
+
+</mapper>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.system.dao.CrmFollowupSourceAccessMapper">
+    <sql id="ids"><foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach></sql>
+    <sql id="users"><foreach collection="users" item="id" open="(" separator="," close=")">#{id}</foreach></sql>
+    <select id="readableGuides" resultType="java.lang.Long">
+        select distinct suggestion.suggestion_id from crm_guiding_suggestion suggestion
+        <!-- 指导建议表没有组织字段，沿客户归属校验组织范围。 -->
+        inner join crm_customer_base customer on customer.customer_id = suggestion.customer_id
+            and customer.tenant_id = suggestion.tenant_id and customer.delete_flag = 0
+        left join crm_guiding_suggestion_charge_user receiver on receiver.suggestion_id = suggestion.suggestion_id
+            and receiver.tenant_id = suggestion.tenant_id
+        where suggestion.suggestion_id in <include refid="ids"/> and customer.org_id = #{orgId} and suggestion.delete_flag = 0
+        <if test="!users.contains(0L)">
+            and (suggestion.create_by in <include refid="users"/> or receiver.user_id in <include refid="users"/>)
+        </if>
+    </select>
+    <select id="readableSchedules" resultType="java.lang.Long">
+        select distinct schedule.schedule_id from sys_schedule_info schedule
+        left join sys_schedule_user receiver on receiver.schedule_id = schedule.schedule_id
+            and receiver.tenant_id = schedule.tenant_id
+        where schedule.schedule_id in <include refid="ids"/> and schedule.org_id = #{orgId} and schedule.delete_flag = 0
+        <if test="!users.contains(0L)">
+            and (schedule.create_by in <include refid="users"/> or receiver.user_id in <include refid="users"/>)
+        </if>
+    </select>
+</mapper>

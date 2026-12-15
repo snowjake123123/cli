@@ -1,0 +1,757 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workbenches.dao.WorkBenchesMapper">
+    <select id="getMyPendingVos" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MyPendingVo">
+        call TODO_PENDING(#{userId}, #{userIdList}, #{orgId}, #{tenantId}, #{todoPermissionList}, #{bizPermissionList})
+    </select>
+
+    <select id="getMySaleVos" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MySaleVo">
+        call TODO_SALE(#{userId}, #{userIdList}, #{orgId}, #{tenantId}, #{todoPermissionList}, #{bizPermissionList}, #{crmPermissionList}, #{isTeam})
+    </select>
+    <select id="getMySupplyVos" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MySupplyVo">
+        call TODO_SUPPLY(#{userId}, #{userIdList}, #{orgId}, #{tenantId}, #{todoPermissionList}, #{bizPermissionList})
+    </select>
+    <select id="getMyQualityVos" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MyQualityVo">
+        call TODO_QUALITY(#{userId}, #{userIdList}, #{orgId}, #{tenantId}, #{todoPermissionList}, #{bizPermissionList})
+    </select>
+    <select id="getMyLogisticsVos" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MyLogisticsVo">
+        call TODO_LOGISTICS(#{userId}, #{userIdList}, #{orgId}, #{tenantId}, #{todoPermissionList},
+                            #{wmsPermissionList})
+    </select>
+    <select id="getMyStorageVos" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MyStorageVo">
+        call TODO_STORAGE(#{userId}, #{userIdList}, #{orgId}, #{tenantId}, #{todoPermissionList}, #{wmsPermissionList})
+    </select>
+    <select id="getMyFinanceVos" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MyFinanceVo">
+        call TODO_FINANCE(#{userId}, #{userIdList}, #{orgId}, #{tenantId}, #{todoPermissionList}, #{fmsPermissionList})
+    </select>
+
+    <select id="getMyMails" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MyPendingVo">
+        SELECT COUNT(*)
+                   as `mail`
+        FROM mail_account ma
+                 LEFT JOIN mail_receive_info mi on ma.account_id = mi.account_id
+        where ma.delete_flag = 0
+          and mi.delete_flag = 0
+          and mi.is_deal = 0
+          AND mi.is_deprecated = false
+          AND mi.is_recycle = false
+          and ma.account_type in (0, 1)
+          and ma.user_id = #{userId}
+          and find_in_set('work:todo:mail:account:overview', #{todoPermissionList})
+
+    </select>
+
+    <select id="getMyCrms" resultType="com.huake.erp.workbenches.vo.MyToDoVo2$MySaleVo">
+        SELECT COUNT(*)
+                   as `follow_customer`
+        FROM crm_customer_base base
+                 LEFT JOIN crm_charge_user ccu on ccu.customer_id = base.customer_id
+        WHERE base.customer_status = 0
+          and base.recycle_type = 0
+          and ccu.user_id = #{userId}
+          and ccu.is_followed_up is true
+          AND ccu.delete_flag = 0
+          AND base.delete_flag = 0
+          and base.org_id = #{orgId}
+          AND base.tenant_id = #{tenantId}
+          and find_in_set('work:todo:crm:mine:follow', #{todoPermissionList})
+    </select>
+
+    <select id="getEvaluationNum" resultType="java.lang.Integer">
+        select count(*)
+        from perf_evaluation
+        <where>
+            org_id = #{orgId}
+            and appraiser_id in
+            <foreach collection="scopePermissionUserIdList" item="userId" separator="," open="(" close=")">
+                #{userId}
+            </foreach>
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getEvaluationTeamNum" resultType="java.lang.Integer">
+        select count(*)
+        from perf_evaluation
+        <where>
+            org_id = #{orgId}
+            <if test="scopePermissionUserIdList != null and scopePermissionUserIdList.size() > 0">
+                and assessor_id in
+                <foreach collection="scopePermissionUserIdList" item="userId" separator="," open="(" close=")">
+                    #{userId}
+                </foreach>
+            </if>
+            and evaluation_status in (0, 1)
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getPendingReviewNum" resultType="java.lang.Integer">
+        select
+        count(1)
+        from perf_review_info
+        WHERE org_id = #{orgId}
+        AND delete_flag = 0
+        AND status = 1
+        AND (
+            review_by IN
+            <foreach collection="scopePermissionUserIdList" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+        )
+    </select>
+
+    <select id="getPendingReviewTeamNum" resultType="java.lang.Integer">
+        select
+        count(1)
+        from perf_review_info
+        WHERE org_id = #{orgId}
+        AND delete_flag = 0
+        AND status = 1
+        <if test="scopePermissionUserIdList != null and scopePermissionUserIdList.size() > 0">
+            AND (
+                review_by IN
+                <foreach collection="scopePermissionUserIdList" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+                or
+                create_by IN
+                <foreach collection="scopePermissionUserIdList" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            )
+
+        </if>
+    </select>
+    <select id="getWaitEntryNum" resultType="java.lang.Integer">
+        SELECT count(*)
+        from wms_entry_base
+        where delete_flag = 0
+        and bill_status = 1
+        and org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and prepared_by = #{userId}
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getWaitOutboundNum" resultType="java.lang.Integer">
+        SELECT count(*)
+        from wms_outbound_delivery_base
+        where delete_flag = 0
+        and bill_status = 1
+        and org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and prepared_by = #{userId}
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getPackingNum" resultType="java.lang.Integer">
+        SELECT count(*)
+        from wms_packing_base
+        where bill_status = 1
+        and org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and prepared_by = #{userId}
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getPurchaseNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from biz_purchase_order_base
+        where delete_flag = 0
+        and order_status = 1
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and prepared_by = #{userId}
+            </otherwise>
+        </choose>
+        and (master_order_id = 0
+        or master_order_id is NULL)
+        and is_sub_bill is FALSE
+        and org_id = #{orgId}
+    </select>
+    <select id="getProductionNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from biz_production_order_base
+        where delete_flag = 0
+        and order_status = 1
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and prepared_by = #{userId}
+            </otherwise>
+        </choose>
+        and org_id = #{orgId}
+    </select>
+    <select id="getSupplyNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from biz_supply_plan_base
+        where delete_flag = 0
+        and status = 1
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and prepared_by = #{userId}
+            </otherwise>
+        </choose>
+        and org_id = #{orgId}
+    </select>
+
+    <select id="getInQualityNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from wms_in_quality_inspection
+        where delete_flag = 0
+        and inspection_status = 1
+        and org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and inspector_id in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and inspector_id = #{userId}
+            </otherwise>
+        </choose>
+    </select>
+
+
+    <select id="getOutQualityNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from wms_out_quality_inspection
+        where delete_flag = 0
+        and inspection_status = 1
+        and org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and inspector_id in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and inspector_id = #{userId}
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getTaskNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct task.task_id)
+        from co_task_manage task
+        left join co_task_participant part on task.task_id = part.task_id
+        where task.state in (5, 6)
+        and task.delete_flag = 0
+        and task.org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and part.user_id in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and part.user_id = #{userId}
+            </otherwise>
+        </choose>
+        and part.type in(0, 2)
+    </select>
+    <select id="getConferenceNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct ccbi.id)
+        from co_conference_base_info ccbi
+        LEFT JOIN co_conference_user_dept ccud ON ccbi.id = ccud.conference_id
+        where
+            ccbi.status = 0
+            and ccbi.delete_flag = 0 AND ccbi.org_id = #{orgId}
+            <choose>
+                <when test="userIdList != null and userIdList.size() > 0">
+                    and (ccbi.moderator_id in
+                    <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                        #{user}
+                    </foreach>
+                    OR (ccud.dept_or_usr_id in
+                    <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                        #{user}
+                    </foreach>
+                        AND ccud.dept_or_usr_type = 1)
+                    OR ccbi.create_by in
+                    <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                        #{user}
+                    </foreach>
+                    )
+                </when>
+                <otherwise>
+                    and (ccbi.moderator_id = #{userId}
+                    OR (ccud.dept_or_usr_id = #{userId} AND ccud.dept_or_usr_type = 1)
+                    OR ccbi.create_by = #{userId})
+                </otherwise>
+            </choose>
+    </select>
+    <select id="getPlanNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct plan.plan_id)
+        from co_plan_manage plan
+        left join co_plan_participants part on plan.plan_id = part.plan_id
+        where plan.state in (1,2,4)
+        and plan.delete_flag = 0 and is_draft = 0
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and( (part.user_id in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach> and part.user_type = 1 )
+                or plan.manager_id in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>)
+            </when>
+            <otherwise>
+                and ((part.user_id = #{userId} and part.user_type = 1 )
+                OR plan.manager_id = #{userId})
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getFollowInquiryNum" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM (SELECT DISTINCT bsis.inquiry_id
+              FROM biz_sale_inquiry_sheet bsis
+                       LEFT JOIN biz_sale_inquiry_receive_relate bsirr ON bsis.inquiry_id = bsirr.inquiry_id
+              WHERE bsis.org_id = #{orgId}
+                AND bsis.delete_flag = 0
+                AND bsis.sheet_status = 2
+                AND (bsis.prepared_by = #{userId} OR bsirr.user_id = #{userId})) t1
+    </select>
+
+    <select id="getAllFollowInquiryNum" resultType="java.lang.Integer">
+        SELECT count(0)
+        from (
+        SELECT DISTINCT bsis.inquiry_id
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr on bsirr.inquiry_id = bsis.inquiry_id
+        LEFT JOIN crm_customer_base ccb ON bsis.customer_id = ccb.customer_id
+        LEFT JOIN crm_customer_detail ccd ON ccb.customer_id = ccd.customer_id
+        LEFT JOIN crm_charge_user ccu ON bsis.customer_id = ccu.customer_id and ccu.delete_flag = 0
+        <where>
+            bsis.org_id = #{orgId}
+            <if test="paramVo.userIdsPermission != null and paramVo.userIdsPermission.size() > 0">
+                and (
+                ccu.user_id in
+                <foreach collection="paramVo.userIdsPermission" item="id" index="index" separator="," open="(" close=")">
+                    #{id}
+                </foreach>
+                or
+                bsis.prepared_by in
+                <foreach collection="paramVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                or
+                (
+                bsis.create_by in
+                <foreach collection="paramVo.userIdsPermission" item="id" index="index" open="(" close=")" separator=",">
+                    #{id}
+                </foreach>
+                and bsis.create_by != -1
+                )
+                <if test="paramVo.userId != null">
+                    or bsirr.user_id = #{paramVo.userId}
+                    or bsis.cooperation_by = #{paramVo.userId}
+                    or bsis.prepared_by = #{paramVo.userId}
+                </if>)
+            </if>
+            and bsis.delete_flag = 0
+            and bsis.sheet_status = 2
+        </where>
+        ) as a
+    </select>
+
+    <select id="getAfterSalesNum" resultType="java.lang.Integer">
+        SELECT count(id)
+        from biz_after_sales_order
+        <where>
+            and org_id = #{orgId}
+            and (
+                <foreach collection="userIds" item="userId" open="(" close=")" separator=" or ">
+                    engineer_ids regexp #{userId}
+                </foreach>
+                or
+                create_by in
+                <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+                    #{userId}
+                </foreach>
+            )
+            and delete_flag=0 and bill_status=1
+        </where>
+    </select>
+
+    <select id="getApprovalNum" resultType="java.lang.Integer">
+        SELECT
+            count(a.id)
+        FROM pcs_ru_assignee a
+        LEFT JOIN pcs_hi_execution e ON e.id = a.execution_id
+        <where>
+            EXISTS (
+                SELECT 1
+                FROM sys_user us1
+                INNER JOIN sys_user us2 ON us1.account_id = us2.account_id and us2.tenant_id = us1.tenant_id
+                <where>
+                    us1.user_id = #{userId} and a.user_id = us2.user_id
+                    and us2.delete_flag = 0 and us2.user_status = 0
+                </where>
+            )
+            AND a.approve_result = 0
+            AND a.is_enabled = 1
+            and e.id is not null and e.is_enabled = 1
+        </where>
+
+    </select>
+
+    <select id="getInterviewNum" resultType="java.lang.Integer">
+        select count(*)
+        from recruit_interview_management
+        <where>
+            and org_id = #{orgId}
+            and interviewer_id in
+            <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+                #{userId}
+            </foreach>
+            and `status` = 1
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getInterviewTeamNum" resultType="java.lang.Integer">
+        select count(*)
+        from recruit_interview_management
+        <where>
+            and org_id = #{orgId}
+            <if test="userIds != null and userIds.size() > 0">
+                and (
+                    interviewer_id in
+                    <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+                        #{userId}
+                    </foreach>
+                    or
+                    create_by in
+                    <foreach collection="userIds" item="userId" open="(" close=")" separator=",">
+                        #{userId}
+                    </foreach>
+                )
+            </if>
+            and `status` = 1
+            and delete_flag = 0
+        </where>
+    </select>
+
+    <select id="getCollectionNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from fms_collection_claim
+        where order_type = 36
+             and delete_flag = 0
+             and order_status = 1
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and create_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and create_by = #{userId}
+            </otherwise>
+        </choose>
+        and org_id = #{orgId}
+    </select>
+
+    <!-- 待开票：销项发票（开票状态口径同销项发票列表：0 未开票 1 部分开票 2 已开票，取未开票/部分开票）；
+         制单人 = 销售订单制单人 sale_order_create_by（与列表制单人漏斗同字段），含为空（迁移/自动生成单据） -->
+    <select id="getOutputInvoiceNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from fms_output_invoice foi
+        LEFT JOIN biz_domestic_order_base bdob
+            ON foi.sale_order_id = bdob.order_id AND foi.sale_order_type = 12
+        LEFT JOIN biz_export_order_base beob
+            ON foi.sale_order_id = beob.id AND foi.sale_order_type = 13
+        where foi.delete_flag = 0
+          and foi.org_id = #{orgId}
+          and (CASE foi.sale_order_type
+                   WHEN 12 THEN bdob.invoiced_status
+                   WHEN 13 THEN beob.invoiced_status
+               END) IN (0, 1)
+          and (foi.sale_order_create_by in
+          <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+              #{user}
+          </foreach>
+          or foi.sale_order_create_by is null)
+    </select>
+
+    <select id="getPaymentNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from fms_payment_bill_base
+        where  bill_status = 1
+        and delete_flag = 0
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and create_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and create_by = #{userId}
+            </otherwise>
+        </choose>
+        AND is_sub_bill IS FALSE
+        and org_id = #{orgId}
+    </select>
+
+    <!-- 待收票：进项发票（收票状态口径同进项发票列表：1 未收票 2 部分收票 3 已收票，取未收票/部分收票；
+         采购订单取源单 invoice_status、物流结算单取 invoicing_status，其余类型按已收票/未收票金额推导）；
+         制单人 = 源单制单人 rel_order_create_by（与列表制单人漏斗同字段），含为空（迁移/自动生成单据） -->
+    <select id="getInputInvoiceNum" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        from fms_input_invoice fii
+        LEFT JOIN biz_purchase_order_base bpob
+            ON fii.rel_order_id = bpob.order_id AND fii.rel_order_type = 3
+        LEFT JOIN wms_settlement_base wsb
+            ON fii.rel_order_id = wsb.settlement_id AND fii.rel_order_type = 24
+        where fii.delete_flag = 0
+          and fii.org_id = #{orgId}
+          and (CASE fii.rel_order_type
+                   WHEN 3 THEN bpob.invoice_status
+                   WHEN 24 THEN wsb.invoicing_status
+                   ELSE CASE
+                       WHEN fii.invoiced_amount IS NULL OR fii.invoiced_amount &lt;= 0 THEN 1
+                       WHEN fii.un_invoiced_amount IS NOT NULL AND fii.un_invoiced_amount &lt;= 0 THEN 3
+                       ELSE 2
+                   END
+               END) IN (1, 2)
+          and (fii.rel_order_create_by in
+          <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+              #{user}
+          </foreach>
+          or fii.rel_order_create_by is null)
+    </select>
+    <select id="getFollowCustomerNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct base.customer_id)
+        FROM crm_customer_base base
+                 LEFT JOIN crm_charge_user ccu on ccu.customer_id = base.customer_id
+        WHERE base.customer_status = 0
+        and base.recycle_type = 0
+        and ccu.is_followed_up is true
+        AND ccu.delete_flag = 0
+        AND base.delete_flag = 0
+        and base.org_id = #{orgId}
+        and ccu.org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and ccu.user_id in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and ccu.user_id = #{userId}
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getInquiryCustomerNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct bsis.inquiry_id)
+        FROM biz_sale_inquiry_sheet bsis
+        LEFT JOIN biz_sale_inquiry_receive_relate bsirr on bsirr.inquiry_id = bsis.inquiry_id
+        where bsis.delete_flag = 0
+        and bsis.sheet_status = 1
+        and bsis.org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and (bsis.prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+                or bsirr.user_id in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>)
+            </when>
+            <otherwise>
+                and (bsis.prepared_by = #{userId} or bsirr.user_id = #{userId})
+            </otherwise>
+        </choose>
+    </select>
+
+    <!--待询价订单-->
+    <select id="getInqSaleInquiryNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct isi.inquiry_id)
+        FROM biz_inq_sale_inquiry isi
+        where isi.delete_flag = 0
+        and isi.sheet_status = 2
+        and isi.org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                AND (
+                isi.prepared_by IN
+                <foreach item="item" collection="userIdList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                OR isi.create_by IN
+                <foreach item="item" collection="userIdList" separator="," open="(" close=")" index="">
+                    #{item}
+                </foreach>
+                )
+            </when>
+            <otherwise>
+                and false
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getQuoteCustomerNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct quotation_id)
+        FROM biz_sale_quotation_sheet
+        where delete_flag = 0
+        and sheet_status = 1
+        and org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and prepared_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+            <otherwise>
+                and prepared_by = #{userId}
+            </otherwise>
+        </choose>
+    </select>
+    <select id="getInvoiceNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct invoice_id)
+        FROM wms_invoice_base
+        where delete_flag = 0
+        and bill_status = 1
+        and is_merged is false
+        and org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and create_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+        </choose>
+    </select>
+    <select id="getSettlementNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct bss.settlement_id)
+        FROM wms_settlement_base bss
+        where bss.delete_flag = 0
+        and bss.bill_status = 1
+        and bss.org_id = #{orgId}
+        <choose>
+            <when test="userIdList != null and userIdList.size() > 0">
+                and bss.create_by in
+                <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                    #{user}
+                </foreach>
+            </when>
+        </choose>
+    </select>
+    <select id="getPrepareNum" resultType="java.lang.Integer">
+        SELECT COUNT(distinct bss.document_id)
+        FROM wms_declaration_documents_base bss
+        <where>
+            bss.org_id = #{orgId}
+            <choose>
+                <when test="userIdList != null and userIdList.size() > 0">
+                    and bss.create_by in
+                    <foreach collection="userIdList" item="user" separator="," open="(" close=")">
+                        #{user}
+                    </foreach>
+                </when>
+            </choose>
+            and bss.is_merged = 0
+            and bss.document_status = 1
+        </where>
+    </select>
+
+    <!--待报价订单 指采购询价单-->
+    <select id="getPurInquiryNum" resultType="java.lang.Integer">
+        SELECT
+        COUNT(distinct t.inquiry_id)
+        FROM biz_inq_pur_inquiry_sheet t
+        LEFT JOIN biz_inq_sale_inquiry_product_spu p ON t.inquiry_id = p.pur_inquiry_id
+        LEFT JOIN biz_inq_pur_inquiry_product_quotation ipq ON t.inquiry_id = ipq.inquiry_id
+        LEFT JOIN biz_inq_inquiry_person ip ON t.inquiry_id = ip.pur_inquiry_id
+        LEFT JOIN biz_inq_pur_inquiry_duty_relation idr ON idr.inquiry_id = t.inquiry_id
+        <where>
+            t.delete_flag = 0
+            and t.sheet_status = 1
+            and t.org_id = #{orgId}
+            <include refid="per_sql"/>
+        </where>
+    </select>
+
+
+    <sql id="per_sql">
+        and (idr.user_id = #{userId}
+        OR ipq.purchase_quoter_id = #{userId}
+        or (ip.user_id = #{userId}
+        <if test="type == 0">
+            or false
+        </if>
+        <if test="type == 1">
+            <choose>
+                <when test="userIdList != null and userIdList.size() > 0 and userIdList.contains(0L)">
+                    or true
+                </when>
+                <when test="userIdList != null and userIdList.size() > 0 and !userIdList.contains(0L)">
+                    or (
+                    ip.user_id in
+                    <foreach item="item" collection="userIdList" separator="," open="(" close=")"
+                             index="index">
+                        #{item}
+                    </foreach>
+                    )
+                </when>
+                <otherwise>
+                    or false
+                </otherwise>
+            </choose>
+        </if>
+        ))
+    </sql>
+
+</mapper>
+

@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.fms.dao.FmsRefundApplyBillMapper">
+
+    <!-- 列表查询条件参数 -->
+    <sql id="list_query_param">
+        <if test="reqVo.orgId != null">
+            AND frabb.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (frabb.bill_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR frabb.dept_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR frabb.create_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR frabb.account_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        <if test="reqVo.startTime != null">
+            AND frabb.bill_date &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND frabb.bill_date &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.billStatus != null and reqVo.billStatus.size() > 0">
+            AND frabb.bill_status IN
+            <foreach collection="reqVo.billStatus" item="billState" open="(" close=")" separator=",">
+                #{billState}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStatus != null and reqVo.flowStatus.size() > 0">
+            AND frabb.flow_status IN
+            <foreach collection="reqVo.flowStatus" item="flowState" open="(" close=")" separator=",">
+                #{flowState}
+            </foreach>
+        </if>
+        <if test="reqVo.refundStatus != null and reqVo.refundStatus.size() > 0">
+            AND frabb.refund_status IN
+            <foreach collection="reqVo.refundStatus" item="refundState" open="(" close=")" separator=",">
+                #{refundState}
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 列表查询排序参数 -->
+    <sql id="sort_param">
+        <choose>
+            <when test="reqVo.sortMark == 1">
+                frabb.bill_date DESC
+            </when>
+            <when test="reqVo.sortMark == 2">
+                frabb.bill_date ASC
+            </when>
+            <otherwise>
+                frabb.bill_status ASC,frabb.bill_date DESC, frabb.update_time DESC
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 列表查询 -->
+    <select id="listRefundApplyBill" resultType="com.huake.erp.fms.vo.resp.FmsRefundApplyBillBasePageVo">
+        SELECT DISTINCT frabb.bill_id,
+        frabb.bill_code,
+        frabb.bill_date,
+        frabb.bill_status,
+        frabb.refund_status,
+        frabb.flow_status,
+        frabb.dept_name,
+        frabb.source_order_type,
+        frabb.source_order_id,
+        frabb.source_order_code,
+        frabb.refund_amount,
+        frabb.currency_name,
+        frabb.account_name,
+        frabb.create_name,
+        frabb.update_time
+        FROM fms_refund_apply_bill_base frabb
+        WHERE frabb.delete_flag = 0
+        <include refid="list_query_param"/>
+        ${reqVo.params.dataScope}
+        ORDER BY
+        <include refid="sort_param"/>
+    </select>
+
+    <!-- 根据源单id查询退款记录 -->
+    <select id="listRefundRecord" resultType="com.huake.erp.fms.vo.resp.FmsRefundRecordRespVo">
+        SELECT frabb.bill_id,
+        frabb.bill_code,
+        frabb.bill_date,
+        frabb.dept_name,
+        frabb.create_name,
+        frabb.refund_amount,
+        frabb.currency_name,
+        frabb.account_name
+        FROM fms_refund_apply_bill_base frabb
+        WHERE frabb.delete_flag = 0
+        AND frabb.org_id = #{orgId}
+        <if test="ids != null and ids.size() > 0">
+            AND frabb.bill_id IN
+            <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND frabb.bill_code LIKE concat('%', #{keyword}, '%')
+        </if>
+    </select>
+
+    <select id="exportCurrentMonthRefundApplyList" resultType="com.huake.erp.fms.vo.resp.CurrentMonthRefundApplyVo">
+        select rabb.source_order_type,
+               rabb.base_currency_amount,
+               abro.relation_id as order_id,
+               eob.create_by    as prepared_by
+        from fms_refund_apply_bill_base rabb
+                 LEFT JOIN fms_apply_bill_relation_order abro ON abro.bill_id = rabb.bill_id
+                 inner join biz_export_order_base eob on eob.id = abro.relation_id
+        where rabb.org_id = #{orgId}
+          and rabb.bill_date  <![CDATA[ >= ]]> #{dateTime}
+          and rabb.source_order_type = 13
+          and rabb.flow_status in (1, 6)
+          and rabb.delete_flag = 0
+    </select>
+
+    <select id="domesticCurrentMonthRefundApplyList" resultType="com.huake.erp.fms.vo.resp.CurrentMonthRefundApplyVo">
+        select rabb.source_order_type,
+               rabb.base_currency_amount,
+               abro.relation_id as order_id,
+               dob.prepared_by
+        from fms_refund_apply_bill_base rabb
+                 left join fms_apply_bill_relation_order abro ON abro.bill_id = rabb.bill_id
+                 inner join biz_domestic_order_base dob on dob.order_id = abro.relation_id
+        where rabb.org_id = #{orgId}
+          and rabb.bill_date <![CDATA[ >= ]]> #{dateTime}
+          and rabb.source_order_type = 12
+          and rabb.flow_status in (1, 6)
+          and rabb.delete_flag = 0
+    </select>
+
+    <update id="clearSubmitDate">
+        update fms_refund_apply_bill_base
+        set submit_date = null
+        where bill_id = #{orderId}
+    </update>
+
+    <select id="selectRefundApplyInfosBySaleId"
+            resultType="com.huake.erp.business.vo.resp.BizRefundApplyInfosForSaleProfitDTO">
+        SELECT
+        frabb.bill_id,
+        frabb.bill_code,
+        frabb.currency_name,
+        COALESCE(frabb.submit_date, frabb.create_time) as submit_date,
+        fabro.relation_id,
+        fabro.relation_code,
+        fabro.relation_bill_type,
+        fabro.apply_amount as relation_amount
+        FROM fms_refund_apply_bill_base frabb
+        LEFT JOIN fms_apply_bill_relation_order fabro on fabro.bill_id = frabb.bill_id
+        WHERE fabro.bill_type = 51
+        and frabb.bill_status in (3, 4)
+        and frabb.delete_flag = 0
+        <foreach collection="saleIds" item="saleId" open="and fabro.relation_id in (" close=")" separator=",">
+            #{saleId}
+        </foreach>
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM fms_refund_apply_bill_base frabb
+        <where>
+            frabb.bill_id = #{reqVo.orderId}
+            AND frabb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and frabb.delete_flag = 0
+        </where>
+    </select>
+
+</mapper>

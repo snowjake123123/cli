@@ -1,0 +1,756 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.crm.dao.app.EmailCommonAppMapper">
+
+    <resultMap id="EmailFrequentContactsResultMap" type="com.huake.erp.crm.vo.resp.app.EmailFrequentContactsRespVo">
+        <result column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="type" property="type"/>
+        <result column="mail" property="mail"/>
+        <result column="nick_name" property="nickname"/>
+    </resultMap>
+    <select id="getFrequentContacts" resultMap="EmailFrequentContactsResultMap">
+        select
+        id, `name`, type, mail
+        from
+        (
+        <trim suffixOverrides="union all">
+            (
+            <include refid="frequentContactPrivateSql"/>
+            )
+            union all
+            (
+            <include refid="frequentContactOpenSql"/>
+            )
+            union all
+            (
+            <include refid="frequentContactCarrierSql"/>
+            )
+            union all
+            (
+            <include refid="frequentContactSupplierSql"/>
+            )
+            union all
+            (
+            <include refid="frequentContactIntercourseSql"/>
+            )
+            union all
+        </trim>
+        ) record
+        order by keyId desc
+        <include refid="limitSql"/>
+    </select>
+    <select id="getMail" resultType="java.lang.String">
+        select
+        distinct *
+        from
+        (
+        <trim suffixOverrides="union all">
+            <if test="reqVo.archiveIdList != null and reqVo.archiveIdList.size() > 0">
+                (
+                <include refid="archiveSql"/>
+                )
+                union all
+            </if>
+
+        </trim>
+        ) record
+    </select>
+    <select id="getAllUser" resultMap="EmailFrequentContactsResultMap">
+        select
+        id, `name`, type, mail, nick_name
+        from
+        (
+        <trim suffixOverrides="union all">
+            (
+            <include refid="customerSql"/>
+            )
+            union all
+            (
+            <include refid="openPollCustomerSql"/>
+            )
+            union all
+            (
+            <include refid="carrierSql"/>
+            )
+            union all
+            (
+            <include refid="supplierSql"/>
+            )
+            union all
+            (
+            <include refid="intercourseSql"/>
+            )
+            union all
+            (
+            <include refid="colleaguesSql"/>
+            )
+            union all
+        </trim>
+        ) record
+    </select>
+    <select id="getAllUserPage" resultMap="EmailFrequentContactsResultMap">
+        select
+        id, `name`, type, mail, nick_name
+        from
+        (
+        <trim suffixOverrides="union all">
+            (
+            <include refid="customerSql"/>
+            )
+            union all
+            (
+            <include refid="openPollCustomerSql"/>
+            )
+            union all
+            (
+            <include refid="carrierSql"/>
+            )
+            union all
+            (
+            <include refid="supplierSql"/>
+            )
+            union all
+            (
+            <include refid="intercourseSql"/>
+            )
+            union all
+            (
+            <include refid="colleaguesSql"/>
+            )
+            union all
+        </trim>
+        ) record
+    </select>
+
+    <select id="getCrmArchivesCount" resultType="com.huake.erp.crm.vo.resp.app.EmailCrmMenuRespVo">
+        <bind name="record" value="reqVo"/>
+        SELECT 0 AS type,
+        count(DISTINCT ccb.customer_id) AS number
+        FROM crm_customer_base ccb
+        INNER JOIN crm_charge_user ccu ON ccb.customer_id = ccu.customer_id AND ccu.delete_flag = 0
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.customer_status = 0
+        AND ccb.org_id = #{reqVo.orgId}
+        <include refid="whereSql"/>
+        UNION ALL
+        SELECT 1 AS type,
+        count(DISTINCT ccb.customer_id) AS number
+        FROM crm_customer_base ccb
+        INNER JOIN crm_charge_user ccu ON ccb.customer_id = ccu.customer_id AND ccu.delete_flag = 0
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND (<include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.activeOrLegacy">
+                <property name="ownerAlias" value="ccu"/>
+            </include>)
+        AND ccb.customer_status = 0
+        AND ccb.org_id = #{reqVo.orgId}
+        <include refid="whereSql"/>
+        UNION ALL
+        SELECT 2 AS type,
+        count(DISTINCT ccb.customer_id) AS number
+        FROM crm_customer_base ccb
+        INNER JOIN crm_charge_user ccu ON ccb.customer_id = ccu.customer_id AND ccu.delete_flag = 0
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.customer_status = 0
+        AND ccb.customer_identity = 0
+        AND ccb.org_id = #{reqVo.orgId}
+        <if test="reqVo.newCustomerDate != null">
+            and ccb.create_time &gt;= #{reqVo.newCustomerDate}
+        </if>
+        <include refid="whereSql"/>
+        UNION ALL
+        SELECT 4 AS type,
+        count(DISTINCT ccb.customer_id) AS number
+        FROM crm_customer_base ccb
+        INNER JOIN crm_charge_user ccu ON ccb.customer_id = ccu.customer_id AND ccu.delete_flag = 0
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.customer_status = 0
+        AND ccb.trace_status = 3
+        AND ccb.org_id = #{reqVo.orgId}
+        <include refid="whereSql"/>
+        UNION ALL
+        SELECT 5 AS type,
+        COUNT(DISTINCT r.customer_id) AS number
+        FROM (
+        SELECT
+        ccb.customer_id
+        FROM crm_customer_base ccb
+        LEFT join crm_open_pool_dept_relation copdr on copdr.customer_id = ccb.customer_id
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.customer_status = 1
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            and copdr.dept_id in
+            <foreach collection="reqVo.deptIds" item="item" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+        AND ccb.org_id = #{reqVo.orgId}
+        GROUP BY ccb.customer_id
+        ) r
+        UNION ALL
+        SELECT 6 AS type,
+        count(DISTINCT ccb.customer_id) AS number
+        FROM crm_customer_base ccb
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.customer_status = 2
+        AND ccb.org_id = #{reqVo.orgId}
+        UNION ALL
+        SELECT 7 AS type,
+        count(DISTINCT ccb.customer_id) AS number
+        FROM crm_customer_base ccb
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.customer_status = 3
+        AND ccb.org_id = #{reqVo.orgId}
+    </select>
+    <!-- 客户联系人 -->
+    <select id="listCustomer" resultType="com.huake.erp.crm.vo.resp.app.EmailCrmInfoRespVo">
+        <bind name="record" value="reqVo"/>
+        SELECT ccb.customer_id AS id,
+        ccb.customer_name AS `name`,
+        sc.common_mail AS mail
+        FROM crm_customer_base ccb
+        LEFT JOIN crm_charge_user ccu ON ccb.customer_id = ccu.customer_id AND ccu.delete_flag = 0
+        LEFT JOIN sys_contact sc ON ccb.customer_id = sc.module_id AND sc.delete_flag = 0 AND sc.is_default = 0
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.org_id = #{reqVo.orgId}
+        <if test="reqVo.isFollowedUp != null">
+            AND (<include refid="com.huake.erp.system.dao.CrmFollowupItemMapper.activeOrLegacy">
+                <property name="ownerAlias" value="ccu"/>
+            </include>) = #{reqVo.isFollowedUp}
+        </if>
+        <if test="reqVo.dealStatus != null">
+            AND ccb.deal_status = #{reqVo.dealStatus}
+        </if>
+        <if test="reqVo.traceStatus != null">
+            AND ccb.trace_status = #{reqVo.traceStatus}
+        </if>
+        <if test="reqVo.customerStatus != null">
+            AND ccb.customer_status = #{reqVo.customerStatus}
+        </if>
+        <if test="reqVo.customerStatusList != null and reqVo.customerStatusList.size() > 0">
+            AND ccb.customer_status IN
+            <foreach collection="reqVo.customerStatusList" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ccb.customer_name LIKE concat('%', #{reqVo.keyword}, '%')
+        </if>
+        <if test="reqVo.newCustomerDate != null">
+            and ccb.create_time &gt;= #{reqVo.newCustomerDate}
+        </if>
+        <include refid="whereSql"/>
+        GROUP BY ccb.customer_id
+    </select>
+
+    <select id="listCrmPublicPool" resultType="com.huake.erp.crm.vo.resp.app.EmailCrmInfoRespVo">
+        SELECT ccb.customer_id AS id,
+        ccb.customer_name AS `name`,
+        sc.common_mail AS mail
+        FROM crm_customer_base ccb
+        LEFT join crm_open_pool_dept_relation copdr on copdr.customer_id = ccb.customer_id
+        LEFT JOIN sys_contact sc ON ccb.customer_id = sc.module_id AND sc.delete_flag = 0 AND sc.is_default = 0
+        WHERE ccb.delete_flag = 0
+        AND ccb.recycle_type = 0
+        AND ccb.org_id = #{reqVo.orgId}
+        <if test="reqVo.customerStatus != null">
+            AND ccb.customer_status = #{reqVo.customerStatus}
+        </if>
+        <if test="reqVo.openPollDeptIdList != null and reqVo.openPollDeptIdList.size() > 0">
+            and copdr.dept_id in
+            <foreach collection="reqVo.openPollDeptIdList" item="item" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND ccb.customer_name LIKE concat('%', #{reqVo.keyword}, '%')
+        </if>
+        <include refid="whereSql"/>
+        GROUP BY ccb.customer_id
+    </select>
+
+    <!--客户档案（私海客户、客户池、黑名单） -->
+    <sql id="customerSql">
+        select
+        distinct
+        base.customer_id AS id,
+        base.customer_name AS `name`,
+        58 AS type,
+        contactMail.common_mail AS mail,
+        '' AS nick_name
+        from
+        crm_customer_base base
+        left join sys_contact contact on base.customer_id = contact.module_id and contact.module_name = "Customer" and
+        contact.delete_flag = 0
+        left join sys_contact contactMail on base.customer_id = contactMail.module_id and contactMail.module_name =
+        "Customer" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        left join crm_charge_user chargeUser on base.customer_id = chargeUser.customer_id and chargeUser.delete_flag = 0
+        left join ${erp_mail}.mail_info receive on find_in_set(contact.common_mail, receive.from_address) and
+        receive.delete_flag = 0 and receive.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            and base.customer_status in (0, 2, 3)
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.customer_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+        </where>
+        order by receive.mail_id desc, base.customer_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!--客户档案（公海池） -->
+    <sql id="openPollCustomerSql">
+        select
+        distinct
+        base.customer_id AS id,
+        base.customer_name AS `name`,
+        58 AS type,
+        contactMail.common_mail AS mail,
+        '' AS nick_name
+        from
+        crm_customer_base base
+        left join sys_contact contact on base.customer_id = contact.module_id and contact.module_name = "Customer" and
+        contact.delete_flag = 0
+        left join sys_contact contactMail on base.customer_id = contactMail.module_id and contactMail.module_name =
+        "Customer" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        left join crm_open_pool_dept_relation copdr on copdr.customer_id = base.customer_id
+        left join ${erp_mail}.mail_info receive on find_in_set(contact.common_mail, receive.from_address) and
+        receive.delete_flag = 0 and receive.org_id = #{reqVo.orgId}
+        <where>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.openPollDeptIdList != null and reqVo.openPollDeptIdList.size() > 0">
+                and copdr.dept_id in
+                <foreach collection="reqVo.openPollDeptIdList" item="item" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and base.customer_status in (1)
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.customer_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+        </where>
+        order by receive.mail_id desc, base.customer_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!--供货商-->
+    <sql id="supplierSql">
+        select
+        distinct
+        base.supplier_id AS id,
+        base.supplier_name AS `name`,
+        59 AS type,
+        contactMail.common_mail AS mail,
+        '' AS nick_name
+        from bp_supplier_archives_base base
+        left join sys_contact contact on base.supplier_id = contact.module_id and contact.module_name = "Supplier" and
+        contact.delete_flag = 0
+        left join sys_contact contactMail on base.supplier_id = contactMail.module_id and contactMail.module_name =
+        "Supplier" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        left join bp_charge_user chargeUser on base.supplier_id = chargeUser.obj_id and chargeUser.obj_type = 0
+        left join ${erp_mail}.mail_info receive on find_in_set(contact.common_mail, receive.from_address) and
+        receive.delete_flag = 0 and receive.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            and base.status != 2
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.supplier_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+        </where>
+        order by receive.mail_id desc, base.supplier_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!--承运商-->
+    <sql id="carrierSql">
+        select
+        distinct
+        base.carrier_id AS id,
+        base.carrier_name AS `name`,
+        60 AS type,
+        contactMail.common_mail AS mail,
+        '' AS nick_name
+        from bp_carrier_archives_base base
+        left join sys_contact contact on base.carrier_id = contact.module_id and contact.module_name = "Carrier" and
+        contact.delete_flag = 0
+        left join sys_contact contactMail on base.carrier_id = contactMail.module_id and contactMail.module_name =
+        "Carrier" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        left join bp_charge_user chargeUser on base.carrier_id = chargeUser.obj_id and chargeUser.obj_type = 1
+        left join ${erp_mail}.mail_info receive on find_in_set(contact.common_mail, receive.from_address) and
+        receive.delete_flag = 0 and receive.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            and base.status != 2
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.carrier_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+        </where>
+        order by receive.mail_id desc, base.carrier_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!--服务商-->
+    <sql id="intercourseSql">
+        select
+        distinct
+        base.dealings_id AS id,
+        base.dealings_name AS `name`,
+        61 AS type,
+        contactMail.common_mail AS mail,
+        '' AS nick_name
+        from bp_dealings_company_base base
+        left join sys_contact contact on base.dealings_id = contact.module_id and contact.module_name =
+        "DealingsCompany" and contact.delete_flag = 0
+        left join sys_contact contactMail on base.dealings_id = contactMail.module_id and contactMail.module_name =
+        "DealingsCompany" and contactMail.delete_flag = 0 and contactMail.is_default = 0
+        left join bp_charge_user chargeUser on base.dealings_id = chargeUser.obj_id and chargeUser.obj_type = 2
+        left join ${erp_mail}.mail_info receive on find_in_set(contact.common_mail, receive.from_address) and
+        receive.delete_flag = 0 and receive.org_id = #{reqVo.orgId}
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+            </if>
+            and base.status != 2
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.dealings_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+        </where>
+        order by receive.mail_id desc, base.dealings_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!-- 单位同事 -->
+    <sql id="colleaguesSql">
+        select
+        distinct
+        account.account_id AS id,
+        us.real_name AS `name`,
+        52 AS type,
+        account.account_no AS mail,
+        account.account_nickname as nick_name
+        from ${erp_mail}.mail_account account
+        inner join sys_user us on account.user_id = us.user_id
+        left join ${erp_mail}.mail_info receive on find_in_set(account.account_no, receive.from_address) and
+        receive.delete_flag = 0 and receive.org_id = #{reqVo.orgId}
+        <where>
+            account.delete_flag = 0 and account.org_id = #{reqVo.orgId}
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and us.real_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+        </where>
+    </sql>
+
+    <!-- 公共where条件数据 -->
+    <sql id="whereSql">
+        ${reqVo.params.dataScope}
+    </sql>
+
+    <!-- 公共获取条数 -->
+    <sql id="limitSql">
+        <if test="reqVo.number != null">
+            limit #{reqVo.number}
+        </if>
+    </sql>
+
+    <!-- 四大档案获取邮件信息(客户、供货商、承运商、服务商) -->
+    <sql id="archiveSql">
+        select
+        distinct common_mail mail
+        from
+        sys_contact
+        <where>
+            <if test="reqVo.orgId != null">
+                and org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.archiveIdList != null and reqVo.archiveIdList.size() > 0">
+                and module_id in
+                <foreach collection="reqVo.archiveIdList" item="item" index="index" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and is_default = 0
+            and delete_flag = 0
+        </where>
+    </sql>
+
+
+    <!--客户档案（私海客户、客户池、黑名单） -->
+    <sql id="frequentContactPrivateSql">
+        SELECT
+        bc.customer_id AS id,
+        bc.customer_name AS `name`,
+        58 AS type,
+        receive.from_address AS mail,
+        max(receive.mail_id) AS keyId
+        from
+        ${erp_mail}.mail_info receive
+        LEFT JOIN
+        (SELECT DISTINCT
+        base.customer_id,
+        base.customer_name,
+        contact.common_mail
+        FROM
+        crm_customer_base base
+        LEFT JOIN crm_charge_user chargeUser ON base.customer_id = chargeUser.customer_id
+        LEFT JOIN sys_contact contact ON base.customer_id = contact.module_id
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+                and contact.org_id = #{reqVo.orgId}
+                and chargeUser.org_id = #{reqVo.orgId}
+            </if>
+            and base.customer_status in (0, 2, 3)
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.customer_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+            AND contact.module_name = "Customer"
+            AND contact.delete_flag = 0
+            and contact.is_default = 0
+            AND contact.common_mail != ''
+            AND contact.common_mail is not null
+        </where>
+        ) bc on bc.common_mail = receive.from_address
+        <where>
+            receive.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and receive.org_id = #{reqVo.orgId}
+            </if>
+            AND bc.customer_id is not null
+        </where>
+        GROUP BY receive.from_address
+        order by receive.mail_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <sql id="frequentContactOpenSql">
+        SELECT
+        bc.customer_id AS id,
+        bc.customer_name AS `name`,
+        58 AS type,
+        receive.from_address AS mail,
+        max(receive.mail_id) AS keyId
+        from
+        ${erp_mail}.mail_info receive LEFT JOIN
+        (SELECT DISTINCT
+        base.customer_id,
+        base.customer_name,
+        contact.common_mail
+        FROM
+        crm_customer_base base
+        left join crm_open_pool_dept_relation copdr on copdr.customer_id = base.customer_id
+        LEFT JOIN sys_contact contact ON base.customer_id = contact.module_id
+        <where>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+                and contact.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.openPollDeptIdList != null and reqVo.openPollDeptIdList.size() > 0">
+                and copdr.dept_id in
+                <foreach collection="reqVo.openPollDeptIdList" item="item" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+            </if>
+            and base.customer_status in (1)
+            and base.recycle_type = 0
+            and base.delete_flag = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.customer_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+            AND contact.module_name = "Customer"
+            AND contact.is_default = 0
+            AND contact.delete_flag = 0
+            AND contact.common_mail != ''
+            AND contact.common_mail is not null
+        </where>
+        ) bc on bc.common_mail = receive.from_address
+        <where>
+            receive.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and receive.org_id = #{reqVo.orgId}
+            </if>
+            AND bc.customer_id is not null
+        </where>
+        GROUP BY receive.from_address
+        order by receive.mail_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!--承运商-->
+    <sql id="frequentContactCarrierSql">
+        SELECT
+        bc.carrier_id AS id,
+        bc.carrier_name AS `name`,
+        60 AS type,
+        receive.from_address AS mail,
+        max(receive.mail_id) AS keyId
+        from
+        ${erp_mail}.mail_info receive LEFT JOIN
+        (SELECT DISTINCT
+        base.carrier_id,
+        base.carrier_name,
+        contact.common_mail
+        FROM
+        bp_carrier_archives_base base
+        LEFT JOIN bp_charge_user chargeUser ON base.carrier_id = chargeUser.obj_id
+        LEFT JOIN sys_contact contact ON base.carrier_id = contact.module_id
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+                and contact.org_id = #{reqVo.orgId}
+                and chargeUser.org_id = #{reqVo.orgId}
+            </if>
+            and base.status != 2
+            and base.delete_flag = 0
+            and chargeUser.obj_type = 1
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.carrier_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+            AND contact.module_name = "Carrier"
+            AND contact.delete_flag = 0
+            AND contact.is_default = 0
+            AND contact.common_mail != ''
+            AND contact.common_mail is not null
+        </where>
+        ) bc on bc.common_mail = receive.from_address
+        <where>
+            receive.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and receive.org_id = #{reqVo.orgId}
+            </if>
+            AND bc.carrier_id is not null
+        </where>
+        GROUP BY receive.from_address
+        order by receive.mail_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!--供货商-->
+    <sql id="frequentContactSupplierSql">
+        SELECT
+        bc.supplier_id AS id,
+        bc.supplier_name AS `name`,
+        59 AS type,
+        receive.from_address AS mail,
+        max(receive.mail_id) AS keyId
+        from
+        ${erp_mail}.mail_info receive LEFT JOIN
+        (SELECT DISTINCT
+        base.supplier_id,
+        base.supplier_name,
+        contact.common_mail
+        FROM
+        bp_supplier_archives_base base
+        LEFT JOIN bp_charge_user chargeUser ON base.supplier_id = chargeUser.obj_id
+        LEFT JOIN sys_contact contact ON base.supplier_id = contact.module_id
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+                and contact.org_id = #{reqVo.orgId}
+                and chargeUser.org_id = #{reqVo.orgId}
+            </if>
+            and base.status != 2
+            and base.delete_flag = 0
+            and chargeUser.obj_type = 0
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.supplier_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+            AND contact.module_name = "Supplier"
+            AND contact.delete_flag = 0
+            AND contact.is_default = 0
+            AND contact.common_mail != ''
+            AND contact.common_mail is not null
+        </where>
+        ) bc on bc.common_mail = receive.from_address
+        <where>
+            receive.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and receive.org_id = #{reqVo.orgId}
+            </if>
+            AND bc.supplier_id is not null
+        </where>
+        GROUP BY receive.from_address
+        order by receive.mail_id desc
+        <include refid="limitSql"/>
+    </sql>
+
+    <!--服务商-->
+    <sql id="frequentContactIntercourseSql">
+        SELECT
+        bc.dealings_id AS id,
+        bc.dealings_name AS `name`,
+        61 AS type,
+        receive.from_address AS mail,
+        max(receive.mail_id) AS keyId
+        from
+        ${erp_mail}.mail_info receive LEFT JOIN
+        (SELECT DISTINCT
+        base.dealings_id,
+        base.dealings_name,
+        contact.common_mail
+        FROM
+        bp_dealings_company_base base
+        LEFT JOIN bp_charge_user chargeUser ON base.dealings_id = chargeUser.obj_id
+        LEFT JOIN sys_contact contact ON base.dealings_id = contact.module_id
+        <where>
+            <include refid="whereSql"/>
+            <if test="reqVo.orgId != null">
+                and base.org_id = #{reqVo.orgId}
+                and contact.org_id = #{reqVo.orgId}
+                and chargeUser.org_id = #{reqVo.orgId}
+            </if>
+            and base.status != 2
+            and base.delete_flag = 0
+            and chargeUser.obj_type = 2
+            <if test="reqVo.keyword != null and reqVo.keyword != ''">
+                and base.dealings_name like concat('%', #{reqVo.keyword}, '%')
+            </if>
+            AND contact.module_name = "DealingsCompany"
+            AND contact.delete_flag = 0
+            AND contact.is_default = 0
+            AND contact.common_mail != ''
+            AND contact.common_mail is not null
+        </where>
+        ) bc on bc.common_mail = receive.from_address
+        <where>
+            receive.delete_flag = 0
+            <if test="reqVo.orgId != null">
+                and receive.org_id = #{reqVo.orgId}
+            </if>
+            AND bc.dealings_id is not null
+        </where>
+        GROUP BY receive.from_address
+        order by receive.mail_id desc
+        <include refid="limitSql"/>
+    </sql>
+</mapper>

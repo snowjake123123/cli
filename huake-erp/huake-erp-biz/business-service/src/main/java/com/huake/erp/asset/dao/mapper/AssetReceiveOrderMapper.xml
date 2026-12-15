@@ -1,0 +1,460 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.asset.dao.AssetReceiveOrderMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.huake.erp.asset.entity.AssetReceiveOrder">
+        <id column="receive_order_id" property="receiveOrderId" />
+        <result column="tenant_id" property="tenantId" />
+        <result column="delete_flag" property="deleteFlag" />
+        <result column="create_by" property="createBy" />
+        <result column="create_time" property="createTime" />
+        <result column="update_by" property="updateBy" />
+        <result column="update_time" property="updateTime" />
+        <result column="bill_code" property="billCode" />
+        <result column="bill_date" property="billDate" />
+        <result column="prepared_by" property="preparedBy" />
+        <result column="prepared_name" property="preparedName" />
+        <result column="prepared_dept_id" property="preparedDeptId" />
+        <result column="prepared_dept_name" property="preparedDeptName" />
+        <result column="receive_user_id" property="receiveUserId" />
+        <result column="receive_user_name" property="receiveUserName" />
+        <result column="receive_dept_id" property="receiveDeptId" />
+        <result column="receive_dept_name" property="receiveDeptName" />
+        <result column="receive_date" property="receiveDate" />
+        <result column="use_user_id" property="useUserId" />
+        <result column="use_user_name" property="useUserName" />
+        <result column="use_dept_id" property="useDeptId" />
+        <result column="use_dept_name" property="useDeptName" />
+        <result column="expect_return_date" property="expectReturnDate" />
+        <result column="receive_reason" property="receiveReason" />
+        <result column="return_status" property="returnStatus" />
+        <result column="remark" property="remark" />
+        <result column="instance_id" property="instanceId" />
+        <result column="flow_status" property="flowStatus" />
+        <result column="org_id" property="orgId" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        tenant_id,
+        delete_flag,
+        create_by,
+        create_time,
+        update_by,
+        update_time,
+        receive_order_id, bill_code, bill_date, prepared_by, prepared_name, prepared_dept_id, prepared_dept_name, receive_user_id, receive_user_name, receive_dept_id, receive_dept_name, receive_date, use_user_id, use_user_name, use_dept_id, use_dept_name, expect_return_date, receive_reason, return_status, remark, instance_id, flow_status, org_id
+    </sql>
+
+    <!--
+      角色数据范围（Mapper 方法上的 @AccessControl 注入 userIdsPermission）：制单人或创建人命中即可见，
+      与采购单 purchasePermission、归还/处置侧片段同一口径；总经理、未配数据权限、范围为「全部」时不拼条件。
+    -->
+    <sql id="receivePermission">
+        <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+            and (
+            aro.create_by in
+            <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            or aro.prepared_by in
+            <foreach item="item" collection="reqVo.userIdsPermission" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <!--
+      明细分类一律用 exists，不 join asset_receive_detail：join 会按明细行数放大头表，自动 count 随之虚高。
+      明细表无 delete_flag（全模块物理删除），条件里不写。
+    -->
+    <sql id="receiveWhere">
+        aro.delete_flag = 0
+        and aro.org_id = #{reqVo.orgId}
+        <include refid="receivePermission"/>
+        <choose>
+            <when test="reqVo.dateType != null and reqVo.dateType == 2">
+                <if test="reqVo.startDate != null">
+                    and aro.receive_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </if>
+                <if test="reqVo.endDate != null">
+                    and aro.receive_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </if>
+            </when>
+            <otherwise>
+                <if test="reqVo.startDate != null">
+                    and aro.bill_date <![CDATA[ >= ]]> #{reqVo.startDate}
+                </if>
+                <if test="reqVo.endDate != null">
+                    and aro.bill_date <![CDATA[ <= ]]> #{reqVo.endDate}
+                </if>
+            </otherwise>
+        </choose>
+        <if test="reqVo.flowStatusList != null and reqVo.flowStatusList.size() > 0">
+            and aro.flow_status in
+            <foreach item="item" collection="reqVo.flowStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.returnStatusList != null and reqVo.returnStatusList.size() > 0">
+            and aro.return_status in
+            <foreach item="item" collection="reqVo.returnStatusList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            and (aro.prepared_by in
+            <foreach item="item" collection="reqVo.preparedByList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedByList.contains(0L)">or aro.prepared_by is null</if>
+            )
+        </if>
+        <if test="reqVo.preparedDeptList != null and reqVo.preparedDeptList.size() > 0">
+            and (aro.prepared_dept_id in
+            <foreach item="item" collection="reqVo.preparedDeptList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.preparedDeptList.contains(0L)">or aro.prepared_dept_id is null</if>
+            )
+        </if>
+        <if test="reqVo.receiveUserList != null and reqVo.receiveUserList.size() > 0">
+            and (aro.receive_user_id in
+            <foreach item="item" collection="reqVo.receiveUserList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.receiveUserList.contains(0L)">or aro.receive_user_id is null</if>
+            )
+        </if>
+        <if test="reqVo.receiveDeptList != null and reqVo.receiveDeptList.size() > 0">
+            and (aro.receive_dept_id in
+            <foreach item="item" collection="reqVo.receiveDeptList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.receiveDeptList.contains(0L)">or aro.receive_dept_id is null</if>
+            )
+        </if>
+        <if test="reqVo.useUserList != null and reqVo.useUserList.size() > 0">
+            and (aro.use_user_id in
+            <foreach item="item" collection="reqVo.useUserList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.useUserList.contains(0L)">or aro.use_user_id is null</if>
+            )
+        </if>
+        <if test="reqVo.useDeptList != null and reqVo.useDeptList.size() > 0">
+            and (aro.use_dept_id in
+            <foreach item="item" collection="reqVo.useDeptList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            <if test="reqVo.useDeptList.contains(0L)">or aro.use_dept_id is null</if>
+            )
+        </if>
+        <if test="reqVo.treeCategoryIds != null and reqVo.treeCategoryIds.size() > 0">
+            and exists (
+            select 1 from asset_receive_detail rd
+            inner join asset_category_rel rel on rel.host_id = rd.receive_detail_id and rel.host_type = 5
+            where rd.receive_order_id = aro.receive_order_id
+            and rel.category_id in
+            <foreach item="item" collection="reqVo.treeCategoryIds" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.categoryIdList != null and reqVo.categoryIdList.size() > 0">
+            and exists (
+            select 1 from asset_receive_detail pc
+            inner join asset_category_rel rel on rel.host_id = pc.receive_detail_id and rel.host_type = 5
+            where pc.receive_order_id = aro.receive_order_id
+            and rel.category_id in
+            <foreach item="item" collection="reqVo.categoryIdList" separator="," open="(" close=")" index="">
+                #{item}
+            </foreach>
+            )
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            and (
+            aro.bill_code like concat('%', #{reqVo.keyword}, '%')
+            or aro.prepared_name like concat('%', #{reqVo.keyword}, '%')
+            or aro.receive_user_name like concat('%', #{reqVo.keyword}, '%')
+            or aro.use_user_name like concat('%', #{reqVo.keyword}, '%')
+            or exists (
+            select 1 from asset_receive_detail pk
+            where pk.receive_order_id = aro.receive_order_id
+            and pk.asset_name like concat('%', #{reqVo.keyword}, '%')
+            )
+            )
+        </if>
+    </sql>
+
+    <!--
+      排序：白名单只写死可排序列（单据日期/领用日期，PRD 列头标注），列名与方向都是固定字面量，
+      不对 sorts 做任何 ${} 拼接；sortKey 未命中走 otherwise 渲染常量 NULL（MySQL 忽略常量排序项，
+      既不多出一列也不打断后续排序键优先级），sortValue 只认 desc，其余一律 asc。
+      可空列（领用日期）前置 xxx is null 把空值钉到尾部，与档案内存排序口径一致。
+      未指定排序时按审批状态优先，档位：未提交(4) → 审批驳回(2)/审批拒绝(7) → 待审核(0) → 审核通过(1)/免审(6) → 其余(3/5 等)垫底；
+      末尾恒带更新时间与主键兜底，保证分页稳定。
+    -->
+    <sql id="receiveOrderBy">
+        order by
+        <if test="reqVo.sorts != null and reqVo.sorts.size > 0">
+            <foreach collection="reqVo.sorts" item="sort" separator="," close=",">
+                <choose>
+                    <when test="sort.sortKey == 'billDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">aro.bill_date desc</when>
+                    <when test="sort.sortKey == 'billDate'">aro.bill_date asc</when>
+                    <when test="sort.sortKey == 'receiveDate' and 'desc'.equalsIgnoreCase(sort.sortValue)">aro.receive_date is null, aro.receive_date desc</when>
+                    <when test="sort.sortKey == 'receiveDate'">aro.receive_date is null, aro.receive_date asc</when>
+                    <otherwise>NULL</otherwise>
+                </choose>
+            </foreach>
+        </if>
+        case aro.flow_status when 4 then 1 when 2 then 2 when 7 then 2 when 0 then 3 when 1 then 4 when 6 then 4 else 5 end asc,
+        aro.update_time desc, aro.receive_order_id desc
+    </sql>
+
+    <!-- assetNames（明细名称聚合）与 createName 由 Service 批量装配，列表 SQL 只出头表列 -->
+    <select id="findOrderPage" resultType="com.huake.erp.asset.vo.resp.AssetReceiveOrderListResp">
+        select
+        aro.receive_order_id as receiveOrderId,
+        aro.bill_code as billCode,
+        aro.bill_date as billDate,
+        aro.prepared_by as preparedBy,
+        aro.prepared_name as preparedName,
+        aro.prepared_dept_name as preparedDeptName,
+        aro.receive_user_id as receiveUserId,
+        aro.receive_user_name as receiveUserName,
+        aro.receive_dept_id as receiveDeptId,
+        aro.receive_dept_name as receiveDeptName,
+        aro.receive_date as receiveDate,
+        aro.receive_reason as receiveReason,
+        aro.use_user_id as useUserId,
+        aro.use_user_name as useUserName,
+        aro.use_dept_name as useDeptName,
+        aro.return_status as returnStatus,
+        aro.flow_status as flowStatus,
+        aro.create_by as createBy,
+        aro.create_time as createTime,
+        aro.update_time as updateTime
+        from asset_receive_order aro
+        <where>
+            <include refid="receiveWhere"/>
+        </where>
+        <include refid="receiveOrderBy"/>
+    </select>
+
+    <!-- 漏斗公共排序：派生表 + 外层 order by，绕开 MySQL「select distinct 的 order by 表达式必须出现在 select 列里」 -->
+    <sql id="funnelPinSort">
+        <choose>
+            <when test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+                order by case when ${pinColumn} in
+                <foreach item="item" collection="reqVo.funnelSorts" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+                then 0 else 1 end, ${tieBreaker} asc
+            </when>
+            <otherwise>
+                order by ${tieBreaker} asc
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- 漏斗候选值：分页返回（Page 作首参），id 为 0 表示未填写，Service 再把名称替换成国际化后的「空」；面板内搜索走 funnelKeyword -->
+    <select id="funnelPrepared" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(aro.prepared_by, 0) as userId, ifnull(su.real_name, '空') as realName
+        from asset_receive_order aro
+        left join sys_user su on su.user_id = aro.prepared_by
+        <where>
+            <include refid="receiveWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and su.real_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelPreparedDept" resultType="com.huake.erp.user.entity.SysDept">
+        select funnel.deptId, funnel.deptName
+        from (
+        select distinct ifnull(aro.prepared_dept_id, 0) as deptId, ifnull(sd.dept_name, '空') as deptName
+        from asset_receive_order aro
+        left join sys_dept sd on sd.dept_id = aro.prepared_dept_id
+        <where>
+            <include refid="receiveWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.deptId as char)"/>
+            <property name="tieBreaker" value="funnel.deptId"/>
+        </include>
+    </select>
+
+    <!-- 领用人/使用人取自「选人（员工档案）」组件，id 是 hr_employee_file_base.id，不是 sys_user.user_id -->
+    <select id="funnelReceiveUser" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(aro.receive_user_id, 0) as userId, ifnull(ru.employee_name, '空') as realName
+        from asset_receive_order aro
+        left join hr_employee_file_base ru on ru.id = aro.receive_user_id
+        <where>
+            <include refid="receiveWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and ru.employee_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelReceiveDept" resultType="com.huake.erp.user.entity.SysDept">
+        select funnel.deptId, funnel.deptName
+        from (
+        select distinct ifnull(aro.receive_dept_id, 0) as deptId, ifnull(sd.dept_name, '空') as deptName
+        from asset_receive_order aro
+        left join sys_dept sd on sd.dept_id = aro.receive_dept_id
+        <where>
+            <include refid="receiveWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.deptId as char)"/>
+            <property name="tieBreaker" value="funnel.deptId"/>
+        </include>
+    </select>
+
+    <select id="funnelUseUser" resultType="com.huake.erp.user.entity.SysUser">
+        select funnel.userId, funnel.realName
+        from (
+        select distinct ifnull(aro.use_user_id, 0) as userId, ifnull(uu.employee_name, '空') as realName
+        from asset_receive_order aro
+        left join hr_employee_file_base uu on uu.id = aro.use_user_id
+        <where>
+            <include refid="receiveWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and uu.employee_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.userId as char)"/>
+            <property name="tieBreaker" value="funnel.userId"/>
+        </include>
+    </select>
+
+    <select id="funnelUseDept" resultType="com.huake.erp.user.entity.SysDept">
+        select funnel.deptId, funnel.deptName
+        from (
+        select distinct ifnull(aro.use_dept_id, 0) as deptId, ifnull(sd.dept_name, '空') as deptName
+        from asset_receive_order aro
+        left join sys_dept sd on sd.dept_id = aro.use_dept_id
+        <where>
+            <include refid="receiveWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and sd.dept_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.deptId as char)"/>
+            <property name="tieBreaker" value="funnel.deptId"/>
+        </include>
+    </select>
+
+    <select id="funnelCategory" resultType="com.huake.erp.model.base.vo.DownListVo">
+        select funnel.id, funnel.value
+        from (
+        select distinct cat.category_id as id, cat.category_cn_name as value
+        from asset_receive_order aro
+        inner join asset_receive_detail rd on rd.receive_order_id = aro.receive_order_id
+        inner join asset_category_rel rel on rel.host_id = rd.receive_detail_id and rel.host_type = 5
+        inner join asset_category cat on cat.category_id = rel.category_id and cat.delete_flag = 0
+        <where>
+            <include refid="receiveWhere"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                and cat.category_cn_name like concat('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ) funnel
+        <include refid="funnelPinSort">
+            <property name="pinColumn" value="cast(funnel.id as char)"/>
+            <property name="tieBreaker" value="funnel.id"/>
+        </include>
+    </select>
+
+    <!--
+      归还单「关联领用单」放大镜：只回头表，未归还件数用标量子查询（不 join 明细，避免放大行数）。
+      「审核通过且未归还完」由 Service 强制 flowStatusList/returnStatusList 后复用 receiveWhere，不在这里写死。
+    -->
+    <select id="findReturnablePage" resultType="com.huake.erp.asset.vo.resp.AssetReceiveSelectResp">
+        select
+        aro.receive_order_id as receiveOrderId,
+        aro.bill_code as billCode,
+        aro.bill_date as billDate,
+        aro.receive_user_id as receiveUserId,
+        aro.receive_user_name as receiveUserName,
+        aro.receive_dept_name as receiveDeptName,
+        aro.receive_date as receiveDate,
+        aro.expect_return_date as expectReturnDate,
+        aro.use_user_name as useUserName,
+        aro.return_status as returnStatus,
+        (select ifnull(sum(rd.receive_num - rd.returned_num), 0)
+        from asset_receive_detail rd
+        where rd.receive_order_id = aro.receive_order_id) as unreturnedNum
+        from asset_receive_order aro
+        <where>
+            <include refid="receiveWhere"/>
+        </where>
+        order by aro.update_time desc, aro.receive_order_id desc
+    </select>
+
+    <!--
+      归还状态全量重算：由数据库按当前明细的 sum(returned_num) 与 sum(receive_num) 一次算定，
+      故重复执行、多张归还单交叉通过都得到同一个结果；Service 侧「先查后 +1」做不到这点。
+      where 限定 flow_status=1：只有审核通过的领用单才有归还进度，未提交/驳回的单子不参与统计。
+      子查询取的是 asset_receive_detail（与更新目标不同表），MySQL 允许，不会报 1093。
+    -->
+    <update id="recomputeReturnStatus">
+        update asset_receive_order
+        set return_status = (
+        select case
+        when ifnull(sum(ard.returned_num), 0) &lt;= 0 then 0
+        when ifnull(sum(ard.returned_num), 0) &lt; ifnull(sum(ard.receive_num), 0) then 1
+        else 2
+        end
+        from asset_receive_detail ard
+        where ard.receive_order_id = asset_receive_order.receive_order_id
+        )
+        where receive_order_id = #{receiveOrderId}
+        and org_id = #{orgId}
+        and delete_flag = 0
+        and flow_status = 1
+    </update>
+
+    <!-- 全景图/跨模块跳转的查看权限：receivePermission 与列表同源，保证「列表看得到 ↔ 点得进」 -->
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from asset_receive_order aro
+        <where>
+            aro.delete_flag = 0
+            and aro.org_id = #{reqVo.orgId}
+            and aro.receive_order_id = #{reqVo.orderId}
+            <include refid="receivePermission"/>
+        </where>
+    </select>
+
+</mapper>

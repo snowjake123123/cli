@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.huake.erp.hr.dao.RecruitPlanMapper">
+
+    <select id="findList" resultType="com.huake.erp.hr.vo.resp.recruit.RecruitPlanPageVo">
+        SELECT
+            *
+        FROM (
+        SELECT rpb.id AS id,
+        rpb.code AS code,
+        rpb.post_id AS postId,
+        rpb.post_name AS postName,
+        rpb.recruit_num AS recruitNum,
+        rpb.status AS status,
+        rpb.priority AS priority,
+        rpb.applicant_id AS applicantId,
+        rpb.applicant_name AS applicantName,
+        rpb.applicant_dept_id AS applicantDeptId,
+        rpb.applicant_dept AS applicantDept,
+        rpb.flow_status AS flowStatus,
+        rpb.plan_end_time AS planEndTime,
+        rpb.actual_end_time AS actualEndTime,
+        rpb.create_by AS createBy,
+        rpb.create_time AS createTime,
+        rpb.update_time AS updateTime,
+        rpb.start_time AS startTime,
+        rpb.principal_id AS principalId
+        FROM recruit_plan_base rpb
+        INNER JOIN recruit_plan_interviewer rpi ON rpb.id = rpi.recruit_plan_id
+        <where>
+            rpb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="query_list_condition"/>
+            and rpb.delete_flag = 0
+        </where>
+        GROUP BY rpb.id
+        ) t1
+        ORDER BY
+            <if test="reqVo.sortField != null and reqVo.sortField != ''">
+                t1.${reqVo.sortField} ${reqVo.sortMark},
+            </if>
+        t1.updateTime DESC
+    </select>
+
+    <select id="postFunnel" resultType="java.lang.String">
+        SELECT DISTINCT
+            rpb.post_name
+        FROM recruit_plan_base rpb
+        INNER JOIN recruit_plan_interviewer rpi ON rpb.id = rpi.recruit_plan_id
+        <where>
+            rpb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="query_list_condition"/>
+            and rpb.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="deptFunnel" resultType="java.lang.String">
+        SELECT DISTINCT
+            rpb.applicant_dept
+        FROM recruit_plan_base rpb
+        INNER JOIN recruit_plan_interviewer rpi ON rpb.id = rpi.recruit_plan_id
+        <where>
+            rpb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="query_list_condition"/>
+            and rpb.delete_flag = 0
+        </where>
+    </select>
+
+    <select id="listBySoonOverdue" resultType="com.huake.erp.hr.entity.recruit.RecruitPlanBase">
+        SELECT
+            *
+        FROM recruit_plan_base
+        WHERE plan_end_time = date_format(date_add(now(), INTERVAL 1 DAY), '%Y-%m-%d 00:00:00')
+          AND delete_flag = 0
+          AND status != 4
+    </select>
+
+    <select id="applicantNameFunnel" resultType="com.huake.erp.user.entity.SysUser">
+        SELECT DISTINCT
+            ifnull(us.user_id, 0) as user_id,
+            ifnull(us.real_name, '空') as real_name
+        FROM recruit_plan_base rpb
+        INNER JOIN recruit_plan_interviewer rpi ON rpb.id = rpi.recruit_plan_id
+        LEFT JOIN sys_user us on rpb.applicant_id = us.user_id
+        <where>
+            rpb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            <include refid="query_list_condition"/>
+            and rpb.delete_flag = 0
+        </where>
+        order by us.user_id
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT count(*) > 0
+        FROM recruit_plan_base rpb
+        INNER JOIN recruit_plan_interviewer rpi ON rpb.id = rpi.recruit_plan_id
+        <where>
+            rpb.id = #{reqVo.orderId}
+            and rpb.org_id = #{reqVo.orgId}
+            ${reqVo.params.dataScope}
+            and rpb.delete_flag = 0
+        </where>
+    </select>
+
+    <sql id="query_list_condition">
+        <if test="reqVo.startTime != null">
+            AND rpb.create_time &gt;= #{reqVo.startTime}
+        </if>
+        <if test="reqVo.endTime != null">
+            AND rpb.create_time &lt;= #{reqVo.endTime}
+        </if>
+        <if test="reqVo.deptOrPost != null and reqVo.deptOrPost == 1">
+            AND rpb.applicant_dept_id = #{reqVo.categoryId}
+        </if>
+        <if test="reqVo.deptOrPost != null and reqVo.deptOrPost == 2">
+            AND rpb.post_id = #{reqVo.categoryId}
+        </if>
+        <if test="reqVo.postNames != null and reqVo.postNames.size() > 0">
+            AND rpb.post_name IN
+            <foreach collection="reqVo.postNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        <if test="reqVo.statuses != null and reqVo.statuses.size() > 0">
+            AND rpb.status IN
+            <foreach collection="reqVo.statuses" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.priorities != null and reqVo.priorities.size() > 0">
+            AND rpb.priority IN
+            <foreach collection="reqVo.priorities" item="priority" open="(" close=")" separator=",">
+                #{priority}
+            </foreach>
+        </if>
+        <if test="reqVo.applicantIds != null and reqVo.applicantIds.size() > 0">
+            AND rpb.applicant_id IN
+            <foreach collection="reqVo.applicantIds" item="applicantId" open="(" close=")" separator=",">
+                #{applicantId}
+            </foreach>
+        </if>
+        <if test="reqVo.deptNames != null and reqVo.deptNames.size() > 0">
+            AND rpb.applicant_dept IN
+            <foreach collection="reqVo.deptNames" item="name" open="(" close=")" separator=",">
+                #{name}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStatus != null and reqVo.flowStatus.size() > 0">
+            AND rpb.flow_status IN
+            <foreach collection="reqVo.flowStatus" item="state" open="(" close=")" separator=",">
+                #{state}
+            </foreach>
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (rpb.code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rpb.post_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rpb.applicant_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR rpb.applicant_dept LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+    </sql>
+    
+</mapper>

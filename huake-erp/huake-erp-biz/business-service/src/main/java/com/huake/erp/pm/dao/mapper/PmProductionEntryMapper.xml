@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.pm.dao.PmProductionEntryMapper">
+    <select id="selectPd" resultType="com.huake.erp.pm.entity.PmProductionEntryProduct">
+        SELECT bpop.order_id as sourceOrderId,
+        bpop.sku_snapshot_id,
+        bpop.spu_snapshot_id,
+        bpss.pd_id,
+        bpss.pd_code,
+        bpss.pd_cn_name,
+        bpss.pd_en_name,
+        bpss.specs_cn_name,
+        bpss.pd_cn_model,
+        bpss.meter_unit_name,
+        bpss.meter_unit_symbol,
+        bpsk.sku_pd_id,
+        bpsk.sku_pd_code,
+        bpsk.replenish_specs,
+        bpop.production_num,
+        bpop.actual_num entry_in_count,
+        if(bpop.production_num - ifnull(bpop.actual_num, 0) &lt; 0,
+        0, bpop.production_num - ifnull(bpop.actual_num, 0)) as un_entry_count,
+        -- 改为入库成本
+        ifnull(bpop.warehouse_cost, 0) as production_cost,
+        0 need_freeze_num
+        FROM biz_production_order_product bpop
+        left join biz_product_spu_snapshot bpss on bpss.spu_snapshot_id = bpop.spu_snapshot_id
+        left join biz_product_sku_snapshot bpsk on bpsk.sku_snapshot_id = bpop.sku_snapshot_id and
+        bpss.spu_snapshot_id = bpsk.spu_snapshot_id
+        where bpop.order_id = #{reqVo.sourceOrderId}
+        <if test="reqVo.keyword != null and reqVo.keyword !='' ">
+            and (
+            bpss.pd_code like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.pd_cn_name like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.pd_en_name like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.pd_cn_model like concat('%', #{reqVo.keyword},'%')
+            or
+            bpss.specs_cn_name like concat('%', #{reqVo.keyword},'%')
+            or
+            bpsk.sku_pd_code like concat('%', #{reqVo.keyword},'%')
+            )
+        </if>
+    </select>
+    <sql id="selectPageVo">
+        select ppe.entry_id,
+               ppe.bill_code,
+               ppe.bill_date,
+               ppe.entry_type,
+               ppe.bill_status,
+               ppe.entry_date,
+               ppe.pro_dept_id,
+               ppe.pro_dept_name,
+               ppe.estimated_delivery_date,
+               ppe.inspection_status,
+               ppe.prepared_by,
+               ppe.create_by,
+               ppe.prepared_name,
+               ppe.create_time,
+               u2.real_name AS                                   create_name,
+               ppe.source_bill_prepared_name,
+               ppe.source_bill_prepared_id,
+               ppe.remarks,
+               ppe.source_bill_id,
+               ppe.source_bill_code,
+               ppe.source_bill_type,
+               ppe.warehouse_id,
+               ppe.warehouse_name,
+               ppe.flow_state,
+               ppe.source,
+               ppe.sale_order_id,
+               ppe.sale_order_code,
+               ppe.sale_order_create_name,
+               ppe.update_time,
+               ppe.order_freeze_status,
+               ppe.cooperation_by,
+               u3.real_name                                      cooperation_name
+        from pm_production_entry ppe
+                 left join sys_user u1 on ppe.prepared_by = u1.user_id
+                 left join sys_user u2 on ppe.create_by = u2.user_id
+                 left join sys_user u3 on ppe.cooperation_by = u3.user_id
+    </sql>
+    <sql id="permission_sql">
+        <if test="(req.userIdsPermission != null and req.userIdsPermission.size() > 0)">
+            and (
+                (ppe.create_by in
+                <foreach collection="req.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                and ppe.create_by != -1
+                )
+                or
+                ppe.prepared_by in
+                <foreach collection="req.userIdsPermission" open="(" close=")" separator="," item="userId">
+                    #{userId}
+                </foreach>
+                <if test="req.userId != null">
+                    or ppe.cooperation_by = #{req.userId}
+                </if>
+            )
+        </if>
+    </sql>
+    <sql id="base_sel_sql">
+        <if test="req.orgId != null">
+            and ppe.org_id = #{req.orgId}
+        </if>
+        <if test="req.createTimeStart != null">
+            and ppe.bill_date <![CDATA[ >= ]]> #{req.createTimeStart}
+        </if>
+        <if test="req.createTimeEnd != null">
+            and ppe.bill_date <![CDATA[ <= ]]> #{req.createTimeEnd}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            and (ppe.bill_code like concat('%', #{req.keyword}, '%')
+            or ppe.source_bill_code like concat('%', #{req.keyword}, '%')
+            or ppe.sale_order_code like concat('%', #{req.keyword}, '%')
+            or ppe.prepared_name like concat('%', #{req.keyword}, '%')
+            )
+        </if>
+        <!-- 数据范围过滤 -->
+        <include refid="permission_sql"/>
+    </sql>
+    <select id="getWmsProductionEntryList" resultType="com.huake.erp.pm.vo.resp.PmProductionEntryPageRespVo">
+        select * from (
+        <include refid="selectPageVo"/>
+        <where>
+            ppe.delete_flag = 0
+            <!-- base查询过滤，包括数据权限 -->
+            <include refid="base_sel_sql"/>
+            <if test="req.preparedList != null and req.preparedList.size() > 0">
+                and ppe.prepared_by in
+                <foreach collection="req.preparedList" item="prepared" open="(" separator="," close=")">
+                    #{prepared}
+                </foreach>
+            </if>
+            <if test="req.cooperatorList != null and req.cooperatorList.size() > 0">
+                and ppe.cooperation_by in
+                <foreach collection="req.cooperatorList" item="cooperator" open="(" separator="," close=")">
+                    #{cooperator}
+                </foreach>
+            </if>
+            <if test="req.creatorList != null and req.creatorList.size() > 0">
+                and ppe.create_by in
+                <foreach collection="req.creatorList" item="creator" open="(" separator="," close=")">
+                    #{creator}
+                </foreach>
+            </if>
+            <if test="req.sourcePrepareList != null and req.sourcePrepareList.size() > 0">
+                and ppe.source_bill_prepared_id in
+                <foreach collection="req.sourcePrepareList" item="sourcePrepare" open="(" separator="," close=")">
+                    #{sourcePrepare}
+                </foreach>
+            </if>
+            <if test="req.entryTypes != null and req.entryTypes.size() > 0">
+                and ppe.entry_type in
+                <foreach collection="req.entryTypes" item="entryType" open="(" separator="," close=")">
+                    #{entryType}
+                </foreach>
+            </if>
+            <if test="req.inspectionStatusList != null and req.inspectionStatusList.size() > 0">
+                and ppe.inspection_status in
+                <foreach collection="req.inspectionStatusList" item="inspectionStatus" open="(" separator="," close=")">
+                    #{inspectionStatus}
+                </foreach>
+            </if>
+            <if test="req.processStatuses != null and req.processStatuses.size() > 0">
+                and ppe.flow_state in
+                <foreach collection="req.processStatuses" item="processStatus" open="(" separator="," close=")">
+                    #{processStatus}
+                </foreach>
+            </if>
+            <if test="req.billStatuses != null and req.billStatuses.size() > 0">
+                and ppe.bill_status in
+                <foreach collection="req.billStatuses" item="billStatus" open="(" separator="," close=")">
+                    #{billStatus}
+                </foreach>
+            </if>
+        </where>
+        GROUP BY ppe.entry_id
+        ) as result
+        order by
+        <if test="req.billDateSort == 1">
+            result.`bill_date` asc,
+        </if>
+        <if test="req.billDateSort == 0">
+            result.`bill_date` desc,
+        </if>
+        <if test="req.estimatedDeliveryDateSort == 1">
+            result.`estimated_delivery_date` asc,
+        </if>
+        <if test="req.estimatedDeliveryDateSort == 0">
+            result.`estimated_delivery_date` desc,
+        </if>
+        <if test="req.entryDateSort == 1">
+            result.`entry_date` asc,
+        </if>
+        <if test="req.entryDateSort == 0">
+            result.`entry_date` desc,
+        </if>
+        <if test="req.createDateSort == 1">
+            result.`create_time` asc,
+        </if>
+        <if test="req.createDateSort == 0">
+            result.`create_time` desc,
+        </if>
+        result.bill_status asc,
+        result.update_time desc,
+        result.`bill_date`
+    </select>
+    <select id="creator" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT ppe.create_by userId, u2.real_name realName
+        from pm_production_entry ppe
+        left join sys_user u1 on ppe.prepared_by = u1.user_id
+        left join sys_user u2 on ppe.create_by = u2.user_id
+        left join sys_user u3 on ppe.cooperation_by = u3.user_id
+        <where>
+            ppe.delete_flag = 0
+            <include refid="base_sel_sql"/>
+        </where>
+        GROUP BY ppe.create_by
+        ORDER BY ppe.create_by
+    </select>
+    <select id="getPrepared" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT ppe.prepared_by userId, IF(ppe.prepared_by = -1, '空', ifnull(u1.real_name, ppe.prepared_name))
+        realName
+        from pm_production_entry ppe
+        left join sys_user u1 on ppe.prepared_by = u1.user_id
+        left join sys_user u2 on ppe.create_by = u2.user_id
+        left join sys_user u3 on ppe.cooperation_by = u3.user_id
+        WHERE ppe.delete_flag = 0
+        and ppe.org_id = #{req.orgId}
+        <include refid="base_sel_sql"/>
+        GROUP BY ppe.prepared_by
+        ORDER BY ppe.prepared_by
+    </select>
+    <select id="getSourceCreate" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT ppe.source_bill_prepared_id userId, ifnull(u4.real_name, ppe.source_bill_prepared_name) realName
+        from pm_production_entry ppe
+        left join sys_user u1 on ppe.prepared_by = u1.user_id
+        left join sys_user u2 on ppe.create_by = u2.user_id
+        left join sys_user u3 on ppe.cooperation_by = u3.user_id
+        left join sys_user u4 on ppe.source_bill_prepared_id = u4.user_id
+        WHERE ppe.delete_flag = 0
+        and ppe.org_id = #{req.orgId}
+        <include refid="base_sel_sql"/>
+        GROUP BY ppe.source_bill_prepared_id
+        ORDER BY ppe.source_bill_prepared_id
+    </select>
+    <select id="cooper" resultType="com.huake.erp.user.vo.resp.SysUserListVo">
+        SELECT DISTINCT ppe.cooperation_by userId, ifnull(u3.real_name,'空') realName
+        from pm_production_entry ppe
+        left join sys_user u1 on ppe.prepared_by = u1.user_id
+        left join sys_user u2 on ppe.create_by = u2.user_id
+        left join sys_user u3 on ppe.cooperation_by = u3.user_id
+        WHERE ppe.delete_flag = 0
+        and ppe.org_id = #{req.orgId}
+        <include refid="base_sel_sql"/>
+        GROUP BY ppe.cooperation_by
+        ORDER BY ppe.cooperation_by
+    </select>
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        select count(*) > 0
+        from pm_production_entry ppe
+        <where>
+            <if test="req.orderId != null">
+                AND ppe.entry_id = #{req.orderId}
+            </if>
+            <if test="req.orgId != null">
+                AND ppe.org_id = #{req.orgId}
+            </if>
+            <include refid="permission_sql"/>
+            and ppe.delete_flag = 0
+        </where>
+    </select>
+</mapper>

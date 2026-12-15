@@ -1,0 +1,511 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.business.dao.BizEcommerceOrderBaseMapper">
+
+    <resultMap id="pageResultMap" type="com.huake.erp.business.vo.resp.BizEcommerceOrderPageRespVo">
+        <id property="orderId" column="orderId"/>
+        <result property="orderCode" column="orderCode"/>
+        <result property="orderDate" column="orderDate"/>
+        <result property="orderType" column="orderType"/>
+        <result property="customerId" column="customerId"/>
+        <result property="originalCustomerId" column="originalCustomerId"/>
+        <result property="customerName" column="customerName"/>
+        <result property="customerShortName" column="customerShortName"/>
+        <result property="customerCountryName" column="customerCountryName"/>
+        <result property="customerCity" column="customerCity"/>
+        <result property="customerUser" column="customerUser"/>
+        <result property="deliveryDate" column="deliveryDate"/>
+        <result property="currencyName" column="currencyName"/>
+        <result property="remark" column="remark"/>
+        <result property="totalOrderAmount" column="totalOrderAmount"/>
+        <result property="baseCurrencyTotalOrderAmount" column="baseCurrencyTotalOrderAmount"/>
+        <result property="flowStatus" column="flowStatus"/>
+        <result property="orderStatus" column="orderStatus"/>
+        <result property="outboundStatus" column="outboundStatus"/>
+        <result property="receiptStatus" column="receiptStatus"/>
+        <result property="outboundBillId" column="outboundBillId"/>
+        <result property="outboundBillCode" column="outboundBillCode"/>
+        <result property="saleDepartmentId" column="saleDepartmentId"/>
+        <result property="saleDepartment" column="saleDepartment"/>
+        <result property="preparedBy" column="preparedBy"/>
+        <result property="preparedName" column="preparedName"/>
+        <result property="createBy" column="createBy"/>
+        <result property="createName" column="createName"/>
+        <result property="cooperationBy" column="cooperationBy"/>
+        <result property="cooperationName" column="cooperationName"/>
+        <result property="createTime" column="createTime"/>
+        <result property="submitDate" column="submitDate"/>
+        <result property="orderProductCount" column="orderProductCount"/>
+        <result property="todoUser" column="todoUser"/>
+    </resultMap>
+
+    <sql id="page_order_by_sql">
+        ORDER BY
+        <choose>
+            <when test="reqVo.orderDateSortMark != null or reqVo.deliveryDateSortMark != null or reqVo.baseCurrencyTotalOrderAmountMark != null or reqVo.createTimeSortMark != null">
+                <trim suffixOverrides=",">
+                    <if test="reqVo.orderDateSortMark == 1">
+                        base.order_date ASC,
+                    </if>
+                    <if test="reqVo.orderDateSortMark != null and reqVo.orderDateSortMark != 1">
+                        base.order_date DESC,
+                    </if>
+                    <if test="reqVo.baseCurrencyTotalOrderAmountMark == 1">
+                        base.base_currency_total_order_amount ASC,
+                    </if>
+                    <if test="reqVo.baseCurrencyTotalOrderAmountMark != null and reqVo.baseCurrencyTotalOrderAmountMark != 1">
+                        base.base_currency_total_order_amount DESC,
+                    </if>
+                    <if test="reqVo.deliveryDateSortMark == 1">
+                        base.delivery_date ASC,
+                    </if>
+                    <if test="reqVo.deliveryDateSortMark != null and reqVo.deliveryDateSortMark != 1">
+                        base.delivery_date DESC,
+                    </if>
+                    <if test="reqVo.createTimeSortMark == 1">
+                        base.create_time ASC,
+                    </if>
+                    <if test="reqVo.createTimeSortMark != null and reqVo.createTimeSortMark != 1">
+                        base.create_time DESC,
+                    </if>
+                </trim>
+                , base.order_id DESC
+            </when>
+            <otherwise>
+                base.order_status ASC,
+                base.update_time DESC
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="base_where_sql">
+        base.delete_flag = 0
+        <if test="reqVo.orgId != null">
+            AND base.org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.ids != null and reqVo.ids.size() > 0">
+            AND base.order_id IN
+            <foreach collection="reqVo.ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+        <if test="reqVo.createTimeStart != null">
+            AND base.order_date <![CDATA[ >= ]]> #{reqVo.createTimeStart}
+        </if>
+        <if test="reqVo.createTimeEnd != null">
+            AND base.order_date <![CDATA[ <= ]]> #{reqVo.createTimeEnd}
+        </if>
+        <if test="reqVo.orderStatuses != null and reqVo.orderStatuses.size() > 0">
+            AND base.order_status IN
+            <foreach collection="reqVo.orderStatuses" item="orderStatus" open="(" separator="," close=")">
+                #{orderStatus}
+            </foreach>
+        </if>
+        <if test="reqVo.flowStateList != null and reqVo.flowStateList.size() > 0">
+            AND base.flow_status IN
+            <foreach collection="reqVo.flowStateList" item="flowState" open="(" separator="," close=")">
+                #{flowState}
+            </foreach>
+        </if>
+        <if test="reqVo.preparedByList != null and reqVo.preparedByList.size() > 0">
+            AND base.prepared_by IN
+            <foreach collection="reqVo.preparedByList" item="preparedBy" open="(" separator="," close=")">
+                #{preparedBy}
+            </foreach>
+        </if>
+        <if test="reqVo.createByList != null and reqVo.createByList.size() > 0">
+            AND base.create_by IN
+            <foreach collection="reqVo.createByList" item="createBy" open="(" separator="," close=")">
+                #{createBy}
+            </foreach>
+        </if>
+        <if test="reqVo.cooperationByList != null and reqVo.cooperationByList.size() > 0">
+            AND base.cooperation_by IN
+            <foreach collection="reqVo.cooperationByList" item="cooperationBy" open="(" separator="," close=")">
+                #{cooperationBy}
+            </foreach>
+        </if>
+        <if test="reqVo.deptIds != null and reqVo.deptIds.size() > 0">
+            AND base.sale_department_id IN
+            <foreach collection="reqVo.deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <if test="reqVo.orderTypes != null and reqVo.orderTypes.size() > 0">
+            AND base.order_type IN
+            <foreach collection="reqVo.orderTypes" item="orderType" open="(" separator="," close=")">
+                #{orderType}
+            </foreach>
+        </if>
+        <if test="reqVo.receiptStatuses != null and reqVo.receiptStatuses.size() > 0">
+            AND base.receipt_status IN
+            <foreach collection="reqVo.receiptStatuses" item="receiptStatus" open="(" separator="," close=")">
+                #{receiptStatus}
+            </foreach>
+        </if>
+        <if test="reqVo.outboundStatuses != null and reqVo.outboundStatuses.size() > 0">
+            AND base.outbound_status IN
+            <foreach collection="reqVo.outboundStatuses" item="outboundStatus" open="(" separator="," close=")">
+                #{outboundStatus}
+            </foreach>
+        </if>
+        <if test="reqVo.giftTypes != null and reqVo.giftTypes.size() > 0">
+            AND
+            (
+            CASE
+                -- 根据订单下标准品与赠品的组合判定赠品类型
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM biz_ecommerce_order_product product
+                    WHERE product.order_id = base.order_id
+                    AND product.product_type = 1
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM biz_ecommerce_order_product product
+                    WHERE product.order_id = base.order_id
+                    AND product.product_type = 0
+                ) THEN 0
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM biz_ecommerce_order_product product
+                    WHERE product.order_id = base.order_id
+                    AND product.product_type = 1
+                )
+                AND EXISTS (
+                    SELECT 1
+                    FROM biz_ecommerce_order_product product
+                    WHERE product.order_id = base.order_id
+                    AND product.product_type = 0
+                ) THEN 1
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM biz_ecommerce_order_product product
+                    WHERE product.order_id = base.order_id
+                    AND product.product_type = 0
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM biz_ecommerce_order_product product
+                    WHERE product.order_id = base.order_id
+                    AND product.product_type = 1
+                ) THEN 2
+                ELSE -1
+            END
+            ) IN
+            <foreach collection="reqVo.giftTypes" item="type" open="(" separator="," close=")">
+                #{type}
+            </foreach>
+        </if>
+        <choose>
+            <when test="reqVo.permissionScope != null and reqVo.permissionScope == 2">
+                <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                    AND (
+                    base.prepared_by IN
+                    <foreach collection="reqVo.userIdsPermission" item="userId" open="(" separator="," close=")">
+                        #{userId}
+                    </foreach>
+                    OR base.cooperation_by IN
+                    <foreach collection="reqVo.userIdsPermission" item="userId" open="(" separator="," close=")">
+                        #{userId}
+                    </foreach>
+                    )
+                </if>
+            </when>
+            <otherwise>
+                AND (
+                base.prepared_by = #{reqVo.userId}
+                OR base.cooperation_by = #{reqVo.userId}
+                )
+            </otherwise>
+        </choose>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (
+            base.order_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR base.customer_short_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR base.customer_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR (
+            (base.order_type = 136 AND base.customer_city LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            OR (base.order_type = 135 AND base.customer_country_name LIKE CONCAT('%', #{reqVo.keyword}, '%'))
+            )
+            OR base.customer_user LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR base.prepared_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR EXISTS (
+            SELECT 1
+            FROM biz_ecommerce_order_product product
+            LEFT JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = product.spu_snapshot_id
+            WHERE product.order_id = base.order_id
+            AND (
+            spu.pd_code LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR spu.pd_cn_name LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            OR spu.pd_cn_model LIKE CONCAT('%', #{reqVo.keyword}, '%')
+            )
+            )
+            )
+        </if>
+        <if test="reqVo.advanced != null">
+            <if test="reqVo.advanced.orderDate != null">
+                AND base.order_date <![CDATA[ >= ]]> #{reqVo.advanced.orderDate}
+                AND base.order_date <![CDATA[ < ]]> DATE_ADD(#{reqVo.advanced.orderDate}, INTERVAL 1 DAY)
+            </if>
+            <if test="reqVo.advanced.orderCode != null and reqVo.advanced.orderCode != ''">
+                AND base.order_code LIKE CONCAT('%', #{reqVo.advanced.orderCode}, '%')
+            </if>
+            <if test="reqVo.advanced.customerName != null and reqVo.advanced.customerName != ''">
+                AND base.customer_name LIKE CONCAT('%', #{reqVo.advanced.customerName}, '%')
+            </if>
+            <if test="reqVo.advanced.customerCountryName != null and reqVo.advanced.customerCountryName != ''">
+                AND base.customer_country_name LIKE CONCAT('%', #{reqVo.advanced.customerCountryName}, '%')
+            </if>
+            <if test="reqVo.advanced.customerCity != null and reqVo.advanced.customerCity != ''">
+                AND base.customer_city LIKE CONCAT('%', #{reqVo.advanced.customerCity}, '%')
+            </if>
+            <if test="reqVo.advanced.customerUser != null and reqVo.advanced.customerUser != ''">
+                AND base.customer_user LIKE CONCAT('%', #{reqVo.advanced.customerUser}, '%')
+            </if>
+            <if test="reqVo.advanced.saleDepartment != null and reqVo.advanced.saleDepartment != ''">
+                AND base.sale_department LIKE CONCAT('%', #{reqVo.advanced.saleDepartment}, '%')
+            </if>
+            <if test="reqVo.advanced.preparedId != null">
+                AND base.prepared_by = #{reqVo.advanced.preparedId}
+            </if>
+            <if test="reqVo.advanced.deptId != null">
+                AND base.sale_department_id = #{reqVo.advanced.deptId}
+            </if>
+            <if test="reqVo.advanced.currencyName != null and reqVo.advanced.currencyName != ''">
+                AND base.currency_name LIKE CONCAT('%', #{reqVo.advanced.currencyName}, '%')
+            </if>
+            <if test="reqVo.advanced.deliveryDate != null">
+                AND base.delivery_date <![CDATA[ >= ]]> #{reqVo.advanced.deliveryDate}
+                AND base.delivery_date <![CDATA[ < ]]> DATE_ADD(#{reqVo.advanced.deliveryDate}, INTERVAL 1 DAY)
+            </if>
+            <if test="(reqVo.advanced.pdCode != null and reqVo.advanced.pdCode != '') or (reqVo.advanced.pdCnName != null and reqVo.advanced.pdCnName != '') or (reqVo.advanced.pdCnModel != null and reqVo.advanced.pdCnModel != '')">
+                AND EXISTS (
+                SELECT 1
+                FROM biz_ecommerce_order_product product
+                LEFT JOIN biz_product_spu_snapshot spu ON spu.spu_snapshot_id = product.spu_snapshot_id
+                WHERE product.order_id = base.order_id
+                <if test="reqVo.advanced.pdCode != null and reqVo.advanced.pdCode != ''">
+                    AND spu.pd_code LIKE CONCAT('%', #{reqVo.advanced.pdCode}, '%')
+                </if>
+                <if test="reqVo.advanced.pdCnName != null and reqVo.advanced.pdCnName != ''">
+                    AND spu.pd_cn_name LIKE CONCAT('%', #{reqVo.advanced.pdCnName}, '%')
+                </if>
+                <if test="reqVo.advanced.pdCnModel != null and reqVo.advanced.pdCnModel != ''">
+                    AND spu.pd_cn_model LIKE CONCAT('%', #{reqVo.advanced.pdCnModel}, '%')
+                </if>
+                )
+            </if>
+        </if>
+    </sql>
+
+    <select id="page" resultMap="pageResultMap">
+        SELECT
+        base.order_id AS orderId,
+        base.order_code AS orderCode,
+        base.order_date AS orderDate,
+        base.order_type AS orderType,
+        base.customer_id AS customerId,
+        base.original_customer_id AS originalCustomerId,
+        base.customer_name AS customerName,
+        base.customer_short_name AS customerShortName,
+        base.customer_country_name AS customerCountryName,
+        base.customer_city AS customerCity,
+        base.customer_user AS customerUser,
+        base.delivery_date AS deliveryDate,
+        base.currency_name AS currencyName,
+        base.remark AS remark,
+        base.total_order_amount AS totalOrderAmount,
+        base.base_currency_total_order_amount AS baseCurrencyTotalOrderAmount,
+        base.flow_status AS flowStatus,
+        base.order_status AS orderStatus,
+        base.outbound_status AS outboundStatus,
+        base.receipt_status AS receiptStatus,
+        base.outbound_bill_id AS outboundBillId,
+        base.outbound_bill_code AS outboundBillCode,
+        base.sale_department_id AS saleDepartmentId,
+        base.sale_department AS saleDepartment,
+        base.prepared_by AS preparedBy,
+        base.prepared_name AS preparedName,
+        base.create_by AS createBy,
+        base.create_name AS createName,
+        base.cooperation_by AS cooperationBy,
+        cooperation.real_name AS cooperationName,
+        base.create_time AS createTime,
+        base.submit_date AS submitDate
+        FROM biz_ecommerce_order_base base
+        LEFT JOIN sys_user cooperation ON cooperation.user_id = base.cooperation_by
+        <where>
+            <include refid="base_where_sql"/>
+        </where>
+        <include refid="page_order_by_sql"/>
+    </select>
+
+    <select id="listTodoUsersByOrderIds" resultType="com.huake.erp.business.vo.resp.BizEcommerceOrderTodoUserVo">
+        SELECT
+        form_id AS orderId,
+        GROUP_CONCAT(user_name SEPARATOR ',') AS todoUser
+        FROM pcs_ru_assignee
+        WHERE form_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+        AND approve_result = 0
+        AND is_enabled = 1
+        GROUP BY form_id
+    </select>
+
+    <select id="listDept" resultType="com.huake.erp.model.base.vo.DeptIdName">
+        SELECT
+        DISTINCT IFNULL(base.sale_department_id, -99) AS dept_id,
+        IFNULL(sd.dept_name, '空') AS dept_name
+        FROM biz_ecommerce_order_base base
+        LEFT JOIN sys_dept sd ON base.sale_department_id = sd.dept_id
+        <where>
+            <include refid="base_where_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND sd.dept_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        ORDER BY
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(sd.dept_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN base.sale_department_id = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(sd.dept_name, '') = '' then 9999 else 10000 end, base.sale_department_id ASC
+    </select>
+
+    <select id="creators" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT
+        creator.user_id,
+        creator.real_name
+        FROM biz_ecommerce_order_base base
+        INNER JOIN sys_user creator ON creator.user_id = base.create_by
+        <where>
+            <include refid="base_where_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND (
+                creator.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR creator.user_code LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                OR creator.user_no LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+                )
+            </if>
+        </where>
+        GROUP BY creator.user_id, creator.real_name
+        ORDER BY
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(creator.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN base.create_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(creator.real_name, '') = '' then 9999 else 10000 end, creator.user_id ASC
+    </select>
+
+    <select id="prepared" resultType="com.huake.erp.model.base.vo.UserIdName">
+        SELECT
+        prepared.user_id,
+        prepared.real_name
+        FROM biz_ecommerce_order_base base
+        INNER JOIN sys_user prepared ON prepared.user_id = base.prepared_by
+        <where>
+            <include refid="base_where_sql"/>
+            <if test="reqVo.funnelKeyword != null and reqVo.funnelKeyword != ''">
+                AND prepared.real_name LIKE CONCAT('%', #{reqVo.funnelKeyword}, '%')
+            </if>
+        </where>
+        GROUP BY prepared.user_id, prepared.real_name
+        ORDER BY
+        case
+        <if test="reqVo.funnelSorts != null and reqVo.funnelSorts.size() > 0">
+            <foreach collection="reqVo.funnelSorts" item="id" index="index">
+                <if test="id.toString() == '-99'">
+                    WHEN IFNULL(prepared.real_name, '') = '' THEN 0
+                </if>
+                <if test="id.toString() != '-99'">
+                    WHEN base.prepared_by = #{id} THEN 1
+                </if>
+            </foreach>
+        </if>
+        when IFNULL(prepared.real_name, '') = '' then 9999 else 10000 end, prepared.user_id ASC
+    </select>
+
+    <select id="listCorrelationOrders" resultType="com.huake.erp.business.vo.resp.BizEcommerceOrderCorrelationVo">
+        SELECT
+        base.order_id AS orderId,
+        base.base_currency_total_order_amount AS baseCurrencyTotalOrderAmount,
+        base.currency_name AS currencyName,
+        base.submit_date_rate AS submitDateRate,
+        COALESCE(base.submit_date, base.create_time) AS rateDate
+        FROM biz_ecommerce_order_base base
+        <where>
+            <include refid="base_where_sql"/>
+        </where>
+    </select>
+
+    <select id="listCoordinatorTargets" resultType="com.huake.erp.business.vo.resp.BizEcommerceOrderCoordinatorTargetVo">
+        SELECT
+        base.order_id AS orderId,
+        base.order_code AS orderCode
+        FROM biz_ecommerce_order_base base
+        <where>
+            <include refid="base_where_sql"/>
+        </where>
+    </select>
+
+    <select id="isPanoramaPermission" resultType="java.lang.Boolean">
+        SELECT COUNT(*) > 0
+        FROM biz_ecommerce_order_base base
+        <where>
+            AND base.delete_flag = 0
+            <if test="reqVo.orderId != null">
+                AND base.order_id = #{reqVo.orderId}
+            </if>
+            <if test="reqVo.orgId != null">
+                AND base.org_id = #{reqVo.orgId}
+            </if>
+            <if test="reqVo.userIdsPermission != null and reqVo.userIdsPermission.size() > 0">
+                AND (
+                base.prepared_by IN
+                <foreach collection="reqVo.userIdsPermission" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+                OR base.cooperation_by IN
+                <foreach collection="reqVo.userIdsPermission" item="userId" open="(" separator="," close=")">
+                    #{userId}
+                </foreach>
+                )
+            </if>
+        </where>
+    </select>
+
+    <update id="updateReceiptInfos">
+        <foreach collection="list" item="item" separator=";">
+            UPDATE biz_ecommerce_order_base
+            <set>
+                <if test="item.receiptStatus != null">
+                    receipt_status = #{item.receiptStatus},
+                </if>
+                receipt_amount = #{item.receiptAmount},
+                <if test="item.updateBy != null">
+                    update_by = #{item.updateBy},
+                </if>
+                update_time = #{item.updateTime}
+            </set>
+            WHERE order_id = #{item.orderId}
+            AND delete_flag = 0
+        </foreach>
+    </update>
+</mapper>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.workbenches.dao.StatMonthOrderCollectionMapper">
+
+    <resultMap id="TopResultMap" type="com.huake.erp.workbenches.vo.resp.StatMonthOrderCollectionTopVo">
+        <result column="user_id" property="userId"/>
+        <result column="arrival_amount" property="arrivalAmount"/>
+        <result column="real_name" property="realName"/>
+        <result column="user_avatar" property="userAvatar"/>
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        id
+        , user_id, date, arrival_amount, create_time, update_time, tenant_id, org_id
+    </sql>
+
+    <select id="top" resultMap="TopResultMap">
+        select
+        user_id, sum(arrival_amount) as arrival_amount
+        from stat_time_order_collection collection
+        <where>
+            and collection.org_id = #{orgId}
+            and receive_date >= #{dateTime}
+            and is_cancel = 0
+        </where>
+        group by user_id
+    </select>
+    <select id="saleTop" resultType="com.huake.erp.workbenches.vo.resp.StatMonthOrderCollectionTopVo">
+        select
+        user_id, sum(arrival_amount) as arrival_amount,
+        receive_date,
+        org_id,
+        w.order_status
+        from (
+        select
+        prepared_by as user_id,
+        base_currency_total_order_amount as arrival_amount,
+        submit_date receive_date,
+        org_id,
+        order_status as order_status
+        from biz_domestic_order_base bdob
+        union
+        select
+        prepared_by as user_id,
+        base_currency_order_amount as arrival_amount,
+        submit_date receive_date,
+        org_id,
+        document_status as order_status
+        from biz_export_order_base beob
+        ) w
+        <where>
+            and w.org_id = #{orgId}
+            and w.receive_date >= #{dateTime}
+            and w.order_status in (2,3)
+        </where>
+        group by user_id
+    </select>
+</mapper>

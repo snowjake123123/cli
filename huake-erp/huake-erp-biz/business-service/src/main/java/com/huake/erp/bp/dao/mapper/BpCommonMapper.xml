@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.huake.erp.bp.dao.BpCommonMapper">
+
+    <!-- 获取未拼接的分类名称和分管人名称 -->
+    <select id="getCategoryNameAndChargeUserNameByArchivesIds"
+            resultType="com.huake.erp.bp.vo.resp.BpJointNameExtRespVo">
+        SELECT
+        bcc.obj_id AS id,
+        bc.category_name AS categoryNames,
+        su.real_name AS chargeUserNames
+        FROM bp_category bc
+        INNER JOIN bp_category_correlation bcc ON bc.category_id = bcc.category_id
+        <if test="ids != null and ids.size() > 0">
+            AND bcc.obj_id IN
+            <foreach collection="ids" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        LEFT JOIN bp_charge_user bcu ON bcc.obj_id = bcu.obj_id
+        LEFT JOIN sys_user su ON bcu.user_id = su.user_id
+    </select>
+    <!-- 业务伙伴分页查询：UNION ALL 供货商、承运商、服务商，不查询回收站数据 -->
+    <select id="findPartnerPage" resultType="com.huake.erp.bp.vo.resp.BpPartnerPageVo">
+        SELECT * FROM (
+        SELECT
+        supplier_id AS partnerId,
+        0 AS partnerType,
+        supplier_code AS partnerCode,
+        supplier_name AS partnerName,
+        supplier_short_name AS partnerShortName,
+        supplier_level AS partnerLevel
+        FROM bp_supplier_archives_base
+        WHERE delete_flag = 0
+        AND status != 2
+        AND supplier_type != 1
+        <if test="reqVo.orgId != null">
+            AND org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (supplier_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR supplier_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR supplier_short_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        UNION ALL
+        SELECT
+        carrier_id AS partnerId,
+        1 AS partnerType,
+        carrier_code AS partnerCode,
+        carrier_name AS partnerName,
+        carrier_short_name AS partnerShortName,
+        carrier_level AS partnerLevel
+        FROM bp_carrier_archives_base
+        WHERE delete_flag = 0
+        AND status != 1
+        <if test="reqVo.orgId != null">
+            AND org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (carrier_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR carrier_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR carrier_short_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        UNION ALL
+        SELECT
+        dealings_id AS partnerId,
+        2 AS partnerType,
+        dealings_code AS partnerCode,
+        dealings_name AS partnerName,
+        dealings_short_name AS partnerShortName,
+        dealings_level AS partnerLevel
+        FROM bp_dealings_company_base
+        WHERE delete_flag = 0
+        AND status != 1
+        <if test="reqVo.orgId != null">
+            AND org_id = #{reqVo.orgId}
+        </if>
+        <if test="reqVo.keyword != null and reqVo.keyword != ''">
+            AND (dealings_code LIKE concat('%', #{reqVo.keyword}, '%')
+            OR dealings_name LIKE concat('%', #{reqVo.keyword}, '%')
+            OR dealings_short_name LIKE concat('%', #{reqVo.keyword}, '%'))
+        </if>
+        ) t
+        ORDER BY t.partnerId DESC
+    </select>
+</mapper>
