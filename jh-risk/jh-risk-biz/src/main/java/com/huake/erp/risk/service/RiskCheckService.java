@@ -21,6 +21,7 @@ import com.huake.erp.security.model.SimpleUserInfo;
 import com.huake.erp.risk.dao.RiskBrowseStatMapper;
 import com.huake.erp.risk.dao.RiskCommonMapper;
 import com.huake.erp.risk.dao.RiskEventMapper;
+import com.huake.erp.risk.util.RiskSensitiveMasker;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -193,9 +194,10 @@ public class RiskCheckService {
         try {
             String key = RiskRedisKeyEnum.RISK_BROWSE_COUNT.getRealKey(user.getTenantId(), user.getOrgId(),
                     user.getUserId(), module.getModuleId(), dateKey);
-            Object cached = RedisUtil.strGet(key);
+            // GGXM-7458 D-11：计数由 INCR 写入纯数字，必须按原始 Long 读取，避免 Jackson 反序列化失败回落 DB 得 0
+            Long cached = RedisUtil.strGetLong(key);
             if (ObjectUtil.isNotNull(cached)) {
-                return Integer.parseInt(String.valueOf(cached));
+                return cached.intValue();
             }
         } catch (Exception e) {
             log.warn("读取风控计数失败，回落数据库，userId={}, moduleId={}",
@@ -471,11 +473,11 @@ public class RiskCheckService {
         try {
             String key = RiskRedisKeyEnum.RISK_BLOCK_STATUS.getRealKey(user.getTenantId(), user.getOrgId(),
                     user.getUserId(), module.getModuleId());
-            Object cached = RedisUtil.strGet(key);
+            Long cached = RedisUtil.strGetLong(key);
             if (ObjectUtil.isNull(cached)) {
                 return null;
             }
-            Date until = new Date(Long.parseLong(String.valueOf(cached)));
+            Date until = new Date(cached);
             if (until.after(now)) {
                 return until;
             }
@@ -503,11 +505,11 @@ public class RiskCheckService {
         try {
             String key = RiskRedisKeyEnum.RISK_UNLOCK_WINDOW.getRealKey(user.getTenantId(), user.getOrgId(),
                     user.getUserId(), module.getModuleId());
-            Object cached = RedisUtil.strGet(key);
+            Long cached = RedisUtil.strGetLong(key);
             if (ObjectUtil.isNull(cached)) {
                 return null;
             }
-            Date until = new Date(Long.parseLong(String.valueOf(cached)));
+            Date until = new Date(cached);
             if (until.after(now)) {
                 return until;
             }
@@ -659,11 +661,10 @@ public class RiskCheckService {
                     user.getUserId());
             long newUntil = lockUntil.getTime();
             try {
-                Object cached = RedisUtil.strGet(userKey);
+                Long cached = RedisUtil.strGetLong(userKey);
                 if (ObjectUtil.isNotNull(cached)) {
-                    long existed = Long.parseLong(String.valueOf(cached));
-                    if (existed > newUntil) {
-                        newUntil = existed;
+                    if (cached > newUntil) {
+                        newUntil = cached;
                     }
                 }
             } catch (Exception ignore) {
@@ -687,11 +688,11 @@ public class RiskCheckService {
         try {
             String userKey = RiskRedisKeyEnum.RISK_USER_BLOCK_STATUS.getRealKey(user.getTenantId(), user.getOrgId(),
                     user.getUserId());
-            Object cached = RedisUtil.strGet(userKey);
+            Long cached = RedisUtil.strGetLong(userKey);
             if (ObjectUtil.isNull(cached)) {
                 return null;
             }
-            Date until = new Date(Long.parseLong(String.valueOf(cached)));
+            Date until = new Date(cached);
             if (until.after(now)) {
                 return until;
             }
@@ -732,7 +733,9 @@ public class RiskCheckService {
         RiskEvent event = new RiskEvent();
         event.setEventId(IdWorker.getId());
         event.setUserId(user.getUserId());
-        event.setUserName(user.getRealName());
+        // GGXM-7458 D-13：姓名可能混入手机号/邮箱，入库前先清洗，避免进入审计与通知链路
+        String safeUserName = RiskSensitiveMasker.maskText(user.getRealName());
+        event.setUserName(safeUserName);
         event.setUserNo(user.getUserNo());
         fillDept(event);
         event.setModuleId(module.getModuleId());
@@ -754,7 +757,7 @@ public class RiskCheckService {
         event.setOrgId(user.getOrgId());
         event.setTenantId(user.getTenantId());
         event.setCreateBy(user.getUserId());
-        event.setCreateName(user.getRealName());
+        event.setCreateName(safeUserName);
         event.setUpdateBy(user.getUserId());
         // 逻辑删除字段必须显式置 0：BaseModel.deleteFlag 未配置 @TableLogic 自动填充，
         // 而 risk_event.delete_flag 为 NOT NULL，不设置会导致 INSERT 报 delete_flag 不能为 null
@@ -1057,6 +1060,18 @@ public class RiskCheckService {
     }
 
     /**
+     * CLI 路径别名规则（GGXM-7458 D-12）：{@code CLI路径前缀=网页路径前缀,...}。
+     *
+     * <p>CLI 列表接口以业务路径（如 {@code /crm/customer/page}）上报，而风控模块按网页菜单/明细路径
+     * （如 {@code /crm/custom/base/**}）配置，导致列表路径解析不到模块而被当作未受控放行。
+     * 这里在不改变原有匹配的前提下，仅当原路径匹配不到模块时用别名重试一次。</p>
+     *
+     * <p>其他模块的 CLI 列表路径是否同样需要别名待联调确认，可通过 {@code risk.cli.path-aliases} 追加。</p>
+     */
+    @Value("${risk.cli.path-aliases:/crm/customer=/crm/custom/base}")
+    private String cliPathAliasConfig;
+
+    /**
      * 解析 CLI 计量对应的受控模块。
      * <p>优先按 moduleId 精确查询并做组织/启用/限额校验；未传 moduleId 时按逻辑路径复用网页匹配。
      * 未配置、已停用或默认限额为 0（不监控）时返回 null，调用方按“不受控”放行。</p>
@@ -1078,9 +1093,48 @@ public class RiskCheckService {
             return module;
         }
         if (StrUtil.isNotBlank(requestUri)) {
-            return matchModule(requestUri);
+            RiskModule module = matchModule(requestUri);
+            if (Objects.isNull(module)) {
+                String aliasPath = aliasedCliPath(requestUri);
+                if (!StrUtil.equals(aliasPath, requestUri)) {
+                    // GGXM-7458 D-12：CLI 列表路径按别名重试，使其纳入模块计量而不是直接放行
+                    module = matchModule(aliasPath);
+                    if (Objects.nonNull(module)) {
+                        log.debug("CLI 路径按别名命中受控模块，requestUri={}, aliasPath={}, moduleId={}",
+                                requestUri, aliasPath, module.getModuleId());
+                    }
+                }
+            }
+            return module;
         }
         return null;
+    }
+
+    /**
+     * 按前缀把 CLI 路径转换为网页模块可识别的路径。
+     *
+     * @param requestUri CLI 请求路径
+     * @return 转换后的路径；无规则命中时返回原路径
+     */
+    private String aliasedCliPath(String requestUri) {
+        if (StrUtil.isBlank(cliPathAliasConfig)) {
+            return requestUri;
+        }
+        for (String rule : StrUtil.split(cliPathAliasConfig, StrUtil.C_COMMA)) {
+            int splitIndex = rule.indexOf('=');
+            if (splitIndex <= 0 || splitIndex == rule.length() - 1) {
+                continue;
+            }
+            String cliPrefix = StrUtil.removeSuffix(StrUtil.trim(rule.substring(0, splitIndex)), "/");
+            String webPrefix = StrUtil.removeSuffix(StrUtil.trim(rule.substring(splitIndex + 1)), "/");
+            if (StrUtil.isBlank(cliPrefix) || StrUtil.isBlank(webPrefix)) {
+                continue;
+            }
+            if (StrUtil.equals(requestUri, cliPrefix) || StrUtil.startWith(requestUri, cliPrefix + "/")) {
+                return webPrefix + StrUtil.subSuf(requestUri, cliPrefix.length());
+            }
+        }
+        return requestUri;
     }
 
     /**

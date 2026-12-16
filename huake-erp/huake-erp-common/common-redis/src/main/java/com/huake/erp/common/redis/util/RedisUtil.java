@@ -24,6 +24,7 @@ import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.lang.Nullable;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -310,6 +311,54 @@ public class RedisUtil {
     public static <V> V strGet(String key) {
         RedisTemplate<String, V> redisTemplate = redisTemplate();
         return redisTemplate.opsForValue().get(key);
+    }
+
+    /**
+     * 读取字符串原始字节（不经 Jackson 反序列化）
+     * <p>GGXM-7458 D-11：INCR/DECR 与 {@link #strIncrement(String)} 直接按 Redis 字符串写入纯数字，
+     * 而默认 value 序列化器为 Jackson（开启 default typing），用 {@link #strGet(String)} 反序列化纯数字
+     * 会抛异常并回落数据库得到 0。计数类 Key 统一通过本方法按原始字符串读取。</p>
+     *
+     * @param key redis 键
+     * @return 原始字符串值，不存在返回 null
+     */
+    @SuppressWarnings("unchecked")
+    public static String strGetRaw(String key) {
+        RedisSerializer<String> keySerializer =
+                (RedisSerializer<String>) redisTemplate().getKeySerializer();
+        byte[] rawKey = keySerializer.serialize(key);
+        byte[] rawValue = redisTemplate().execute((RedisCallback<byte[]>) connection ->
+                connection.stringCommands().get(rawKey));
+        return Objects.isNull(rawValue) ? null : new String(rawValue, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 读取计数/时间戳类 Long 值
+     * <p>与 {@link #strIncrement(String, long)}、{@code strSet(key, Long)} 写入的纯数字对齐，
+     * 避免 Jackson default typing 反序列化失败；历史 Jackson 值做一次兼容回退。</p>
+     *
+     * @param key redis 键
+     * @return Long 值；不存在或非数字返回 null
+     */
+    public static Long strGetLong(String key) {
+        String raw = strGetRaw(key);
+        if (Objects.isNull(raw) || raw.isEmpty()) {
+            return null;
+        }
+        String text = raw.trim();
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException e) {
+            Object legacy = strGet(key);
+            if (Objects.isNull(legacy)) {
+                return null;
+            }
+            try {
+                return Long.parseLong(String.valueOf(legacy));
+            } catch (NumberFormatException ignore) {
+                return null;
+            }
+        }
     }
 
     /**
