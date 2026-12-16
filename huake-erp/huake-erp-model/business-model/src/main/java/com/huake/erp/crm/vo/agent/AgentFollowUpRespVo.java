@@ -50,9 +50,11 @@ public class AgentFollowUpRespVo implements Serializable {
     private String contactTypeName;
 
     @ApiModelProperty("联系人")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String contactName;
 
     @ApiModelProperty("跟进人")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String followUpName;
 
     @ApiModelProperty("方向：进 / 出")

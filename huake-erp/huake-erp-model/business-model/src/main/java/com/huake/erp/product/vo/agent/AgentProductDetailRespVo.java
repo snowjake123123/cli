@@ -34,9 +34,11 @@ public class AgentProductDetailRespVo implements Serializable {
     private String pdCode;
 
     @ApiModelProperty("中文名称")
+    @AgentMask(AgentSensitiveType.TEXT)
     private String pdCnName;
 
     @ApiModelProperty("英文名称")
+    @AgentMask(AgentSensitiveType.TEXT)
     private String pdEnName;
 
     @ApiModelProperty("中文规格")

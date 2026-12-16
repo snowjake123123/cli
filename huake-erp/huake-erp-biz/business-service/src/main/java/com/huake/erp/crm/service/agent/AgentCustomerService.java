@@ -854,11 +854,15 @@ public class AgentCustomerService {
     /**
      * 客户详情页签权限码：前缀按客户所在位置（私海/公海/客户池/黑名单），与网页详情页一致
      *
+     * <p>GGXM-7458 RQ-02：报价（{@code :quotationRecords}）与销售（{@code :salesRecords}）页签
+     * 均以本方法生成的权限码经 {@link AgentPermissionUtil#has(String)} 判断后才填充金额；
+     * 返回 null 表示位置无法识别，视为无权限，金额字段不会返回。</p>
+     *
      * @param base 客户
      * @param tab  页签后缀
      * @return 权限码；位置无法识别时返回 null（视为无权限）
      */
-    private String tabPermission(CrmCustomerBase base, String tab) {
+    static String tabPermission(CrmCustomerBase base, String tab) {
         if (base == null) {
             return null;
         }

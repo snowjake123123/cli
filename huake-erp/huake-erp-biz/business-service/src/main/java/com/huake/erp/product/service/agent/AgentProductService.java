@@ -178,7 +178,8 @@ public class AgentProductService {
         }
         String name = fields.text("pdCnName");
         AgentPreviewData data = new AgentPreviewData();
-        data.setTargetName(name);
+        // GGXM-7458 RQ-09：预览目标名与警告先清洗，避免名称/规格混入的电话、邮箱、地址外泄
+        data.setTargetName(AgentSensitiveValue.cleanText(name));
         fields.fillPreview(data);
         AgentProductPageReqVo similarReq = new AgentProductPageReqVo();
         similarReq.setKeyword(name);
@@ -186,7 +187,9 @@ public class AgentProductService {
         BaseResult<AgentPageRespVo<AgentProductListRespVo>> similar = page(similarReq);
         if (similar.isSuccess()) {
             similar.getData().getList().stream().filter(item -> name.equals(item.getPdCnName())).forEach(item -> data.warn(CharSequenceUtil.format(
-                    "已有同名产品：{}（编号 {}，规格 {}，型号 {}）", item.getPdCnName(), item.getPdCode(), item.getSpecsCnName(), item.getPdCnModel())));
+                    "已有同名产品：{}（编号 {}，规格 {}，型号 {}）",
+                    AgentSensitiveValue.cleanText(item.getPdCnName()), AgentSensitiveValue.cleanText(item.getPdCode()),
+                    AgentSensitiveValue.cleanText(item.getSpecsCnName()), AgentSensitiveValue.cleanText(item.getPdCnModel()))));
         }
         return BaseResult.ofSuccess(data);
     }
@@ -208,7 +211,7 @@ public class AgentProductService {
             return duplicate;
         }
         BaseResult<Object> result = pdInfoSpuService.insert(productFieldMapper.toProduct(fields));
-        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, fields.text("pdCnName"));
+        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, AgentSensitiveValue.cleanText(fields.text("pdCnName")));
         if (!result.isSuccess() || !(result.getData() instanceof PdInfoSpu spu)) {
             // 预览与确认之间被他人建档时，返回与预览相同的重复说明
             BaseResult<Object> again = duplicateOf(fields);
@@ -218,7 +221,8 @@ public class AgentProductService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("pdId", spu.getPdId());
         data.put("pdCode", spu.getPdCode());
-        data.put("pdCnName", spu.getPdCnName());
+        // GGXM-7458 RQ-09：创建成功结果中的产品名称同样先清洗再返回
+        data.put("pdCnName", AgentSensitiveValue.cleanText(spu.getPdCnName()));
         return BaseResult.ofSuccess(data);
     }
 
@@ -258,7 +262,8 @@ public class AgentProductService {
         PdInfoSpu exist = exists.get(0);
         return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, CharSequenceUtil.format(
                 "产品已存在（中文名、型号、中英文规格都相同）：{}（编号 {}，ID {}），不要重复建档，可直接查看该产品",
-                exist.getPdCnName(), exist.getPdCode(), exist.getPdId()));
+                AgentSensitiveValue.cleanText(exist.getPdCnName()),
+                AgentSensitiveValue.cleanText(exist.getPdCode()), exist.getPdId()));
     }
 
     /**
