@@ -20,10 +20,12 @@ public final class AgentMaskPlaceholder {
             Pattern.compile("^[^@\\s]*\\*{2,}[^@\\s]*@[^@\\s]+\\.[A-Za-z]{2,}$");
 
     /**
-     * 电话掩码：仅含数字、星号、加号、括号、连字符与空格，且含连续星号，如 {@code ***78}。
+     * 电话掩码：仅 {@code ***78} 这类“连续星号 + 末两位”形态。
+     *
+     * <p>刻意不匹配 {@code **123**}（Markdown 加粗）与 {@code 2*3*4}（规格乘号），避免把正常业务文本
+     * 误判为脱敏占位（GGXM-7458 DES-04）。</p>
      */
-    private static final Pattern PHONE_MASKED =
-            Pattern.compile("^[0-9*+()\\-\\s]*\\*{2,}[0-9*+()\\-\\s]*$");
+    private static final Pattern PHONE_MASKED = Pattern.compile("^\\*{2,}\\d{1,4}$");
 
     /**
      * 卡号/证件/账号掩码，如 {@code **** 1234}、{@code ************1234}。
@@ -61,6 +63,12 @@ public final class AgentMaskPlaceholder {
             case PASSPORT:
             case TAX_NO:
                 return TAIL_MASKED.matcher(trimmed).matches() || FIXED_MASKED.matcher(trimmed).matches();
+            case ADDRESS:
+                // 企业地址按城市级截断输出（如「上海市」），与真实地址无法区分，只拒绝整体隐藏占位
+                return FIXED_MASKED.matcher(trimmed).matches();
+            case PAYMENT_INFO:
+            case BIRTH_DATE:
+                return FIXED_MASKED.matcher(trimmed).matches();
             case PHONE:
             case SOCIAL:
             case CONTACT_WAYS:

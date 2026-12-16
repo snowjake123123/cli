@@ -29,6 +29,8 @@ import com.huake.erp.common.config.agent.AgentPageUtil;
 import com.huake.erp.common.config.agent.AgentRequestContext;
 import com.huake.erp.common.config.agent.AgentTextUtil;
 import com.huake.erp.common.tools.util.SecurityUtil;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveValue;
 import com.huake.erp.model.base.constants.AgentCons;
 import com.huake.erp.model.base.msg.AgentErrorCode;
 import com.huake.erp.model.base.response.BaseResult;
@@ -146,7 +148,7 @@ public class AgentSupplierService {
         }
         String name = fields.text("supplierName");
         AgentPreviewData data = new AgentPreviewData();
-        data.setTargetName(name);
+        data.setTargetName(AgentSensitiveValue.cleanText(name));
         fields.fillPreview(data);
         // 疑似重复：名称模糊检索
         AgentPageReqVo similarReq = new AgentPageReqVo();
@@ -155,7 +157,7 @@ public class AgentSupplierService {
         BaseResult<AgentPageRespVo<AgentSupplierListRespVo>> similar = page(similarReq);
         if (similar.isSuccess()) {
             similar.getData().getList().forEach(item -> data.warn(CharSequenceUtil.format("疑似重复：{}（ID {}）",
-                    item.getSupplierName(), item.getSupplierId())));
+                    AgentSensitiveValue.cleanText(item.getSupplierName()), item.getSupplierId())));
         }
         return BaseResult.ofSuccess(data);
     }
@@ -198,7 +200,7 @@ public class AgentSupplierService {
             if (sameCode > 0) {
                 return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, CharSequenceUtil.format(
                         "统一社会信用代码「{}」与已有供货商重复；请先检索确认或向管理员确认，不要重复建档",
-                        certificatesNo));
+                        AgentSensitiveValue.clean(certificatesNo, AgentSensitiveType.TAX_NO)));
             }
         }
         return null;
@@ -218,11 +220,13 @@ public class AgentSupplierService {
                 .orElse(null);
         if (existing != null) {
             return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, CharSequenceUtil.format(
-                    "供货商已存在：{}（编号 {}，ID {}），不要重复建档，可直接查看该供货商", existing.getSupplierName(),
+                    "供货商已存在：{}（编号 {}，ID {}），不要重复建档，可直接查看该供货商",
+                    AgentSensitiveValue.cleanText(existing.getSupplierName()),
                     existing.getSupplierCode(), existing.getSupplierId()));
         }
         return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, CharSequenceUtil.format(
-                "供货商名称「{}」已存在，但不在你的可见范围（可能由其他同事负责）；请向管理员确认，不要换个写法重复建档", name));
+                "供货商名称「{}」已存在，但不在你的可见范围（可能由其他同事负责）；请向管理员确认，不要换个写法重复建档",
+                AgentSensitiveValue.cleanText(name)));
     }
 
     /**
@@ -243,7 +247,7 @@ public class AgentSupplierService {
         }
         String name = fields.text("supplierName");
         BaseResult<BusinessPartnerInsertRespVo> result = supplierArchivesService.save(supplierFieldMapper.toInfo(fields));
-        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, name);
+        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, AgentSensitiveValue.cleanText(name));
         if (!result.isSuccess() || result.getData() == null) {
             return BaseResult.ofFail(result.getCode(), result.getMsg());
         }
@@ -251,7 +255,7 @@ public class AgentSupplierService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("supplierId", result.getData().getBpId());
         data.put("supplierCode", result.getData().getBpCode());
-        data.put("supplierName", name);
+        data.put("supplierName", AgentSensitiveValue.cleanText(name));
         return BaseResult.ofSuccess(data);
     }
 

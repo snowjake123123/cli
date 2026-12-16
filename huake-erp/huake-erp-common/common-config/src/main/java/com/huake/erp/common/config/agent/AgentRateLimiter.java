@@ -20,6 +20,10 @@ import java.util.concurrent.Semaphore;
  * <p>计数按账号（同一账号的多个令牌合并），主服务与邮件服务共用同一组 Redis 键，一个账号的总预算不因服务或令牌数量放大。
  * 网关另有按令牌与全局总量的令牌桶，这里是进入业务服务后的第二道限制。Redis 不可用时放行并告警，不影响业务。</p>
  *
+ * <p>GGXM-7458 RISK-02：账号级“请求频率”已统一由 jh-risk 计量（按 租户+组织+员工 聚合全部 CLI 令牌）。
+ * {@code agent.risk.enabled=true} 时本类不再做账号分钟级计数，避免与 jh-risk 两套计数叠加；
+ * 本类只保留单实例并发上限与写操作配额（预览确认的写动作次数，与查询频率口径不同）。</p>
+ *
  * @author kian
  * @since 2026-10-22
  */
@@ -57,6 +61,10 @@ public class AgentRateLimiter {
     /** 单实例同时处理的 Agent 请求数 */
     private final Semaphore concurrency;
 
+    /** jh-risk 是否已接管频率计量（GGXM-7458 RISK-02）；接管后本类不再做账号分钟级计数 */
+    @Value("${agent.risk.enabled:false}")
+    private boolean riskFrequencyAuthority;
+
     /**
      * 构造限流器
      *
@@ -85,12 +93,15 @@ public class AgentRateLimiter {
     /**
      * 账号级每分钟计数
      *
+     * <p>GGXM-7458 RISK-02：{@code agent.risk.enabled=true} 时频率统一由 jh-risk 计量，本方法直接放行，
+     * 避免同一账号请求被本地与风控服务各计一次；写配额与并发上限不受影响。</p>
+     *
      * @param accountId 账号 ID
-     * @param weight    本次请求权重
-     * @return 超限时需等待的秒数；未超限返回 0
+     * @param weight    本次请求权重（仅本地计数模式使用）
+     * @return 超限时需等待的秒数；未超限或已由 jh-risk 接管时返回 0
      */
     public long acquireAccount(Long accountId, int weight) {
-        if (accountId == null || weight <= 0) {
+        if (riskFrequencyAuthority || accountId == null || weight <= 0) {
             return 0L;
         }
         long now = System.currentTimeMillis() / 1000L;

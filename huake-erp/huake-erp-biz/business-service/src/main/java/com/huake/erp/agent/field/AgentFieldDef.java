@@ -1,5 +1,6 @@
 package com.huake.erp.agent.field;
 
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import lombok.Getter;
 
 import java.util.ArrayList;
@@ -61,6 +62,11 @@ public final class AgentFieldDef {
     private Function<Map<String, AgentFieldValue>, String> defaultValue;
 
     private String hint;
+
+    /**
+     * 敏感类型（GGXM-7458 DES-04）：预览、默认值、校验问题按此类型脱敏；为 null 表示非敏感字段。
+     */
+    private AgentSensitiveType sensitive;
 
     private AgentFieldDef(String key, String label, Kind kind) {
         this.key = key;
@@ -133,6 +139,17 @@ public final class AgentFieldDef {
 
     public AgentFieldDef hint(String hint) {
         this.hint = hint;
+        return this;
+    }
+
+    /**
+     * 标记字段敏感类型：CLI 出口的预览、默认值、校验问题与候选值按该类型脱敏。
+     *
+     * @param type 敏感类型
+     * @return 当前字段
+     */
+    public AgentFieldDef sensitive(AgentSensitiveType type) {
+        this.sensitive = type;
         return this;
     }
 }

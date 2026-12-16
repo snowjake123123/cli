@@ -2,6 +2,7 @@ package com.huake.erp.agent.field;
 
 import cn.hutool.core.date.DateUtil;
 import com.huake.erp.common.tools.util.SecurityUtil;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -57,12 +58,17 @@ public class AgentCrmFieldSets {
                 .hint("地理区域按国家自动带出"));
         f.add(AgentFieldDef.option("province", "省州", sources.province("country")).dependsOn("country").config(d + "provinceId", d + "provinceName"));
         f.add(AgentFieldDef.option("city", "城市", sources.city("province", "country")).dependsOn("province").config(d + "cityId", d + "cityName"));
-        f.add(AgentFieldDef.text("businessAddress", "经营地址", 500).config(d + "businessAddress"));
-        f.add(AgentFieldDef.text("postCode", "邮编", 50).config(d + "postCode"));
-        f.add(AgentFieldDef.text("website", "公司网址", 500).config(d + "website").hint("多个网址用英文分号分隔"));
-        f.add(AgentFieldDef.text("telephone", "公司总机", 100).config(d + "telephone").hint("公司总机，不是联系人电话；联系人电话用 contactPhone"));
+        f.add(AgentFieldDef.text("businessAddress", "经营地址", 500).config(d + "businessAddress")
+                .sensitive(AgentSensitiveType.ADDRESS));
+        f.add(AgentFieldDef.text("postCode", "邮编", 50).config(d + "postCode")
+                .sensitive(AgentSensitiveType.ADDRESS));
+        f.add(AgentFieldDef.text("website", "公司网址", 500).config(d + "website").hint("多个网址用英文分号分隔")
+                .sensitive(AgentSensitiveType.URL));
+        f.add(AgentFieldDef.text("telephone", "公司总机", 100).config(d + "telephone").hint("公司总机，不是联系人电话；联系人电话用 contactPhone")
+                .sensitive(AgentSensitiveType.PHONE));
         f.add(AgentFieldDef.option("certificatesType", "证件类型", sources.baseData("基础资料-证件类型", "IDType")).config(d + "certificatesType"));
-        f.add(AgentFieldDef.text("certificatesNo", "证件号码", 100).config(d + "certificatesNo"));
+        f.add(AgentFieldDef.text("certificatesNo", "证件号码", 100).config(d + "certificatesNo")
+                .sensitive(AgentSensitiveType.ID_CARD));
         f.add(AgentFieldDef.option("taxType", "纳税人资质", sources.sysDict("系统字典-纳税人资质", "crm_tax_type")).config(d + "taxType"));
         f.add(AgentFieldDef.text("legalPerson", "法人代表", 100).config(d + "legalPerson"));
         f.add(AgentFieldDef.date("establishDate", "成立日期").config(d + "establishDate"));
@@ -84,9 +90,12 @@ public class AgentCrmFieldSets {
                 .config(b + "customerTags", b + "customerTag", d + "customerTags"));
         f.add(AgentFieldDef.text("focusProducts", "关注产品", 1000).config(d + "focusProduct", b + "focusProduct").hint("多个产品用英文逗号分隔"));
         f.add(AgentFieldDef.option("industries", "主营行业", sources.industries()).multiple().config(d + "industryIds", d + "industry"));
-        f.add(AgentFieldDef.text("companyProfile", "公司简介", 1000).config(d + "companyProfile"));
-        f.add(AgentFieldDef.text("businessScope", "经营范围", 1000).config(d + "businessScope"));
-        f.add(AgentFieldDef.text("remarks", "客户备注", 1000).config(d + "remarks"));
+        f.add(AgentFieldDef.text("companyProfile", "公司简介", 1000).config(d + "companyProfile")
+                .sensitive(AgentSensitiveType.TEXT));
+        f.add(AgentFieldDef.text("businessScope", "经营范围", 1000).config(d + "businessScope")
+                .sensitive(AgentSensitiveType.TEXT));
+        f.add(AgentFieldDef.text("remarks", "客户备注", 1000).config(d + "remarks")
+                .sensitive(AgentSensitiveType.TEXT));
         f.addAll(contactFields.fields(true));
         return new AgentFieldSet("customer.create", BILL_CUSTOMER, f);
     }
@@ -110,9 +119,10 @@ public class AgentCrmFieldSets {
         f.add(AgentFieldDef.option("contactType", "联系方式", contactTypes).required().dependsOn("followUpMode"));
         f.add(AgentFieldDef.text("contactValue", "联系号码/账号", 100).dependsOn("contactType")
                 .defaultValue(AgentCrmFieldSets::contactWayOfContact)
+                .sensitive(AgentSensitiveType.CONTACT_WAYS)
                 .hint("不填时取该联系人在所选联系方式下的号码；跟进方式为会面类时可不填"));
         f.add(AgentFieldDef.option("isInto", "打入/打出", sources.fixed("打入打出", "1", "打入", "2", "打出")).required().defaultValue("2"));
-        f.add(AgentFieldDef.text("content", "跟进内容", 10000));
+        f.add(AgentFieldDef.text("content", "跟进内容", 10000).sensitive(AgentSensitiveType.TEXT));
         f.add(AgentFieldDef.text("recordTheme", "主题", 500).required().defaultValue(AgentCrmFieldSets::themeFromContent)
                 .hint("不填时与网页一样取跟进内容第一行的前 20 字"));
         f.add(AgentFieldDef.datetime("startTime", "开始时间").defaultValue(r -> DateUtil.now()));

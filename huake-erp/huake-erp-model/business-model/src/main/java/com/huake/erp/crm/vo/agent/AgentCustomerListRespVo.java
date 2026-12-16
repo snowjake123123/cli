@@ -1,5 +1,7 @@
 package com.huake.erp.crm.vo.agent;
 
+import com.huake.erp.model.base.agent.desens.AgentMask;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Getter;
@@ -31,9 +33,11 @@ public class AgentCustomerListRespVo implements Serializable {
     private String customerCode;
 
     @ApiModelProperty("客户名称")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String customerName;
 
     @ApiModelProperty("客户简称")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String customerShortName;
 
     @ApiModelProperty("成交状态 code")

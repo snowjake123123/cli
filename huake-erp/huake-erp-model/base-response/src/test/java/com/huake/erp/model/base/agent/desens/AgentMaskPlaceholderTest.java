@@ -1,0 +1,49 @@
+package com.huake.erp.model.base.agent.desens;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 写回脱敏占位识别（GGXM-7458 DES-04）。
+ *
+ * <p>结构化掩码必须拒绝回填；城市级地址、乘号、规格符号与 Markdown 不得误拒。</p>
+ *
+ * @author 苗朝府
+ * @since 2026-12-16
+ */
+class AgentMaskPlaceholderTest {
+
+    @Test
+    void structuredMasksAreRejected() {
+        assertTrue(AgentMaskPlaceholder.isMasked("***78", AgentSensitiveType.PHONE));
+        assertTrue(AgentMaskPlaceholder.isMasked("j***@example.com", AgentSensitiveType.EMAIL));
+        assertTrue(AgentMaskPlaceholder.isMasked("**** 1234", AgentSensitiveType.BANK_CARD));
+        assertTrue(AgentMaskPlaceholder.isMasked("已隐藏", AgentSensitiveType.PAYMENT_INFO));
+        assertTrue(AgentMaskPlaceholder.isMasked("已隐藏", AgentSensitiveType.BIRTH_DATE));
+    }
+
+    @Test
+    void addressOnlyRejectsWholeHiddenPlaceholder() {
+        assertTrue(AgentMaskPlaceholder.isMasked("已隐藏", AgentSensitiveType.ADDRESS));
+        assertFalse(AgentMaskPlaceholder.isMasked("上海市", AgentSensitiveType.ADDRESS));
+    }
+
+    @Test
+    void normalBusinessTextIsNotRejected() {
+        assertFalse(AgentMaskPlaceholder.isMasked("**123**", AgentSensitiveType.PHONE));
+        assertFalse(AgentMaskPlaceholder.isMasked("2*3*4", AgentSensitiveType.PHONE));
+        assertFalse(AgentMaskPlaceholder.isMasked("规格 20*30cm", AgentSensitiveType.PHONE));
+        assertFalse(AgentMaskPlaceholder.isStrongMaskedValue("**123**"));
+        assertFalse(AgentMaskPlaceholder.isStrongMaskedValue("2*3*4"));
+    }
+
+    @Test
+    void strongMaskDetectionCoversDynamicFields() {
+        assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("***78"));
+        assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("j***@example.com"));
+        assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("**** 1234"));
+        assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("已隐藏"));
+    }
+}

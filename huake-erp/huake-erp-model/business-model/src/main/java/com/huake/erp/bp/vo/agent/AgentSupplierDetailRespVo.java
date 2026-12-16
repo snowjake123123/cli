@@ -34,15 +34,18 @@ public class AgentSupplierDetailRespVo implements Serializable {
     private String supplierCode;
 
     @ApiModelProperty("供货商名称")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String supplierName;
 
     @ApiModelProperty("简称")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String supplierShortName;
 
     @ApiModelProperty("等级 1-5")
     private Integer supplierLevel;
 
     @ApiModelProperty("官网")
+    @AgentMask(AgentSensitiveType.URL)
     private String supplierWebsite;
 
     @ApiModelProperty("企业类型")

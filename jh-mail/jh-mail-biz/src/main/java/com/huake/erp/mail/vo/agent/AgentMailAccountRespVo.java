@@ -1,5 +1,7 @@
 package com.huake.erp.mail.vo.agent;
 
+import com.huake.erp.model.base.agent.desens.AgentMask;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Getter;
@@ -28,9 +30,11 @@ public class AgentMailAccountRespVo implements Serializable {
     private Long accountId;
 
     @ApiModelProperty("邮箱地址")
+    @AgentMask(AgentSensitiveType.EMAIL)
     private String address;
 
     @ApiModelProperty("显示名")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String nickname;
 
     @ApiModelProperty("账号类型")

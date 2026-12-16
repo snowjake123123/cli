@@ -34,9 +34,11 @@ public class AgentCustomerDetailRespVo implements Serializable {
     private String customerCode;
 
     @ApiModelProperty("客户名称")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String customerName;
 
     @ApiModelProperty("客户简称")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String customerShortName;
 
     @ApiModelProperty("成交状态 code")
@@ -64,6 +66,7 @@ public class AgentCustomerDetailRespVo implements Serializable {
     private String countryName;
 
     @ApiModelProperty("官网")
+    @AgentMask(AgentSensitiveType.URL)
     private String website;
 
     @ApiModelProperty("公司电话")
