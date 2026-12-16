@@ -4,6 +4,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.huake.erp.common.tools.util.SecurityUtil;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveValue;
 import com.huake.erp.model.base.constants.AgentCons;
 import com.huake.erp.model.base.msg.AgentErrorCode;
 import com.huake.erp.model.base.response.BaseResult;
@@ -110,7 +111,9 @@ public class AgentAuditAspect {
             dto.setOperation(operation == null ? AgentCons.OPERATION_QUERY : String.valueOf(operation));
             Long targetId = toLong(request.getAttribute(AgentCons.ATTR_TARGET_ID));
             dto.setTargetId(targetId != null ? targetId : targetIdFromArgs(args));
-            dto.setTargetName(truncate(toStr(request.getAttribute(AgentCons.ATTR_TARGET_NAME)), MAX_NAME_LENGTH));
+            // GGXM-7458 D-06：审计目标名先按自由文本脱敏再截断，避免把联系人/邮箱写进审计
+            dto.setTargetName(truncate(AgentSensitiveValue.cleanText(
+                    toStr(request.getAttribute(AgentCons.ATTR_TARGET_NAME))), MAX_NAME_LENGTH));
             dto.setRequestDetail(detail);
             dto.setDurationMs((int) Math.min(Integer.MAX_VALUE, System.currentTimeMillis() - start));
             if (error != null) {

@@ -1,5 +1,7 @@
 package com.huake.erp.agent.field;
 
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveValue;
 import com.huake.erp.model.base.vo.agent.AgentFieldDefaultVo;
 import com.huake.erp.model.base.vo.agent.AgentFieldIssueVo;
 import com.huake.erp.model.base.vo.agent.AgentPreviewData;
@@ -13,6 +15,9 @@ import java.util.Map;
 
 /**
  * 字段解析结果：已解析的值、采用的默认值、校验问题；各写操作在此基础上补充网页的联动校验
+ *
+ * <p>GGXM-7458 DES-01：预览、默认值、校验问题与候选值在返回前统一经 {@link AgentSensitiveValue}
+ * 清洗，按字段敏感类型脱敏，禁止把真实电话、邮箱、证件、地址或收付款资料带出 CLI。</p>
  *
  * @author kian
  * @since 2026-10-30
@@ -35,8 +40,27 @@ public class AgentFieldResult {
     /** 字段键 → 字段名称 */
     private final Map<String, String> labels = new LinkedHashMap<>();
 
+    /** 字段键 → 敏感类型（出口清洗口径，见字段清单的 sensitive 标记） */
+    private final Map<String, AgentSensitiveType> sensitiveTypes = new LinkedHashMap<>();
+
     public AgentFieldResult(String action) {
         this.action = action;
+    }
+
+    /** 字段敏感类型，未标记返回 null */
+    public AgentSensitiveType type(String key) {
+        return sensitiveTypes.get(key);
+    }
+
+    /**
+     * 按字段敏感类型清洗输出值（GGXM-7458 DES-01）。
+     *
+     * @param key   字段键
+     * @param value 原始值
+     * @return 清洗后的值
+     */
+    public String clean(String key, String value) {
+        return AgentSensitiveValue.clean(value, sensitiveTypes.get(key));
     }
 
     /** 是否没有任何问题 */
@@ -124,12 +148,14 @@ public class AgentFieldResult {
 
     /** 追加一条缺少必填的问题，附可选值提示 */
     public void missing(String key, String message, List<String> candidates) {
-        issues.add(issue(key, labels.getOrDefault(key, key), AgentIssueReason.MISSING, null, message, candidates));
+        issues.add(issue(key, labels.getOrDefault(key, key), AgentIssueReason.MISSING, null, message, candidates,
+                sensitiveTypes.get(key)));
     }
 
     /** 追加一条取值有误的问题 */
     public void invalid(String key, String message) {
-        issues.add(issue(key, labels.getOrDefault(key, key), AgentIssueReason.INVALID, text(key), message, List.of()));
+        issues.add(issue(key, labels.getOrDefault(key, key), AgentIssueReason.INVALID, text(key), message, List.of(),
+                sensitiveTypes.get(key)));
     }
 
     /**
@@ -166,9 +192,9 @@ public class AgentFieldResult {
         }
     }
 
-    /** 写入预览：字段名 → 展示值，默认值单列 */
+    /** 写入预览：字段名 → 展示值，默认值单列；展示值按字段敏感类型脱敏 */
     public void fillPreview(AgentPreviewData data) {
-        values.forEach((key, v) -> data.put(labels.get(key), v.display()));
+        values.forEach((key, v) -> data.put(labels.get(key), clean(key, v.display())));
         data.getDefaults().addAll(defaults);
     }
 
@@ -181,16 +207,19 @@ public class AgentFieldResult {
      * @param value      传入的值
      * @param message    说明
      * @param candidates 可选值或相近候选
+     * @param type       字段敏感类型；非空时值与会回显的候选按该类型脱敏
      * @return 问题
      */
-    static AgentFieldIssueVo issue(String key, String label, AgentIssueReason reason, String value, String message, List<String> candidates) {
+    static AgentFieldIssueVo issue(String key, String label, AgentIssueReason reason, String value, String message,
+                                   List<String> candidates, AgentSensitiveType type) {
         AgentFieldIssueVo vo = new AgentFieldIssueVo();
         vo.setKey(key);
         vo.setLabel(label);
         vo.setReason(reason.name());
-        vo.setValue(value);
+        // 错误信息不得拼回真实敏感值（GGXM-7458 DES-01）
+        vo.setValue(AgentSensitiveValue.clean(value, type));
         vo.setMessage(message);
-        vo.setCandidates(candidates);
+        vo.setCandidates(AgentSensitiveValue.cleanAll(candidates, type));
         return vo;
     }
 }

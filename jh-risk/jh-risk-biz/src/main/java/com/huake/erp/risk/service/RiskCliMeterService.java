@@ -189,7 +189,8 @@ public class RiskCliMeterService {
                 tenantId, orgId, userId, windowIndex);
         Long current = RedisUtil.strIncrement(rateKey, weight);
         if (Objects.isNull(current)) {
-            current = weight;
+            // GGXM-7458 RISK-03：计数存储未返回结果时不能按 weight 假定放行，抛出由入口兜底为 RISK_UNAVAILABLE
+            throw new IllegalStateException("CLI 频率计数存储不可用，userId=" + userId);
         }
         if (current <= weight) {
             RedisUtil.setExpireByKey(rateKey, windowSeconds + 5L);

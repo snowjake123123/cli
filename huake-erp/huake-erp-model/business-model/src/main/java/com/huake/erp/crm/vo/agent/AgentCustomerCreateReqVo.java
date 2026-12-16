@@ -52,6 +52,7 @@ public class AgentCustomerCreateReqVo implements Serializable {
     private String countryName;
 
     @ApiModelProperty("官网")
+    @AgentMask(AgentSensitiveType.URL)
     private String website;
 
     @ApiModelProperty("公司电话")
@@ -59,6 +60,7 @@ public class AgentCustomerCreateReqVo implements Serializable {
     private String telephone;
 
     @ApiModelProperty("经营地址")
+    @AgentMask(AgentSensitiveType.ADDRESS)
     private String businessAddress;
 
     @ApiModelProperty("备注")

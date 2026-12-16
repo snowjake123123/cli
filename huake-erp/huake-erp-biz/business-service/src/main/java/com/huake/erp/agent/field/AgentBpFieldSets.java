@@ -1,6 +1,7 @@
 package com.huake.erp.agent.field;
 
 import com.huake.erp.common.tools.util.SecurityUtil;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -68,14 +69,20 @@ public class AgentBpFieldSets {
         f.add(AgentFieldDef.option("province", "省州", sources.province("country")).required().dependsOn("country")
                 .config(d + "provinceId", d + "provinceName"));
         f.add(AgentFieldDef.option("city", "城市", sources.city("province", "country")).dependsOn("province").config(d + "cityId", d + "cityName"));
-        f.add(AgentFieldDef.text("businessAddress", "经营地址", 50).config(d + "businessAddress"));
-        f.add(AgentFieldDef.text("productionAddress", "生产地址", 50).config(d + "productionAddress"));
-        f.add(AgentFieldDef.text("postCode", "邮编", 10).config(d + "postCode"));
-        f.add(AgentFieldDef.text("supplierWebsite", "公司网址", 100).config(b + "supplierWebsite"));
-        f.add(AgentFieldDef.text("telephone", "公司总机", 100).config(d + "telephone").hint("公司总机，不是联系人电话；联系人电话用 contactPhone"));
+        f.add(AgentFieldDef.text("businessAddress", "经营地址", 50).config(d + "businessAddress")
+                .sensitive(AgentSensitiveType.ADDRESS));
+        f.add(AgentFieldDef.text("productionAddress", "生产地址", 50).config(d + "productionAddress")
+                .sensitive(AgentSensitiveType.ADDRESS));
+        f.add(AgentFieldDef.text("postCode", "邮编", 10).config(d + "postCode")
+                .sensitive(AgentSensitiveType.ADDRESS));
+        f.add(AgentFieldDef.text("supplierWebsite", "公司网址", 100).config(b + "supplierWebsite")
+                .sensitive(AgentSensitiveType.URL));
+        f.add(AgentFieldDef.text("telephone", "公司总机", 100).config(d + "telephone").hint("公司总机，不是联系人电话；联系人电话用 contactPhone")
+                .sensitive(AgentSensitiveType.PHONE));
         f.add(AgentFieldDef.option("staffSize", "人员规模", sources.sysDict("系统字典-人员规模", "sys_staff_size")).config(b + "staffSize"));
         f.add(AgentFieldDef.text("subBrand", "旗下品牌", 50).config(d + "subBrand"));
-        f.add(AgentFieldDef.text("certificatesNo", "统一社会信用代码", 20).config(d + "certificatesNo"));
+        f.add(AgentFieldDef.text("certificatesNo", "统一社会信用代码", 20).config(d + "certificatesNo")
+                .sensitive(AgentSensitiveType.TAX_NO));
         f.add(AgentFieldDef.text("legalPerson", "法人代表", 20).config(d + "legalPerson"));
         f.add(AgentFieldDef.date("establishDate", "成立日期").required().config(d + "establishDate").hint("不能晚于今天"));
         f.add(AgentFieldDef.number("registeredCapital", "注册资本").config(d + "registeredCapital").hint("填写时须同时填 currency"));
@@ -93,8 +100,10 @@ public class AgentBpFieldSets {
         f.add(AgentFieldDef.number("paymentDays", "账期（天）").dependsOn("paymentClause").hint("付款条件为按账期收款（" + PAYMENT_BY_DAYS + "）时必填"));
         f.add(AgentFieldDef.text("customizeCondition", "自定义付款条件", 100).dependsOn("paymentClause")
                 .hint("付款条件为「自定义」（" + PAYMENT_CUSTOM + "）时必填"));
-        f.add(AgentFieldDef.text("businessScope", "经营范围", 500).config(d + "businessScope"));
-        f.add(AgentFieldDef.text("companyProfile", "公司简介", 500).config(d + "companyProfile"));
+        f.add(AgentFieldDef.text("businessScope", "经营范围", 500).config(d + "businessScope")
+                .sensitive(AgentSensitiveType.TEXT));
+        f.add(AgentFieldDef.text("companyProfile", "公司简介", 500).config(d + "companyProfile")
+                .sensitive(AgentSensitiveType.TEXT));
         f.add(AgentFieldDef.text("mainProducts", "主营产品", MAIN_PRODUCT_LIMIT * (MAIN_PRODUCT_LENGTH + 1)).config(b + "mainProduct")
                 .hint("多个产品用英文逗号分隔，最多 " + MAIN_PRODUCT_LIMIT + " 个，每个不超过 " + MAIN_PRODUCT_LENGTH + " 字"));
         f.add(AgentFieldDef.option("industries", "主营行业", sources.industries()).multiple().config(d + "supplierIndustryList")

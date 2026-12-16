@@ -41,8 +41,8 @@ import java.util.Set;
  * </ul>
  *
  * <p>模块未在 jh-risk 配置或限额为 0 时，jh-risk 返回不受控（allowed=true），本切面无感放行。
- * 档案 ID 提取失败属于注解/参数配置问题，记录错误并放行，避免因提取缺陷误伤正常业务；
- * 风控服务异常与身份缺失按 {@code failClosed} 决定是否拒绝。</p>
+ * 档案 ID 提取失败、jh-risk 拒绝计量参数（PARAM_INVALID）、风控调用异常与身份缺失均属于“无法确认额度”，
+ * 按 fail-closed 拒绝（{@code agent.risk.fail-closed=false} 时才降级放行并告警），不得把未知状态当作正常允许。</p>
  *
  * @author 苗朝府
  * @since 2026-12-15
@@ -96,8 +96,10 @@ public class AgentRiskMeterAspect {
                                 String archiveType, String webPath) throws Throwable {
         String archiveId = extractIdFromArgs(pjp.getArgs(), meter.idField());
         if (CharSequenceUtil.isBlank(archiveId)) {
-            log.error("[agent-risk] DETAIL 未能提取档案ID，跳过计量。type={}, path={}", archiveType, webPath);
-            return pjp.proceed();
+            // GGXM-7458 RISK-03：无法提取档案 ID 时无法确认该档案额度，按 fail-closed 拒绝，不静默放行
+            log.error("[agent-risk] DETAIL 未能提取档案ID，failClosed={}, type={}, path={}",
+                    failClosed, archiveType, webPath);
+            return failClosed ? unavailableResult() : pjp.proceed();
         }
         String archiveKey = archiveType + ":" + archiveId;
         SimpleUserInfo user = currentUser();
@@ -120,8 +122,10 @@ public class AgentRiskMeterAspect {
             return pjp.proceed();
         }
         if (REASON_PARAM_INVALID.equals(decision.getReason())) {
-            log.error("[agent-risk] DETAIL 计量参数被拒，放行排查。key={}, msg={}", archiveKey, decision.getMessage());
-            return pjp.proceed();
+            // GGXM-7458 RISK-03：风控拒绝计量参数说明本次无法确认额度，按 fail-closed 处理
+            log.error("[agent-risk] DETAIL 计量参数被拒，failClosed={}, key={}, msg={}",
+                    failClosed, archiveKey, decision.getMessage());
+            return failClosed ? unavailableResult() : pjp.proceed();
         }
         log.warn("[agent-risk] DETAIL 被风控拒绝，key={}, reason={}, msg={}",
                 archiveKey, decision.getReason(), decision.getMessage());
@@ -163,11 +167,14 @@ public class AgentRiskMeterAspect {
             return result;
         }
 
-        if (decision.isAllowed() || REASON_PARAM_INVALID.equals(decision.getReason())) {
-            if (!decision.isAllowed()) {
-                log.error("[agent-risk] LIST 计量参数被拒，放行排查。path={}, msg={}", webPath, decision.getMessage());
-            }
+        if (decision.isAllowed()) {
             return result;
+        }
+        if (REASON_PARAM_INVALID.equals(decision.getReason())) {
+            // GGXM-7458 RISK-03：参数被拒时本次列表未完成计量，fail-closed 不返回本批名录
+            log.error("[agent-risk] LIST 计量参数被拒，failClosed={}, path={}, msg={}",
+                    failClosed, webPath, decision.getMessage());
+            return failClosed ? unavailableResult() : result;
         }
         log.warn("[agent-risk] LIST 被风控拒绝，type={}, path={}, reason={}, msg={}",
                 archiveType, webPath, decision.getReason(), decision.getMessage());
@@ -324,7 +331,12 @@ public class AgentRiskMeterAspect {
         return null;
     }
 
-    private SimpleUserInfo currentUser() {
+    /**
+     * 当前已认证的归属用户；单测可覆写以注入固定身份。
+     *
+     * @return 轻量用户信息
+     */
+    protected SimpleUserInfo currentUser() {
         try {
             return SecurityUtil.getSimpleUser();
         } catch (Exception e) {

@@ -41,6 +41,7 @@ public class AgentSupplierCreateReqVo implements Serializable {
     private Integer supplierLevel;
 
     @ApiModelProperty("官网")
+    @AgentMask(AgentSensitiveType.URL)
     private String supplierWebsite;
 
     @ApiModelProperty("主营产品，多个逗号分隔")
@@ -50,6 +51,7 @@ public class AgentSupplierCreateReqVo implements Serializable {
     private String countryName;
 
     @ApiModelProperty("经营地址")
+    @AgentMask(AgentSensitiveType.ADDRESS)
     private String businessAddress;
 
     @ApiModelProperty("公司总机")

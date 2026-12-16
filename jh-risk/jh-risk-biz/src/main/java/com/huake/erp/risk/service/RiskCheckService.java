@@ -22,6 +22,7 @@ import com.huake.erp.risk.dao.RiskBrowseStatMapper;
 import com.huake.erp.risk.dao.RiskCommonMapper;
 import com.huake.erp.risk.dao.RiskEventMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.AntPathMatcher;
 
@@ -789,6 +790,8 @@ public class RiskCheckService {
      * 标记某资源当日首次访问
      * <p>以「用户+模块+日期」为 Hash，field 为具体详情路径。用 putIfAbsent 原子判断：
      * true=新资源首次访问，应累加计数；false=当日已访问过（重复/刷新），应短路放行。</p>
+     * <p>GGXM-7458 RISK-03：网页详情路径若能归一出业务档案键（如 {@code archive:customer:123}），
+     * 同时登记该 field，使网页与 CLI 对同一档案共用去重集合；CLI 已访问过的档案在网页侧不再重复计数。</p>
      * <p>Redis 异常时降级返回 true（按首次处理，走原累加逻辑），保证功能可用不阻断业务</p>
      *
      * @return true-首次访问，应计数；false-重复访问，应短路
@@ -798,6 +801,17 @@ public class RiskCheckService {
         try {
             String key = RiskRedisKeyEnum.RISK_BROWSE_RESOURCE.getRealKey(user.getTenantId(), user.getOrgId(),
                     user.getUserId(), module.getModuleId(), dateKey);
+            String archiveField = archiveFieldOf(requestPath);
+            if (StrUtil.isNotBlank(archiveField)) {
+                Boolean archiveFirst = RedisUtil.hashPutIfAbsent(key, archiveField, 1L);
+                if (!Boolean.TRUE.equals(archiveFirst)) {
+                    // 该档案当日已由网页或 CLI 访问过（跨端归一键命中）
+                    return false;
+                }
+                RedisUtil.hashPutIfAbsent(key, requestPath, 1L);
+                RedisUtil.setExpireByKey(key, RiskRedisKeyEnum.RISK_BROWSE_RESOURCE.getExpire());
+                return true;
+            }
             Boolean first = RedisUtil.hashPutIfAbsent(key, requestPath, 1L);
             if (Boolean.TRUE.equals(first)) {
                 RedisUtil.setExpireByKey(key, RiskRedisKeyEnum.RISK_BROWSE_RESOURCE.getExpire());
@@ -806,6 +820,60 @@ public class RiskCheckService {
         } catch (Exception e) {
             log.warn("资源访问去重判断失败，按首次处理，path={}", requestPath, e);
             return true;
+        }
+    }
+
+    /**
+     * 将网页详情路径归一为业务档案去重 field（GGXM-7458 RISK-03）。
+     *
+     * @param requestPath 网页请求路径
+     * @return 形如 {@code archive:customer:123} 的 field；无法归一返回 null
+     */
+    private String archiveFieldOf(String requestPath) {
+        if (StrUtil.isBlank(requestPath) || requestPath.startsWith(CLI_ARCHIVE_FIELD_PREFIX)) {
+            return null;
+        }
+        for (ArchivePathRule rule : archivePathRules()) {
+            if (!requestPath.startsWith(rule.prefix())) {
+                continue;
+            }
+            String remainder = StrUtil.removePrefix(requestPath.substring(rule.prefix().length()), "/");
+            String id = StrUtil.subAfter(remainder, "/", true);
+            if (StrUtil.isNotBlank(id) && StrUtil.isNumeric(id)) {
+                return CLI_ARCHIVE_FIELD_PREFIX + rule.type() + ":" + id;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 解析归一键规则配置（懒加载，格式 {@code 路径前缀=档案类型}，逗号分隔）。
+     *
+     * @return 规则列表
+     */
+    private List<ArchivePathRule> archivePathRules() {
+        List<ArchivePathRule> cached = archivePathRules;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (this) {
+            if (archivePathRules == null) {
+                List<ArchivePathRule> rules = new ArrayList<>();
+                for (String item : StrUtil.split(archivePathRuleConfig, StrUtil.C_COMMA)) {
+                    String rule = StrUtil.trim(item);
+                    int split = rule.indexOf('=');
+                    if (split <= 0 || split == rule.length() - 1) {
+                        continue;
+                    }
+                    String prefix = StrUtil.trim(rule.substring(0, split));
+                    String type = StrUtil.trim(rule.substring(split + 1));
+                    if (StrUtil.isNotBlank(prefix) && StrUtil.isNotBlank(type)) {
+                        rules.add(new ArchivePathRule(prefix, type));
+                    }
+                }
+                archivePathRules = rules;
+            }
+            return archivePathRules;
         }
     }
 
@@ -959,6 +1027,36 @@ public class RiskCheckService {
     private static final String CLI_ARCHIVE_FIELD_PREFIX = "archive:";
 
     /**
+     * 网页路径 → 业务档案类型 的归一键规则（GGXM-7458 RISK-03）。
+     *
+     * <p>网页当前以请求路径作为去重 field，CLI 以 {@code archive:{类型}:{ID}} 作为 field，
+     * 同一档案跨端访问会被计成两个资源。这里为常见详情路径补记归一键 field，使网页与 CLI 共用
+     * 同一去重集合；格式 {@code 路径前缀=档案类型,...}，取路径末段数字作为档案 ID。</p>
+     *
+     * <p>未配置或路径末段不是数字时不补记，网页行为与原来一致；模块/路径差异较大的组织可通过
+     * {@code risk.archive.path-rules} 覆盖（待联调确认后校准）。</p>
+     */
+    @Value("${risk.archive.path-rules:/crm/custom/base/detail/=customer,/crm/customer/detail/=customer,"
+            + "/bp/supplier/archives/get/=supplier,/bp/supplier/detail/=supplier,"
+            + "/product/base/detail/=product,/product/detail/=product,"
+            + "/mail/box/detail/=mail,/mail/detail/=mail}")
+    private String archivePathRuleConfig;
+
+    /**
+     * 解析后的归一键规则缓存。
+     */
+    private volatile List<ArchivePathRule> archivePathRules;
+
+    /**
+     * 网页路径归一键规则。
+     *
+     * @param prefix 路径前缀
+     * @param type   档案类型（与 CLI archiveKey 前缀一致）
+     */
+    private record ArchivePathRule(String prefix, String type) {
+    }
+
+    /**
      * 解析 CLI 计量对应的受控模块。
      * <p>优先按 moduleId 精确查询并做组织/启用/限额校验；未传 moduleId 时按逻辑路径复用网页匹配。
      * 未配置、已停用或默认限额为 0（不监控）时返回 null，调用方按“不受控”放行。</p>
@@ -1062,6 +1160,11 @@ public class RiskCheckService {
         }
 
         int browseCount = increaseCount(user, module, result);
+        // GGXM-7458 RISK-03：计数存储（Redis 与降级库）均不可用时不能按 0 放行，抛出由 CLI 编排兜底为 RISK_UNAVAILABLE
+        if (browseCount <= 0) {
+            throw new IllegalStateException("CLI 风控计数存储不可用，userId=" + user.getUserId()
+                    + ", moduleId=" + module.getModuleId());
+        }
         int effectiveLimit = calcEffectiveLimit(user.getUserId(), module);
         result.setBrowseCount(browseCount);
         result.setEffectiveLimit(effectiveLimit);

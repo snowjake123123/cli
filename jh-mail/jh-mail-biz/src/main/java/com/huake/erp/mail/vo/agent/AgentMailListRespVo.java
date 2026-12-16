@@ -37,6 +37,7 @@ public class AgentMailListRespVo implements Serializable {
     private String subject;
 
     @ApiModelProperty("发件人")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String fromName;
 
     @ApiModelProperty("发件人邮箱")

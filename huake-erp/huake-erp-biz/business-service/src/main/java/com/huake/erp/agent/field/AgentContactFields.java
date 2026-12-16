@@ -3,6 +3,7 @@ package com.huake.erp.agent.field;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.text.CharSequenceUtil;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import com.huake.erp.model.base.constants.AuxiliaryConstants;
 import com.huake.erp.model.system.entity.ContactTypeFiledValue;
 import com.huake.erp.model.system.vo.req.SysAuxiliaryReqVo;
@@ -85,19 +86,37 @@ public class AgentContactFields {
         f.add(AgentFieldDef.option("contactSex", "联系人性别", sources.fixed("性别", "0", "男", "1", "女", "2", "未知"))
                 .required().config(c + "sex").defaultValue("2"));
         f.add(AgentFieldDef.text("contactDuty", "联系人职务", 100).config(c + "duty"));
-        f.add(AgentFieldDef.date("contactBirthDate", "出生日期").config(c + "birthDate"));
+        f.add(AgentFieldDef.date("contactBirthDate", "出生日期").config(c + "birthDate")
+                .sensitive(AgentSensitiveType.BIRTH_DATE));
         f.add(AgentFieldDef.option("contactCalendarType", "出生日期历法", sources.fixed("历法", "1", "阳历", "2", "阴历"))
                 .config(c + "calendarType"));
         f.add(AgentFieldDef.option("contactSource", "联系人来源", sources.customerSources()).config(c + "customerSourceName"));
         f.add(AgentFieldDef.option("contactStarLevel", "星级标签", sources.fixed("星级标签", "5", "L5", "4", "L4", "3", "L3", "2", "L2", "1", "L1", "0", "L0"))
                 .config(c + "starLevel"));
-        f.add(AgentFieldDef.text("contactEmail", "联系邮箱", 200).config(c + "commonMail"));
-        f.add(AgentFieldDef.text("contactBackupEmail", "备用邮箱", 200).config(c + "alternativeMail"));
+        f.add(AgentFieldDef.text("contactEmail", "联系邮箱", 200).config(c + "commonMail")
+                .sensitive(AgentSensitiveType.EMAIL));
+        f.add(AgentFieldDef.text("contactBackupEmail", "备用邮箱", 200).config(c + "alternativeMail")
+                .sensitive(AgentSensitiveType.EMAIL));
         for (ContactWay way : WAYS) {
-            f.add(AgentFieldDef.text(way.key(), way.label(), 100).config(c + way.code()));
+            f.add(AgentFieldDef.text(way.key(), way.label(), 100).config(c + way.code())
+                    .sensitive(sensitiveOf(way.code())));
         }
-        f.add(AgentFieldDef.text("contactRemarks", "联系人备注", 500).config(c + "remarks"));
+        f.add(AgentFieldDef.text("contactRemarks", "联系人备注", 500).config(c + "remarks")
+                .sensitive(AgentSensitiveType.TEXT));
         return f;
+    }
+
+    /**
+     * 联系方式字段的敏感类型：电话类保留末两位，社交账号整体隐藏。
+     *
+     * @param code 联系方式代码
+     * @return 敏感类型
+     */
+    private static AgentSensitiveType sensitiveOf(String code) {
+        return switch (code) {
+            case "PHONE", "LANDLINE_PHONE", "WORK_PHONE", "WHATSAPP" -> AgentSensitiveType.PHONE;
+            default -> AgentSensitiveType.SOCIAL;
+        };
     }
 
     /**

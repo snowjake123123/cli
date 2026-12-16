@@ -29,6 +29,7 @@ import com.huake.erp.mail.vo.receive.MailDetailVo;
 import com.huake.erp.mail.vo.send.MailSendContentVo;
 import com.huake.erp.mail.vo.send.MailSendResult;
 import com.huake.erp.model.base.agent.desens.AgentDataMasker;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import com.huake.erp.model.base.constants.AgentCons;
 import com.huake.erp.model.base.msg.AgentErrorCode;
 import com.huake.erp.model.base.response.BaseResult;
@@ -205,16 +206,19 @@ public class AgentMailService {
         vo.setCcAddresses(mail.getCcAddress());
         vo.setTime(format(mail.getSendDate() != null ? mail.getSendDate() : mail.getReceivedDate()));
         vo.setDraft(mail.getIsDraft());
+        // GGXM-7458 DES-02/DES-03：正文先脱敏（引用、签名整段隐藏 + 自由文本规则）再截断，完整正文模式执行同一规则
         String text = MailTextUtil.toPlainText(mail.getContent());
-        boolean truncate = !Boolean.TRUE.equals(reqVo.getFull()) && text != null && text.length() > BODY_LIMIT;
-        vo.setBodyText(truncate ? text.substring(0, BODY_LIMIT) : text);
+        String maskedBody = AgentDataMasker.maskMailBody(text);
+        boolean truncate = !Boolean.TRUE.equals(reqVo.getFull()) && maskedBody != null && maskedBody.length() > BODY_LIMIT;
+        vo.setBodyText(truncate ? maskedBody.substring(0, BODY_LIMIT) : maskedBody);
         vo.setTruncated(truncate);
         vo.setAttachments(CollUtil.emptyIfNull(mail.getFileResp()).stream().map(file -> {
             AgentMailAttachmentRespVo attachment = new AgentMailAttachmentRespVo();
             attachment.setName(CharSequenceUtil.blankToDefault(file.getObjFileName(), file.getFileName()));
             return attachment;
         }).collect(Collectors.toList()));
-        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, CharSequenceUtil.subPre(mail.getSubject(), SUBJECT_LIMIT));
+        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME,
+                CharSequenceUtil.subPre(AgentDataMasker.maskText(mail.getSubject()), SUBJECT_LIMIT));
         return BaseResult.ofSuccess(vo);
     }
 
@@ -241,13 +245,15 @@ public class AgentMailService {
         }
         boolean defaultAccount = reqVo.getAccountId() == null && CharSequenceUtil.isBlank(reqVo.getFrom());
         AgentPreviewData data = new AgentPreviewData();
-        data.setTargetName(CharSequenceUtil.blankToDefault(reqVo.getSubject(), "（无主题）"));
-        data.put(defaultAccount ? "发件邮箱（默认第一个邮箱账号）" : "发件邮箱", account.getData().getAddress())
-                .put("收件人", join(reqVo.getTo()))
-                .put("抄送", join(reqVo.getCc()))
-                .put("密送", join(reqVo.getBcc()))
-                .put("主题", reqVo.getSubject())
-                .put("正文（前500字）", CharSequenceUtil.subPre(reqVo.getBodyText(), PREVIEW_BODY_LIMIT))
+        data.setTargetName(AgentDataMasker.maskText(CharSequenceUtil.blankToDefault(reqVo.getSubject(), "（无主题）")));
+        // GGXM-7458 DES-01/DES-02：本人邮箱、收件人、主题与正文预览统一走清洗层，不返回真实邮箱与联系方式
+        data.put(defaultAccount ? "发件邮箱（默认第一个邮箱账号）" : "发件邮箱",
+                        AgentDataMasker.mask(account.getData().getAddress(), AgentSensitiveType.EMAIL))
+                .put("收件人", AgentDataMasker.maskText(join(reqVo.getTo())))
+                .put("抄送", AgentDataMasker.maskText(join(reqVo.getCc())))
+                .put("密送", AgentDataMasker.maskText(join(reqVo.getBcc())))
+                .put("主题", AgentDataMasker.maskText(reqVo.getSubject()))
+                .put("正文（前500字）", AgentDataMasker.maskAndTruncateMailBody(reqVo.getBodyText(), PREVIEW_BODY_LIMIT))
                 .put("回复邮件ID", reqVo.getReplyToMailId())
                 .put("操作", "只保存到草稿箱，不会发送");
         if (CollUtil.isEmpty(reqVo.getTo())) {
@@ -302,7 +308,7 @@ public class AgentMailService {
             content.setReplayMailBoxType(MailFolderBoxEnum.INBOX.getKey());
         }
         content.setIsDraft(true);
-        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, reqVo.getSubject());
+        AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, AgentDataMasker.maskText(reqVo.getSubject()));
         BaseResult<MailSendResult> result = mailSendService.draft(accountId, null, content);
         if (result == null || !result.isSuccess() || result.getData() == null || result.getData().getSendInfo() == null) {
             return result;
@@ -313,7 +319,8 @@ public class AgentMailService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("mailId", draft.getMailId());
         data.put("accountId", draft.getAccountId());
-        data.put("subject", draft.getSubject());
+        // 成功结果同样不回显明文主题，按自由文本规则脱敏
+        data.put("subject", AgentDataMasker.maskText(draft.getSubject()));
         // 保存响应同样不回显明文收件人，按自由文本邮箱规则掩码
         data.put("to", AgentDataMasker.maskText(draft.getReceiveAddress()));
         data.put("draft", true);
@@ -337,7 +344,8 @@ public class AgentMailService {
             account = mine.isEmpty() ? null : mine.get(0);
         }
         if (account == null) {
-            String own = mine.stream().map(AgentMailAccountRespVo::getAddress).collect(Collectors.joining("、"));
+            String own = mine.stream().map(a -> AgentDataMasker.mask(a.getAddress(), AgentSensitiveType.EMAIL))
+                    .collect(Collectors.joining("、"));
             return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, mine.isEmpty() ? "你还没有可用的邮箱账号"
                     : "发件邮箱不是你的邮箱账号，可选：" + own);
         }
@@ -449,7 +457,9 @@ public class AgentMailService {
                 })
                 .collect(Collectors.toList());
         if (!invalid.isEmpty()) {
-            return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, "邮箱格式错误：" + String.join(", ", invalid));
+            String masked = invalid.stream().map(value -> AgentDataMasker.maskText(value))
+                    .collect(Collectors.joining(", "));
+            return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, "邮箱格式错误：" + masked);
         }
         if (reqVo.getReplyToMailId() != null && replyMail == null) {
             return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, "回复的邮件不存在或不属于你的邮箱");
@@ -483,7 +493,9 @@ public class AgentMailService {
         AgentMailListRespVo vo = new AgentMailListRespVo();
         vo.setMailId(mail.getMailId());
         vo.setAccountId(mail.getAccountId());
-        vo.setSubject(CharSequenceUtil.subPre(mail.getSubject(), SUBJECT_LIMIT));
+        // 先脱敏再截断，避免截断把邮箱/电话切成无法识别的片段
+        String subject = AgentDataMasker.maskText(mail.getSubject());
+        vo.setSubject(CharSequenceUtil.subPre(subject, SUBJECT_LIMIT));
         vo.setFromName(mail.getFromPerson());
         vo.setFromAddress(mail.getFromAddress());
         vo.setToAddresses(firstAddresses(mail.getReceiveAddress()));

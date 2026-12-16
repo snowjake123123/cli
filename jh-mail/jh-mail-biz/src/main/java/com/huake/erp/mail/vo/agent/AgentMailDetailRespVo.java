@@ -38,6 +38,7 @@ public class AgentMailDetailRespVo implements Serializable {
     private String subject;
 
     @ApiModelProperty("发件人")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String fromName;
 
     @ApiModelProperty("发件人邮箱")
@@ -58,8 +59,8 @@ public class AgentMailDetailRespVo implements Serializable {
     @ApiModelProperty("是否草稿")
     private Boolean draft;
 
-    @ApiModelProperty("正文纯文本")
-    @AgentMask(AgentSensitiveType.TEXT)
+    @ApiModelProperty("正文纯文本（服务端已先脱敏再截断，完整正文模式同样脱敏）")
+    @AgentMask(AgentSensitiveType.MAIL_BODY)
     private String bodyText;
 
     @ApiModelProperty("正文是否被截断")

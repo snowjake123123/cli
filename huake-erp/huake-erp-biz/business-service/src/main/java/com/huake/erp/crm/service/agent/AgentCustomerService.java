@@ -59,6 +59,8 @@ import com.huake.erp.crm.vo.resp.CrmCustomerVo;
 import com.huake.erp.crm.vo.resp.CrmEditDataVo;
 import com.huake.erp.crm.vo.resp.CrmFollowUpRecordRespVo;
 import com.huake.erp.crm.vo.resp.CrmOpenPoolPageVo;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveValue;
 import com.huake.erp.model.base.constants.AgentCons;
 import com.huake.erp.model.base.constants.AuxiliaryConstants;
 import com.huake.erp.model.base.enums.DefaultStatusEnum;
@@ -474,7 +476,7 @@ public class AgentCustomerService {
             return duplicate;
         }
         AgentPreviewData data = new AgentPreviewData();
-        data.setTargetName(fields.text("customerName"));
+        data.setTargetName(AgentSensitiveValue.cleanText(fields.text("customerName")));
         fields.fillPreview(data);
         // 疑似重复：按名称在团队客户与公海检索
         AgentCustomerSearchReqVo similarReq = new AgentCustomerSearchReqVo();
@@ -483,7 +485,8 @@ public class AgentCustomerService {
         BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> similar = search(similarReq);
         if (similar.isSuccess()) {
             similar.getData().getList().stream().limit(SIMILAR_LIMIT).forEach(item -> data.warn(
-                    CharSequenceUtil.format("疑似重复：{}（ID {}，{}）", item.getCustomerName(), item.getCustomerId(), item.getPoolStatus())));
+                    CharSequenceUtil.format("疑似重复：{}（ID {}，{}）", AgentSensitiveValue.cleanText(item.getCustomerName()),
+                            item.getCustomerId(), item.getPoolStatus())));
         }
         return BaseResult.ofSuccess(data);
     }
@@ -519,7 +522,8 @@ public class AgentCustomerService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("customerId", customerId);
         data.put("customerCode", base == null ? null : base.getCustomerCode());
-        data.put("customerName", customerName);
+        // 成功结果中的名称可能混入电话/邮箱，按自由文本规则清洗
+        data.put("customerName", AgentSensitiveValue.cleanText(customerName));
         return BaseResult.ofSuccess(data);
     }
 
@@ -554,17 +558,18 @@ public class AgentCustomerService {
                     .orElse(null);
             if (existing != null) {
                 return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, CharSequenceUtil.format(
-                        "客户已存在：{}（编号 {}，ID {}，{}），不要重复建档，可直接查看该客户", existing.getCustomerName(),
+                        "客户已存在：{}（编号 {}，ID {}，{}），不要重复建档，可直接查看该客户",
+                        AgentSensitiveValue.cleanText(existing.getCustomerName()),
                         existing.getCustomerCode(), existing.getCustomerId(), existing.getPoolStatus()));
             }
-            return duplicateInvisible("客户名称", name);
+            return duplicateInvisible("客户名称", name, null);
         }
         String shortName = fields.text("customerShortName");
         if (CharSequenceUtil.isNotBlank(shortName)) {
             CrmEditDataVo shortCheck = new CrmEditDataVo();
             shortCheck.setCustomerShortName(shortName);
             if (crmCustomerBaseService.duplicateCheck(shortCheck) != null) {
-                return duplicateInvisible("客户简称", shortName);
+                return duplicateInvisible("客户简称", shortName, null);
             }
         }
         String website = fields.text("website");
@@ -572,7 +577,7 @@ public class AgentCustomerService {
             CrmEditDataVo websiteCheck = new CrmEditDataVo();
             websiteCheck.setWebsite(website);
             if (crmCustomerBaseService.duplicateCheck(websiteCheck) != null) {
-                return duplicateInvisible("公司网址", website);
+                return duplicateInvisible("公司网址", website, AgentSensitiveType.URL);
             }
         }
         String telephone = fields.text("telephone");
@@ -580,7 +585,7 @@ public class AgentCustomerService {
             CrmEditDataVo phoneCheck = new CrmEditDataVo();
             phoneCheck.setTelephone(telephone);
             if (crmCustomerBaseService.duplicateCheck(phoneCheck) != null) {
-                return duplicateInvisible("公司总机", telephone);
+                return duplicateInvisible("公司总机", telephone, AgentSensitiveType.PHONE);
             }
         }
         String certificatesNo = fields.text("certificatesNo");
@@ -588,7 +593,7 @@ public class AgentCustomerService {
             CrmEditDataVo certCheck = new CrmEditDataVo();
             certCheck.setCertificatesNo(certificatesNo);
             if (crmCustomerBaseService.duplicateCheck(certCheck) != null) {
-                return duplicateInvisible("证件号码", certificatesNo);
+                return duplicateInvisible("证件号码", certificatesNo, AgentSensitiveType.ID_CARD);
             }
         }
         return null;
@@ -596,11 +601,17 @@ public class AgentCustomerService {
 
     /**
      * 与已有客户重复，但无法在当前用户可见范围内定位到该客户
+     *
+     * @param field 字段名称
+     * @param value 撞重的值；返回前按敏感类型脱敏，错误信息不拼回真实值（GGXM-7458 DES-01）
+     * @param type  敏感类型；为 null 时按自由文本规则清洗
+     * @param <T>   返回数据类型
+     * @return 失败结果
      */
-    private <T> BaseResult<T> duplicateInvisible(String field, String value) {
+    private <T> BaseResult<T> duplicateInvisible(String field, String value, AgentSensitiveType type) {
         return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, CharSequenceUtil.format(
                 "{}「{}」与 ERP 中已有客户重复；可能不在你的可见范围（由其他同事负责）；请先检索确认或向管理员确认，不要换个写法重复建档",
-                field, value));
+                field, AgentSensitiveValue.clean(value, type)));
     }
 
     // ==================== 写操作：联系人 ====================
@@ -625,14 +636,14 @@ public class AgentCustomerService {
         String contactName = fields.text("contactName");
         String email = fields.text("contactEmail");
         AgentPreviewData data = new AgentPreviewData();
-        data.setTargetName(customerName);
-        data.put("客户", customerName + "（ID " + reqVo.getCustomerId() + "）");
+        data.setTargetName(AgentSensitiveValue.cleanText(customerName));
+        data.put("客户", AgentSensitiveValue.cleanText(customerName) + "（ID " + reqVo.getCustomerId() + "）");
         fields.fillPreview(data);
         contacts(reqVo.getCustomerId()).stream()
                 .filter(item -> CharSequenceUtil.equalsIgnoreCase(item.getContactName(), contactName)
                         || (CharSequenceUtil.isNotBlank(email) && CharSequenceUtil.equalsIgnoreCase(item.getCommonMail(), email)))
                 .forEach(item -> data.warn(CharSequenceUtil.format("该客户已有同名或同邮箱联系人：{}（ID {}）",
-                        item.getContactName(), item.getContactId())));
+                        AgentSensitiveValue.cleanText(item.getContactName()), item.getContactId())));
         return BaseResult.ofSuccess(data);
     }
 
@@ -664,7 +675,7 @@ public class AgentCustomerService {
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("contactId", contactId);
-        data.put("contactName", fields.text("contactName"));
+        data.put("contactName", AgentSensitiveValue.cleanText(fields.text("contactName")));
         data.put("customerId", reqVo.getCustomerId());
         return BaseResult.ofSuccess(data);
     }
@@ -698,8 +709,8 @@ public class AgentCustomerService {
         }
         String customerName = check.getData().getCustomerName();
         AgentPreviewData data = new AgentPreviewData();
-        data.setTargetName(customerName);
-        data.put("客户", customerName + "（ID " + reqVo.getCustomerId() + "）");
+        data.setTargetName(AgentSensitiveValue.cleanText(customerName));
+        data.put("客户", AgentSensitiveValue.cleanText(customerName) + "（ID " + reqVo.getCustomerId() + "）");
         fields.fillPreview(data);
         return BaseResult.ofSuccess(data);
     }
@@ -931,11 +942,12 @@ public class AgentCustomerService {
             if (record == null) {
                 continue;
             }
-            vo.setContent(CharSequenceUtil.subPre(record.getContent(), CONTENT_LIMIT));
+            // GGXM-7458 D-04：先脱敏再截断，避免截断把电话/邮箱切成无法识别的残留片段
+            vo.setContent(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(record.getContent()), CONTENT_LIMIT));
             vo.setFollowUpModeName(record.getFollowUpModeName());
             vo.setContactTypeName(record.getContactTypeName());
             if (CharSequenceUtil.isBlank(vo.getSubject())) {
-                vo.setSubject(CharSequenceUtil.subPre(record.getContent(), SUBJECT_LIMIT));
+                vo.setSubject(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(record.getContent()), SUBJECT_LIMIT));
             }
         }
     }
@@ -1106,7 +1118,8 @@ public class AgentCustomerService {
             vo.setTelephone(detail.getTelephone());
             vo.setBusinessAddress(detail.getBusinessAddress());
             vo.setFocusProduct(AgentTextUtil.joinNonBlank(detail.getFocusProduct()));
-            vo.setRemarks(CharSequenceUtil.subPre(detail.getRemarks(), REMARK_LIMIT));
+            // GGXM-7458 D-04：备注先脱敏再截断
+            vo.setRemarks(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(detail.getRemarks()), REMARK_LIMIT));
         }
         vo.setChargeUserNames(chargeNames(source.getCrmChargeUsers()));
         return vo;
@@ -1117,7 +1130,9 @@ public class AgentCustomerService {
         vo.setId(source.getId());
         vo.setRecordType(source.getRecordType());
         vo.setRecordTypeName(recordTypeName(source.getRecordType()));
-        vo.setSubject(CharSequenceUtil.subPre(CharSequenceUtil.blankToDefault(source.getSubject(), source.getRemarks()), SUBJECT_LIMIT));
+        // GGXM-7458 D-04：摘要先脱敏再截断
+        vo.setSubject(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(
+                CharSequenceUtil.blankToDefault(source.getSubject(), source.getRemarks())), SUBJECT_LIMIT));
         vo.setContactName(source.getContactName());
         vo.setFollowUpName(source.getFollowUpName());
         vo.setDirection(source.getIsInto() == null ? null : (source.getIsInto() == 1 ? "进" : "出"));

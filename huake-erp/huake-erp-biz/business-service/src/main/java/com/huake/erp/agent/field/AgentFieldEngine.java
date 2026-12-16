@@ -2,6 +2,7 @@ package com.huake.erp.agent.field;
 
 import cn.hutool.core.text.CharSequenceUtil;
 import com.huake.erp.common.tools.util.SecurityUtil;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveValue;
 import com.huake.erp.model.base.msg.AgentErrorCode;
 import com.huake.erp.model.base.response.BaseResult;
 import com.huake.erp.model.base.vo.agent.AgentFieldDefaultVo;
@@ -74,6 +75,9 @@ public class AgentFieldEngine {
         Map<String, AgentFieldConfigService.FieldSetting> settings = settings(set);
         for (AgentFieldDef def : set.getFields()) {
             result.getLabels().put(def.getKey(), def.getLabel());
+            if (def.getSensitive() != null) {
+                result.getSensitiveTypes().put(def.getKey(), def.getSensitive());
+            }
             String raw = CharSequenceUtil.trim(normalized.get(def.getKey()));
             if (hidden(def, settings)) {
                 if (CharSequenceUtil.isNotBlank(raw)) {
@@ -104,7 +108,8 @@ public class AgentFieldEngine {
                 AgentFieldDefaultVo d = new AgentFieldDefaultVo();
                 d.setKey(def.getKey());
                 d.setLabel(def.getLabel());
-                d.setValue(value.display());
+                // 默认值可能来自联系人电话等敏感数据，出口前按字段敏感类型脱敏（GGXM-7458 DES-01）
+                d.setValue(AgentSensitiveValue.clean(value.display(), def.getSensitive()));
                 result.getDefaults().add(d);
             }
         }
@@ -137,6 +142,8 @@ public class AgentFieldEngine {
             vo.setMultiple(def.isMultiple());
             vo.setDependsOn(def.getDependsOn());
             vo.setHint(def.getHint());
+            // 字段说明里的默认值同样按敏感类型脱敏
+            vo.setDefaultValue(AgentSensitiveValue.clean(vo.getDefaultValue(), def.getSensitive()));
             list.add(vo);
         }
         return list;
@@ -215,7 +222,7 @@ public class AgentFieldEngine {
             AgentFieldDef def = set.field(key.trim()).orElse(null);
             if (def == null) {
                 result.getIssues().add(AgentFieldResult.issue(key, null, AgentIssueReason.UNKNOWN, value,
-                        "不支持的字段", List.of()));
+                        "不支持的字段", List.of(), null));
                 return;
             }
             normalized.put(def.getKey(), value);
@@ -325,7 +332,8 @@ public class AgentFieldEngine {
 
     private static void addIssue(AgentFieldResult result, AgentFieldDef def, AgentIssueReason reason, String value, String message,
                                  List<String> candidates) {
-        result.getIssues().add(AgentFieldResult.issue(def.getKey(), def.getLabel(), reason, value, message, candidates));
+        result.getIssues().add(AgentFieldResult.issue(def.getKey(), def.getLabel(), reason, value, message, candidates,
+                def.getSensitive()));
     }
 
     /** 选项字段的相近候选；依赖字段未填时无法给出 */
