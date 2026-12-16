@@ -14,6 +14,7 @@ import com.huake.erp.model.base.response.BaseResult;
 import com.huake.erp.risk.model.entity.RiskAuditLog;
 import com.huake.erp.risk.model.enums.RiskEnums;
 import com.huake.erp.risk.model.vo.req.RiskAuditLogReqVo;
+import com.huake.erp.risk.util.RiskSensitiveMasker;
 import com.huake.erp.security.model.SimpleUserInfo;
 import com.huake.erp.risk.dao.RiskAuditLogMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -68,7 +69,8 @@ public class RiskAuditLogService extends ServiceImpl<RiskAuditLogMapper, RiskAud
             auditLog.setIp(currentIp());
             if (ObjectUtil.isNotNull(user)) {
                 auditLog.setOperatorId(user.getUserId());
-                auditLog.setOperatorName(user.getRealName());
+                // GGXM-7458 D-13：审计操作人姓名同样脱敏，避免手机号/邮箱明文落库
+                auditLog.setOperatorName(RiskSensitiveMasker.maskText(user.getRealName()));
                 auditLog.setOrgId(user.getOrgId());
             }
             baseMapper.insert(auditLog);

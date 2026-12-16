@@ -21,6 +21,7 @@ import com.huake.erp.security.model.SimpleUserInfo;
 import com.huake.erp.risk.dao.RiskBrowseStatMapper;
 import com.huake.erp.risk.dao.RiskCommonMapper;
 import com.huake.erp.risk.dao.RiskEventMapper;
+import com.huake.erp.risk.util.RiskSensitiveMasker;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -732,7 +733,9 @@ public class RiskCheckService {
         RiskEvent event = new RiskEvent();
         event.setEventId(IdWorker.getId());
         event.setUserId(user.getUserId());
-        event.setUserName(user.getRealName());
+        // GGXM-7458 D-13：姓名可能混入手机号/邮箱，入库前先清洗，避免进入审计与通知链路
+        String safeUserName = RiskSensitiveMasker.maskText(user.getRealName());
+        event.setUserName(safeUserName);
         event.setUserNo(user.getUserNo());
         fillDept(event);
         event.setModuleId(module.getModuleId());
@@ -754,7 +757,7 @@ public class RiskCheckService {
         event.setOrgId(user.getOrgId());
         event.setTenantId(user.getTenantId());
         event.setCreateBy(user.getUserId());
-        event.setCreateName(user.getRealName());
+        event.setCreateName(safeUserName);
         event.setUpdateBy(user.getUserId());
         // 逻辑删除字段必须显式置 0：BaseModel.deleteFlag 未配置 @TableLogic 自动填充，
         // 而 risk_event.delete_flag 为 NOT NULL，不设置会导致 INSERT 报 delete_flag 不能为 null
