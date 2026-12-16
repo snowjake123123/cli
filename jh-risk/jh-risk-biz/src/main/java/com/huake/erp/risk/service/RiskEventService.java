@@ -14,6 +14,7 @@ import com.huake.erp.common.redis.util.RedisUtil;
 import com.huake.erp.common.tools.util.SecurityUtil;
 import com.huake.erp.risk.model.enums.RiskRedisKeyEnum;
 import com.huake.erp.risk.model.msg.RiskErrorCode;
+import com.huake.erp.risk.util.RiskSensitiveMasker;
 import com.huake.erp.model.base.response.BaseResult;
 import com.huake.erp.security.model.SimpleUserInfo;
 import com.huake.erp.risk.model.entity.RiskBrowseStat;
@@ -235,7 +236,8 @@ public class RiskEventService extends ServiceImpl<RiskEventMapper, RiskEvent> {
             unlockLog.setUnlockUntil(unlockUntil);
             unlockLog.setReason(reason);
             unlockLog.setOperatorId(Objects.isNull(operator) ? null : operator.getUserId());
-            unlockLog.setOperatorName(Objects.isNull(operator) ? null : operator.getRealName());
+            unlockLog.setOperatorName(Objects.isNull(operator) ? null
+                    : RiskSensitiveMasker.maskText(operator.getRealName()));
             unlockLog.setOrgId(event.getOrgId());
             riskUnlockLogMapper.insert(unlockLog);
             // 清理缓存态：拦截状态 + 当日计数 + 梯次命中标记
@@ -488,7 +490,9 @@ public class RiskEventService extends ServiceImpl<RiskEventMapper, RiskEvent> {
             RiskEvent event = new RiskEvent();
             event.setEventId(IdWorker.getId());
             event.setUserId(user.getUserId());
-            event.setUserName(user.getRealName());
+            // GGXM-7458 D-13：姓名混入手机号/邮箱时先清洗再入库
+            String safeUserName = RiskSensitiveMasker.maskText(user.getRealName());
+            event.setUserName(safeUserName);
             event.setUserNo(user.getUserNo());
             // 内联部门快照（避免依赖 RiskCheckService.fillDept 私有方法）
             try {
@@ -517,7 +521,7 @@ public class RiskEventService extends ServiceImpl<RiskEventMapper, RiskEvent> {
             event.setOrgId(user.getOrgId());
             event.setTenantId(user.getTenantId());
             event.setCreateBy(user.getUserId());
-            event.setCreateName(user.getRealName());
+            event.setCreateName(safeUserName);
             event.setUpdateBy(user.getUserId());
             event.setDeleteFlag(0);
             baseMapper.insert(event);

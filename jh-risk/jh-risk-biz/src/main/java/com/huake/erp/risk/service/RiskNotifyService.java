@@ -23,6 +23,7 @@ import com.huake.erp.risk.model.enums.RiskEnums;
 import com.huake.erp.risk.dao.RiskCommonMapper;
 import com.huake.erp.risk.dao.RiskEventMapper;
 import com.huake.erp.risk.feign.RiskNotifyFeignClient;
+import com.huake.erp.risk.util.RiskSensitiveMasker;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -97,7 +98,8 @@ public class RiskNotifyService {
             event.setAggregatedFlag(0);
             return;
         }
-        event.setNotifyReceivers(CollUtil.join(receivers, StrUtil.COMMA));
+        // GGXM-7458 D-13：接收人快照写入前清洗；纯数字用户 ID 保持原样，避免破坏通知路由
+        event.setNotifyReceivers(RiskSensitiveMasker.maskReceiverIds(CollUtil.join(receivers, StrUtil.COMMA)));
         // 同一模块 + 梯次 5 分钟聚合窗口：抢到窗口的立即推送，其余标记为待聚合
         if (!acquireAggregateWindow(event)) {
             event.setAggregatedFlag(1);
@@ -140,9 +142,10 @@ public class RiskNotifyService {
         if (CollUtil.isEmpty(receivers)) {
             return;
         }
-        String operator = StrUtil.blankToDefault(currentUserName(), "系统");
+        String operator = StrUtil.blankToDefault(
+                RiskSensitiveMasker.maskText(currentUserName()), "系统");
         Object[] params = new Object[]{
-                StrUtil.blankToDefault(event.getUserName(), StrUtil.EMPTY),
+                StrUtil.blankToDefault(RiskSensitiveMasker.maskText(event.getUserName()), StrUtil.EMPTY),
                 StrUtil.blankToDefault(event.getModuleName(), StrUtil.EMPTY),
                 operator,
                 formatTime(unlockUntil),
@@ -276,7 +279,7 @@ public class RiskNotifyService {
      */
     private Object[] buildSingleParams(RiskEvent event) {
         return new Object[]{
-                StrUtil.blankToDefault(event.getUserName(), StrUtil.EMPTY),
+                StrUtil.blankToDefault(RiskSensitiveMasker.maskText(event.getUserName()), StrUtil.EMPTY),
                 StrUtil.blankToDefault(event.getDeptName(), "未分配部门"),
                 StrUtil.blankToDefault(event.getModuleName(), StrUtil.EMPTY),
                 ObjectUtil.defaultIfNull(event.getHitCount(), 0),
@@ -296,6 +299,7 @@ public class RiskNotifyService {
         List<String> names = events.stream()
                 .map(RiskEvent::getUserName)
                 .filter(StrUtil::isNotBlank)
+                .map(RiskSensitiveMasker::maskText)
                 .distinct()
                 .collect(Collectors.toList());
         String userDesc = names.size() <= MAX_SHOW_USER
