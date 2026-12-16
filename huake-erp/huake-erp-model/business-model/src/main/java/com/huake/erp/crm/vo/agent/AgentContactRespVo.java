@@ -30,6 +30,7 @@ public class AgentContactRespVo implements Serializable {
     private Long contactId;
 
     @ApiModelProperty("联系人姓名")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String contactName;
 
     @ApiModelProperty("职务")

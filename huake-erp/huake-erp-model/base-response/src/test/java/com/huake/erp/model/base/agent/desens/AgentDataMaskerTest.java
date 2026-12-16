@@ -177,4 +177,19 @@ class AgentDataMaskerTest {
         assertFalse(truncated.contains("13800"));
         assertFalse(truncated.contains("13800001111"));
     }
+
+    /** RQ-06：联系人/供货商等名称字段混入联系方式时需脱敏（DISPLAY_NAME 口径）。 */
+    @Test
+    void displayNameMasksEmbeddedContactInfo() {
+        assertEquals("张经理 ***66", AgentDataMasker.maskDisplayName("张经理 021-88886666"));
+        assertEquals("李四 ***11", AgentDataMasker.maskDisplayName("李四 13800001111"));
+        assertEquals("王五 j***@example.com", AgentDataMasker.maskDisplayName("王五 j***@example.com"));
+    }
+
+    /** RQ-09：产品名称按自由文本清洗联系方式，同时保留型号中的普通数字。 */
+    @Test
+    void productNameMasksContactInfoButKeepsModelNumbers() {
+        assertEquals("测试产品 ***11", AgentDataMasker.maskText("测试产品 13800001111"));
+        assertEquals("型号 AB-1234567 规格 20*30cm", AgentDataMasker.maskText("型号 AB-1234567 规格 20*30cm"));
+    }
 }

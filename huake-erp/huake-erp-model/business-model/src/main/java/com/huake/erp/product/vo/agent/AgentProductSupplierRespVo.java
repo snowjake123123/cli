@@ -1,5 +1,7 @@
 package com.huake.erp.product.vo.agent;
 
+import com.huake.erp.model.base.agent.desens.AgentMask;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Getter;
@@ -34,6 +36,7 @@ public class AgentProductSupplierRespVo implements Serializable {
     private Long supplierId;
 
     @ApiModelProperty("供货商名称")
+    @AgentMask(AgentSensitiveType.DISPLAY_NAME)
     private String supplierName;
 
     @ApiModelProperty("供货关系：主供货商 / 相关供应商 / 生产厂家")
