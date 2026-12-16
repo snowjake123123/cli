@@ -14,6 +14,7 @@ import com.huake.erp.common.config.agent.AgentPermissionUtil;
 import com.huake.erp.common.config.agent.AgentRequestContext;
 import com.huake.erp.common.service.CommonCheckService;
 import com.huake.erp.common.tools.util.SecurityUtil;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveValue;
 import com.huake.erp.model.base.constants.AgentCons;
 import com.huake.erp.model.base.msg.AgentErrorCode;
 import com.huake.erp.model.base.response.BaseResult;
@@ -346,7 +347,8 @@ public class AgentProductService {
         vo.setCategoryName(base.getCategoryName());
         vo.setBrandName(base.getBrandNameCn());
         vo.setMeterUnitName(base.getMeterUnitName());
-        vo.setRemarks(CharSequenceUtil.subPre(base.getRemarks(), REMARK_LIMIT));
+        // GGXM-7458 D-04：备注先脱敏再截断
+        vo.setRemarks(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(base.getRemarks()), REMARK_LIMIT));
         vo.setCreateName(base.getCreateName());
         vo.setCreateTime(format(base.getCreateTime()));
         ProductInfoDetailRespVo detail = source.getDetail();

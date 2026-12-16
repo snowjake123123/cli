@@ -942,11 +942,12 @@ public class AgentCustomerService {
             if (record == null) {
                 continue;
             }
-            vo.setContent(CharSequenceUtil.subPre(record.getContent(), CONTENT_LIMIT));
+            // GGXM-7458 D-04：先脱敏再截断，避免截断把电话/邮箱切成无法识别的残留片段
+            vo.setContent(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(record.getContent()), CONTENT_LIMIT));
             vo.setFollowUpModeName(record.getFollowUpModeName());
             vo.setContactTypeName(record.getContactTypeName());
             if (CharSequenceUtil.isBlank(vo.getSubject())) {
-                vo.setSubject(CharSequenceUtil.subPre(record.getContent(), SUBJECT_LIMIT));
+                vo.setSubject(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(record.getContent()), SUBJECT_LIMIT));
             }
         }
     }
@@ -1117,7 +1118,8 @@ public class AgentCustomerService {
             vo.setTelephone(detail.getTelephone());
             vo.setBusinessAddress(detail.getBusinessAddress());
             vo.setFocusProduct(AgentTextUtil.joinNonBlank(detail.getFocusProduct()));
-            vo.setRemarks(CharSequenceUtil.subPre(detail.getRemarks(), REMARK_LIMIT));
+            // GGXM-7458 D-04：备注先脱敏再截断
+            vo.setRemarks(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(detail.getRemarks()), REMARK_LIMIT));
         }
         vo.setChargeUserNames(chargeNames(source.getCrmChargeUsers()));
         return vo;
@@ -1128,7 +1130,9 @@ public class AgentCustomerService {
         vo.setId(source.getId());
         vo.setRecordType(source.getRecordType());
         vo.setRecordTypeName(recordTypeName(source.getRecordType()));
-        vo.setSubject(CharSequenceUtil.subPre(CharSequenceUtil.blankToDefault(source.getSubject(), source.getRemarks()), SUBJECT_LIMIT));
+        // GGXM-7458 D-04：摘要先脱敏再截断
+        vo.setSubject(CharSequenceUtil.subPre(AgentSensitiveValue.cleanText(
+                CharSequenceUtil.blankToDefault(source.getSubject(), source.getRemarks())), SUBJECT_LIMIT));
         vo.setContactName(source.getContactName());
         vo.setFollowUpName(source.getFollowUpName());
         vo.setDirection(source.getIsInto() == null ? null : (source.getIsInto() == 1 ? "进" : "出"));

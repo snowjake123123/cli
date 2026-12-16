@@ -3,6 +3,7 @@ package com.huake.erp.agent.field;
 import cn.hutool.core.date.DateUtil;
 import com.huake.erp.common.tools.util.SecurityUtil;
 import com.huake.erp.model.base.agent.desens.AgentSensitiveType;
+import com.huake.erp.model.base.agent.desens.AgentSensitiveValue;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -153,6 +154,8 @@ public class AgentCrmFieldSets {
             return null;
         }
         String line = content.getText().replaceAll("(?i)&nbsp;", " ").replaceAll("<[^>]+>", " ").trim().split("\\R", 2)[0].trim();
-        return line.length() > THEME_LIMIT ? line.substring(0, THEME_LIMIT) : line;
+        // GGXM-7458 D-04：默认主题先脱敏再截断
+        String masked = AgentSensitiveValue.cleanText(line);
+        return masked.length() > THEME_LIMIT ? masked.substring(0, THEME_LIMIT) : masked;
     }
 }

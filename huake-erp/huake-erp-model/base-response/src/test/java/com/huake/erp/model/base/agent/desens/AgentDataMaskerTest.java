@@ -111,4 +111,70 @@ class AgentDataMaskerTest {
         assertTrue(masked.startsWith("PHONE:***11;"));
         assertTrue(masked.endsWith("WHATSAPP:***22"));
     }
+
+    /** D-01：社交账号在联系方式聚合串中必须整体隐藏。 */
+    @Test
+    void contactWaysHidesSocialAccounts() {
+        assertEquals("PHONE:***11; WECHAT:已隐藏",
+                AgentDataMasker.maskContactWays("PHONE:***11; WECHAT:wx_zhangsan"));
+        assertEquals("WECHAT:已隐藏; SKYPE:已隐藏; QQ:已隐藏",
+                AgentDataMasker.maskContactWays("WECHAT:wx_zhangsan;SKYPE:live:abc.def;QQ:12345678"));
+        assertEquals("微信:已隐藏; PHONE:***66",
+                AgentDataMasker.maskContactWays("微信:wx_zhangsan;PHONE:021-88886666"));
+        assertEquals("contactPhone:***11; contactWechat:已隐藏",
+                AgentDataMasker.maskContactWays("contactPhone:13800001111;contactWechat:wx_zhangsan"));
+    }
+
+    /** D-02：无标签银行卡号按银行语境或 Luhn 校验掩码，仅保留末四位。 */
+    @Test
+    void unlabeledBankCardIsMaskedByContextOrLuhn() {
+        assertEquals("请把货款打到 **** 7890 招商银行",
+                AgentDataMasker.maskText("请把货款打到 6222021234567890 招商银行"));
+        assertEquals("请把货款打到 **** 7890 招商银行",
+                AgentDataMasker.maskText("请把货款打到 6222 0212 3456 7890 招商银行"));
+        assertEquals("**** 1111", AgentDataMasker.maskText("4111111111111111"));
+    }
+
+    /** D-03：街道在前、城市在后的地址只保留城市。 */
+    @Test
+    void reversedAddressKeepsCityOnly() {
+        assertEquals("北京市", AgentDataMasker.maskAddress("朝阳区建国路88号 北京市"));
+        assertEquals("地址：北京市", AgentDataMasker.maskText("地址：朝阳区建国路88号 北京市"));
+    }
+
+    /** D-05：无标签座机（区号-号码）必须脱敏。 */
+    @Test
+    void unlabeledLandlineIsMasked() {
+        assertEquals("***66", AgentDataMasker.maskText("021-88886666"));
+        assertEquals("前台 ***66", AgentDataMasker.maskText("前台 021-88886666"));
+    }
+
+    /** D-08：电话二次脱敏保持幂等。 */
+    @Test
+    void phoneMaskIsIdempotent() {
+        assertEquals("***78", AgentDataMasker.maskPhone("***78"));
+        assertEquals("***11", AgentDataMasker.maskPhone("***11"));
+        assertEquals("PHONE:***11", AgentDataMasker.maskContactWays("PHONE:***11"));
+        assertEquals("***78", AgentDataMasker.maskPhone("  ***78  "));
+    }
+
+    /** D-09：英文地址整段隐藏，邮编不残留。 */
+    @Test
+    void englishAddressAndPostalCodeAreHidden() {
+        String masked = AgentDataMasker.maskText("Warehouse: 123 Main St, Springfield, IL 62704\nThanks");
+        assertFalse(masked.contains("62704"));
+        assertFalse(masked.contains("Main St"));
+        assertTrue(masked.contains(AgentDataMasker.HIDDEN));
+        assertEquals("邮编：已隐藏", AgentDataMasker.maskText("邮编：200120"));
+    }
+
+    /** D-04：备注/跟进内容必须先脱敏再截断，截断边界不得残留号码片段。 */
+    @Test
+    void remarkIsMaskedBeforeTruncate() {
+        String remark = "y".repeat(495) + " 13800001111";
+        String masked = AgentSensitiveValue.cleanText(remark);
+        String truncated = masked.length() > 500 ? masked.substring(0, 500) : masked;
+        assertFalse(truncated.contains("13800"));
+        assertFalse(truncated.contains("13800001111"));
+    }
 }

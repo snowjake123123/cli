@@ -71,11 +71,13 @@ public final class AgentMaskPlaceholder {
                 return FIXED_MASKED.matcher(trimmed).matches();
             case PHONE:
             case SOCIAL:
-            case CONTACT_WAYS:
                 return FIXED_MASKED.matcher(trimmed).matches()
                         || EMAIL_MASKED.matcher(trimmed).matches()
                         || PHONE_MASKED.matcher(trimmed).matches()
                         || TAIL_MASKED.matcher(trimmed).matches();
+            case CONTACT_WAYS:
+                // GGXM-7458 D-07：聚合串按“方式:值”逐段判断，任一段是掩码即视为回填占位
+                return FIXED_MASKED.matcher(trimmed).matches() || hasMaskedSegment(trimmed);
             default:
                 return false;
         }
@@ -94,9 +96,42 @@ public final class AgentMaskPlaceholder {
             return false;
         }
         String trimmed = value.trim();
+        if (trimmed.indexOf(';') >= 0 || trimmed.indexOf('；') >= 0) {
+            return hasMaskedSegment(trimmed);
+        }
         return EMAIL_MASKED.matcher(trimmed).matches()
                 || TAIL_MASKED.matcher(trimmed).matches()
                 || FIXED_MASKED.matcher(trimmed).matches()
                 || (PHONE_MASKED.matcher(trimmed).matches() && trimmed.replaceAll("[^*]", "").length() >= 2);
+    }
+
+    /**
+     * 判断“方式:值; 方式:值”聚合串中是否至少一段为掩码占位。
+     *
+     * @param value 聚合串
+     * @return true 表示存在掩码片段
+     */
+    private static boolean hasMaskedSegment(String value) {
+        for (String segment : value.split("[;；\\n]")) {
+            String item = segment.trim();
+            if (item.isEmpty()) {
+                continue;
+            }
+            int colon = item.indexOf(':');
+            int cnColon = item.indexOf('：');
+            int index = colon < 0 ? cnColon : (cnColon < 0 ? colon : Math.min(colon, cnColon));
+            String segmentValue = index >= 0 && index < item.length() - 1
+                    ? item.substring(index + 1).trim() : item;
+            if (segmentValue.isEmpty()) {
+                continue;
+            }
+            if (FIXED_MASKED.matcher(segmentValue).matches()
+                    || EMAIL_MASKED.matcher(segmentValue).matches()
+                    || PHONE_MASKED.matcher(segmentValue).matches()
+                    || TAIL_MASKED.matcher(segmentValue).matches()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

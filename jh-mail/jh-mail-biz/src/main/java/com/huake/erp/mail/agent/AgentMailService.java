@@ -218,7 +218,7 @@ public class AgentMailService {
             return attachment;
         }).collect(Collectors.toList()));
         AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME,
-                AgentDataMasker.maskText(CharSequenceUtil.subPre(mail.getSubject(), SUBJECT_LIMIT)));
+                CharSequenceUtil.subPre(AgentDataMasker.maskText(mail.getSubject()), SUBJECT_LIMIT));
         return BaseResult.ofSuccess(vo);
     }
 

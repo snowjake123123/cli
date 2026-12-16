@@ -69,10 +69,45 @@ public final class AgentDataMasker {
             Pattern.compile("\\+\\d[\\d\\s()\\-]{6,18}\\d(?!\\d)");
 
     /**
-     * 联系方式串中的号码片段（字段语义本身即联系方式，可较积极匹配）。
+     * 无标签的国内座机，如 {@code 021-88886666}、{@code 0755 12345678}。
      */
-    private static final Pattern CONTACT_NUMBER_PATTERN =
-            Pattern.compile("[+]?[0-9][0-9\\s()\\-]{5,}[0-9]");
+    private static final Pattern LANDLINE_PATTERN =
+            Pattern.compile("(?<!\\d)0\\d{2,3}[- ]?\\d{7,8}(?!\\d)");
+
+    /**
+     * 16~19 位无标签银行卡号（连续数字形态），配合 Luhn 校验或银行语境词使用。
+     */
+    private static final Pattern CARD_LIKE_PATTERN =
+            Pattern.compile("(?<![0-9A-Za-z])[0-9]{16,19}(?![0-9A-Za-z])");
+
+    /**
+     * 4-4-4-4 分组形态的银行卡号，如 {@code 6222 0212 3456 7890}。
+     */
+    private static final Pattern CARD_GROUPED_PATTERN =
+            Pattern.compile("(?<![0-9A-Za-z])(?:\\d{4}[ -]){3}\\d{4}(?![0-9A-Za-z])");
+
+    /**
+     * 银行语境词：出现后再跟 16~19 位数字时按卡号/账号处理，避免把普通订单号当卡号。
+     */
+    private static final Pattern CARD_CONTEXT_PATTERN = Pattern.compile(
+            "(银行|卡号|账号|帐号|账户|打款|汇款|货款|收款|转账|汇入|汇出|付款|支付)"
+                    + "([^0-9\\n]{0,12})([0-9][0-9 -]{14,23}[0-9])");
+
+    /**
+     * 已脱敏的电话形态，用于保持重复脱敏幂等。
+     */
+    private static final Pattern MASKED_PHONE_PATTERN = Pattern.compile("^\\*{2,}\\d{1,4}$");
+
+    /**
+     * 已隐藏文案，用于保持重复脱敏幂等。
+     */
+    private static final Pattern HIDDEN_TEXT_PATTERN = Pattern.compile("^已隐藏$|^\\[已隐藏\\]$");
+
+    /**
+     * 邮编标签：邮编本身不具备业务价值，整体隐藏。
+     */
+    private static final Pattern POSTAL_CODE_LABEL_PATTERN = Pattern.compile(
+            "(?i)(邮政编码|邮编|postal\\s*code|postcode|zip(?:\\s*code)?)(\\s*[:：]?\\s*)([0-9A-Za-z][0-9A-Za-z -]{2,9})");
 
     /**
      * 分机号起始标记。
@@ -81,15 +116,15 @@ public final class AgentDataMasker {
             Pattern.compile("(?i)\\s*(?:ext\\.?|extension|x|转|分机)\\s*[0-9]+.*$");
 
     /**
-     * 地址中的省级/市级区划后缀。
+     * 地址中的市级区划：取地址中第一个“市”级区划片段，兼容“街道在前、城市在后”的写法。
      */
-    private static final Pattern CITY_PATTERN = Pattern.compile("^.*?市");
+    private static final Pattern CITY_PATTERN = Pattern.compile("[\\u4e00-\\u9fa5]{2,10}市");
 
     /**
      * 无“市”时可保留的省级区划后缀。
      */
     private static final Pattern PROVINCE_PATTERN =
-            Pattern.compile("^.*?(?:省|自治区|特别行政区|州|盟)");
+            Pattern.compile("[\\u4e00-\\u9fa5]{2,12}(?:省|自治区|特别行政区)");
 
     /**
      * 社交账号标签。WhatsApp 归入电话（保留末两位），不在此列。
@@ -141,7 +176,7 @@ public final class AgentDataMasker {
     private static final Pattern EN_ADDRESS_PATTERN = Pattern.compile(
             "(?i)\\b\\d{1,6}\\s+[A-Za-z0-9.\\- ]{2,40}\\b"
                     + "(?:street|st\\.?|road|rd\\.?|avenue|ave\\.?|lane|ln\\.?|boulevard|blvd\\.?|drive|dr\\.?)\\b"
-                    + "[^\\n,;。]*");
+                    + "[^\\n;。]*");
 
     /**
      * 邮件引用起始标记：回复历史、转发历史。
@@ -252,7 +287,12 @@ public final class AgentDataMasker {
         if (phone == null || phone.isEmpty()) {
             return phone;
         }
-        String main = EXTENSION_PATTERN.matcher(phone).replaceAll("");
+        String trimmed = phone.trim();
+        if (MASKED_PHONE_PATTERN.matcher(trimmed).matches() || HIDDEN_TEXT_PATTERN.matcher(trimmed).matches()) {
+            // 已脱敏值重复经过本方法时保持原样，避免二次脱敏退化为“已隐藏”（GGXM-7458 D-08）
+            return trimmed;
+        }
+        String main = EXTENSION_PATTERN.matcher(trimmed).replaceAll("");
         String digits = main.replaceAll("\\D", "");
         if (digits.length() < 4) {
             return HIDDEN;
@@ -291,6 +331,54 @@ public final class AgentDataMasker {
     }
 
     /**
+     * 已脱敏的展示值原样返回，保证重复脱敏幂等。
+     *
+     * @param value 展示值
+     * @return true 表示已是“已隐藏”或电话掩码形态
+     */
+    private static boolean isAlreadyMasked(String value) {
+        String trimmed = value.trim();
+        return MASKED_PHONE_PATTERN.matcher(trimmed).matches() || HIDDEN_TEXT_PATTERN.matcher(trimmed).matches();
+    }
+
+    /**
+     * Luhn 校验，用于在无标签时区分真实银行卡号与普通长数字（订单号、运单号）。
+     *
+     * @param digits 纯数字串
+     * @return true 表示通过校验
+     */
+    private static boolean luhnValid(String digits) {
+        int sum = 0;
+        boolean doubleDigit = false;
+        for (int i = digits.length() - 1; i >= 0; i--) {
+            int digit = digits.charAt(i) - '0';
+            if (doubleDigit) {
+                digit *= 2;
+                if (digit > 9) {
+                    digit -= 9;
+                }
+            }
+            sum += digit;
+            doubleDigit = !doubleDigit;
+        }
+        return sum % 10 == 0;
+    }
+
+    /**
+     * 无标签卡号：仅当通过 Luhn 校验时按卡号掩码，避免误伤订单号/运单号。
+     *
+     * @param raw 原始数字片段
+     * @return 掩码值；不可靠时原样返回
+     */
+    private static String maskCardIfReliable(String raw) {
+        String digits = raw.replaceAll("\\D", "");
+        if (digits.length() < 16 || digits.length() > 19 || !luhnValid(digits)) {
+            return raw;
+        }
+        return maskTailDigits(digits, 4);
+    }
+
+    /**
      * 地址掩码：尽量保留到地级市，无法识别行政区划时整体隐藏。
      *
      * <p>企业地址允许保留国家/省/市，街道、门牌、楼宇等详细部分移除；个人住址因字段层面无法与
@@ -314,20 +402,115 @@ public final class AgentDataMasker {
     /**
      * 掩码“类型:号码”拼接的联系方式聚合串，保留类型前缀与分隔结构。
      *
+     * <p>GGXM-7458 D-01：按方式类型逐段处理，社交账号（微信、Skype、QQ 等）整体隐藏，
+     * 电话类保留末两位，邮箱保留首字符与域名；已脱敏片段原样保留，保证重复脱敏幂等。</p>
+     *
      * @param contactWays 原始聚合串
      * @return 逐段掩码后的字符串
      */
     public static String maskContactWays(String contactWays) {
-        String result = EMAIL_PATTERN.matcher(contactWays).replaceAll(match ->
-                Matcher.quoteReplacement(maskEmail(match.group())));
-        Matcher numberMatcher = CONTACT_NUMBER_PATTERN.matcher(result);
-        StringBuilder buffer = new StringBuilder();
-        while (numberMatcher.find()) {
-            String replacement = Matcher.quoteReplacement(maskPhone(numberMatcher.group()));
-            numberMatcher.appendReplacement(buffer, replacement);
+        if (contactWays == null || contactWays.isEmpty()) {
+            return contactWays;
         }
-        numberMatcher.appendTail(buffer);
-        return buffer.toString();
+        StringBuilder result = new StringBuilder(contactWays.length());
+        for (String segment : contactWays.split("[;；\\n]")) {
+            String item = segment.trim();
+            if (item.isEmpty()) {
+                continue;
+            }
+            if (result.length() > 0) {
+                result.append("; ");
+            }
+            result.append(maskContactWaySegment(item));
+        }
+        return result.length() == 0 ? contactWays : result.toString();
+    }
+
+    /**
+     * 掩码单个“方式:值”片段。
+     *
+     * @param segment 片段
+     * @return 掩码后的片段
+     */
+    private static String maskContactWaySegment(String segment) {
+        int colon = segment.indexOf(':');
+        int cnColon = segment.indexOf('：');
+        int index = colon < 0 ? cnColon : (cnColon < 0 ? colon : Math.min(colon, cnColon));
+        if (index <= 0 || index == segment.length() - 1) {
+            // 无“方式:值”结构时按自由文本规则兜底
+            return maskText(segment);
+        }
+        String way = segment.substring(0, index).trim();
+        String value = segment.substring(index + 1).trim();
+        return way + ":" + maskContactWayValue(way, value);
+    }
+
+    /**
+     * 按联系方式类型掩码值。
+     *
+     * @param way   方式键（字段键或中文名称）
+     * @param value 原始值
+     * @return 掩码值
+     */
+    private static String maskContactWayValue(String way, String value) {
+        if (isAlreadyMasked(value)) {
+            return value;
+        }
+        String key = way.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_');
+        if (key.startsWith("CONTACT") && key.length() > 7) {
+            // 兼容 contactPhone / contact_wechat 这类字段键写法
+            key = key.substring(7);
+            if (key.startsWith("_")) {
+                key = key.substring(1);
+            }
+        }
+        switch (key) {
+            case "PHONE":
+            case "MOBILE":
+            case "TEL":
+            case "TELEPHONE":
+            case "FAX":
+            case "LANDLINE":
+            case "LANDLINE_PHONE":
+            case "WORK_PHONE":
+            case "WHATSAPP":
+            case "电话":
+            case "手机":
+            case "座机":
+            case "传真":
+                return maskPhone(value);
+            case "EMAIL":
+            case "MAIL":
+            case "E_MAIL":
+            case "EMAIL2":
+            case "邮箱":
+                return maskEmail(value);
+            case "WECHAT":
+            case "WEIXIN":
+            case "QQ":
+            case "SKYPE":
+            case "TRADE_MANAGER":
+            case "DING_TALK":
+            case "DINGTALK":
+            case "ALI_THOUSANDS_OF_COWS":
+            case "FACEBOOK":
+            case "LINKEDIN":
+            case "TWITTER":
+            case "INSTAGRAM":
+            case "PINTEREST":
+            case "TIK_TOK":
+            case "DOU_YIN":
+            case "YOU_TOBE":
+            case "TELEGRAM":
+            case "LINE":
+            case "微信":
+            case "钉钉":
+            case "抖音":
+                // 社交账号无法保留可识别片段，整体隐藏（GGXM-7458 D-01）
+                return HIDDEN;
+            default:
+                return maskText(value);
+        }
     }
 
     /**
@@ -351,13 +534,21 @@ public final class AgentDataMasker {
         result = replaceLabeled(result, LABELED_PHONE_PATTERN, AgentDataMasker::maskPhone, 3);
         result = replaceLabeled(result, BANK_ACCOUNT_LABEL_PATTERN,
                 value -> maskTailDigits(value, 4), 3);
+        // GGXM-7458 D-02：无标签卡号在银行语境词后直接按卡号处理，独立长数字需通过 Luhn 校验
+        result = replaceLabeled(result, CARD_CONTEXT_PATTERN,
+                value -> maskTailDigits(value, 4), 3);
+        result = replaceAll(result, CARD_LIKE_PATTERN, AgentDataMasker::maskCardIfReliable);
+        result = replaceAll(result, CARD_GROUPED_PATTERN, AgentDataMasker::maskCardIfReliable);
         result = replaceLabeled(result, PAYMENT_INFO_LABEL_PATTERN, value -> HIDDEN, 3);
         result = replaceLabeled(result, PERSONAL_ADDRESS_LABEL_PATTERN, value -> HIDDEN, 3);
         result = replaceLabeled(result, BUSINESS_ADDRESS_LABEL_PATTERN,
                 AgentDataMasker::maskAddress, 3);
         result = replaceAll(result, EN_ADDRESS_PATTERN, value -> HIDDEN);
+        result = replaceLabeled(result, POSTAL_CODE_LABEL_PATTERN, value -> HIDDEN, 3);
         result = replaceLabeled(result, SOCIAL_LABEL_PATTERN, value -> HIDDEN, 3);
         result = replaceAll(result, MOBILE_PATTERN, AgentDataMasker::maskPhone);
+        // GGXM-7458 D-05：无标签座机（区号-号码）
+        result = replaceAll(result, LANDLINE_PATTERN, AgentDataMasker::maskPhone);
         result = replaceAll(result, INTL_PHONE_PATTERN, AgentDataMasker::maskPhone);
         return result;
     }

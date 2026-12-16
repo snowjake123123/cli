@@ -46,4 +46,16 @@ class AgentMaskPlaceholderTest {
         assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("**** 1234"));
         assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("已隐藏"));
     }
+
+    /** D-07：掩码后的联系方式聚合串必须能识别为占位回填。 */
+    @Test
+    void maskedContactWaysAreRejected() {
+        assertTrue(AgentMaskPlaceholder.isMasked("PHONE:***11; WECHAT:已隐藏",
+                AgentSensitiveType.CONTACT_WAYS));
+        assertTrue(AgentMaskPlaceholder.isMasked("微信:已隐藏; PHONE:***66",
+                AgentSensitiveType.CONTACT_WAYS));
+        assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("PHONE:***11; WECHAT:已隐藏"));
+        assertFalse(AgentMaskPlaceholder.isMasked("PHONE:13800001111; WECHAT:wx_zhangsan",
+                AgentSensitiveType.CONTACT_WAYS));
+    }
 }
