@@ -109,8 +109,7 @@ class RiskCliMeterServiceTest {
     @Test
     void expiredCooldownIsClearedAndRequestPasses() {
         try (MockedStatic<RedisUtil> redis = mockStatic(RedisUtil.class)) {
-            String expired = String.valueOf(System.currentTimeMillis() - 1000L);
-            redis.when(() -> RedisUtil.strGet(anyString())).thenReturn(expired);
+            redis.when(() -> RedisUtil.strGetLong(anyString())).thenReturn(System.currentTimeMillis() - 1000L);
             redis.when(() -> RedisUtil.strIncrement(anyString(), anyLong())).thenReturn(1L);
             RiskCliMeterRespVo resp = service.meter(frequency(1), user);
             assertTrue(resp.getAllowed());

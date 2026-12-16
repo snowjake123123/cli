@@ -172,9 +172,10 @@ public class RiskCliMeterService {
         Long userId = user.getUserId();
 
         String cooldownKey = RiskRedisKeyEnum.RISK_CLI_COOLDOWN.getRealKey(tenantId, orgId, userId);
-        Object cooldownUntil = RedisUtil.strGet(cooldownKey);
+        // GGXM-7458 D-11：冷却时间戳由 strSet(Long) 写入纯数字，统一按 Long 读取
+        Long cooldownUntil = RedisUtil.strGetLong(cooldownKey);
         if (Objects.nonNull(cooldownUntil)) {
-            long retrySeconds = (parseLong(cooldownUntil) - now.getTime()) / 1000L;
+            long retrySeconds = (cooldownUntil - now.getTime()) / 1000L;
             if (retrySeconds > 0) {
                 return RiskCliMeterRespVo.deny(RiskCliReasonEnum.COOLDOWN.name(),
                                 "操作过于频繁，请 " + retrySeconds + " 秒后再试", now)
@@ -325,14 +326,6 @@ public class RiskCliMeterService {
             }
         }
         return distinct;
-    }
-
-    private long parseLong(Object value) {
-        try {
-            return Long.parseLong(String.valueOf(value));
-        } catch (NumberFormatException e) {
-            return 0L;
-        }
     }
 
     private long defaultZero(Long value) {
