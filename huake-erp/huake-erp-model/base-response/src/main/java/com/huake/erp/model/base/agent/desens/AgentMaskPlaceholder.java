@@ -28,6 +28,12 @@ public final class AgentMaskPlaceholder {
     private static final Pattern PHONE_MASKED = Pattern.compile("^\\*{2,}\\d{1,4}$");
 
     /**
+     * 国际电话掩码：{@code +49 *** 78}，国家区号必须与末两位同时保留。
+     */
+    private static final Pattern INTL_PHONE_MASKED =
+            Pattern.compile("^\\+\\d{1,3}\\s+\\*{3}\\s+\\d{1,4}$");
+
+    /**
      * 卡号/证件/账号掩码，如 {@code **** 1234}、{@code ************1234}。
      */
     private static final Pattern TAIL_MASKED =
@@ -74,6 +80,7 @@ public final class AgentMaskPlaceholder {
                 return FIXED_MASKED.matcher(trimmed).matches()
                         || EMAIL_MASKED.matcher(trimmed).matches()
                         || PHONE_MASKED.matcher(trimmed).matches()
+                        || INTL_PHONE_MASKED.matcher(trimmed).matches()
                         || TAIL_MASKED.matcher(trimmed).matches();
             case CONTACT_WAYS:
                 // GGXM-7458 D-07：聚合串按“方式:值”逐段判断，任一段是掩码即视为回填占位
@@ -102,6 +109,7 @@ public final class AgentMaskPlaceholder {
         return EMAIL_MASKED.matcher(trimmed).matches()
                 || TAIL_MASKED.matcher(trimmed).matches()
                 || FIXED_MASKED.matcher(trimmed).matches()
+                || INTL_PHONE_MASKED.matcher(trimmed).matches()
                 || (PHONE_MASKED.matcher(trimmed).matches() && trimmed.replaceAll("[^*]", "").length() >= 2);
     }
 
@@ -128,6 +136,7 @@ public final class AgentMaskPlaceholder {
             if (FIXED_MASKED.matcher(segmentValue).matches()
                     || EMAIL_MASKED.matcher(segmentValue).matches()
                     || PHONE_MASKED.matcher(segmentValue).matches()
+                    || INTL_PHONE_MASKED.matcher(segmentValue).matches()
                     || TAIL_MASKED.matcher(segmentValue).matches()) {
                 return true;
             }

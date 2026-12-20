@@ -69,6 +69,12 @@ public final class AgentDataMasker {
             Pattern.compile("\\+\\d[\\d\\s()\\-]{6,18}\\d(?!\\d)");
 
     /**
+     * 无标签的国际号码（00 国际前缀形态），如 {@code 0049305550178}。
+     */
+    private static final Pattern INTL_00_PHONE_PATTERN =
+            Pattern.compile("(?<!\\d)00\\d{7,13}(?!\\d)");
+
+    /**
      * 无标签的国内座机，如 {@code 021-88886666}、{@code 0755 12345678}。
      */
     private static final Pattern LANDLINE_PATTERN =
@@ -97,6 +103,40 @@ public final class AgentDataMasker {
      * 已脱敏的电话形态，用于保持重复脱敏幂等。
      */
     private static final Pattern MASKED_PHONE_PATTERN = Pattern.compile("^\\*{2,}\\d{1,4}$");
+
+    /**
+     * 已脱敏的国际号码形态，如 {@code +49 *** 78}，用于保持重复脱敏幂等。
+     */
+    private static final Pattern MASKED_INTL_PHONE_PATTERN =
+            Pattern.compile("^\\+\\d{1,3}\\s+\\*{3}\\s+\\d{1,4}$");
+
+    /**
+     * 可可靠识别的国家/地区电话区号（E.164）。
+     * <p>仅用于决定是否保留 {@code +区号} 前缀，不做 {@code \d{1,3}} 猜测；
+     * 不在集合中的号码段一律按未知处理，只保留末两位。</p>
+     */
+    private static final java.util.Set<String> COUNTRY_CODES = java.util.Set.of(
+            "1", "7", "20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44",
+            "45", "46", "47", "48", "49", "51", "52", "53", "54", "55", "56", "57", "58",
+            "60", "61", "62", "63", "64", "65", "66", "81", "82", "84", "86",
+            "90", "91", "92", "93", "94", "95", "98",
+            "211", "212", "213", "216", "218", "220", "221", "222", "223", "224", "225", "226", "227",
+            "228", "229", "230", "231", "232", "233", "234", "235", "236", "237", "238", "239",
+            "240", "241", "242", "243", "244", "245", "246", "248", "249",
+            "250", "251", "252", "253", "254", "255", "256", "257", "258",
+            "260", "261", "262", "263", "264", "265", "266", "267", "268", "269",
+            "290", "291", "297", "298", "299",
+            "350", "351", "352", "353", "354", "355", "356", "357", "358", "359",
+            "370", "371", "372", "373", "374", "375", "376", "377", "378", "379",
+            "380", "381", "382", "383", "385", "386", "387", "389",
+            "420", "421", "423", "500", "501", "502", "503", "504", "505", "506", "507", "508", "509",
+            "590", "591", "592", "593", "594", "595", "596", "597", "598", "599",
+            "670", "672", "673", "674", "675", "676", "677", "678", "679", "680", "681", "682", "683",
+            "685", "686", "687", "688", "689", "690", "691", "692",
+            "850", "852", "853", "855", "856", "880", "886",
+            "960", "961", "962", "963", "964", "965", "966", "967", "968",
+            "970", "971", "972", "973", "974", "975", "976", "977", "979",
+            "992", "993", "994", "995", "996", "998");
 
     /**
      * 已隐藏文案，用于保持重复脱敏幂等。
@@ -288,16 +328,50 @@ public final class AgentDataMasker {
             return phone;
         }
         String trimmed = phone.trim();
-        if (MASKED_PHONE_PATTERN.matcher(trimmed).matches() || HIDDEN_TEXT_PATTERN.matcher(trimmed).matches()) {
+        if (MASKED_PHONE_PATTERN.matcher(trimmed).matches()
+                || MASKED_INTL_PHONE_PATTERN.matcher(trimmed).matches()
+                || HIDDEN_TEXT_PATTERN.matcher(trimmed).matches()) {
             // 已脱敏值重复经过本方法时保持原样，避免二次脱敏退化为“已隐藏”（GGXM-7458 D-08）
             return trimmed;
         }
         String main = EXTENSION_PATTERN.matcher(trimmed).replaceAll("");
         String digits = main.replaceAll("\\D", "");
+        boolean plusIntl = main.trim().startsWith("+");
+        boolean zeroZeroIntl = !plusIntl && digits.startsWith("00");
+        if (plusIntl || zeroZeroIntl) {
+            String intlDigits = zeroZeroIntl ? digits.substring(2) : digits;
+            String countryCode = resolveCountryCode(intlDigits);
+            if (countryCode != null) {
+                String national = intlDigits.substring(countryCode.length());
+                if (national.length() >= 4) {
+                    // 保留可可靠识别的国家区号与末两位（+49 *** 78）
+                    return "+" + countryCode + " *** " + national.substring(national.length() - 2);
+                }
+            }
+        }
         if (digits.length() < 4) {
             return HIDDEN;
         }
         return "***" + digits.substring(digits.length() - 2);
+    }
+
+    /**
+     * 从国际号码数字串中识别国家区号（最长匹配，仅认已知区号，不猜测号码段）。
+     *
+     * @param intlDigits 去掉 {@code +} 或 {@code 00} 后的数字串
+     * @return 区号；无法可靠识别返回 null
+     */
+    private static String resolveCountryCode(String intlDigits) {
+        for (int length = 3; length >= 1; length--) {
+            if (intlDigits.length() <= length) {
+                break;
+            }
+            String candidate = intlDigits.substring(0, length);
+            if (COUNTRY_CODES.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /**
@@ -546,10 +620,11 @@ public final class AgentDataMasker {
         result = replaceAll(result, EN_ADDRESS_PATTERN, value -> HIDDEN);
         result = replaceLabeled(result, POSTAL_CODE_LABEL_PATTERN, value -> HIDDEN, 3);
         result = replaceLabeled(result, SOCIAL_LABEL_PATTERN, value -> HIDDEN, 3);
-        result = replaceAll(result, MOBILE_PATTERN, AgentDataMasker::maskPhone);
-        // GGXM-7458 D-05：无标签座机（区号-号码）
-        result = replaceAll(result, LANDLINE_PATTERN, AgentDataMasker::maskPhone);
+        // 国际号码优先于国内规则：+49... 与 00 49... 都保留可识别的国家区号
+        result = replaceAll(result, INTL_00_PHONE_PATTERN, AgentDataMasker::maskPhone);
         result = replaceAll(result, INTL_PHONE_PATTERN, AgentDataMasker::maskPhone);
+        result = replaceAll(result, MOBILE_PATTERN, AgentDataMasker::maskPhone);
+        result = replaceAll(result, LANDLINE_PATTERN, AgentDataMasker::maskPhone);
         return result;
     }
 

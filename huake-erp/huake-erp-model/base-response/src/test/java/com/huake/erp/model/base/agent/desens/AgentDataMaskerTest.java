@@ -26,10 +26,53 @@ class AgentDataMaskerTest {
 
     @Test
     void phoneKeepsLastTwoDigitsOnly() {
-        assertEquals("***78", AgentDataMasker.maskPhone("+49 176 12345678"));
+        assertEquals("+49 *** 78", AgentDataMasker.maskPhone("+49 176 12345678"));
         assertEquals("电话：***11", AgentDataMasker.maskText("电话：13800001111"));
         assertEquals("联系 ***11", AgentDataMasker.maskText("联系 13800001111"));
-        assertEquals("请拨打 ***78", AgentDataMasker.maskText("请拨打 +49 176 12345678"));
+        assertEquals("请拨打 +49 *** 78", AgentDataMasker.maskText("请拨打 +49 176 12345678"));
+    }
+
+    /**
+     * 电话口径：保留可可靠识别的国家区号与末两位，区号未识别时只留末两位。
+     */
+    @Test
+    void internationalPhoneKeepsReliableCountryCode() {
+        assertEquals("+49 *** 78", AgentDataMasker.maskPhone("+49305550178"));
+        assertEquals("+1 *** 71", AgentDataMasker.maskPhone("+14155552671"));
+        assertEquals("+86 *** 11", AgentDataMasker.maskPhone("+8613800001111"));
+        assertEquals("+44 *** 99", AgentDataMasker.maskPhone("+442079460099"));
+        assertEquals("+81 *** 34", AgentDataMasker.maskPhone("+81312345634"));
+        // 未知区号（+999 不在可靠区号集合内）不保留前缀
+        assertEquals("***11", AgentDataMasker.maskPhone("+99912345611"));
+        // 00 国际前缀写法与 + 写法一致
+        assertEquals("+49 *** 78", AgentDataMasker.maskPhone("0049305550178"));
+    }
+
+    /**
+     * 结构化电话、contactWays、备注/跟进与自由文本出口口径一致。
+     */
+    @Test
+    void internationalPhoneAppliesToAllExits() {
+        assertEquals("+49 *** 78", AgentSensitiveValue.clean("+49305550178", AgentSensitiveType.PHONE));
+        assertEquals("客户备注 +49 *** 78",
+                AgentSensitiveValue.clean("客户备注 +49305550178", AgentSensitiveType.TEXT));
+        assertEquals("PHONE:+49 *** 78; WHATSAPP:+49 *** 78",
+                AgentDataMasker.maskContactWays("PHONE:+49305550178; WHATSAPP:+49305550178"));
+        assertEquals("请回拨 +1 *** 71",
+                AgentDataMasker.maskText("请回拨 +1 415 555 2671"));
+    }
+
+    /**
+     * 国际号码二次脱敏幂等，且 Markdown/乘号/规格不被误伤。
+     */
+    @Test
+    void internationalPhoneMaskIsIdempotentAndSafe() {
+        assertEquals("+49 *** 78", AgentDataMasker.maskPhone("+49 *** 78"));
+        assertEquals("+49 *** 78", AgentDataMasker.maskText("+49 *** 78"));
+        assertEquals("***78", AgentDataMasker.maskPhone("***78"));
+        assertEquals("**123**", AgentDataMasker.maskText("**123**"));
+        assertEquals("2*3*4", AgentDataMasker.maskText("2*3*4"));
+        assertEquals("规格 20*30cm", AgentDataMasker.maskText("规格 20*30cm"));
     }
 
     @Test

@@ -58,4 +58,13 @@ class AgentMaskPlaceholderTest {
         assertFalse(AgentMaskPlaceholder.isMasked("PHONE:13800001111; WECHAT:wx_zhangsan",
                 AgentSensitiveType.CONTACT_WAYS));
     }
+
+    /** 国际号码掩码（+49 *** 78）同样识别为占位，避免回填被当成真实号码。 */
+    @Test
+    void maskedInternationalPhoneIsRejected() {
+        assertTrue(AgentMaskPlaceholder.isMasked("+49 *** 78", AgentSensitiveType.PHONE));
+        assertTrue(AgentMaskPlaceholder.isStrongMaskedValue("+49 *** 78"));
+        assertTrue(AgentMaskPlaceholder.isMasked("PHONE:+49 *** 78; WHATSAPP:+49 *** 78",
+                AgentSensitiveType.CONTACT_WAYS));
+    }
 }
