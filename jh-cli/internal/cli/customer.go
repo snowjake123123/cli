@@ -75,7 +75,7 @@ func (a *app) customerCmd() *cobra.Command {
 	var scopes string
 	searchCmd := &cobra.Command{
 		Use:     "search <关键字>",
-		Short:   "在团队客户与公海中检索（结果标注所在池），查重或定位客户首选",
+		Short:   "在团队客户与公海中检索（返回 team/pool 两个结果集；公海条目只有公司名/国家/行业/官网），查重或定位客户首选",
 		Example: `  jiufire customer search "ACME"`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

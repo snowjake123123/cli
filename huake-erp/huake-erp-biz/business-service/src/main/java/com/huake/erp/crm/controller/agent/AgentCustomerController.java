@@ -14,6 +14,7 @@ import com.huake.erp.crm.vo.agent.AgentCustomerOverviewRespVo;
 import com.huake.erp.crm.vo.agent.AgentCustomerPageReqVo;
 import com.huake.erp.crm.vo.agent.AgentCustomerPoolListRespVo;
 import com.huake.erp.crm.vo.agent.AgentCustomerSearchReqVo;
+import com.huake.erp.crm.vo.agent.AgentCustomerSearchRespVo;
 import com.huake.erp.crm.vo.agent.AgentFollowUpCreateReqVo;
 import com.huake.erp.crm.vo.agent.AgentFollowUpOptionReqVo;
 import com.huake.erp.crm.vo.agent.AgentFollowUpPageReqVo;
@@ -95,7 +96,7 @@ public class AgentCustomerController {
     @AgentAudit(action = "customer.search", targetType = "CUSTOMER")
     @AgentRiskMeter(AgentRiskMeter.Metric.LIST)
     @AgentPermission(anyOf = {"crm:private:all", "crm:openPool:list"}, menu = {"crm:private:all"})
-    public BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> search(@RequestBody AgentCustomerSearchReqVo reqVo) {
+    public BaseResult<AgentCustomerSearchRespVo> search(@RequestBody AgentCustomerSearchReqVo reqVo) {
         return customerService.search(reqVo);
     }
 

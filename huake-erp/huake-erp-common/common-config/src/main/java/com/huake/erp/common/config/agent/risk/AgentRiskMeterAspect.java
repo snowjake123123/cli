@@ -62,6 +62,9 @@ public class AgentRiskMeterAspect {
     /** 入参/记录中可作为档案 ID 的字段，按顺序取第一个 */
     private static final List<String> ID_KEYS = List.of("id", "customerId", "pdId", "supplierId", "mailId");
 
+    /** 合并检索结果的两个结果集键：分别取档案 ID 计量 */
+    private static final List<String> SPLIT_LIST_KEYS = List.of("team", "pool");
+
     private final AgentRiskMeterClient meterClient;
 
     private final boolean failClosed;
@@ -282,6 +285,14 @@ public class AgentRiskMeterAspect {
                 JSONArray array = firstArray(jsonObject, "list", "records", "rows");
                 if (array != null) {
                     records.addAll(array);
+                } else {
+                    // GGXM-7458 RQ-09：合并检索按来源拆成 team/pool 两个结果集，两个都要计量
+                    for (String key : SPLIT_LIST_KEYS) {
+                        JSONArray part = jsonObject.getJSONArray(key);
+                        if (part != null) {
+                            records.addAll(part);
+                        }
+                    }
                 }
             }
         }

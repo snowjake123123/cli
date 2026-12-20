@@ -130,6 +130,62 @@ class AgentRiskMeterAspectTest {
     }
 
     @Test
+    void listMetersIdsFromSplitTeamAndPoolResults() throws Throwable {
+        AgentRiskMeter meter = annotation("listEndpoint");
+        AgentRiskMeterClient client = mock(AgentRiskMeterClient.class);
+        ProceedingJoinPoint pjp = joinPoint(meter, new Object[]{Map.of("pageNum", 1)});
+        SplitSearchData data = new SplitSearchData(
+                List.of(Map.of("customerId", 1001), Map.of("customerId", 1002)),
+                List.of(Map.of("customerId", 1001), Map.of("customerId", 2002)));
+        when(pjp.proceed()).thenReturn(BaseResult.ofSuccess(data));
+        when(client.meter(any(), eq("LIST"), nullable(String.class), isNull(), any(), isNull()))
+                .thenReturn(decision(true, "PASS", null));
+
+        aspect(client, true, completeUser()).meter(pjp, meter);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> ids = ArgumentCaptor.forClass(List.class);
+        verify(client).meter(any(), eq("LIST"), nullable(String.class), isNull(), ids.capture(), isNull());
+        // 团队与公海两个结果集都计量，ID 去重后按出现顺序
+        assertEquals(List.of("1001", "1002", "2002"), ids.getValue());
+    }
+
+    /**
+     * 合并检索结果：团队与公海两个结果集（GGXM-7458 RQ-09）。
+     */
+    public static class SplitSearchData {
+
+        private final List<Map<String, Object>> team;
+
+        private final List<Map<String, Object>> pool;
+
+        SplitSearchData(List<Map<String, Object>> team, List<Map<String, Object>> pool) {
+            this.team = team;
+            this.pool = pool;
+        }
+
+        public List<Map<String, Object>> getTeam() {
+            return team;
+        }
+
+        public List<Map<String, Object>> getPool() {
+            return pool;
+        }
+
+        public int getPageNum() {
+            return 1;
+        }
+
+        public int getPageSize() {
+            return 20;
+        }
+
+        public int getTotal() {
+            return team.size() + pool.size();
+        }
+    }
+
+    @Test
     void listParamInvalidFailsClosed() throws Throwable {
         AgentRiskMeter meter = annotation("listEndpoint");
         AgentRiskMeterClient client = mock(AgentRiskMeterClient.class);

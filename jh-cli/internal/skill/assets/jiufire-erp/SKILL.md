@@ -106,7 +106,7 @@ jiufire meta fields <写操作> [--customer <ID>]          # 写操作全部字�
 jiufire meta options <写操作> <key> [--parent k=v] [-k 关键字] [--customer <ID>]  # 选项字段的可选值
 # 写操作：customer.create | customer.contact.create | customer.followup.create（需 --customer）| supplier.create | product.create
 
-jiufire customer search "ACME"            # 团队客户+公海检索（定位、查重首选）
+jiufire customer search "ACME"            # 团队客户+公海检索（定位、查重首选）；返回 team 与 pool 两个结果集，公海条目只有公司名/国家/行业/官网
 jiufire customer list [--scope team] [--keyword ..] [--deal-status ..]
 jiufire customer pool --keyword <至少2个字符>   # 公海客户：关键词必填；只返回公司名/国家/行业/官网（+客户ID用于进入详情）
 jiufire customer get <客户ID>                   # 公海客户只返回公司名/国家/行业/官网；私海含前5个联系人
@@ -149,7 +149,7 @@ jiufire mail draft create [--account <ID> | --from <地址>] --to .. [--cc ..] [
 
 ### 5.1 “查一下 ACME 这个客户” / “ACME 最近怎么样，帮我准备跟进”
 
-1. `jiufire customer search "ACME"`，多条命中时列出名称、所在池（私海/公海）、分管人，请用户选择。
+1. `jiufire customer search "ACME"`，返回 `team`（私海，含编号/成交状态/分管人）与 `pool`（公海，只有公司名/国家/行业/官网）两个结果集；多条命中时按来源分组列出，请用户选择。公海客户看联系方式或跟进需走私海入口或先在 ERP 认领。
 2. 选定后 `jiufire customer overview <ID>`（只调一次），据此写简报：基本信息、主要联系人、最近联系记录、最近报价与销售、建议的跟进要点。
 3. 需要更多跟进时再 `jiufire customer followups <ID> --page 2`。
 

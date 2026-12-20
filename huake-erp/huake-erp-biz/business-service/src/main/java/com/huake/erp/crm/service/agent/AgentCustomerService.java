@@ -275,15 +275,7 @@ public class AgentCustomerService {
         reqVo.setKeyword(reqVo.getKeyword().trim());
         Page<CrmOpenPoolPageVo> page = queryPool(reqVo.getKeyword(), null, reqVo.getPageNum(), reqVo.getPageSize());
         // GGXM-7458 RQ-09：公海列表只返回公开字段（公司名/国家/行业/官网），customerId 仅作定位键
-        List<Long> customerIds = page.getRecords().stream().map(CrmOpenPoolPageVo::getCustomerId)
-                .filter(Objects::nonNull).distinct().collect(Collectors.toList());
-        Map<Long, String> websiteMap = new LinkedHashMap<>();
-        Map<Long, List<String>> industryMap = new LinkedHashMap<>();
-        fillPoolPublicFields(customerIds, websiteMap, industryMap);
-        List<AgentCustomerPoolListRespVo> list = page.getRecords().stream()
-                .map(item -> toPoolListVo(item, websiteMap.get(item.getCustomerId()),
-                        industryMap.get(item.getCustomerId())))
-                .collect(Collectors.toList());
+        List<AgentCustomerPoolListRespVo> list = toPoolList(page.getRecords());
         return BaseResult.ofSuccess(AgentPageRespVo.of(list, reqVo.getPageNum(), reqVo.getPageSize(), page.getTotal()));
     }
 
@@ -328,12 +320,15 @@ public class AgentCustomerService {
     }
 
     /**
-     * 团队客户 + 公海合并检索，每条标注所在池；总条数受每页上限约束（各池平分）
+     * 团队客户 + 公海合并检索：团队条目保持客户列表结构，公海条目只返回公开字段。
+     *
+     * <p>两类结果分开返回（{@code team} / {@code pool}），避免公海条目混入客户编号、成交状态等私海字段；
+     * 两类条目都带 {@code customerId}，列表额度按 ID 去重计量。总条数受每页上限约束（各池平分）。</p>
      *
      * @param reqVo 关键字与范围
      * @return 合并结果（total 为各池总数之和）
      */
-    public BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> search(AgentCustomerSearchReqVo reqVo) {
+    public BaseResult<AgentCustomerSearchRespVo> search(AgentCustomerSearchReqVo reqVo) {
         if (CharSequenceUtil.isBlank(reqVo.getKeyword())) {
             return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, "keyword 不能为空");
         }
@@ -355,8 +350,7 @@ public class AgentCustomerService {
             }
         }
         int perScope = Math.max(1, reqVo.getPageSize() / scopes.size());
-        List<AgentCustomerListRespVo> list = new ArrayList<>();
-        long total = 0;
+        AgentCustomerSearchRespVo result = new AgentCustomerSearchRespVo();
         if (scopes.contains("team")) {
             AgentCustomerPageReqVo teamReq = new AgentCustomerPageReqVo();
             teamReq.setScope("team");
@@ -365,16 +359,41 @@ public class AgentCustomerService {
             teamReq.setPageSize(perScope);
             BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> team = page(teamReq);
             if (team.isSuccess()) {
-                list.addAll(team.getData().getList());
-                total += team.getData().getTotal();
+                result.setTeam(team.getData().getList());
+                result.setTeamTotal(team.getData().getTotal());
             }
         }
         if (scopes.contains("pool")) {
             Page<CrmOpenPoolPageVo> pool = queryPool(reqVo.getKeyword(), null, reqVo.getPageNum(), perScope);
-            pool.getRecords().forEach(item -> list.add(toListVo(item)));
-            total += pool.getTotal();
+            result.setPool(toPoolList(pool.getRecords()));
+            result.setPoolTotal((int) Math.min(pool.getTotal(), Integer.MAX_VALUE));
         }
-        return BaseResult.ofSuccess(AgentPageRespVo.of(list, reqVo.getPageNum(), reqVo.getPageSize(), total));
+        result.setPageNum(reqVo.getPageNum());
+        result.setPageSize(reqVo.getPageSize());
+        result.setTotal(result.getTeamTotal() + result.getPoolTotal());
+        result.setHasMore((long) reqVo.getPageNum() * reqVo.getPageSize() < result.getTotal());
+        return BaseResult.ofSuccess(result);
+    }
+
+    /**
+     * 公海分页行 → 公开字段列表项（批量补齐官网与行业）。
+     *
+     * @param records 公海分页行
+     * @return 公海列表项
+     */
+    private List<AgentCustomerPoolListRespVo> toPoolList(List<CrmOpenPoolPageVo> records) {
+        if (CollUtil.isEmpty(records)) {
+            return new ArrayList<>();
+        }
+        List<Long> customerIds = records.stream().map(CrmOpenPoolPageVo::getCustomerId)
+                .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        Map<Long, String> websiteMap = new LinkedHashMap<>();
+        Map<Long, List<String>> industryMap = new LinkedHashMap<>();
+        fillPoolPublicFields(customerIds, websiteMap, industryMap);
+        return records.stream()
+                .map(item -> toPoolListVo(item, websiteMap.get(item.getCustomerId()),
+                        industryMap.get(item.getCustomerId())))
+                .collect(Collectors.toList());
     }
 
     // ==================== 详情、全景、联系人、跟进 ====================
@@ -575,11 +594,26 @@ public class AgentCustomerService {
         AgentCustomerSearchReqVo similarReq = new AgentCustomerSearchReqVo();
         similarReq.setKeyword(fields.text("customerName"));
         similarReq.setPageSize(SIMILAR_LIMIT * 2);
-        BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> similar = search(similarReq);
+        BaseResult<AgentCustomerSearchRespVo> similar = search(similarReq);
         if (similar.isSuccess()) {
-            similar.getData().getList().stream().limit(SIMILAR_LIMIT).forEach(item -> data.warn(
-                    CharSequenceUtil.format("疑似重复：{}（ID {}，{}）", AgentSensitiveValue.cleanText(item.getCustomerName()),
-                            item.getCustomerId(), item.getPoolStatus())));
+            // 疑似重复提示最多 SIMILAR_LIMIT 条：团队条目在前，公海条目在后
+            int warned = 0;
+            for (AgentCustomerListRespVo item : similar.getData().getTeam()) {
+                if (warned++ >= SIMILAR_LIMIT) {
+                    break;
+                }
+                data.warn(CharSequenceUtil.format("疑似重复：{}（ID {}，{}）",
+                        AgentSensitiveValue.cleanText(item.getCustomerName()),
+                        item.getCustomerId(), item.getPoolStatus()));
+            }
+            for (AgentCustomerPoolListRespVo item : similar.getData().getPool()) {
+                if (warned++ >= SIMILAR_LIMIT) {
+                    break;
+                }
+                data.warn(CharSequenceUtil.format("疑似重复：{}（ID {}，{}）",
+                        AgentSensitiveValue.cleanText(item.getCustomerName()),
+                        item.getCustomerId(), POOL_PUBLIC));
+            }
         }
         return BaseResult.ofSuccess(data);
     }
@@ -644,8 +678,9 @@ public class AgentCustomerService {
             AgentCustomerSearchReqVo searchReq = new AgentCustomerSearchReqVo();
             searchReq.setKeyword(name);
             searchReq.setPageSize(SIMILAR_LIMIT * 2);
-            BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> found = search(searchReq);
-            AgentCustomerListRespVo existing = !found.isSuccess() ? null : found.getData().getList().stream()
+            BaseResult<AgentCustomerSearchRespVo> found = search(searchReq);
+            // 公海条目只有公开字段，撞车提示只可能来自团队条目（含编号）
+            AgentCustomerListRespVo existing = !found.isSuccess() ? null : found.getData().getTeam().stream()
                     .filter(item -> name.equals(item.getCustomerName()))
                     .findFirst()
                     .orElse(null);
@@ -654,6 +689,15 @@ public class AgentCustomerService {
                         "客户已存在：{}（编号 {}，ID {}，{}），不要重复建档，可直接查看该客户",
                         AgentSensitiveValue.cleanText(existing.getCustomerName()),
                         existing.getCustomerCode(), existing.getCustomerId(), existing.getPoolStatus()));
+            }
+            // 公海条目只有公开字段：只说明 ID 与在公海，不拼电话/邮箱等联系方式
+            AgentCustomerPoolListRespVo poolExisting = !found.isSuccess() ? null
+                    : found.getData().getPool().stream()
+                    .filter(item -> name.equals(item.getCustomerName())).findFirst().orElse(null);
+            if (poolExisting != null) {
+                return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, CharSequenceUtil.format(
+                        "客户已存在：{}（ID {}，公海），不要重复建档；如需查看联系方式，请先在 ERP 认领该客户",
+                        AgentSensitiveValue.cleanText(poolExisting.getCustomerName()), poolExisting.getCustomerId()));
             }
             return duplicateInvisible("客户名称", name, null);
         }
@@ -1178,22 +1222,6 @@ public class AgentCustomerService {
         vo.setCountryName(source.getCountryName());
         vo.setIndustries(industries);
         vo.setWebsite(website);
-        return vo;
-    }
-
-    private AgentCustomerListRespVo toListVo(CrmOpenPoolPageVo source) {
-        AgentCustomerListRespVo vo = new AgentCustomerListRespVo();
-        vo.setCustomerId(source.getCustomerId());
-        vo.setCustomerCode(source.getCustomerCode());
-        vo.setCustomerName(source.getCustomerName());
-        vo.setCustomerShortName(source.getCustomerShortName());
-        vo.setDealStatus(source.getDealStatus());
-        vo.setTraceStatusName(source.getTraceStatusName());
-        vo.setCustomerLevel(source.getCustomerLevel());
-        vo.setCustomerTypeName(source.getCustomerTypeName());
-        vo.setCountryName(source.getCountryName());
-        vo.setPoolStatus(POOL_PUBLIC);
-        vo.setContactTime(format(source.getContactTime()));
         return vo;
     }
 
