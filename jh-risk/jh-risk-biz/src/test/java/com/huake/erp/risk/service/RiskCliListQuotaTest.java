@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -71,8 +71,7 @@ class RiskCliListQuotaTest {
     @Test
     void thirdPageOfNewArchivesIsRejectedAndRolledBack() {
         Set<String> stored = new HashSet<>();
-        try (MockedStatic<RedisUtil> redis = mockStatic(RedisUtil.class)) {
-            stubArchiveHash(redis, stored);
+        try (MockedStatic<RedisUtil> redis = mockRedis(stored)) {
 
             RiskCliMeterRespVo first = service.meter(list(page(1, 50)), user);
             assertTrue(first.getAllowed());
@@ -103,8 +102,7 @@ class RiskCliListQuotaTest {
     @Test
     void emptyListDoesNotIncreaseCount() {
         Set<String> stored = new HashSet<>();
-        try (MockedStatic<RedisUtil> redis = mockStatic(RedisUtil.class)) {
-            stubArchiveHash(redis, stored);
+        try (MockedStatic<RedisUtil> redis = mockRedis(stored)) {
             service.meter(list(page(1, 100)), user);
 
             RiskCliMeterRespVo empty = service.meter(list(new ArrayList<>()), user);
@@ -122,8 +120,7 @@ class RiskCliListQuotaTest {
     @Test
     void singleNewArchiveOverLimitIsRejected() {
         Set<String> stored = new HashSet<>();
-        try (MockedStatic<RedisUtil> redis = mockStatic(RedisUtil.class)) {
-            stubArchiveHash(redis, stored);
+        try (MockedStatic<RedisUtil> redis = mockRedis(stored)) {
             service.meter(list(page(1, 100)), user);
 
             RiskCliMeterRespVo over = service.meter(list(page(101, 1)), user);
@@ -135,19 +132,56 @@ class RiskCliListQuotaTest {
         }
     }
 
-    private void stubArchiveHash(MockedStatic<RedisUtil> redis, Set<String> stored) {
-        redis.when(() -> RedisUtil.hashGetSize(anyString())).thenAnswer(invocation -> (long) stored.size());
-        redis.when(() -> RedisUtil.hashPutIfAbsent(anyString(), anyString(), any()))
-                .thenAnswer(invocation -> stored.add(invocation.getArgument(1)));
-        redis.when(() -> RedisUtil.setExpireByKey(anyString(), anyLong())).thenReturn(Boolean.TRUE);
-        redis.when(() -> RedisUtil.hashDelByKeyAndHashKey(anyString(), any(Object[].class)))
-                .thenAnswer(invocation -> {
-                    Object[] keys = invocation.getArgument(1);
-                    for (Object key : keys) {
-                        stored.remove(String.valueOf(key));
+    /**
+     * 用默认 Answer 模拟 RedisUtil：varargs 方法不做 matcher 匹配（Mockito 对 varargs 展开方式不稳定，
+     * 用 any(Object[].class) 会导致桩不生效、回滚未执行），直接按方法名取原始参数，规避匹配问题（GGXM-7458 D-14）。
+     *
+     * @param stored 模拟的当日已计数档案集合
+     * @return 静态 mock 句柄
+     */
+    private MockedStatic<RedisUtil> mockRedis(Set<String> stored) {
+        return mockStatic(RedisUtil.class, invocation -> {
+            switch (invocation.getMethod().getName()) {
+                case "hashGetSize":
+                    return (long) stored.size();
+                case "hashPutIfAbsent":
+                    // getArgument 是泛型方法，直接内联会推断成 String.valueOf(char[]) 而抛 ClassCastException
+                    Object hashKey = invocation.getArgument(1);
+                    stored.add(String.valueOf(hashKey));
+                    return Boolean.TRUE;
+                case "setExpireByKey":
+                    return Boolean.TRUE;
+                case "hashDelByKeyAndHashKey":
+                    String[] keys = archiveKeys(invocation.getArguments());
+                    for (String key : keys) {
+                        stored.remove(key);
                     }
                     return (long) keys.length;
-                });
+                default:
+                    return RETURNS_DEFAULTS.answer(invocation);
+            }
+        });
+    }
+
+    /**
+     * 兼容 Mockito 对 varargs 的两种参数形态：整体作为 Object[] 传入，或展开为多个参数。
+     *
+     * @param arguments 调用参数
+     * @return 待删除的 hash key
+     */
+    private static String[] archiveKeys(Object[] arguments) {
+        if (arguments.length == 2 && arguments[1] instanceof Object[] values) {
+            String[] result = new String[values.length];
+            for (int i = 0; i < values.length; i++) {
+                result[i] = String.valueOf(values[i]);
+            }
+            return result;
+        }
+        String[] result = new String[Math.max(arguments.length - 1, 0)];
+        for (int i = 1; i < arguments.length; i++) {
+            result[i - 1] = String.valueOf(arguments[i]);
+        }
+        return result;
     }
 
     private RiskCliMeterReqVo list(List<String> archiveIds) {

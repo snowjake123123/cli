@@ -207,10 +207,28 @@ class RiskCliMeterServiceTest {
         when(checkService.resolveCliModule(any(), anyString(), any())).thenReturn(module());
         when(checkService.checkCliModuleAccess(any(), any())).thenReturn(null);
 
-        try (MockedStatic<RedisUtil> redis = mockStatic(RedisUtil.class)) {
-            redis.when(() -> RedisUtil.hashPutIfAbsent(anyString(), anyString(), anyLong())).thenReturn(Boolean.TRUE);
-            redis.when(() -> RedisUtil.hashGetSize(anyString())).thenReturn(2L);
-
+        // varargs 方法用默认 Answer 按方法名取原始参数，避免 any(Object[].class) 匹配不到（GGXM-7458 D-14）
+        List<String> deletedIds = new ArrayList<>();
+        try (MockedStatic<RedisUtil> redis = mockStatic(RedisUtil.class, invocation -> {
+            switch (invocation.getMethod().getName()) {
+                case "hashPutIfAbsent":
+                    return Boolean.TRUE;
+                case "hashGetSize":
+                    return 2L;
+                case "setExpireByKey":
+                    return Boolean.TRUE;
+                case "hashDelByKeyAndHashKey":
+                    Object[] arguments = invocation.getArguments();
+                    Object[] keys = arguments.length == 2 && arguments[1] instanceof Object[] values
+                            ? values : java.util.Arrays.copyOfRange(arguments, 1, arguments.length);
+                    for (Object key : keys) {
+                        deletedIds.add(String.valueOf(key));
+                    }
+                    return (long) keys.length;
+                default:
+                    return org.mockito.Mockito.RETURNS_DEFAULTS.answer(invocation);
+            }
+        })) {
             RiskCliMeterReqVo req = new RiskCliMeterReqVo();
             req.setMetricType("LIST");
             req.setRequestUri("/crm/customer/page");
@@ -219,7 +237,8 @@ class RiskCliMeterServiceTest {
 
             assertFalse(resp.getAllowed());
             assertEquals("LIST_LIMIT", resp.getReason());
-            redis.verify(() -> RedisUtil.hashDelByKeyAndHashKey(anyString(), any(Object[].class)));
+            // 越限批次整批回滚：回滚的正是本次新增的两个档案
+            assertEquals(List.of("101", "102"), deletedIds);
         }
     }
 
