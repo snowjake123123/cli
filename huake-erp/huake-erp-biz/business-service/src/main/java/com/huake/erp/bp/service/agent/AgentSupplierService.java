@@ -301,7 +301,7 @@ public class AgentSupplierService {
         vo.setCategoryName(source.getCategoryName());
         vo.setChargeUserName(source.getChargeUserName());
         vo.setMainProduct(AgentTextUtil.joinNonBlank(source.getMainProduct()));
-        vo.setSupplierWebsite(source.getSupplierWebsite());
+        // GGXM-7458 RQ-13 补充：官网仅在通过可见性校验的详情查询返回，列表不返回
         return vo;
     }
 

@@ -51,8 +51,4 @@ public class AgentSupplierListRespVo implements Serializable {
 
     @ApiModelProperty("主营产品")
     private String mainProduct;
-
-    @ApiModelProperty("官网")
-    @AgentMask(AgentSensitiveType.URL)
-    private String supplierWebsite;
 }
