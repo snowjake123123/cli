@@ -1,5 +1,7 @@
 package com.huake.erp.model.base.agent.desens;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -56,6 +58,15 @@ public final class AgentDataMasker {
     private static final Pattern LABELED_PHONE_PATTERN = Pattern.compile(
             "(?i)(电话|手机|联系方式|联系号码|传真|tel(?:ephone)?|phone|mobile|whatsapp|wechat|skype)"
                     + "(\\s*[:：]?\\s*)([+]?[0-9][0-9\\s()\\-]{5,}[0-9])");
+
+    /**
+     * 业务编码标签：标签后的数字是业务编码，不得按手机/座机脱敏（GGXM-7458 DES-01）。
+     *
+     * <p>仅匹配“标签 + 分隔符（空格/冒号/等号/中文冒号）+ 数字”的明确形态，无标签数字不受保护。</p>
+     */
+    private static final Pattern BUSINESS_CODE_LABEL_PATTERN = Pattern.compile(
+            "(?i)(快递单号|运单号|订单号|产品编码|商品编码|物料编码|海关编码|hs编码|sku|货号|批次号)"
+                    + "(\\s*[:：=]?\\s*)([0-9][0-9A-Za-z\\-]{3,})");
 
     /**
      * 无标签的国内手机号（11 位、1[3-9] 开头）；带数字边界避免截取订单号/运单号。
@@ -602,6 +613,9 @@ public final class AgentDataMasker {
             return text;
         }
         String result = text;
+        // 业务编码（运单号/订单号/产品编码等）先按标签暂存，避免编码中的数字段被手机/座机规则误伤
+        List<String> protectedCodes = new ArrayList<>();
+        result = protectBusinessCodes(result, protectedCodes);
         result = replaceAll(result, EMAIL_PATTERN, AgentDataMasker::maskEmail);
         result = replaceAll(result, ID_CARD_PATTERN, value -> maskTailChars(value, 4));
         result = replaceAll(result, SOCIAL_LINK_PATTERN, value -> HIDDEN);
@@ -625,7 +639,51 @@ public final class AgentDataMasker {
         result = replaceAll(result, INTL_PHONE_PATTERN, AgentDataMasker::maskPhone);
         result = replaceAll(result, MOBILE_PATTERN, AgentDataMasker::maskPhone);
         result = replaceAll(result, LANDLINE_PATTERN, AgentDataMasker::maskPhone);
-        return result;
+        return restoreBusinessCodes(result, protectedCodes);
+    }
+
+    /**
+     * 暂存“业务标签 + 分隔符 + 数字”中的数字，替换为内部占位符。
+     *
+     * @param source          源文本
+     * @param protectedValues 暂存值容器，按占位符序号追加
+     * @return 已用占位符替换业务编码的文本
+     */
+    private static String protectBusinessCodes(String source, List<String> protectedValues) {
+        Matcher matcher = BUSINESS_CODE_LABEL_PATTERN.matcher(source);
+        StringBuilder buffer = new StringBuilder();
+        while (matcher.find()) {
+            protectedValues.add(matcher.group(3));
+            matcher.appendReplacement(buffer, Matcher.quoteReplacement(
+                    matcher.group(1) + matcher.group(2) + businessCodeToken(protectedValues.size() - 1)));
+        }
+        matcher.appendTail(buffer);
+        return buffer.toString();
+    }
+
+    /**
+     * 还原被暂存的业务编码。
+     *
+     * @param source          脱敏后的文本
+     * @param protectedValues 暂存值容器
+     * @return 还原业务编码后的文本
+     */
+    private static String restoreBusinessCodes(String source, List<String> protectedValues) {
+        String restored = source;
+        for (int index = 0; index < protectedValues.size(); index++) {
+            restored = restored.replace(businessCodeToken(index), protectedValues.get(index));
+        }
+        return restored;
+    }
+
+    /**
+     * 业务编码占位符：控制字符包裹的序号，不会命中任何号码/卡号规则。
+     *
+     * @param index 占位符序号
+     * @return 占位符文本
+     */
+    private static String businessCodeToken(int index) {
+        return "\u0001" + index + "\u0001";
     }
 
     /**

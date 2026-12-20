@@ -75,6 +75,63 @@ class AgentDataMaskerTest {
         assertEquals("规格 20*30cm", AgentDataMasker.maskText("规格 20*30cm"));
     }
 
+    /**
+     * 业务编码：带业务标签的数字保持原样，带联系方式标签的数字仍脱敏。
+     */
+    @Test
+    void businessCodeWithLabelIsKept() {
+        String text = "海关编码8471300000 快递单号13800138000 产品编码13800138000 手机13800138000";
+        assertEquals("海关编码8471300000 快递单号13800138000 产品编码13800138000 手机***00",
+                AgentDataMasker.maskText(text));
+    }
+
+    /**
+     * 业务编码标签清单：订单号、运单号、SKU、货号、批次号、物料/商品编码。
+     */
+    @Test
+    void businessCodeLabelsAreProtected() {
+        assertEquals("订单号：13800138000", AgentDataMasker.maskText("订单号：13800138000"));
+        assertEquals("运单号 13800138000", AgentDataMasker.maskText("运单号 13800138000"));
+        assertEquals("SKU=13800138000", AgentDataMasker.maskText("SKU=13800138000"));
+        assertEquals("货号：13800138000", AgentDataMasker.maskText("货号：13800138000"));
+        assertEquals("批次号：13800138000", AgentDataMasker.maskText("批次号：13800138000"));
+        assertEquals("物料编码13800138000", AgentDataMasker.maskText("物料编码13800138000"));
+        assertEquals("商品编码：13800138000", AgentDataMasker.maskText("商品编码：13800138000"));
+        assertEquals("海关编码：8471300000", AgentDataMasker.maskText("海关编码：8471300000"));
+    }
+
+    /**
+     * 联系方式标签与无标签号码仍按既有规则脱敏。
+     */
+    @Test
+    void phoneLabelsStillMaskedWhileBusinessCodesKept() {
+        assertEquals("手机***00", AgentDataMasker.maskText("手机13800138000"));
+        assertEquals("电话：***00", AgentDataMasker.maskText("电话：13800138000"));
+        assertEquals("联系电话 ***00", AgentDataMasker.maskText("联系电话 13800138000"));
+        assertEquals("WhatsApp: ***00", AgentDataMasker.maskText("WhatsApp: 13800138000"));
+        assertEquals("无标签 ***00", AgentDataMasker.maskText("无标签 13800138000"));
+        // 国际区号口径不受业务标签保护影响
+        assertEquals("电话 +49 *** 78", AgentDataMasker.maskText("电话 +49 30 5550178"));
+        assertEquals("订单号 13800138000，手机 +49 *** 78",
+                AgentDataMasker.maskText("订单号 13800138000，手机 +49 30 5550178"));
+    }
+
+    /**
+     * 业务编码保护在备注/跟进（先脱敏再截断）链路上生效，且二次处理幂等、不误伤乘号文本。
+     */
+    @Test
+    void businessCodeProtectionIsIdempotentAndAppliesToRemark() {
+        String remark = "快递单号13800138000 产品编码13800138000 手机13800138000";
+        String once = AgentSensitiveValue.clean(remark, AgentSensitiveType.TEXT);
+        assertEquals("快递单号13800138000 产品编码13800138000 手机***00", once);
+        assertEquals(once, AgentSensitiveValue.clean(once, AgentSensitiveType.TEXT));
+        assertEquals("快递单号13800138000 产品编码13800138000 手机***00",
+                AgentSensitiveValue.cleanText(remark));
+        assertEquals("**123**", AgentDataMasker.maskText("**123**"));
+        assertEquals("2*3*4", AgentDataMasker.maskText("2*3*4"));
+        assertEquals("规格 20*30cm", AgentDataMasker.maskText("规格 20*30cm"));
+    }
+
     @Test
     void socialAccountAndLinkAreHidden() {
         assertEquals(AgentDataMasker.HIDDEN, AgentDataMasker.mask("wx_abc123", AgentSensitiveType.SOCIAL));
