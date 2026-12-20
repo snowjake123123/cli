@@ -2,9 +2,31 @@ package cli
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
+
+// poolKeywordMinLength 公海查询关键词最小字符数。
+const poolKeywordMinLength = 2
+
+// poolKeywordTooShort 判断公海查询关键词是否不足 2 个字符（去除首尾空白后按字符计数）。
+func poolKeywordTooShort(keyword string) bool {
+	return utf8.RuneCountInString(strings.TrimSpace(keyword)) < poolKeywordMinLength
+}
+
+// poolScopeRequested 判断检索范围是否包含公海（未指定 scope 时默认包含）。
+func poolScopeRequested(scopes string) bool {
+	if strings.TrimSpace(scopes) == "" {
+		return true
+	}
+	for _, scope := range strings.Split(scopes, ",") {
+		if strings.TrimSpace(scope) == "pool" {
+			return true
+		}
+	}
+	return false
+}
 
 // customerCmd：客户查询与建档。
 func (a *app) customerCmd() *cobra.Command {
@@ -45,10 +67,14 @@ func (a *app) customerCmd() *cobra.Command {
 		Short: "公海客户",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if poolKeywordTooShort(pool.keyword) {
+				return a.badArgs("customer.pool.page", "公海查询至少输入 2 个字符关键词（不能为空或只有 1 个字符）")
+			}
+			pool.keyword = strings.TrimSpace(pool.keyword)
 			return a.invoke(cmd, call{action: "customer.pool.page", path: "crm/customer/pool/page", body: pool.body()})
 		},
 	}
-	addPageFlags(poolCmd, &pool, "按客户名称检索")
+	addPageFlags(poolCmd, &pool, "按客户名称检索（必填，至少 2 个字符）")
 
 	// search
 	var search pageFlags
@@ -60,6 +86,10 @@ func (a *app) customerCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			search.keyword = args[0]
+			if poolScopeRequested(scopes) && poolKeywordTooShort(search.keyword) {
+				return a.badArgs("customer.search", "公海查询至少输入 2 个字符关键词；仅查询私海客户请加 --scope team")
+			}
+			search.keyword = strings.TrimSpace(search.keyword)
 			body := search.body()
 			if scopes != "" {
 				body["scopes"] = strings.Split(scopes, ",")

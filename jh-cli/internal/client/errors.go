@@ -44,6 +44,7 @@ const (
 	CodeRiskBlocked         = 87029
 	CodeRiskUnavailable     = 87030
 	CodeMaskPlaceholder     = 87031
+	CodePoolKeywordTooShort = 87032
 )
 
 // ExitCodeFor 把服务端错误码与 HTTP 状态映射为退出码。
@@ -54,7 +55,7 @@ func ExitCodeFor(code, httpStatus int) int {
 	case CodeTokenInvalid, CodeTokenRevoked:
 		return ExitUnauthorized
 	case CodeOrgRequired, CodeParamInvalid, CodeDictUnknown, CodeDictInvalid, CodeFieldsInvalid,
-		CodeMaskPlaceholder:
+		CodeMaskPlaceholder, CodePoolKeywordTooShort:
 		return ExitBadArgs
 	case CodeOrgNotBelong, CodeTokenOrgMismatch, CodeNotAuthorized, CodeForbidden, CodeUserDisabled, CodeOrgUnavailable:
 		return ExitForbidden
@@ -125,6 +126,8 @@ func SuggestForCode(code, exit int) string {
 			"或建议用户在 ERP 网页端直接编辑"
 	case CodeConfirmTokenInvalid, CodeConfirmParamChanged:
 		return "由你去掉 --confirm 重新执行命令获取新的预览，向用户展示后再确认"
+	case CodePoolKeywordTooShort:
+		return "公海查询至少输入 2 个字符关键词：向用户要客户名称或编号的明确片段后重试；不要用空关键词、空白或单字符遍历公海"
 	}
 	return SuggestFor(exit)
 }

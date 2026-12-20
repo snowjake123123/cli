@@ -87,4 +87,7 @@ public interface AgentErrorCode extends BaseErrorCode {
 
     /** 写请求仍携带服务端返回的脱敏占位符，不能作为真实值保存 */
     ErrorCodeModel MASK_PLACEHOLDER_REJECTED = new ErrorCodeModel(87031, "提交内容仍是脱敏占位符（如 ***@、***1234、已隐藏），不能作为真实联系方式保存；请填写完整真实值，未修改的字段请不要回传，或在 ERP 网页端编辑");
+
+    /** 公海客户查询关键词不足 2 个字符 */
+    ErrorCodeModel POOL_KEYWORD_TOO_SHORT = new ErrorCodeModel(87032, "公海查询至少输入 2 个字符关键词");
 }

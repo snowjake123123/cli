@@ -162,6 +162,9 @@ public class AgentCustomerService {
     /** 疑似重复提示条数 */
     private static final int SIMILAR_LIMIT = 5;
 
+    /** 公海查询关键词最小字符数 */
+    private static final int POOL_KEYWORD_MIN_LENGTH = 2;
+
     /** ERP 客户建档的重复错误码：名称已存在、重复性校验失败 */
     private static final Set<Integer> DUPLICATE_ERROR_CODES = Set.of(
             CustomerErrorCode.CUSTOMER_CUSTOMER_NAME_EXISTS.getCode(), CustomerErrorCode.CUSTOMER_DUPLICATE_CHECK_ERROR.getCode());
@@ -251,6 +254,10 @@ public class AgentCustomerService {
      * @return 分页
      */
     public BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> poolPage(AgentPageReqVo reqVo) {
+        if (poolKeywordTooShort(reqVo.getKeyword())) {
+            return BaseResult.ofFail(AgentErrorCode.POOL_KEYWORD_TOO_SHORT);
+        }
+        reqVo.setKeyword(CharSequenceUtil.trim(reqVo.getKeyword()));
         AgentPageUtil.clamp(reqVo);
         Page<CrmOpenPoolPageVo> page = queryPool(reqVo.getKeyword(), null, reqVo.getPageNum(), reqVo.getPageSize());
         List<AgentCustomerListRespVo> list = page.getRecords().stream().map(this::toListVo).collect(Collectors.toList());
@@ -277,6 +284,11 @@ public class AgentCustomerService {
         if (scopes.isEmpty()) {
             return BaseResult.ofFail(AgentErrorCode.FORBIDDEN);
         }
+        // 公海部分与 pool 命令同口径：关键词不足 2 个字符时不检索公海，避免空/单字符遍历
+        if (scopes.contains("pool") && poolKeywordTooShort(reqVo.getKeyword())) {
+            return BaseResult.ofFail(AgentErrorCode.POOL_KEYWORD_TOO_SHORT);
+        }
+        reqVo.setKeyword(CharSequenceUtil.trim(reqVo.getKeyword()));
         int perScope = Math.max(1, reqVo.getPageSize() / scopes.size());
         List<AgentCustomerListRespVo> list = new ArrayList<>();
         long total = 0;
@@ -880,6 +892,17 @@ public class AgentCustomerService {
             return null;
         }
         return prefix + tab;
+    }
+
+    /**
+     * 公海查询关键词是否不足 2 个字符（去除首尾空白后按 Unicode 字符计数）
+     *
+     * @param keyword 关键词
+     * @return true 表示不能查询公海
+     */
+    static boolean poolKeywordTooShort(String keyword) {
+        String trimmed = CharSequenceUtil.trim(keyword);
+        return trimmed == null || trimmed.codePointCount(0, trimmed.length()) < POOL_KEYWORD_MIN_LENGTH;
     }
 
     private Page<CrmOpenPoolPageVo> queryPool(String keyword, Long customerId, int pageNum, int pageSize) {
