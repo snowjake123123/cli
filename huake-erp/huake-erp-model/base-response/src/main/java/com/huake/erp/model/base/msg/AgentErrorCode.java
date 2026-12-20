@@ -87,4 +87,7 @@ public interface AgentErrorCode extends BaseErrorCode {
 
     /** 写请求仍携带服务端返回的脱敏占位符，不能作为真实值保存 */
     ErrorCodeModel MASK_PLACEHOLDER_REJECTED = new ErrorCodeModel(87031, "提交内容仍是脱敏占位符（如 ***@、***1234、已隐藏），不能作为真实联系方式保存；请填写完整真实值，未修改的字段请不要回传，或在 ERP 网页端编辑");
+
+    /** 公海客户仅开放公司基本信息，联系人/跟进/报价/订单等业务记录一律不返回 */
+    ErrorCodeModel POOL_PUBLIC_ONLY = new ErrorCodeModel(87032, "公海仅提供公司基本信息（公司名/国家/行业/官网），查看联系方式、跟进记录、报价与订单请走私海入口或先在 ERP 认领该客户");
 }

@@ -44,6 +44,7 @@ const (
 	CodeRiskBlocked         = 87029
 	CodeRiskUnavailable     = 87030
 	CodeMaskPlaceholder     = 87031
+	CodePoolPublicOnly      = 87032
 )
 
 // ExitCodeFor 把服务端错误码与 HTTP 状态映射为退出码。
@@ -56,7 +57,8 @@ func ExitCodeFor(code, httpStatus int) int {
 	case CodeOrgRequired, CodeParamInvalid, CodeDictUnknown, CodeDictInvalid, CodeFieldsInvalid,
 		CodeMaskPlaceholder:
 		return ExitBadArgs
-	case CodeOrgNotBelong, CodeTokenOrgMismatch, CodeNotAuthorized, CodeForbidden, CodeUserDisabled, CodeOrgUnavailable:
+	case CodeOrgNotBelong, CodeTokenOrgMismatch, CodeNotAuthorized, CodeForbidden, CodeUserDisabled, CodeOrgUnavailable,
+		CodePoolPublicOnly:
 		return ExitForbidden
 	case CodeNotFound:
 		return ExitNotFound
@@ -125,6 +127,9 @@ func SuggestForCode(code, exit int) string {
 			"或建议用户在 ERP 网页端直接编辑"
 	case CodeConfirmTokenInvalid, CodeConfirmParamChanged:
 		return "由你去掉 --confirm 重新执行命令获取新的预览，向用户展示后再确认"
+	case CodePoolPublicOnly:
+		return "该客户在公海：公海只提供公司名/国家/行业/官网，不提供联系人、跟进、报价与订单。" +
+			"不要重试 contacts/overview/followups；如用户确实需要联系方式或业务记录，用大白话说明需要走私海入口或先在 ERP 认领该客户"
 	}
 	return SuggestFor(exit)
 }

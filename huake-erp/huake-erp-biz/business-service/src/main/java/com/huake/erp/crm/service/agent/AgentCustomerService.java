@@ -251,7 +251,13 @@ public class AgentCustomerService {
      * @return 分页
      */
     public BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> poolPage(AgentPageReqVo reqVo) {
+        String problem = AgentCustomerPoolScope.keywordProblem(reqVo.getKeyword());
+        if (problem != null) {
+            // GGXM-7458 RQ-09：公海查询必须至少 2 个字符关键词，空/空白/1 个字符直接拒绝，不返回列表与总数
+            return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, problem);
+        }
         AgentPageUtil.clamp(reqVo);
+        reqVo.setKeyword(reqVo.getKeyword().trim());
         Page<CrmOpenPoolPageVo> page = queryPool(reqVo.getKeyword(), null, reqVo.getPageNum(), reqVo.getPageSize());
         List<AgentCustomerListRespVo> list = page.getRecords().stream().map(this::toListVo).collect(Collectors.toList());
         return BaseResult.ofSuccess(AgentPageRespVo.of(list, reqVo.getPageNum(), reqVo.getPageSize(), page.getTotal()));
@@ -276,6 +282,13 @@ public class AgentCustomerService {
                 .toList();
         if (scopes.isEmpty()) {
             return BaseResult.ofFail(AgentErrorCode.FORBIDDEN);
+        }
+        if (scopes.contains("pool")) {
+            String problem = AgentCustomerPoolScope.keywordProblem(reqVo.getKeyword());
+            if (problem != null) {
+                // 本次检索会查公海：关键词不足 2 个字符直接拒绝，不返回公海列表与总数
+                return BaseResult.ofFailWithArgs(AgentErrorCode.PARAM_INVALID, problem);
+            }
         }
         int perScope = Math.max(1, reqVo.getPageSize() / scopes.size());
         List<AgentCustomerListRespVo> list = new ArrayList<>();
@@ -317,9 +330,10 @@ public class AgentCustomerService {
         if (!result.isSuccess() || result.getData() == null || result.getData().getCrmCustomerBase() == null) {
             return BaseResult.ofFail(AgentErrorCode.NOT_FOUND);
         }
-        AgentCustomerDetailRespVo vo = toDetailVo(result.getData());
-        // 联系人页签按客户所在位置的权限前缀控制，与网页详情页一致
-        if (AgentPermissionUtil.has(tabPermission(base, TAB_CONTACT))) {
+        AgentCustomerDetailRespVo vo = AgentCustomerPoolScope.isOpenPool(base.getCustomerStatus())
+                ? poolPublicDetail(result.getData()) : toDetailVo(result.getData());
+        if (!AgentCustomerPoolScope.isOpenPool(base.getCustomerStatus())
+                && AgentPermissionUtil.has(tabPermission(base, TAB_CONTACT))) {
             List<AgentContactRespVo> contacts = contacts(customerId);
             vo.setContactCount(contacts.size());
             vo.setContacts(contacts.stream().limit(DETAIL_CONTACT_LIMIT).collect(Collectors.toList()));
@@ -335,6 +349,14 @@ public class AgentCustomerService {
      * @return 全景
      */
     public BaseResult<AgentCustomerOverviewRespVo> overview(Long customerId) {
+        CrmCustomerBase base = visibleCustomer(customerId);
+        if (base == null) {
+            return BaseResult.ofFail(AgentErrorCode.NOT_FOUND);
+        }
+        if (AgentCustomerPoolScope.isOpenPool(base.getCustomerStatus())) {
+            // 公海客户不提供全景：联系人、跟进、报价、订单一律不返回
+            return BaseResult.ofFail(AgentErrorCode.POOL_PUBLIC_ONLY);
+        }
         BaseResult<AgentCustomerDetailRespVo> detail = detail(customerId);
         if (!detail.isSuccess()) {
             return BaseResult.ofFail(detail.getCode(), detail.getMsg());
@@ -344,7 +366,6 @@ public class AgentCustomerService {
         if (detail.getData().getContactCount() != null) {
             vo.getCounters().put("contacts", detail.getData().getContactCount());
         }
-        CrmCustomerBase base = crmCustomerBaseService.getById(customerId);
 
         // 子查询任一失败不影响整体，只在 hints 中说明
         try {
@@ -418,6 +439,10 @@ public class AgentCustomerService {
         if (base == null) {
             return BaseResult.ofFail(AgentErrorCode.NOT_FOUND);
         }
+        if (AgentCustomerPoolScope.isOpenPool(base.getCustomerStatus())) {
+            // 公海客户不返回联系人（电话/邮箱/联系方式均属私海数据）
+            return BaseResult.ofFail(AgentErrorCode.POOL_PUBLIC_ONLY);
+        }
         if (!AgentPermissionUtil.has(tabPermission(base, TAB_CONTACT))) {
             return BaseResult.ofFail(AgentErrorCode.FORBIDDEN);
         }
@@ -435,6 +460,10 @@ public class AgentCustomerService {
         CrmCustomerBase base = visibleCustomer(reqVo.getCustomerId());
         if (base == null) {
             return BaseResult.ofFail(AgentErrorCode.NOT_FOUND);
+        }
+        if (AgentCustomerPoolScope.isOpenPool(base.getCustomerStatus())) {
+            // 公海客户不返回跟进记录（联系记录、邮件、报价等业务记录均属私海数据）
+            return BaseResult.ofFail(AgentErrorCode.POOL_PUBLIC_ONLY);
         }
         AgentRequestContext.setAttribute(AgentCons.ATTR_TARGET_NAME, base.getCustomerName());
         return BaseResult.ofSuccess(followUpPage(reqVo));
@@ -1097,6 +1126,30 @@ public class AgentCustomerService {
                 .select(CrmCustomerBase::getCustomerId, CrmCustomerBase::getContactTime)
                 .eq(CrmCustomerBase::getCustomerId, customerId), false);
         return row == null ? null : row.getContactTime();
+    }
+
+    /**
+     * 公海客户详情：只回填公开字段白名单（客户 ID、公司名、国家/地区、主营行业、官网），
+     * 不返回联系方式、地址、备注、跟进、报价与订单（GGXM-7458 RQ-09）。
+     *
+     * @param source 客户详情原始数据
+     * @return 仅含公开字段的详情
+     */
+    static AgentCustomerDetailRespVo poolPublicDetail(CrmCustomerVo source) {
+        AgentCustomerDetailRespVo vo = new AgentCustomerDetailRespVo();
+        if (source == null || source.getCrmCustomerBase() == null) {
+            return vo;
+        }
+        CrmCustomerRespBaseVo base = source.getCrmCustomerBase();
+        vo.setCustomerId(base.getCustomerId());
+        vo.setCustomerName(base.getCustomerName());
+        CrmCustomerDetailRespVo detail = source.getCrmCustomerDetail();
+        if (detail != null) {
+            vo.setCountryName(detail.getCountryName());
+            vo.setIndustries(detail.getIndustryNames());
+            vo.setWebsite(detail.getWebsite());
+        }
+        return vo;
     }
 
     private AgentCustomerDetailRespVo toDetailVo(CrmCustomerVo source) {

@@ -108,11 +108,11 @@ jiufire meta options <写操作> <key> [--parent k=v] [-k 关键字] [--customer
 
 jiufire customer search "ACME"            # 团队客户+公海检索（定位、查重首选）
 jiufire customer list [--scope team] [--keyword ..] [--deal-status ..]
-jiufire customer pool [--keyword ..]
-jiufire customer get <客户ID>
-jiufire customer overview <客户ID>        # 准备跟进前首选：详情+联系人+最近联系记录+报价+销售，一次调用
-jiufire customer contacts <客户ID>
-jiufire customer followups <客户ID> [--type contact|mail|suggestion|clue|all]
+jiufire customer pool --keyword <至少2个字符>   # 公海客户：关键词必填；只返回公司名/国家/行业/官网
+jiufire customer get <客户ID>                   # 公海客户只返回公司名/国家/行业/官网；私海含前5个联系人
+jiufire customer overview <客户ID>        # 准备跟进前首选：详情+联系人+最近联系记录+报价+销售，一次调用（公海客户不支持）
+jiufire customer contacts <客户ID>        # 公海客户不支持：需走私海入口或先在 ERP 认领
+jiufire customer followups <客户ID> [--type contact|mail|suggestion|clue|all]  # 公海客户不支持
 jiufire customer followup options [--mode <跟进方式>]
 jiufire customer create --name .. --country .. --contact-name .. --set contactPhone=.. [--set key=值 ...]  # 需确认
 jiufire customer contact add --customer <ID> --name .. [--phone ..] [--email ..] [--set key=值 ...]       # 需确认

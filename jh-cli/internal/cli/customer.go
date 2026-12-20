@@ -2,9 +2,25 @@ package cli
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
+
+// poolKeywordMinLength 公海查询关键词最小长度，与服务端 AgentCustomerPoolScope 保持一致。
+const poolKeywordMinLength = 2
+
+// poolKeywordProblem 校验公海查询关键词：空、空白或不足 2 个字符时返回提示（不拼接关键词原文）。
+func poolKeywordProblem(keyword string) string {
+	trimmed := strings.TrimSpace(keyword)
+	if trimmed == "" {
+		return "公海查询必须提供关键词：至少 2 个字符，例如公司名的一部分"
+	}
+	if utf8.RuneCountInString(trimmed) < poolKeywordMinLength {
+		return "公海查询关键词至少 2 个字符：1 个字符无法定位客户，请补充后再查"
+	}
+	return ""
+}
 
 // customerCmd：客户查询与建档。
 func (a *app) customerCmd() *cobra.Command {
@@ -42,13 +58,17 @@ func (a *app) customerCmd() *cobra.Command {
 	var pool pageFlags
 	poolCmd := &cobra.Command{
 		Use:   "pool",
-		Short: "公海客户",
+		Short: "公海客户（必须至少 2 个字符关键词；只返回公司名/国家/行业/官网等公开字段）",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if msg := poolKeywordProblem(pool.keyword); msg != "" {
+				return a.badArgs("customer.pool.page", msg)
+			}
+			pool.keyword = strings.TrimSpace(pool.keyword)
 			return a.invoke(cmd, call{action: "customer.pool.page", path: "crm/customer/pool/page", body: pool.body()})
 		},
 	}
-	addPageFlags(poolCmd, &pool, "按客户名称检索")
+	addPageFlags(poolCmd, &pool, "按客户名称检索（必填，至少 2 个字符）")
 
 	// search
 	var search pageFlags
@@ -60,6 +80,18 @@ func (a *app) customerCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			search.keyword = args[0]
+			// 默认或显式包含公海时，关键词至少 2 个字符（与服务端一致）；只查团队客户不受影响
+			poolScopes := []string{"team", "pool"}
+			if scopes != "" {
+				poolScopes = strings.Split(scopes, ",")
+			}
+			for _, scope := range poolScopes {
+				if strings.TrimSpace(scope) == "pool" {
+					if msg := poolKeywordProblem(search.keyword); msg != "" {
+						return a.badArgs("customer.search", msg)
+					}
+				}
+			}
 			body := search.body()
 			if scopes != "" {
 				body["scopes"] = strings.Split(scopes, ",")
@@ -91,7 +123,7 @@ func (a *app) customerCmd() *cobra.Command {
 	var recordType string
 	followupsCmd := &cobra.Command{
 		Use:   "followups <客户ID>",
-		Short: "跟进记录（默认只看联系记录）",
+		Short: "跟进记录（默认只看联系记录；公海客户不支持，需走私海或先认领）",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseID(args[0])
@@ -284,9 +316,9 @@ func (a *app) customerCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		listCmd, poolCmd, searchCmd,
-		byID("get", "客户详情（含前5个联系人）", "customer.detail", "crm/customer/detail"),
-		byID("overview", "客户全景：详情+最近联系记录+报价+销售（准备跟进前首选，一次调用）", "customer.overview", "crm/customer/overview"),
-		byID("contacts", "客户全部联系人", "customer.contacts", "crm/customer/contacts"),
+		byID("get", "客户详情（私海含前5个联系人；公海客户只返回公司名/国家/行业/官网）", "customer.detail", "crm/customer/detail"),
+		byID("overview", "客户全景：详情+最近联系记录+报价+销售（准备跟进前首选，一次调用；公海客户不支持）", "customer.overview", "crm/customer/overview"),
+		byID("contacts", "客户全部联系人（公海客户不支持，需走私海或先认领）", "customer.contacts", "crm/customer/contacts"),
 		followupsCmd, createCmd, contactCmd, followupCmd,
 	)
 	return cmd

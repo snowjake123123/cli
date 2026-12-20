@@ -65,6 +65,9 @@ public class AgentCustomerDetailRespVo implements Serializable {
     @ApiModelProperty("国家")
     private String countryName;
 
+    @ApiModelProperty("主营行业（公海入口的公开字段）")
+    private List<String> industries;
+
     @ApiModelProperty("官网")
     @AgentMask(AgentSensitiveType.URL)
     private String website;
