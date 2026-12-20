@@ -24,11 +24,15 @@ import com.huake.erp.common.config.agent.AgentPageUtil;
 import com.huake.erp.common.config.agent.AgentPermissionUtil;
 import com.huake.erp.common.config.agent.AgentRequestContext;
 import com.huake.erp.common.config.agent.AgentTextUtil;
+import com.huake.erp.crm.entity.CrmBaseIndustry;
 import com.huake.erp.crm.entity.CrmContactRecord;
 import com.huake.erp.crm.entity.CrmCustomerBase;
+import com.huake.erp.crm.entity.CrmCustomerDetail;
 import com.huake.erp.crm.enums.CustomerStatusEnum;
+import com.huake.erp.crm.service.CrmBaseIndustryService;
 import com.huake.erp.crm.service.CrmContactRecordService;
 import com.huake.erp.crm.service.CrmCustomerBaseService;
+import com.huake.erp.crm.service.CrmCustomerDetailService;
 import com.huake.erp.crm.service.CrmFollowUpRecordService;
 import com.huake.erp.crm.service.CrmOpenPoolService;
 import com.huake.erp.crm.service.CrmOrderRecordsService;
@@ -39,6 +43,7 @@ import com.huake.erp.crm.vo.agent.AgentCustomerDetailRespVo;
 import com.huake.erp.crm.vo.agent.AgentCustomerListRespVo;
 import com.huake.erp.crm.vo.agent.AgentCustomerOverviewRespVo;
 import com.huake.erp.crm.vo.agent.AgentCustomerPageReqVo;
+import com.huake.erp.crm.vo.agent.AgentCustomerPoolListRespVo;
 import com.huake.erp.crm.vo.agent.AgentCustomerSearchReqVo;
 import com.huake.erp.crm.vo.agent.AgentFollowUpCreateReqVo;
 import com.huake.erp.crm.vo.agent.AgentFollowUpPageReqVo;
@@ -73,6 +78,7 @@ import com.huake.erp.model.base.vo.agent.AgentPreviewData;
 import com.huake.erp.model.system.vo.req.SysAuxiliaryReqVo;
 import com.huake.erp.model.system.vo.req.SysContactVo;
 import com.huake.erp.model.system.vo.resp.SysAuxiliaryPageVo;
+import com.huake.erp.product.service.ProductMainIndustryService;
 import com.huake.erp.system.service.SysAuxiliaryService;
 import com.huake.erp.system.service.SysContactService;
 import com.huake.erp.user.entity.SysDictData;
@@ -185,6 +191,15 @@ public class AgentCustomerService {
     private CrmOpenPoolService crmOpenPoolService;
 
     @Resource
+    private CrmCustomerDetailService crmCustomerDetailService;
+
+    @Resource
+    private CrmBaseIndustryService crmBaseIndustryService;
+
+    @Resource
+    private ProductMainIndustryService productMainIndustryService;
+
+    @Resource
     private SysContactService sysContactService;
 
     @Resource
@@ -250,7 +265,7 @@ public class AgentCustomerService {
      * @param reqVo 条件
      * @return 分页
      */
-    public BaseResult<AgentPageRespVo<AgentCustomerListRespVo>> poolPage(AgentPageReqVo reqVo) {
+    public BaseResult<AgentPageRespVo<AgentCustomerPoolListRespVo>> poolPage(AgentPageReqVo reqVo) {
         String problem = AgentCustomerPoolScope.keywordProblem(reqVo.getKeyword());
         if (problem != null) {
             // GGXM-7458 RQ-09：公海查询必须至少 2 个字符关键词，空/空白/1 个字符直接拒绝，不返回列表与总数
@@ -259,8 +274,57 @@ public class AgentCustomerService {
         AgentPageUtil.clamp(reqVo);
         reqVo.setKeyword(reqVo.getKeyword().trim());
         Page<CrmOpenPoolPageVo> page = queryPool(reqVo.getKeyword(), null, reqVo.getPageNum(), reqVo.getPageSize());
-        List<AgentCustomerListRespVo> list = page.getRecords().stream().map(this::toListVo).collect(Collectors.toList());
+        // GGXM-7458 RQ-09：公海列表只返回公开字段（公司名/国家/行业/官网），customerId 仅作定位键
+        List<Long> customerIds = page.getRecords().stream().map(CrmOpenPoolPageVo::getCustomerId)
+                .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        Map<Long, String> websiteMap = new LinkedHashMap<>();
+        Map<Long, List<String>> industryMap = new LinkedHashMap<>();
+        fillPoolPublicFields(customerIds, websiteMap, industryMap);
+        List<AgentCustomerPoolListRespVo> list = page.getRecords().stream()
+                .map(item -> toPoolListVo(item, websiteMap.get(item.getCustomerId()),
+                        industryMap.get(item.getCustomerId())))
+                .collect(Collectors.toList());
         return BaseResult.ofSuccess(AgentPageRespVo.of(list, reqVo.getPageNum(), reqVo.getPageSize(), page.getTotal()));
+    }
+
+    /**
+     * 批量补充公海列表的公开字段：官网与主营行业。
+     *
+     * @param customerIds 本页客户 ID
+     * @param websiteMap  官网：客户 ID → 官网
+     * @param industryMap 主营行业：客户 ID → 行业名称
+     */
+    private void fillPoolPublicFields(List<Long> customerIds,
+                                      Map<Long, String> websiteMap, Map<Long, List<String>> industryMap) {
+        if (CollUtil.isEmpty(customerIds)) {
+            return;
+        }
+        for (CrmCustomerDetail detail : crmCustomerDetailService.getCustomerDetailByCustomerIds(customerIds)) {
+            if (detail != null && detail.getCustomerId() != null) {
+                websiteMap.put(detail.getCustomerId(), detail.getWebsite());
+            }
+        }
+        List<CrmBaseIndustry> industries = crmBaseIndustryService.getIndustryIdByCustomerIds(customerIds);
+        if (CollUtil.isEmpty(industries)) {
+            return;
+        }
+        Set<Long> industryIds = industries.stream().map(CrmBaseIndustry::getIndustryId)
+                .filter(id -> id != null && !Objects.equals(id, 0L)).collect(Collectors.toSet());
+        Map<Long, String> nameMap = new LinkedHashMap<>();
+        if (CollUtil.isNotEmpty(industryIds)) {
+            productMainIndustryService.listByIds(industryIds).forEach(item ->
+                    nameMap.put(item.getIndustryId(), item.getName()));
+        }
+        for (CrmBaseIndustry item : industries) {
+            if (item.getCustomerId() == null || item.getIndustryId() == null
+                    || Objects.equals(item.getIndustryId(), 0L)) {
+                continue;
+            }
+            String name = nameMap.get(item.getIndustryId());
+            if (CharSequenceUtil.isNotBlank(name)) {
+                industryMap.computeIfAbsent(item.getCustomerId(), key -> new ArrayList<>()).add(name);
+            }
+        }
     }
 
     /**
@@ -1096,6 +1160,24 @@ public class AgentCustomerService {
         vo.setChargeUserNames(chargeNames(source.getChargeUsers()));
         vo.setPoolStatus(Objects.equals(source.getCustomerStatus(), CustomerStatusEnum.PUBLIC.getValue()) ? POOL_PUBLIC : POOL_PRIVATE);
         vo.setContactTime(format(source.getContactTime()));
+        return vo;
+    }
+
+    /**
+     * 公海列表项：只组装公开字段，其余字段保持为空（GGXM-7458 RQ-09）。
+     *
+     * @param source     公海分页行
+     * @param website    官网（清洗由序列化器的 URL 规则完成）
+     * @param industries 主营行业
+     * @return 公海列表项
+     */
+    private AgentCustomerPoolListRespVo toPoolListVo(CrmOpenPoolPageVo source, String website, List<String> industries) {
+        AgentCustomerPoolListRespVo vo = new AgentCustomerPoolListRespVo();
+        vo.setCustomerId(source.getCustomerId());
+        vo.setCustomerName(source.getCustomerName());
+        vo.setCountryName(source.getCountryName());
+        vo.setIndustries(industries);
+        vo.setWebsite(website);
         return vo;
     }
 

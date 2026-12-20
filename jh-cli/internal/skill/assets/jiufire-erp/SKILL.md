@@ -108,7 +108,7 @@ jiufire meta options <写操作> <key> [--parent k=v] [-k 关键字] [--customer
 
 jiufire customer search "ACME"            # 团队客户+公海检索（定位、查重首选）
 jiufire customer list [--scope team] [--keyword ..] [--deal-status ..]
-jiufire customer pool --keyword <至少2个字符>   # 公海客户：关键词必填；只返回公司名/国家/行业/官网
+jiufire customer pool --keyword <至少2个字符>   # 公海客户：关键词必填；只返回公司名/国家/行业/官网（+客户ID用于进入详情）
 jiufire customer get <客户ID>                   # 公海客户只返回公司名/国家/行业/官网；私海含前5个联系人
 jiufire customer overview <客户ID>        # 准备跟进前首选：详情+联系人+最近联系记录+报价+销售，一次调用（公海客户不支持）
 jiufire customer contacts <客户ID>        # 公海客户不支持：需走私海入口或先在 ERP 认领

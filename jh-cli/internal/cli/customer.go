@@ -58,7 +58,7 @@ func (a *app) customerCmd() *cobra.Command {
 	var pool pageFlags
 	poolCmd := &cobra.Command{
 		Use:   "pool",
-		Short: "公海客户（必须至少 2 个字符关键词；只返回公司名/国家/行业/官网等公开字段）",
+		Short: "公海客户（需至少 2 个字符关键词；只返回公司名/国家/行业/官网，客户ID仅用于定位详情）",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if msg := poolKeywordProblem(pool.keyword); msg != "" {
