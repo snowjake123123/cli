@@ -55,7 +55,10 @@ class RiskCheckServiceRegressionTest {
         ReflectionTestUtils.setField(service, "riskLimitOverrideService", riskLimitOverrideService);
         ReflectionTestUtils.setField(service, "riskGlobalTierService", riskGlobalTierService);
         ReflectionTestUtils.setField(service, "riskBrowseStatMapper", mock(RiskBrowseStatMapper.class));
-        ReflectionTestUtils.setField(service, "cliPathAliasConfig", "/crm/customer=/crm/custom/base");
+        ReflectionTestUtils.setField(service, "cliPathAliasConfig",
+                "/crm/customer=/crm/custom/base,/bp/supplier/page=/bp/supplier/archives/get,"
+                        + "/product/page=/product/base/detail,"
+                        + "/mail/page=/mail/box/detail,/mail/search=/mail/box/detail");
 
         user = new SimpleUserInfo();
         user.setUserId(9001L);
@@ -69,9 +72,9 @@ class RiskCheckServiceRegressionTest {
         module.setEnabled(1);
         module.setDefaultLimit(5);
         module.setMenuDepth(1);
-        // 仅按菜单前缀匹配，模拟未配置明细路径的客户模块
+        // 模拟真实配置：既有明细路径，也有菜单路径；列表路径只能靠菜单路径兜底
+        module.setDetailPaths("/crm/custom/base/detail/**");
         module.setMenuPath("/crm/custom/base/**");
-        module.setDetailPaths(null);
     }
 
     /**
@@ -139,5 +142,74 @@ class RiskCheckServiceRegressionTest {
         when(riskModuleService.listMonitoredModules()).thenReturn(Collections.singletonList(module));
 
         assertNull(service.resolveCliModule(null, "/crm/customerX/page", user));
+    }
+
+    /**
+     * RQ-13：供货商列表实际路径 /bp/supplier/page 经别名归入供货商模块。
+     */
+    @Test
+    void cliSupplierListPathResolvesSuppliermodule() {
+        when(riskModuleService.listMonitoredModules()).thenReturn(Collections.singletonList(
+                module(601L, "供货商档案", "/bp/supplier/archives/get/**", null)));
+
+        RiskModule supplier = service.resolveCliModule(null, "/bp/supplier/page", user);
+
+        assertNotNull(supplier, "CLI 供货商列表路径应解析到受控模块");
+        assertEquals(Long.valueOf(601L), supplier.getModuleId());
+    }
+
+    /**
+     * RQ-13：产品列表实际路径 /product/page 经别名归入产品模块。
+     */
+    @Test
+    void cliProductListPathResolvesProductModule() {
+        when(riskModuleService.listMonitoredModules()).thenReturn(Collections.singletonList(
+                module(701L, "产品档案", "/product/base/detail/**", null)));
+
+        RiskModule product = service.resolveCliModule(null, "/product/page", user);
+
+        assertNotNull(product, "CLI 产品列表路径应解析到受控模块");
+        assertEquals(Long.valueOf(701L), product.getModuleId());
+    }
+
+    /**
+     * RQ-13：邮件列表与搜索路径均归入邮件模块。
+     */
+    @Test
+    void cliMailListAndSearchResolveMailModule() {
+        when(riskModuleService.listMonitoredModules()).thenReturn(Collections.singletonList(
+                module(801L, "邮件收信", "/mail/box/detail/**", null)));
+
+        RiskModule mailPage = service.resolveCliModule(null, "/mail/page", user);
+        RiskModule mailSearch = service.resolveCliModule(null, "/mail/search", user);
+
+        assertNotNull(mailPage, "CLI 邮件列表路径应解析到受控模块");
+        assertNotNull(mailSearch, "CLI 邮件搜索路径应解析到受控模块");
+        assertEquals(Long.valueOf(801L), mailPage.getModuleId());
+        assertEquals(Long.valueOf(801L), mailSearch.getModuleId());
+    }
+
+    /**
+     * RQ-13：/bp/supplierX/... 不能被错认为供货商列表。
+     */
+    @Test
+    void supplierAliasRespectsPathBoundary() {
+        when(riskModuleService.listMonitoredModules()).thenReturn(Collections.singletonList(
+                module(601L, "供货商档案", "/bp/supplier/archives/get/**", null)));
+
+        assertNull(service.resolveCliModule(null, "/bp/supplierX/page", user));
+    }
+
+    private static RiskModule module(Long moduleId, String name, String detailPaths, String menuPath) {
+        RiskModule item = new RiskModule();
+        item.setModuleId(moduleId);
+        item.setModuleName(name);
+        item.setOrgId(22L);
+        item.setEnabled(1);
+        item.setDefaultLimit(5);
+        item.setMenuDepth(1);
+        item.setDetailPaths(detailPaths);
+        item.setMenuPath(menuPath);
+        return item;
     }
 }

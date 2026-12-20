@@ -351,9 +351,7 @@ public class RiskCheckService {
         RiskModule best = null;
         int bestDepth = -1;
         for (RiskModule module : modules) {
-            boolean matched = StrUtil.isNotBlank(module.getDetailPaths())
-                    ? matchDetailPaths(module.getDetailPaths(), requestPath)
-                    : matchMenuPrefix(module.getMenuPath(), requestPath);
+            boolean matched = matchModulePath(module, requestPath);
             if (!matched) {
                 continue;
             }
@@ -364,6 +362,25 @@ public class RiskCheckService {
             }
         }
         return best;
+    }
+
+    /**
+     * 判断模块是否覆盖请求路径（GGXM-7458 RQ-13）。
+     *
+     * <p>明细路径优先；明细路径未命中时再按关联菜单路径匹配。原实现只要配置了 detail_paths
+     * 就完全忽略菜单路径，导致同一模块的列表/其他页面路径无法命中而被判定为未受控。</p>
+     *
+     * @param module      受控模块
+     * @param requestPath 请求路径
+     * @return true 表示命中
+     */
+    private boolean matchModulePath(RiskModule module, String requestPath) {
+        if (StrUtil.isNotBlank(module.getDetailPaths())
+                && matchDetailPaths(module.getDetailPaths(), requestPath)) {
+            return true;
+        }
+        return StrUtil.isNotBlank(module.getMenuPath())
+                && matchMenuPrefix(module.getMenuPath(), requestPath);
     }
 
     /**
@@ -1066,9 +1083,13 @@ public class RiskCheckService {
      * （如 {@code /crm/custom/base/**}）配置，导致列表路径解析不到模块而被当作未受控放行。
      * 这里在不改变原有匹配的前提下，仅当原路径匹配不到模块时用别名重试一次。</p>
      *
-     * <p>其他模块的 CLI 列表路径是否同样需要别名待联调确认，可通过 {@code risk.cli.path-aliases} 追加。</p>
+     * <p>覆盖客户/供货商/产品/邮件四类 CLI 列表路径（RQ-13）；别名仅用于把 CLI 接口归入对应受控模块，
+     * 不改变详情/列表的计量口径。其他组织的路径差异可通过 {@code risk.cli.path-aliases} 覆盖。</p>
      */
-    @Value("${risk.cli.path-aliases:/crm/customer=/crm/custom/base}")
+    @Value("${risk.cli.path-aliases:/crm/customer=/crm/custom/base,"
+            + "/bp/supplier/page=/bp/supplier/archives/get,"
+            + "/product/page=/product/base/detail,"
+            + "/mail/page=/mail/box/detail,/mail/search=/mail/box/detail}")
     private String cliPathAliasConfig;
 
     /**
